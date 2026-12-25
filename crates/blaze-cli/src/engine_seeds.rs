@@ -46,6 +46,10 @@
 //! A body's read of a head is unchanged by where its bytes came from (engine_bodies.rs `widen`):
 //! a member's head is its head task's cell, a dependency's its crate's names record whole.
 
+use blaze_own::BoxCompat;
+use blaze_own::BoxSliceCompat;
+use blaze_own::cap::VecInCompat;
+use blaze_own::cap::VecCompat;
 use core::cell::RefCell;
 use core::sync::atomic::{AtomicU32, Ordering};
 use std::alloc::Global;
@@ -1389,7 +1393,7 @@ impl<'p> RequestTable<'p> {
     pub(crate) fn seal_into(&self, globals: &mut Globals) -> Result<(), CliError> {
         let alloc = self.heap.alloc();
         let mut pending = { crate::guarded::Scratch::with_capacity(self.fresh.len(), alloc) };
-        self.visit_pending(|entry| { pending.push(entry, alloc); });
+        self.visit_pending(|entry| { pending.push(entry); });
         pending.sort_unstable_by_key(|entry| entry.0);
         globals.seal(&pending)
     }
@@ -1495,13 +1499,13 @@ impl<'p> RequestTable<'p> {
                 for chunk in existing.chunks_exact(32) {
                     let mut key = [0u8; 32];
                     key.copy_from_slice(chunk);
-                    { let alloc = g; keys.push(Key(ContentId(key)), alloc); }
+                    {  keys.push(Key(ContentId(key))); }
                 }
             } else if self.had_root && self.listed_from_root > 0 {
                 return Err(CliError::Text { what: "the dependency heads' root expired before merge (engine_seeds.rs `merge`)" });
             }
             if !self.added_listed.is_empty() {
-                { let alloc = g; keys.extend_from_slice(&self.added_listed, alloc); }
+                {  keys.extend_from_slice(&self.added_listed); }
                 keys.sort_unstable();
                 keys.dedup();
             }
@@ -1544,7 +1548,7 @@ fn fresh_digest(fresh: &blaze_core::SharedMap<ContentId, Fresh, SharedAlloc<'sta
     let pinned = fresh.pin();
     let mut each = {
         let mut each = crate::guarded::Scratch::with_capacity(pinned.len(), alloc);
-        each.extend_from_iter(pinned.iter().map(|(_, one)| (want_bytes(one.cell), ContentId::of(CELL_DOMAIN, one.bytes))), alloc);
+        each.extend(pinned.iter().map(|(_, one)| (want_bytes(one.cell), ContentId::of(CELL_DOMAIN, one.bytes))));
         each
     };
     each.sort_unstable();

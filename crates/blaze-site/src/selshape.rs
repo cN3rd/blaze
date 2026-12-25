@@ -2,6 +2,7 @@
 //! (`site/client/lib/selshape.ts`: `join_rows`, `outline` per-corner radii + inner-corner fillets,
 //! 300ms copy-pulse grow + staggered light sweep).
 
+use blaze_own::cap::VecCompat;
 use blaze_ecs::guarded::{dismiss_in, guard_in};
 use blaze_own::Alloc;
 use blaze_own::cap::Vec;
@@ -61,7 +62,7 @@ pub fn join_rows(
     snap: f32,
     alloc: Alloc<'_>,
 ) -> Result<Vec<Row>, SiteError> {
-    let mut sorted = guard_in(Vec::try_from_slice(fragments, alloc)?, alloc);
+    let mut sorted = guard_in(blaze_own::cap::try_to_vec(fragments)?, alloc);
     // Insertion sort by (top, left) — fragments are nearly sorted already.
     fn norm_f32(v: f32) -> f32 {
         if v == 0.0 { 0.0 } else { v }
@@ -143,7 +144,7 @@ pub fn outline_rows(
     alloc: Alloc<'_>,
 ) -> Result<(Vec<[f32; 4]>, Vec<Fillet>), SiteError> {
     let mut radii = guard_in(
-        Vec::<[f32; 4]>::try_with_capacity(rows.len().min(crate::MAX_INITIAL_CAPACITY), alloc)?,
+        <Vec::<[f32; 4]> as blaze_own::cap::TryAlloc>::try_reserved(rows.len().min(crate::MAX_INITIAL_CAPACITY)).map_err(blaze_own::AllocFailure::from)?,
         alloc,
     );
     let mut fillets = guard_in(Vec::new(), alloc);
@@ -167,16 +168,12 @@ pub fn outline_rows(
                 let r = bb.min(dl * 0.5);
                 *bottom_left = ba.min(dl * 0.5);
                 top_left = 0.0;
-                fillets.0
-                    .try_push(Fillet { x: b.left - r, y, r, towards: [-1.0, 1.0] }, alloc)
-                    .map_err(|e| SiteError::Alloc(e.why))?;
+                fillets.0.push(Fillet { x: b.left - r, y, r, towards: [-1.0, 1.0] });
             } else {
                 let r = ba.min((-dl) * 0.5);
                 top_left = bb.min((-dl) * 0.5);
                 *bottom_left = 0.0;
-                fillets.0
-                    .try_push(Fillet { x: a.left - r, y: y - r, r, towards: [-1.0, -1.0] }, alloc)
-                    .map_err(|e| SiteError::Alloc(e.why))?;
+                fillets.0.push(Fillet { x: a.left - r, y: y - r, r, towards: [-1.0, -1.0] });
             }
 
             let dr = a.right - b.right;
@@ -187,19 +184,15 @@ pub fn outline_rows(
                 let r = bb.min(dr * 0.5);
                 *bottom_right = ba.min(dr * 0.5);
                 top_right = 0.0;
-                fillets.0
-                    .try_push(Fillet { x: b.right, y, r, towards: [1.0, 1.0] }, alloc)
-                    .map_err(|e| SiteError::Alloc(e.why))?;
+                fillets.0.push(Fillet { x: b.right, y, r, towards: [1.0, 1.0] });
             } else {
                 let r = ba.min((-dr) * 0.5);
                 top_right = bb.min((-dr) * 0.5);
                 *bottom_right = 0.0;
-                fillets.0
-                    .try_push(Fillet { x: a.right, y: y - r, r, towards: [1.0, -1.0] }, alloc)
-                    .map_err(|e| SiteError::Alloc(e.why))?;
+                fillets.0.push(Fillet { x: a.right, y: y - r, r, towards: [1.0, -1.0] });
             }
         }
-        radii.0.try_push([top_left, top_right, bb, bb], alloc).map_err(|e| SiteError::Alloc(e.why))?;
+        radii.0.push([top_left, top_right, bb, bb]);
         previous = Some(b);
     }
 

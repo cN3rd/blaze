@@ -3,6 +3,7 @@
 //! and a datetime to its RFC 3339 text (TOML's datetimes have no `Value` variant of their own;
 //! [`Item::as_datetime`] keeps the typed form for a caller that needs it).
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_data::{ArrayBuilder, Build, Int, Map, Value};
@@ -15,12 +16,12 @@ const INITIAL_CAPACITY: usize = 32;
 
 impl Document<'_, '_> {
     /// The whole document as a map in `alloc`.
-    pub fn to_value_in<B: Allocator + Clone>(&self, alloc: B) -> Value<B> {
+    pub fn to_value_in<B: core::alloc::AllocatorClone>(&self, alloc: B) -> Value<B> {
         Value::Map(self.to_map_in(alloc))
     }
 
     /// The whole document as a map in `alloc`, unwrapped: the root is always a table.
-    pub fn to_map_in<B: Allocator + Clone>(&self, alloc: B) -> Map<B> {
+    pub fn to_map_in<B: core::alloc::AllocatorClone>(&self, alloc: B) -> Map<B> {
         let root = self.root();
         let mut map = root.table_in(alloc.clone());
         for child in root.children() {
@@ -30,12 +31,12 @@ impl Document<'_, '_> {
     }
 }
 
-enum Container<B: Allocator + Clone> {
+enum Container<B: core::alloc::AllocatorClone> {
     Table(Map<B>),
     Array(ArrayBuilder<B>),
 }
 
-fn put<B: Allocator + Clone>(map: &mut Map<B>, key: &str, value: Value<B>, alloc: &B) {
+fn put<B: core::alloc::AllocatorClone>(map: &mut Map<B>, key: &str, value: Value<B>, alloc: &B) {
     if let Some(slot) = map.get_mut(key) {
         *slot = value;
     } else {
@@ -47,7 +48,7 @@ impl Item<'_, '_, '_> {
     // Build wide indexes once, avoiding quadratic shifts for descending keys. Only keys
     // are staged, so if scratch allocation fails ordinary insertion can still fill every
     // entry in order, with the same infallible allocation policy as the other containers.
-    fn table_in<B: Allocator + Clone>(&self, alloc: B) -> Map<B> {
+    fn table_in<B: core::alloc::AllocatorClone>(&self, alloc: B) -> Map<B> {
         let len = self.len();
         if len <= INITIAL_CAPACITY {
             return Map::with_capacity_in(len, alloc);
@@ -66,10 +67,9 @@ impl Item<'_, '_, '_> {
     }
 
     /// This node and all under it as a value in `alloc`; the walk's stack is in `alloc` too.
-    pub fn to_value_in<B: Allocator + Clone>(&self, alloc: B) -> Value<B> {
+    pub fn to_value_in<B: core::alloc::AllocatorClone>(&self, alloc: B) -> Value<B> {
         let owner = alloc;
-        let erased = Erased::new(&owner);
-        { let alloc = erased.handle();
+        { 
             let mut stack = cap::Vec::new();
             let mut item = *self;
             loop {
@@ -82,7 +82,7 @@ impl Item<'_, '_, '_> {
                         };
                         let mut children = item.children();
                         if let Some(first) = children.next() {
-                            stack.push((item, children, container), alloc);
+                            stack.push((item, children, container));
                             item = first;
                             continue;
                         }
@@ -107,7 +107,7 @@ impl Item<'_, '_, '_> {
                 };
                 loop {
                     let Some((parent, mut children, mut container)) = stack.pop() else {
-                        stack.free(alloc);
+                        drop(stack);
                         return value;
                     };
                     match &mut container {
@@ -117,7 +117,7 @@ impl Item<'_, '_, '_> {
                         }
                     }
                     if let Some(next) = children.next() {
-                        stack.push((parent, children, container), alloc);
+                        stack.push((parent, children, container));
                         item = next;
                         break;
                     }

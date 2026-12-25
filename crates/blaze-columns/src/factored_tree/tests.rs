@@ -339,7 +339,7 @@ fn factored_reflected_boolean_tree() {
         fn new() -> Self { Self(Vec::new()) }
         fn payload_bytes(&self) -> usize { self.0.len() }
         fn heap_bytes(&self) -> usize { self.0.capacity() }
-        fn shrink_to_fit(&mut self, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
+        fn shrink_to_fit(&mut self) -> Result<(), AllocFailure> {
             compact(&mut self.0)
         }
     }

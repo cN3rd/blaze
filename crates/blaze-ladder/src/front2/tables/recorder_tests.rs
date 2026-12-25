@@ -111,7 +111,7 @@ fn ten_thousand_lookups_of_thirty_seven_names_derive_thirty_seven_keys() {
     assert_eq!(owned.binding_keys_derived(), 37, "the owned recorder: one key a distinct read");
     let alloc = a();
     let mut kept = Covariant::new(Vec::new(), alloc);
-    crate::must_ok(owned.reads_of(owner, &mut |one| { kept.push(one, alloc) }), "its reads");
+    crate::must_ok(owned.reads_of(owner, &mut |one| { kept.push(one) }), "its reads");
     assert_eq!(&kept[..], &mine[..], "the owned recorder's cells equal the recorder's");
 }
 
@@ -135,7 +135,7 @@ fn a_mixed_tape_finishes_as_the_whole_tape_sorted() {
             let read = read_of(crate::must_ok(u32::try_from(tape.below(u64::from(pool), "read")), "read below pool"));
             r.read(read);
             if !(planted && read == TableRead::Names(dropped)) {
-                oracle.push(read, alloc);
+                oracle.push(read);
             }
         }
         oracle.sort_unstable();

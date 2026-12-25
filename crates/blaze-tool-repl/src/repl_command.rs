@@ -18,6 +18,8 @@
 //!     directly (zero ANSI, zero verbose repeated-key JSON).
 //!   - Interactive TTY `blaze repl` renders a clean aligned human table over the exact same rows.
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use core::time::Duration;
 
 use blaze_api::{BuildSpec, CheckSpec, DiagnosticSeverity, TestSpec};
@@ -128,7 +130,7 @@ pub fn load_workspace_catalog(
         root_has_bin,
         alloc,
     ) {
-        records.push(rec, alloc);
+        records.push(rec);
     }
 
     for dir_name in member_dirs.as_slice() {
@@ -150,7 +152,7 @@ pub fn load_workspace_catalog(
                 has_bin,
                 alloc,
             ) {
-                records.push(rec, alloc);
+                records.push(rec);
             }
         }
     }
@@ -160,14 +162,14 @@ pub fn load_workspace_catalog(
     let mut duplicates = CompactVec::new();
     for (i, record) in records.iter().enumerate() {
         if !seen.insert(record.name.as_str(), alloc) {
-            duplicates.push(i, alloc);
+            duplicates.push(i);
         }
     }
     seen.free(alloc);
     while let Some(i) = duplicates.pop() {
-        records.remove_swap(i).free(alloc);
+        records.swap_remove(i).free(alloc);
     }
-    duplicates.free(alloc);
+    drop(duplicates);
     Ok(WorkspaceCatalog::from_crates(LinearGuard::dismiss(records), alloc))
 }
 
@@ -208,21 +210,18 @@ impl PipelineHost for CliPipelineHost<'_> {
         alloc: Alloc<'_>,
     ) -> Result<CompactVec<CompactString>, CompactString> {
         if self.cx.is_simulated() {
-            return Err(CompactString::from_str("`.changed()` requires a real git checkout", alloc));
+            return Err(CompactString::from("`.changed()` requires a real git checkout"));
         }
         if git_ref.is_some_and(|name| {
             name.is_empty() || name.starts_with('-') || name.len() > 4096 || name.contains('\0')
         }) {
-            return Err(CompactString::from_str(
-                "invalid git ref for `.changed(ref)` (expected 1–4096 bytes, no NUL or leading dash)",
-                alloc,
-            ));
+            return Err(CompactString::from("invalid git ref for `.changed(ref)` (expected 1–4096 bytes, no NUL or leading dash)"));
         }
-        let ws_dir = guard(resolve_workspace_root(self.cx, self.env, alloc).map_err(|err| pipeline_error(err, alloc))?, alloc);
+        let ws_dir = guard(resolve_workspace_root(self.cx, self.env).map_err(|err| pipeline_error(err))?, alloc);
         let path = blaze_tool_rt::cli_util::env_var(self.env, "PATH")
-            .map_err(|err| pipeline_error(err, alloc))?
+            .map_err(|err| pipeline_error(err))?
             .filter(|path| !path.is_empty())
-            .ok_or_else(|| CompactString::from_str("PATH is required to locate git", alloc))?;
+            .ok_or_else(|| CompactString::from("PATH is required to locate git"))?;
         let status_out = run_git_bounded(
             self.cx,
             ws_dir.0.as_str(),
@@ -230,7 +229,6 @@ impl PipelineHost for CliPipelineHost<'_> {
             self.clock,
             self.host,
             &["status", "--porcelain=v1", "-uall", "--no-renames", "-z"],
-            alloc,
         )?;
         let status = guard(status_out, alloc);
         let base = git_ref.filter(|name| *name != "HEAD");
@@ -275,12 +273,12 @@ impl PipelineHost for CliPipelineHost<'_> {
         let profile = try_read_utf8_bounded(
             self.cx, &root, blaze_paths::checkout::PROFILE, MAX_TELEMETRY_BYTES, &mut read_buf,
             alloc,
-        ).map_err(|err| pipeline_error(err, alloc))?;
+        ).map_err(|err| pipeline_error(err))?;
         let start = try_read_utf8_bounded(
             self.cx, &root, blaze_paths::checkout::START, MAX_TELEMETRY_BYTES, &mut read_buf,
             alloc,
-        ).map_err(|err| pipeline_error(err, alloc))?;
-        let logical_cores = u32::try_from(self.host.cores().get()).map_err(|err| pipeline_error(err, alloc))?;
+        ).map_err(|err| pipeline_error(err))?;
+        let logical_cores = u32::try_from(self.host.cores().get()).map_err(|err| pipeline_error(err))?;
         Ok(RunTelemetry {
             profile_txt: profile.map(|s| s.dismiss().0),
             start_txt: start.map(|s| s.dismiss().0),
@@ -294,15 +292,15 @@ impl PipelineHost for CliPipelineHost<'_> {
         let repo = try_read_utf8_bounded(
             self.cx, &root, "tools/orc/kpis.tab", MAX_TELEMETRY_BYTES, &mut read_buf,
             alloc,
-        ).map_err(|err| pipeline_error(err, alloc))?;
-        let local = if crate::host::blaze_home(self.env).map_err(|err| pipeline_error(err, alloc))?.is_some()
-            || crate::user_home(self.env).map_err(|err| pipeline_error(err, alloc))?.is_some()
+        ).map_err(|err| pipeline_error(err))?;
+        let local = if crate::host::blaze_home(self.env).map_err(|err| pipeline_error(err))?.is_some()
+            || crate::user_home(self.env).map_err(|err| pipeline_error(err))?.is_some()
         {
-            let home = crate::store::Home::of_env(self.cx, self.fs, self.env).map_err(|err| pipeline_error(err, alloc))?;
+            let home = crate::store::Home::of_env(self.cx, self.fs, self.env).map_err(|err| pipeline_error(err))?;
             try_read_utf8_bounded(
                 self.cx, home.dir(), "orc/kpis.tab", MAX_TELEMETRY_BYTES, &mut read_buf,
                 alloc,
-            ).map_err(|err| pipeline_error(err, alloc))?
+            ).map_err(|err| pipeline_error(err))?
         } else {
             None
         };
@@ -318,13 +316,13 @@ impl PipelineHost for CliPipelineHost<'_> {
         alloc: Alloc<'_>,
     ) -> Result<CompactVec<AbPairObs>, CompactString> {
         if self.cx.is_simulated() {
-            return Err(CompactString::from_str("`runs.ab(...)` requires a real host to execute interleaved revisions", alloc));
+            return Err(CompactString::from("`runs.ab(...)` requires a real host to execute interleaved revisions"));
         }
         if req.rev_a.as_str().starts_with('-') || req.rev_b.as_str().starts_with('-') {
-            return Err(CompactString::from_str("`runs.ab(...)` revision names must not start with `-`", alloc));
+            return Err(CompactString::from("`runs.ab(...)` revision names must not start with `-`"));
         }
-        let ws_dir = guard(resolve_workspace_root(self.cx, self.env, alloc).map_err(|err| pipeline_error(err, alloc))?, alloc);
-        let schedule = interleaved_schedule_in(req.pairs, req.seed, alloc);
+        let ws_dir = guard(resolve_workspace_root(self.cx, self.env).map_err(|err| pipeline_error(err))?, alloc);
+        let schedule = interleaved_schedule_in(req.pairs, req.seed);
         let mut obs = CompactVec::new();
 
         for (pair_index, &order_ab) in schedule.iter().enumerate() {
@@ -347,8 +345,8 @@ impl PipelineHost for CliPipelineHost<'_> {
             ) {
                 Ok(ms) => ms,
                 Err(err) => {
-                    obs.free(alloc);
-                    schedule.free(alloc);
+                    drop(obs);
+                    drop(schedule);
                     return Err(err);
                 }
             };
@@ -366,8 +364,8 @@ impl PipelineHost for CliPipelineHost<'_> {
             ) {
                 Ok(ms) => ms,
                 Err(err) => {
-                    obs.free(alloc);
-                    schedule.free(alloc);
+                    drop(obs);
+                    drop(schedule);
                     return Err(err);
                 }
             };
@@ -376,10 +374,10 @@ impl PipelineHost for CliPipelineHost<'_> {
             } else {
                 (second_ms, first_ms)
             };
-            obs.push(AbPairObs { pair_index, order_ab, a_wall_ms, b_wall_ms }, alloc);
+            obs.push(AbPairObs { pair_index, order_ab, a_wall_ms, b_wall_ms });
         }
 
-        schedule.free(alloc);
+        drop(schedule);
         Ok(obs)
     }
 }
@@ -393,10 +391,10 @@ impl CliPipelineHost<'_> {
         // Keep machine output clean and preserve arguments after the passthrough marker.
         let mut final_argv: Scratch<'_, &str> = Scratch::new(alloc);
         let insert_at = argv_owned.iter().position(|w| w.as_ref() == "--").unwrap_or(argv_owned.len());
-        final_argv.extend_from_iter(argv_owned.iter().take(insert_at).map(|w| w.as_ref()), alloc);
-        final_argv.push("--color", alloc);
-        final_argv.push("never", alloc);
-        final_argv.extend_from_iter(argv_owned.iter().skip(insert_at).map(|w| w.as_ref()), alloc);
+        final_argv.extend(argv_owned.iter().take(insert_at).map(|w| w.as_ref()));
+        final_argv.push("--color");
+        final_argv.push("never");
+        final_argv.extend(argv_owned.iter().skip(insert_at).map(|w| w.as_ref()));
 
         let started = self.phases.now();
         let sub_args = final_argv.as_slice().get(1..).unwrap_or(&[]);
@@ -412,11 +410,11 @@ impl CliPipelineHost<'_> {
                 ActionExecution {
                     ok,
                     exit_code: out.exit_code,
-                    summary: CompactString::from_str(summary_src, alloc),
+                    summary: CompactString::from(summary_src),
                     wall_ms,
                 }
             }
-            Err(msg) => ActionExecution::err_in(1, msg.as_str(), wall_ms, alloc),
+            Err(msg) => ActionExecution::err_in(1, msg.as_str(), wall_ms),
         }
     }
 }
@@ -428,16 +426,16 @@ fn changed_paths(status: &str, diff: &str, alloc: Alloc<'_>) -> Result<CompactVe
     for (mut text, has_status) in [(status, true), (diff, false)] {
         while !text.is_empty() {
             let (record, rest) = text.split_once('\0')
-                .ok_or_else(|| CompactString::from_str("unterminated git path record", alloc))?;
+                .ok_or_else(|| CompactString::from("unterminated git path record"))?;
             let path = if has_status {
                 record.get(2..).and_then(|s| s.strip_prefix(' '))
             } else {
                 Some(record)
-            }.filter(|s| !s.is_empty()).ok_or_else(|| CompactString::from_str("invalid git path record", alloc))?;
+            }.filter(|s| !s.is_empty()).ok_or_else(|| CompactString::from("invalid git path record"))?;
             if paths.len() >= MAX_GIT_PATHS {
-                return Err(CompactString::from_str("git path record limit exceeded", alloc));
+                return Err(CompactString::from("git path record limit exceeded"));
             }
-            paths.push(path, alloc);
+            paths.push(path);
             text = rest;
         }
     }
@@ -445,7 +443,7 @@ fn changed_paths(status: &str, diff: &str, alloc: Alloc<'_>) -> Result<CompactVe
     paths.dedup();
     let mut out = CompactVec::new();
     for &path in paths.iter() {
-        out.push(CompactString::from_str(path, alloc), alloc);
+        out.push(CompactString::from(path));
     }
     Ok(out)
 }
@@ -465,7 +463,7 @@ fn changed_paths_preserve_git_framing() {
         }
         let mut repeated = guard(String::new(), alloc);
         for _ in 0..=MAX_GIT_PATHS {
-            repeated.0.push_str("x\0", alloc);
+            repeated.0.push_str("x\0");
         }
         for (status, diff) in [(" M truncated", ""), ("", repeated.as_str())] {
             match changed_paths(status, diff, alloc) {
@@ -501,14 +499,14 @@ fn run_ab_single_command(
     side: &str,
     alloc: Alloc<'_>,
 ) -> Result<f64, CompactString> {
-    let spawner = host.spawner().map_err(|err| pipeline_error(err, alloc))?;
+    let spawner = host.spawner().map_err(|err| pipeline_error(err))?;
     let args = ["-c", cmd];
     let mut env_pairs = Scratch::with_capacity(5, alloc);
-    env_pairs.push(("BLAZE_AB_REV", rev), alloc);
-    env_pairs.push(("BLAZE_AB_SIDE", side), alloc);
+    env_pairs.push(("BLAZE_AB_REV", rev));
+    env_pairs.push(("BLAZE_AB_SIDE", side));
     for key in ["PATH", "HOME", "BLAZE_HOME"] {
-        if let Some(val) = blaze_tool_rt::cli_util::env_var(host_env, key).map_err(|err| pipeline_error(err, alloc))? {
-            env_pairs.push((key, val), alloc);
+        if let Some(val) = blaze_tool_rt::cli_util::env_var(host_env, key).map_err(|err| pipeline_error(err))? {
+            env_pairs.push((key, val));
         }
     }
     let spec = bstd::procs::RunSpec {
@@ -526,39 +524,39 @@ fn run_ab_single_command(
         parent_death: bstd::procs::ParentDeath::STRONGEST,
     };
     let started = phases.now();
-    let bstd::procs::Started { child, .. } = spawner.start(cx, &spec).map_err(|err| pipeline_error(err, alloc))?;
+    let bstd::procs::Started { child, .. } = spawner.start(cx, &spec).map_err(|err| pipeline_error(err))?;
     let deadline = clock.after(AB_SINGLE_RUN_TIMEOUT);
     let exit = match child.wait(deadline) {
         Ok(bstd::procs::Waited::Ended(exit)) => exit,
         Ok(bstd::procs::Waited::Running(still)) => {
-            still.kill().map_err(|err| pipeline_error(err, alloc))?;
-            return Err(CompactString::from_str("`runs.ab(...)` single run timed out after 120s", alloc));
+            still.kill().map_err(|err| pipeline_error(err))?;
+            return Err(CompactString::from("`runs.ab(...)` single run timed out after 120s"));
         }
-        Err(err) => return Err(pipeline_error(err, alloc)),
+        Err(err) => return Err(pipeline_error(err)),
     };
     let elapsed_ms = Duration::from_nanos(phases.since(started)).as_secs_f64() * 1_000.0;
     if exit != bstd::procs::Exit::Exited(0) {
-        let mut msg = CompactString::from_str("`runs.ab(...)` command exited non-zero for rev `", alloc);
-        msg.push_str(rev, alloc);
-        msg.push('`', alloc);
+        let mut msg = CompactString::from("`runs.ab(...)` command exited non-zero for rev `");
+        msg.push_str(rev);
+        msg.push('`');
         return Err(msg);
     }
     Ok(elapsed_ms)
 }
 
-fn pipeline_error(err: impl core::fmt::Display, alloc: Alloc<'_>) -> CompactString {
-    CompactString::from_str(crate::format_usage_text(&err).as_str(), alloc)
+fn pipeline_error(err: impl core::fmt::Display) -> CompactString {
+    CompactString::from(crate::format_usage_text(&err).as_str())
 }
 
-fn resolve_workspace_root(cx: &Cx, env: Option<&Env>, alloc: Alloc<'_>) -> Result<String, CliError> {
+fn resolve_workspace_root(cx: &Cx, env: Option<&Env>) -> Result<String, CliError> {
     if cx.is_simulated() {
         let pwd = blaze_tool_rt::cli_util::env_var(env, "PWD")
             .map_err(|err| CliError::UsageText(crate::format_usage_text(&err)))?;
-        return Ok(String::from_str(pwd.filter(|s| !s.is_empty()).unwrap_or("."), alloc));
+        return Ok(String::from(pwd.filter(|s| !s.is_empty()).unwrap_or(".")));
     }
     let cwd = std::env::current_dir().map_err(|err| CliError::UsageText(crate::format_usage_text(&err)))?;
     let root = cwd.to_str().ok_or(CliError::Usage("workspace path is not UTF-8"))?;
-    Ok(String::from_str(root, alloc))
+    Ok(String::from(root))
 }
 
 fn run_git_bounded(
@@ -567,10 +565,9 @@ fn run_git_bounded(
     path: &str,
     clock: &Clock,
     host: &Host,
-    args: &[&str],
-    alloc: Alloc<'_>,
+    args: &[&str]
 ) -> Result<CompactString, CompactString> {
-    let spawner = host.spawner().map_err(|err| pipeline_error(err, alloc))?;
+    let spawner = host.spawner().map_err(|err| pipeline_error(err))?;
     let spec = bstd::procs::RunSpec {
         program: "git",
         arg0: None,
@@ -583,7 +580,7 @@ fn run_git_bounded(
     };
     let bstd::procs::Started { child, pipes } = spawner
         .start(cx, &spec)
-        .map_err(|err| pipeline_error(err, alloc))?;
+        .map_err(|err| pipeline_error(err))?;
     let deadline = clock.after(Duration::from_secs(5));
     let mut stdout_buf = Bytes::new_in(cx.frame(), "git stdout");
     let mut stderr_buf = Bytes::new_in(cx.frame(), "git stderr");
@@ -591,23 +588,23 @@ fn run_git_bounded(
     // Drain both pipes in bounded turns so a full stderr cannot stall stdout.
     // A linked Run kills and reaps its process group if dropped on a read error.
     let (Some(stdout), Some(stderr)) = (pipes.stdout, pipes.stderr) else {
-        return Err(CompactString::from_str("missing git output pipe", alloc));
+        return Err(CompactString::from("missing git output pipe"));
     };
     let mut streams = [(Some(stdout), &mut stdout_buf), (Some(stderr), &mut stderr_buf)];
     while streams.iter().any(|(pipe, _)| pipe.is_some()) {
         for (pipe, buf) in &mut streams {
             let Some(open) = pipe.as_ref() else { continue };
             if clock.now().deadline() >= deadline {
-                return Err(CompactString::from_str("`git` timed out after 5s reading output", alloc));
+                return Err(CompactString::from("`git` timed out after 5s reading output"));
             }
             let slice = clock.after(Duration::from_millis(2)).min(deadline);
-            match open.read(&mut chunk, slice).map_err(|err| pipeline_error(err, alloc))? {
+            match open.read(&mut chunk, slice).map_err(|err| pipeline_error(err))? {
                 bstd::procs::Read::Bytes(n) => {
                     if buf.len().saturating_add(n) > MAX_GIT_OUTPUT_BYTES {
-                        return Err(CompactString::from_str("`git` output exceeded 4 MiB limit", alloc));
+                        return Err(CompactString::from("`git` output exceeded 4 MiB limit"));
                     }
-                    let bytes = chunk.get(..n).ok_or_else(|| CompactString::from_str("invalid git pipe read length", alloc))?;
-                    buf.try_extend(bytes).map_err(|err| pipeline_error(err, alloc))?;
+                    let bytes = chunk.get(..n).ok_or_else(|| CompactString::from("invalid git pipe read length"))?;
+                    buf.try_extend(bytes).map_err(|err| pipeline_error(err))?;
                 }
                 bstd::procs::Read::Closed => *pipe = None,
                 bstd::procs::Read::Deadline => {}
@@ -618,25 +615,25 @@ fn run_git_bounded(
     let exit = match child.wait(deadline) {
         Ok(bstd::procs::Waited::Ended(exit)) => exit,
         Ok(bstd::procs::Waited::Running(still)) => {
-            still.kill().map_err(|err| pipeline_error(err, alloc))?;
-            return Err(CompactString::from_str("`git` timed out after 5s", alloc));
+            still.kill().map_err(|err| pipeline_error(err))?;
+            return Err(CompactString::from("`git` timed out after 5s"));
         }
-        Err(err) => return Err(pipeline_error(err, alloc)),
+        Err(err) => return Err(pipeline_error(err)),
     };
     if exit != bstd::procs::Exit::Exited(0) {
         let detail = core::str::from_utf8(stderr_buf.as_slice())
-            .map_err(|err| pipeline_error(format_args!("`git` failed with invalid UTF-8 on stderr: {err}"), alloc))?
+            .map_err(|err| pipeline_error(format_args!("`git` failed with invalid UTF-8 on stderr: {err}")))?
             .trim();
-        let mut msg = CompactString::from_str("`git` failed", alloc);
+        let mut msg = CompactString::from("`git` failed");
         if !detail.is_empty() {
-            msg.push_str(": ", alloc);
-            msg.push_str(detail, alloc);
+            msg.push_str(": ");
+            msg.push_str(detail);
         }
         return Err(msg);
     }
     let out_str = core::str::from_utf8(stdout_buf.as_slice())
-        .map_err(|err| pipeline_error(format_args!("`git` stdout was not valid UTF-8: {err}"), alloc))?;
-    Ok(CompactString::from_str(out_str, alloc))
+        .map_err(|err| pipeline_error(format_args!("`git` stdout was not valid UTF-8: {err}")))?;
+    Ok(CompactString::from(out_str))
 }
 
 fn run_git_diff_names(
@@ -657,12 +654,11 @@ fn run_git_diff_names(
         clock,
         host,
         &["rev-parse", "--verify", "--end-of-options", commit.as_str()],
-        alloc,
     )?;
     let resolved_oid = oid_out.as_str().trim();
     if !matches!(resolved_oid.len(), 40 | 64) || !resolved_oid.bytes().all(|b| b.is_ascii_hexdigit()) {
-        oid_out.free(alloc);
-        return Err(CompactString::from_str("invalid resolved git commit OID", alloc));
+        drop(oid_out);
+        return Err(CompactString::from("invalid resolved git commit OID"));
     }
     let diff_res = run_git_bounded(
         cx,
@@ -671,9 +667,8 @@ fn run_git_diff_names(
         clock,
         host,
         &["diff", "--name-only", "--no-renames", "-z", resolved_oid, "--"],
-        alloc,
     );
-    oid_out.free(alloc);
+    drop(oid_out);
     diff_res
 }
 
@@ -705,7 +700,7 @@ pub fn eval_pipeline_in_process(
             let blaze_repl::PipelineOutcome { ok, rendered, bound_name, actions_dispatched: _ } = outcome;
             bound_name.drop_with(alloc);
             let value = if rendered.is_empty() {
-                rendered.free(alloc);
+                drop(rendered);
                 None
             } else {
                 Some(rendered)
@@ -722,16 +717,15 @@ pub fn eval_pipeline_in_process(
         }
         Err(err) => {
             let blaze_repl::PipelineError { message } = err;
-            let mut diags = CompactVec::with_capacity(1, alloc);
+            let mut diags = CompactVec::with_capacity(1);
             diags.push(EvalDiagnostic {
                 severity: DiagnosticSeverity::Error,
-                code: Some(CompactString::from_str("pipeline", alloc)),
+                code: Some(CompactString::from("pipeline")),
                 message,
                 file: None,
                 line: None,
                 column: None,
-            },
-            alloc);
+            });
             EvalResponse {
                 ok: false,
                 turn,
@@ -754,7 +748,7 @@ fn session_home<'a>(
     alloc: Alloc<'a>,
 ) -> Result<Option<crate::guarded::Guarded<'a, String>>, CliError> {
     if let Some(path) = crate::host::blaze_home(env)? {
-        return Ok(Some({ guard(String::from_str(path.trim_end_matches('/'), alloc), alloc) }));
+        return Ok(Some({ guard(String::from(path.trim_end_matches('/')), alloc) }));
     }
     Ok(crate::user_home(env)?.map(|home| {
         crate::guarded::format_scratch(alloc, format_args!("{}/{}", home.trim_end_matches('/'), crate::store::HOME_FOLDER))
@@ -831,7 +825,7 @@ fn load_snapshot_into_driver(
         }
         Err(err) => {
             let msg = crate::format_usage_text(&err.message.as_str());
-            err.free(alloc);
+            err.free();
             Err(CliError::UsageText(msg))
         }
     }
@@ -854,12 +848,12 @@ fn save_snapshot_from_driver(
         alloc,
     );
     if json.as_bytes().len() > MAX_SESSION_FRAME_BYTES {
-        json.free(alloc);
+        drop(json);
         return Err(CliError::Text { what: "REPL snapshot exceeds the session size limit" });
     }
     // The native lock publishes via a private 0600 temporary under the pinned root.
     let pub_res = owner.publish_synced(cx, &path, json.as_bytes());
-    json.free(alloc);
+    drop(json);
     pub_res?;
     Ok(())
 }
@@ -966,12 +960,12 @@ fn send_session_rpc(
                 bstd::error::ignored(e, Ignore::FinishConn);
             }
             let msg = crate::format_usage_text(&err.as_str());
-            err.free(alloc);
+            drop(err);
             return Err(SessionRpcError::Failed(CliError::UsageText(msg)));
         }
     };
     let send_res = conn.send_vectored(&cx.until(clock.after(timeout)), &[payload.as_bytes(), b"\n"]);
-    payload.free(alloc);
+    drop(payload);
     if let Err(err) = send_res {
         if let Err(e) = conn.finish(&cx.until(clock.after(CONNECT_TIMEOUT))) {
             bstd::error::ignored(e, Ignore::FinishConn);
@@ -999,7 +993,7 @@ fn send_session_rpc(
         Ok(reply) => Ok(reply),
         Err(err) => {
             let msg = crate::format_usage_text(&err.as_str());
-            err.free(alloc);
+            drop(err);
             Err(SessionRpcError::Failed(CliError::UsageText(msg)))
         }
     }
@@ -1018,7 +1012,7 @@ fn try_spawn_session_worker(
     let mut vars = Scratch::with_capacity(3, alloc);
     for key in ["HOME", "BLAZE_HOME", "PATH"] {
         match blaze_tool_rt::cli_util::env_var(env, key) {
-            Ok(Some(value)) => vars.push((key, value), alloc),
+            Ok(Some(value)) => vars.push((key, value)),
             Ok(None) => {}
             Err(err) => {
                 bstd::error::ignored(err, Ignore::SpawnWorkerEnv);
@@ -1087,8 +1081,8 @@ pub fn run(
         None => None,
     };
 
-    let resolved_ws_root = { let alloc = raw_alloc;
-        guard(resolve_workspace_root(cx, env, alloc)?, raw_alloc)
+    let resolved_ws_root = { 
+        guard(resolve_workspace_root(cx, env)?, raw_alloc)
     };
 
     // Hidden internal daemon mode: `blaze repl --serve-session <name> --workspace <dir>`.
@@ -1334,18 +1328,18 @@ fn eval_in_named_session(
 
     { let alloc = raw_alloc;
         let snap_rel = LinearGuard::new(
-            session_snapshot_rel(ws_hex, session_name, alloc).map_err(CliError::Usage)?,
+            session_snapshot_rel(ws_hex, session_name).map_err(CliError::Usage)?,
             |s| s.drop_with(raw_alloc),
         );
         let sock_rel = LinearGuard::new(
-            session_socket_rel(ws_hex, session_name, alloc).map_err(CliError::Usage)?,
+            session_socket_rel(ws_hex, session_name).map_err(CliError::Usage)?,
             |s| s.drop_with(raw_alloc),
         );
 
         // 1. Fast warm path: try connecting to an already-running private 0600 Unix socket daemon.
         let req = LinearGuard::new(
             SessionRequest::Eval {
-                code: CompactString::from_str(code, alloc),
+                code: CompactString::from(code),
                 reset,
                 edition,
                 format,
@@ -1441,7 +1435,7 @@ fn finish_session_reply(
         }
         SessionReply::Error(msg) => {
             let err = CliError::UsageText(crate::format_usage_text(&msg.as_str()));
-            msg.free(alloc);
+            drop(msg);
             Err(err)
         }
         other @ (SessionReply::Closed | SessionReply::Pong { .. }) => {
@@ -1477,11 +1471,11 @@ fn serve_session_worker(
     let ws_hex = workspace_hash_hex(ws_root_name);
     { let alloc = raw_alloc;
         let snap_rel = LinearGuard::new(
-            session_snapshot_rel(&ws_hex, session_name, alloc).map_err(CliError::Usage)?,
+            session_snapshot_rel(&ws_hex, session_name).map_err(CliError::Usage)?,
             |s| s.drop_with(raw_alloc),
         );
         let sock_rel = LinearGuard::new(
-            session_socket_rel(&ws_hex, session_name, alloc).map_err(CliError::Usage)?,
+            session_socket_rel(&ws_hex, session_name).map_err(CliError::Usage)?,
             |s| s.drop_with(raw_alloc),
         );
 
@@ -1596,7 +1590,7 @@ fn serve_session_worker(
                                     resp.drop_with(raw_alloc);
                                     let msg = crate::guarded::format_scratch(raw_alloc, format_args!("failed saving session snapshot: {err}"));
                                     bstd::error::ignored(err, Ignore::SaidInSessionReply);
-                                    SessionReply::Error(CompactString::from_str(msg.as_str(), alloc))
+                                    SessionReply::Error(CompactString::from(msg.as_str()))
                                 } else {
                                     SessionReply::Eval(resp)
                                 }
@@ -1611,9 +1605,9 @@ fn serve_session_worker(
                                     shutdown = Some(Status::FAILED);
                                     let msg = crate::guarded::format_scratch(raw_alloc, format_args!("failed saving reset snapshot: {err}"));
                                     bstd::error::ignored(err, Ignore::SaidInSessionReply);
-                                    SessionReply::Error(CompactString::from_str(msg.as_str(), alloc))
+                                    SessionReply::Error(CompactString::from(msg.as_str()))
                                 } else {
-                                    SessionReply::Eval(reset_response(alloc))
+                                    SessionReply::Eval(reset_response())
                                 }
                             }
                             SessionRequest::Ping => {
@@ -1622,7 +1616,7 @@ fn serve_session_worker(
                                         turn: repl.turn(), bindings, items, idle_secs,
                                     },
                                     (Err(_), _) | (Ok(_), Err(_)) => SessionReply::Error(
-                                        CompactString::from_str("session counts exceed the wire format", alloc),
+                                        CompactString::from("session counts exceed the wire format"),
                                     ),
                                 }
                             }
@@ -1636,12 +1630,12 @@ fn serve_session_worker(
                                         shutdown = Some(Status::FAILED);
                                         let msg = crate::guarded::format_scratch(raw_alloc, format_args!("failed saving session on close: {err}"));
                                         bstd::error::ignored(err, Ignore::SaidInSessionReply);
-                                        SessionReply::Error(CompactString::from_str(msg.as_str(), alloc))
+                                        SessionReply::Error(CompactString::from(msg.as_str()))
                                     }
                                 }
                             }
                         };
-                        req.free(alloc);
+                        req.free();
                         out_reply
                     }
                     Err(msg) => SessionReply::Error(msg),
@@ -1656,13 +1650,13 @@ fn serve_session_worker(
                         error.free(alloc);
                         result.map_err(|msg| {
                             let err = CliError::UsageText(crate::format_usage_text(&msg.as_str()));
-                            msg.free(alloc);
+                            drop(msg);
                             err
                         })?
                     }
                 };
                 let result = conn.send_vectored(&cx.until(clock.after(RPC_TIMEOUT)), &[payload.as_bytes(), b"\n"]);
-                payload.free(alloc);
+                drop(payload);
                 result.map_err(|err| CliError::UsageText(crate::format_usage_text(&err)))
             });
             let finish = conn.finish(&cx.until(clock.after(CONNECT_TIMEOUT)));
@@ -1703,7 +1697,7 @@ impl<'a> CellBalance<'a> {
         Self { closers: Scratch::new(alloc), comments: 0, quoted: false, raw_hashes: None }
     }
 
-    fn needs_more(&mut self, line: &str, alloc: Alloc<'a>) -> Result<bool, &'static str> {
+    fn needs_more(&mut self, line: &str) -> Result<bool, &'static str> {
         let mut chars = line.chars().peekable();
         while let Some(c) = chars.next() {
             if self.comments != 0 {
@@ -1752,9 +1746,9 @@ impl<'a> CellBalance<'a> {
                     '(' | '[' | '{' if self.closers.len() >= Self::MAX_DEPTH => {
                         return Err("REPL delimiter nesting limit exceeded");
                     }
-                    '(' => self.closers.push(')', alloc),
-                    '[' => self.closers.push(']', alloc),
-                    '{' => self.closers.push('}', alloc),
+                    '(' => self.closers.push(')'),
+                    '[' => self.closers.push(']'),
+                    '{' => self.closers.push('}'),
                     ')' | ']' | '}' => {
                         if self.closers.pop() != Some(c) {
                             // Submit mismatches for diagnostics without consuming another cell.
@@ -1775,14 +1769,14 @@ impl<'a> CellBalance<'a> {
 fn cell_balance_ignores_literals_lifetimes_and_nested_comments() {
     { let alloc = blaze_own::testing::heap().alloc();
         let mut cell = CellBalance::new(alloc);
-        assert_eq!(cell.needs_more("fn f<'a>() { // }\n", alloc), Ok(true));
-        assert_eq!(cell.needs_more("/* /* */ } */ let c = '}'; let s = r##\"}\n", alloc), Ok(true));
-        assert_eq!(cell.needs_more("\"# }\n", alloc), Ok(true));
-        assert_eq!(cell.needs_more("\"##; }\n", alloc), Ok(false));
-        assert_eq!(cell.needs_more("\"\\\" {\n", alloc), Ok(true));
-        assert_eq!(cell.needs_more("\"\n", alloc), Ok(false));
-        assert_eq!(cell.needs_more("([)\n", alloc), Ok(false));
-        assert_eq!(cell.needs_more("42\n", alloc), Ok(false));
+        assert_eq!(cell.needs_more("fn f<'a>() { // }\n"), Ok(true));
+        assert_eq!(cell.needs_more("/* /* */ } */ let c = '}'; let s = r##\"}\n"), Ok(true));
+        assert_eq!(cell.needs_more("\"# }\n"), Ok(true));
+        assert_eq!(cell.needs_more("\"##; }\n"), Ok(false));
+        assert_eq!(cell.needs_more("\"\\\" {\n"), Ok(true));
+        assert_eq!(cell.needs_more("\"\n"), Ok(false));
+        assert_eq!(cell.needs_more("([)\n"), Ok(false));
+        assert_eq!(cell.needs_more("42\n"), Ok(false));
     }
 }
 
@@ -1793,9 +1787,9 @@ fn cell_balance_bounds_nesting_across_lines() {
         for line in ["(\n", "/*\n"] {
             let mut cell = CellBalance::new(alloc);
             for _ in 0..CellBalance::MAX_DEPTH {
-                assert_eq!(cell.needs_more(line, alloc), Ok(true));
+                assert_eq!(cell.needs_more(line), Ok(true));
             }
-            assert!(cell.needs_more(line, alloc).is_err());
+            assert!(cell.needs_more(line).is_err());
         }
     }
 }
@@ -1837,13 +1831,13 @@ fn run_interactive_repl(
 
     { let alloc = raw_alloc;
         let owner = if let (Some(h), Some(name)) = (&home, session_name) {
-            let socket = guard(session_socket_rel(ws_hex, name, alloc).map_err(CliError::Usage)?, raw_alloc);
+            let socket = guard(session_socket_rel(ws_hex, name).map_err(CliError::Usage)?, raw_alloc);
             Some(lock_session(cx, clock, h.dir(), socket.0.as_str(), None)?)
         } else {
             None
         };
         let snap_rel_val = match session_name {
-            Some(n) => Some(session_snapshot_rel(ws_hex, n, alloc).map_err(CliError::Usage)?),
+            Some(n) => Some(session_snapshot_rel(ws_hex, n).map_err(CliError::Usage)?),
             None => None,
         };
         let snap_rel = LinearGuard::new(snap_rel_val, |opt| opt.drop_with(raw_alloc));
@@ -1906,7 +1900,7 @@ fn run_interactive_repl(
                 .map_err(|err| CliError::context("REPL input is not UTF-8", err))?;
             let command = start == 0 && added.trim_start().starts_with(':')
                 && !added.trim_start().starts_with("::");
-            if !command && balance.needs_more(added, alloc).map_err(CliError::Usage)? {
+            if !command && balance.needs_more(added).map_err(CliError::Usage)? {
                 continue;
             }
             let trimmed = core::str::from_utf8(line.as_slice())
@@ -1990,7 +1984,7 @@ fn list_sessions(
                             return Err(CliError::Usage("REPL session listing exceeds 512 sessions"));
                         }
                         { let alloc = raw_alloc;
-                            let _previous = names.0.insert(name, snapshot.is_some(), alloc);
+                            let _previous = names.0.insert(name, snapshot.is_some());
                         }
                     }
                 }
@@ -2000,21 +1994,21 @@ fn list_sessions(
 
     { let alloc = raw_alloc;
         let cols = ["session", "status", "turn", "bindings", "items", "snapshot"];
-        let mut columns = CompactVec::with_capacity(cols.len(), alloc);
+        let mut columns = CompactVec::with_capacity(cols.len());
         for c in cols {
-            columns.push(CompactString::from_str(c, alloc), alloc);
+            columns.push(CompactString::from(c));
         }
         let mut rows = CompactVec::new();
         for (&name, &has_snap) in names.0.iter() {
-            let ping_res = match session_socket_rel(ws_hex, name, alloc) {
+            let ping_res = match session_socket_rel(ws_hex, name) {
                 Ok(sock_rel) => {
                     let ping = SessionRequest::Ping;
                     let result = send_session_rpc(
                         cx, home_dir, clock, sock_rel.as_str(), &ping, PING_TIMEOUT,
                         alloc,
                     );
-                    ping.free(alloc);
-                    sock_rel.free(alloc);
+                    ping.free();
+                    drop(sock_rel);
                     result
                 }
                 Err(msg) => Err(SessionRpcError::Failed(CliError::Usage(msg))),
@@ -2050,14 +2044,14 @@ fn list_sessions(
                     ("unreachable", 0, 0, 0)
                 }
             };
-            let mut row = CompactVec::with_capacity(6, alloc);
-            row.push(CellValue::Text(CompactString::from_str(name, alloc)), alloc);
-            row.push(CellValue::Text(CompactString::from_str(status, alloc)), alloc);
-            row.push(CellValue::Int(turn), alloc);
-            row.push(CellValue::Int(bindings), alloc);
-            row.push(CellValue::Int(items), alloc);
-            row.push(CellValue::Bool(has_snap), alloc);
-            rows.push(row, alloc);
+            let mut row = CompactVec::with_capacity(6);
+            row.push(CellValue::Text(CompactString::from(name)));
+            row.push(CellValue::Text(CompactString::from(status)));
+            row.push(CellValue::Int(turn));
+            row.push(CellValue::Int(bindings));
+            row.push(CellValue::Int(items));
+            row.push(CellValue::Bool(has_snap));
+            rows.push(row);
         }
 
         let tbl = TableValue::new(columns, rows);
@@ -2074,7 +2068,7 @@ fn list_sessions(
         } else {
             let rendered = tbl.render_in(format, alloc);
             let res = out.line(cx, rendered.as_str()).map_err(CliError::from);
-            rendered.free(alloc);
+            drop(rendered);
             res
         };
         tbl.free(alloc);
@@ -2100,12 +2094,12 @@ fn close_session(
     ensure_private_repl_dir(cx, home_dir)?;
     { let alloc = raw_alloc;
         let sock_rel = LinearGuard::new(
-            session_socket_rel(ws_hex, name, alloc).map_err(CliError::Usage)?,
+            session_socket_rel(ws_hex, name).map_err(CliError::Usage)?,
             |s| s.drop_with(raw_alloc),
         );
         let req = SessionRequest::Close;
         let close_res = send_session_rpc(cx, home_dir, clock, sock_rel.as_str(), &req, RPC_TIMEOUT, alloc);
-        req.free(alloc);
+        req.free();
         match close_res {
             Ok(reply) => {
                 let reply = LinearGuard::new(reply, |r| r.drop_with(raw_alloc));
@@ -2140,9 +2134,9 @@ fn close_session(
     }
 }
 
-fn reset_response(alloc: Alloc<'_>) -> EvalResponse {
+fn reset_response() -> EvalResponse {
     EvalResponse::ok(
-        0, Some(CompactString::from_str("session reset", alloc)),
+        0, Some(CompactString::from("session reset")),
         CompactString::new(), CompactString::new(), 0,
     )
 }
@@ -2164,12 +2158,12 @@ fn reset_named_session(
     ensure_private_repl_dir(cx, home_dir)?;
     { let alloc = raw_alloc;
         let sock_rel = LinearGuard::new(
-            session_socket_rel(ws_hex, name, alloc).map_err(CliError::Usage)?,
+            session_socket_rel(ws_hex, name).map_err(CliError::Usage)?,
             |s| s.drop_with(raw_alloc),
         );
         let req = SessionRequest::Reset;
         let reset_res = send_session_rpc(cx, home_dir, clock, sock_rel.as_str(), &req, RPC_TIMEOUT, alloc);
-        req.free(alloc);
+        req.free();
         match reset_res {
             Ok(reply) => {
                 let reply = LinearGuard::new(reply, |r| r.drop_with(raw_alloc));
@@ -2193,7 +2187,7 @@ fn reset_named_session(
             // here can race with the next successful evaluation.
             Err(SessionRpcError::ConnectFailed(connect_error)) => {
                 let snap_rel = LinearGuard::new(
-                    session_snapshot_rel(ws_hex, name, alloc).map_err(CliError::Usage)?,
+                    session_snapshot_rel(ws_hex, name).map_err(CliError::Usage)?,
                     |s| s.drop_with(raw_alloc),
                 );
                 let sp = Path::new(snap_rel.as_str())?;
@@ -2209,7 +2203,7 @@ fn reset_named_session(
             Err(SessionRpcError::Failed(err)) => return Err(err),
         }
         if json_mode {
-            let response = guard(reset_response(alloc), raw_alloc);
+            let response = guard(reset_response(), raw_alloc);
             emit_eval_output(cx, out, &response.0, true, alloc)?;
         } else {
             out.line(cx, format_args!("reset session `{name}`"))?;
@@ -2228,7 +2222,7 @@ fn emit_eval_output(
     if json_mode {
         let encoded = encode_eval_response_json(resp, alloc);
         let res = out.line(cx, encoded.as_str());
-        encoded.free(alloc);
+        drop(encoded);
         res?;
         return Ok(());
     }

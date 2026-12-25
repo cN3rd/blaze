@@ -30,6 +30,7 @@
 //!   its key and immutable crate records, so program output never depends on worker scheduling.
 //! - Command-scoped lifetime (Rule 70): owned by the command and dropped cleanly at command end.
 
+use blaze_own::cap::VecInCompat;
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use core::time::Duration;
 use std::alloc::Global;

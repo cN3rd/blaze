@@ -22,6 +22,17 @@ use blaze_data::{Cursor, FromValue, Map, ShapeError, ToValue, Value};
 
 use crate::{Blocks, Fact, Fix, PatchEdit, Report, Severity, Span, Text, WitnessChain, WitnessKind, WitnessStep};
 
+/// A heap `Vec<T>` read through the cursor's allocator: blaze-data reads a vector into the
+/// cursor's allocator (`Vec<T, A>`), and a report's lists are on the heap.
+struct HeapVec<T>(blaze_own::cap::Vec<T>);
+
+impl<A: Allocator + Clone + core::alloc::AllocatorClone, T: FromValue<A>> FromValue<A> for HeapVec<T> {
+    fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
+        let read: blaze_own::Vec<T, A> = c.get()?;
+        Ok(HeapVec(read.into_iter().collect()))
+    }
+}
+
 /// `fields` as a map, in their order, in `alloc`.
 pub(crate) fn map_of<A: Allocator + Clone, const N: usize>(fields: [(&str, Value<A>); N], alloc: A) -> Value<A> {
     map_fields(fields.map(|(key, value)| (key, Some(value))), alloc)
@@ -40,7 +51,7 @@ fn map_fields<A: Allocator + Clone, const N: usize>(fields: [(&str, Option<Value
 /// The names of [`Severity`]'s variants, in declaration order.
 const SEVERITIES: [&str; 3] = ["Error", "Warning", "Note"];
 
-impl<A: Allocator + Clone> ToValue<A> for Severity {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> ToValue<A> for Severity {
     fn to_value(&self, alloc: A) -> Value<A> {
         let [error, warning, note] = SEVERITIES;
         let name = match self {
@@ -52,7 +63,7 @@ impl<A: Allocator + Clone> ToValue<A> for Severity {
     }
 }
 
-impl<A: Allocator + Clone> FromValue<A> for Severity {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for Severity {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Severity, ShapeError<A>> {
         Ok(match c.one_of(&SEVERITIES)? {
             0 => Severity::Error,
@@ -62,15 +73,15 @@ impl<A: Allocator + Clone> FromValue<A> for Severity {
     }
 }
 
-impl<A: Allocator + Clone> ToValue<A> for Text {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> ToValue<A> for Text {
     fn to_value(&self, alloc: A) -> Value<A> {
         self.0.to_value(alloc)
     }
 }
 
-impl<A: Allocator + Clone> FromValue<A> for Text {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for Text {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Text, ShapeError<A>> {
-        Ok(Text(c.get()?))
+        Ok(Text(c.get::<HeapVec<_>>()?.0))
     }
 }
 
@@ -81,7 +92,7 @@ const SPANS: [&str; 11] =
 /// What a span's map holds that is not one variant's name.
 const ONE_VARIANT: &str = "a map of exactly one key, a span's variant name";
 
-impl<A: Allocator + Clone> ToValue<A> for Span {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> ToValue<A> for Span {
     fn to_value(&self, alloc: A) -> Value<A> {
         let a = || alloc.clone();
         let (variant, inner) = match self {
@@ -103,7 +114,7 @@ impl<A: Allocator + Clone> ToValue<A> for Span {
     }
 }
 
-impl<A: Allocator + Clone> FromValue<A> for Span {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for Span {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Span, ShapeError<A>> {
         if c.map()?.len() != 1 {
             return Err(c.invalid("Span", &ONE_VARIANT));
@@ -123,7 +134,7 @@ impl<A: Allocator + Clone> FromValue<A> for Span {
 }
 
 /// The span of variant `name` (one of [`SPANS`]), from what its key holds.
-fn span_of<A: Allocator + Clone>(name: &str, c: &Cursor<'_, '_, A>) -> Result<Span, ShapeError<A>> {
+fn span_of<A: Allocator + Clone + core::alloc::AllocatorClone>(name: &str, c: &Cursor<'_, '_, A>) -> Result<Span, ShapeError<A>> {
     Ok(match name {
         "Plain" => Span::Plain(c.get()?),
         "Code" => Span::Code(c.get()?),
@@ -142,25 +153,25 @@ fn span_of<A: Allocator + Clone>(name: &str, c: &Cursor<'_, '_, A>) -> Result<Sp
     })
 }
 
-impl<A: Allocator + Clone> ToValue<A> for Fact {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> ToValue<A> for Fact {
     fn to_value(&self, alloc: A) -> Value<A> {
         map_of([("key", self.key.to_value(alloc.clone())), ("text", self.text.to_value(alloc.clone()))], alloc)
     }
 }
 
-impl<A: Allocator + Clone> FromValue<A> for Fact {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for Fact {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Fact, ShapeError<A>> {
         c.fields(|f| Ok(Fact { key: f.take("key")?, text: f.take("text")? }))
     }
 }
 
-impl<A: Allocator + Clone> ToValue<A> for WitnessKind {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> ToValue<A> for WitnessKind {
     fn to_value(&self, alloc: A) -> Value<A> {
         Value::Text(blaze_own::String::from_str_in(self.label(), alloc))
     }
 }
 
-impl<A: Allocator + Clone> FromValue<A> for WitnessKind {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for WitnessKind {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
         let kinds = [Self::EffectCall, Self::Counterexample, Self::Capability, Self::Origin, Self::Note];
         let index = c.one_of(&kinds.map(Self::label))?;
@@ -168,32 +179,32 @@ impl<A: Allocator + Clone> FromValue<A> for WitnessKind {
     }
 }
 
-impl<A: Allocator + Clone> ToValue<A> for WitnessStep {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> ToValue<A> for WitnessStep {
     fn to_value(&self, alloc: A) -> Value<A> {
         let a = || alloc.clone();
         map_of([("at", self.at.to_value(a())), ("kind", self.kind.to_value(a())), ("detail", self.detail.to_value(a()))], a())
     }
 }
 
-impl<A: Allocator + Clone> FromValue<A> for WitnessStep {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for WitnessStep {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
         c.fields(|f| Ok(Self { at: f.take_opt("at")?, kind: f.take("kind")?, detail: f.take("detail")? }))
     }
 }
 
-impl<A: Allocator + Clone> ToValue<A> for WitnessChain {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> ToValue<A> for WitnessChain {
     fn to_value(&self, alloc: A) -> Value<A> {
         map_of([("steps", self.steps.to_value(alloc.clone())), ("summary", self.summary.to_value(alloc.clone()))], alloc)
     }
 }
 
-impl<A: Allocator + Clone> FromValue<A> for WitnessChain {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for WitnessChain {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
-        c.fields(|f| Ok(Self { steps: f.take("steps")?, summary: f.take_opt("summary")? }))
+        c.fields(|f| Ok(Self { steps: f.take::<HeapVec<_>>("steps")?.0, summary: f.take_opt("summary")? }))
     }
 }
 
-impl<A: Allocator + Clone> ToValue<A> for PatchEdit {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> ToValue<A> for PatchEdit {
     fn to_value(&self, alloc: A) -> Value<A> {
         let a = || alloc.clone();
         map_of(
@@ -210,7 +221,7 @@ impl<A: Allocator + Clone> ToValue<A> for PatchEdit {
     }
 }
 
-impl<A: Allocator + Clone> FromValue<A> for PatchEdit {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for PatchEdit {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
         c.fields(|f| {
             Self::new(
@@ -226,7 +237,7 @@ impl<A: Allocator + Clone> FromValue<A> for PatchEdit {
     }
 }
 
-impl<A: Allocator + Clone> ToValue<A> for Fix {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> ToValue<A> for Fix {
     fn to_value(&self, alloc: A) -> Value<A> {
         let a = || alloc.clone();
         map_fields(
@@ -240,13 +251,13 @@ impl<A: Allocator + Clone> ToValue<A> for Fix {
     }
 }
 
-impl<A: Allocator + Clone> FromValue<A> for Fix {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for Fix {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Fix, ShapeError<A>> {
         c.fields(|f| {
             let fix = Fix {
                 note: f.take_opt("note")?,
-                lines: f.take("lines")?,
-                patches: f.take_opt("patches")?.unwrap_or_default(),
+                lines: f.take::<HeapVec<_>>("lines")?.0,
+                patches: f.take_opt::<HeapVec<_>>("patches")?.map(|v| v.0).unwrap_or_default(),
             };
             PatchEdit::validate_group(fix.patches()).map_err(|error| c.invalid("Fix", &error))?;
             Ok(fix)
@@ -254,7 +265,7 @@ impl<A: Allocator + Clone> FromValue<A> for Fix {
     }
 }
 
-impl<A: Allocator + Clone> ToValue<A> for Blocks {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> ToValue<A> for Blocks {
     fn to_value(&self, alloc: A) -> Value<A> {
         let a = || alloc.clone();
         map_of(
@@ -269,15 +280,15 @@ impl<A: Allocator + Clone> ToValue<A> for Blocks {
     }
 }
 
-impl<A: Allocator + Clone> FromValue<A> for Blocks {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for Blocks {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Blocks, ShapeError<A>> {
         c.fields(|f| {
-            Ok(Blocks { all: f.take("all")?, what: f.take("what")?, count: f.take("count")?, notable: f.take("notable")? })
+            Ok(Blocks { all: f.take::<HeapVec<_>>("all")?.0, what: f.take("what")?, count: f.take("count")?, notable: f.take::<HeapVec<_>>("notable")?.0 })
         })
     }
 }
 
-impl<A: Allocator + Clone> ToValue<A> for Report {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> ToValue<A> for Report {
     fn to_value(&self, alloc: A) -> Value<A> {
         let scratch = blaze_own::Erased::new(&alloc);
         // The root and each split become blaze_data::Value::List, which owns its allocator.
@@ -300,7 +311,7 @@ impl<A: Allocator + Clone> ToValue<A> for Report {
 }
 
 impl Report {
-    fn value_with_causes<A: Allocator + Clone>(&self, causes: Value<A>, alloc: A) -> Value<A> {
+    fn value_with_causes<A: Allocator + Clone + core::alloc::AllocatorClone>(&self, causes: Value<A>, alloc: A) -> Value<A> {
         let a = || alloc.clone();
         map_fields(
             [
@@ -320,7 +331,7 @@ impl Report {
     }
 }
 
-impl<A: Allocator + Clone> FromValue<A> for Report {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for Report {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Report, ShapeError<A>> {
         // A cursor may come from a reader with a larger depth budget. Bound both
         // decoding and the returned Report's recursive drop. Each level opens a
@@ -329,7 +340,7 @@ impl<A: Allocator + Clone> FromValue<A> for Report {
     }
 }
 
-fn read_report<A: Allocator + Clone>(c: &Cursor<'_, '_, A>, remaining: usize) -> Result<Report, ShapeError<A>> {
+fn read_report<A: Allocator + Clone + core::alloc::AllocatorClone>(c: &Cursor<'_, '_, A>, remaining: usize) -> Result<Report, ShapeError<A>> {
     if remaining == 0 {
         return Err(c.invalid("Report", &"cause nesting exceeds the report depth limit"));
     }
@@ -338,8 +349,8 @@ fn read_report<A: Allocator + Clone>(c: &Cursor<'_, '_, A>, remaining: usize) ->
             at: f.take_opt("at")?,
             log: f.take_opt("log")?,
             rule: f.take_opt("rule")?,
-            facts: f.take("facts")?,
-            fixes: f.take("fixes")?,
+            facts: f.take::<HeapVec<_>>("facts")?.0,
+            fixes: f.take::<HeapVec<_>>("fixes")?.0,
             blocks: f.take_opt("blocks")?,
             causes: {
                 // Grow only for validated children, not the untrusted list length.

@@ -7,6 +7,8 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::BTreeSetCompat;
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_ids::{ContentId, crc32c};
@@ -126,7 +128,7 @@ pub fn batch_len(symbols: usize) -> Result<usize, Error> {
 pub fn encode_batch(symbols: &[CodedSymbol], out: &mut Vec<u8, Alloc<'_>>) -> Result<(), Error> {
     let len = batch_len(symbols.len())?;
     let count = symbols.len().narrow::<u32>().map_err(Error::Narrow)?;
-    out.try_reserve(len).map_err(Error::Allocation)?;
+    out.try_reserve(len).map_err(blaze_own::AllocFailure::from).map_err(Error::Allocation)?;
     let start = out.len();
     out.extend_from_slice(MAGIC);
     out.extend_from_slice(&VERSION.to_le_bytes());
@@ -240,15 +242,15 @@ impl<'a> Schedule<'a> {
             mapping: cap::Vec::new(),
             next: Heap4::try_with_capacity_in(capacity, alloc).map_err(Error::Allocation)?,
         };
-        schedule.items.try_reserve_exact(capacity, alloc).map_err(Error::Allocation)?;
-        schedule.mapping.try_reserve_exact(capacity, alloc).map_err(Error::Allocation)?;
+        schedule.items.try_reserve_exact(capacity).map_err(blaze_own::AllocFailure::from).map_err(Error::Allocation)?;
+        schedule.mapping.try_reserve_exact(capacity).map_err(blaze_own::AllocFailure::from).map_err(Error::Allocation)?;
         Ok(schedule)
     }
 
     fn add(&mut self, symbol: CodedSymbol, mapping: RandomMapping) -> Result<(), Error> {
         let item = self.items.len();
-        ({ self.items.try_push(symbol, self.alloc) }).map_err(|error| Error::Allocation(error.why))?;
-        ({ self.mapping.try_push(mapping, self.alloc) }).map_err(|error| Error::Allocation(error.why))?;
+        self.items.push(symbol);
+        self.mapping.push(mapping);
         self.next.try_push((mapping.index(), item)).map_err(|error| Error::Allocation(error.why))
     }
 
@@ -277,7 +279,7 @@ pub struct Encoder<'a> {
 impl<'a> Encoder<'a> {
     pub fn new(keys: &[Digest], alloc: Alloc<'a>) -> Result<Self, Error> {
         {
-            let mut sorted = match cap::Vec::try_from_slice(keys, alloc) {
+            let mut sorted = match blaze_own::cap::try_to_vec(keys) {
                 Ok(sorted) => sorted,
                 Err(cause) => return Err(Error::Allocation(cause)),
             };
@@ -368,7 +370,7 @@ impl<'a> Decoder<'a> {
         if self.is_complete() && !cell.is_zero() {
             return Err(Error::Corrupt);
         }
-        ({ self.cells.try_push(CodedSymbol::default(), self.local.alloc) }).map_err(|error| Error::Allocation(error.why))?;
+        self.cells.push(CodedSymbol::default());
         self.replace(index, cell)?;
         while let Some(index) = self.work.pop() {
             let pure = *self.cells.get(index).ok_or(Error::Corrupt)?;
@@ -391,7 +393,7 @@ impl<'a> Decoder<'a> {
         if !after.is_zero() {
             self.nonzero += 1;
             if after.pure() {
-                ({ self.work.try_push(index, self.local.alloc) }).map_err(|error| Error::Allocation(error.why))?;
+                self.work.push(index);
             }
         }
         *cell = after;
@@ -447,7 +449,7 @@ impl<'a> Decoder<'a> {
 }
 
 fn sorted_digests<'a>(schedule: &Schedule<'a>) -> Result<Vec<Digest, Alloc<'a>>, Error> {
-    let mut out = Vec::try_with_capacity_in(schedule.items.len(), schedule.alloc).map_err(Error::Allocation)?;
+    let mut out = Vec::try_with_capacity_in(schedule.items.len(), schedule.alloc).map_err(blaze_own::AllocFailure::from).map_err(Error::Allocation)?;
     for symbol in schedule.items.iter() {
         out.push(symbol.key_sum);
     }

@@ -58,7 +58,7 @@ enum Step {
     Pos(Variance),
 }
 
-impl<'b, 'c, F: Facts, A: Allocator + Copy, R: CallRule> Lower<'b, 'c, F, A, R> {
+impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: CallRule> Lower<'b, 'c, F, A, R> {
     /// The variance of each origin position of `t` ([`Lower::npos_d`]'s count, in its layout
     /// order: a reference's own position before its referent's, an ADT's lifetimes before each
     /// argument's positions, a tuple's elements in order), relative to the whole value at

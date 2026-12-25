@@ -1,5 +1,6 @@
 //! Shared heap-backed capability buffer for the format and format-core writer tests.
 
+use blaze_own::cap::VecCompat;
 use core::ops::{Deref, DerefMut};
 
 use blaze_own::{cap::Vec, testing::heap};
@@ -15,7 +16,7 @@ impl WriterIn for TestHeap {
     type Buffer = TestBytes;
 
     fn buffer(self, capacity: usize) -> TestBytes {
-        { let alloc = heap().alloc(); TestBytes(Vec::with_capacity(capacity, alloc)) }
+        {  TestBytes(Vec::with_capacity(capacity)) }
     }
 }
 
@@ -45,13 +46,11 @@ impl TestBytes {
 
 impl Drop for TestBytes {
     fn drop(&mut self) {
-        { let alloc = heap().alloc(); self.0.clear_and_free(alloc) }
+        {  self.0.clear(); self.0.shrink_to_fit() }
     }
 }
 
 impl WriteBuffer for TestBytes {
-    type In = TestHeap;
-
     fn len(&self) -> usize {
         self.0.len()
     }
@@ -61,15 +60,15 @@ impl WriteBuffer for TestBytes {
     }
 
     fn reserve(&mut self, additional: usize) {
-        { let alloc = heap().alloc(); self.0.reserve(additional, alloc) }
+        {  self.0.reserve(additional) }
     }
 
     fn extend_from_slice(&mut self, bytes: &[u8]) {
-        { let alloc = heap().alloc(); self.0.extend_from_slice(bytes, alloc) }
+        {  self.0.extend_from_slice(bytes) }
     }
 
     fn resize(&mut self, len: usize, fill: u8) {
-        { let alloc = heap().alloc(); self.0.resize(len, fill, alloc) }
+        {  self.0.resize(len, fill) }
     }
 
     fn as_mut_slice(&mut self) -> &mut [u8] {

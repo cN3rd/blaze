@@ -10,6 +10,7 @@
 //! task of another kind is counted, never listed (its crate is not known per failure yet: the
 //! Owners input names it, a later step). A need dropped this run is a cause of its own.
 
+use blaze_own::cap::VecCompat;
 use blaze_drive::not_run::{by_cause, Cause};
 use blaze_drive::{Kind, Name, TaskFailure};
 use bstd::mem::Frame;
@@ -75,7 +76,7 @@ pub(crate) fn lines(
         let mut others = 0usize;
         for &task in group.waited.iter() {
             if let (Kind::CrateScope, Some(label)) = (task.kind, names.and_then(|names| names.crate_at(task.subject).map(|at| names.crate_label(at)))) {
-                crates.push(label, alloc);
+                crates.push(label);
             } else {
                 others += 1;
             }

@@ -19,6 +19,7 @@
 //! different `ItemKey`s and field layouts) would type-check internally against its own signature
 //! while callers type-check against the trait signature, silently generating mismatched-layout code.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::Alloc;
 
 use crate::diag::{About, At, DiagCode, PendingDiag, PendingGoal};
@@ -166,10 +167,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         // Collect all findings inside a clean probe so none of the temporary trait-derived
         // assumptions, obligations, or probe-local inference variables leak into the body walk.
         let mut findings = crate::scratch_vec::<ImplSigFinding>(self.alloc);
-        let alloc = self.alloc;
-        let mut record = |finding| {
-            ({ findings.try_push(finding, alloc) }).map_err(|r| table_alloc(r.why))
-        };
+        let mut record = |finding| findings.push(finding);
         let probe_res: Result<(), Stop> = self.probe(|m| {
             // 1. Assume the impl header's predicates (e.g. `B: DirectFsBackend`).
             for clause in impl_preds.clauses {
@@ -190,12 +188,12 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             }
             let trait_cap = crate::u32_to_usize(trait_total);
             let mut trait_args = crate::scratch_vec::<Ty>(m.alloc);
-            ({ let alloc = m.alloc; trait_args.try_reserve(trait_cap, alloc) }).map_err(table_alloc)?;
+            ({  trait_args.try_reserve(trait_cap) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
             let value = m.lower(header.types, header.self_ty, Lower::Assumed, Cause::Body)?;
-            ({ let alloc = m.alloc; trait_args.try_push(value, alloc) }).map_err(|r| table_alloc(r.why))?;
+            trait_args.push(value);
             for &t in header_trait_args {
                 let value = m.lower(header.types, t, Lower::Assumed, Cause::Body)?;
-                ({ let alloc = m.alloc; trait_args.try_push(value, alloc) }).map_err(|r| table_alloc(r.why))?;
+                trait_args.push(value);
             }
             for j in 0..trait_sig.own_count {
                 let idx = impl_sig.parent_count + j;
@@ -204,20 +202,20 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 } else {
                     TyView::Param(idx)
                 };
-                ({ let alloc = m.alloc; trait_args.try_push(m.mk(view)?, alloc) }).map_err(|r| table_alloc(r.why))?;
+                trait_args.push(m.mk(view)?);
             }
             let trait_subst = m.mk_list(&trait_args)?;
 
             let impl_cap = crate::u32_to_usize(impl_total);
             let mut impl_ident_vec = crate::scratch_vec::<Ty>(m.alloc);
-            ({ let alloc = m.alloc; impl_ident_vec.try_reserve(impl_cap, alloc) }).map_err(table_alloc)?;
+            ({  impl_ident_vec.try_reserve(impl_cap) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
             for idx in 0..impl_total {
                 let view = if impl_consts.type_of(idx).is_some() {
                     TyView::ConstParam(idx)
                 } else {
                     TyView::Param(idx)
                 };
-                ({ let alloc = m.alloc; impl_ident_vec.try_push(m.mk(view)?, alloc) }).map_err(|r| table_alloc(r.why))?;
+                impl_ident_vec.push(m.mk(view)?);
             }
             let impl_ident = m.mk_list(&impl_ident_vec)?;
 
@@ -275,7 +273,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                             at: root_at,
                             expected: m.probe_safe_ty(expected, trait_consts.types, tt, trait_subst)?,
                             found: m.probe_safe_ty(found, impl_consts.types, it, impl_ident)?,
-                        })?;
+                        });
                     }
                 }
             }
@@ -290,7 +288,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         at,
                         expected: m.probe_safe_ty(expected, trait_sig.types, trait_in, trait_subst)?,
                         found: m.probe_safe_ty(found, impl_sig.types, impl_in, impl_ident)?,
-                    })?;
+                    });
                 }
             }
 
@@ -307,7 +305,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         at: root_at,
                         expected: m.probe_safe_ty(expected, trait_sig.types, trait_sig.output, trait_subst)?,
                         found: m.probe_safe_ty(found, impl_sig.types, impl_sig.output, impl_ident)?,
-                    })?;
+                    });
                 }
             }
 
@@ -331,7 +329,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                                 at,
                                 found,
                                 goal: PendingGoal::Trait { trait_, args },
-                            })?;
+                            });
                         }
                         Goal::Projection { trait_, args, name, term } => {
                             let found = (m.ty.list_len(args) > 0).then(|| m.ty.list_get(args, 0));
@@ -339,14 +337,14 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                                 at,
                                 found,
                                 goal: PendingGoal::Projection { trait_, args, name, term },
-                            })?;
+                            });
                         }
                         Goal::ConstHolds { cond, args } => {
                             let found = (m.ty.list_len(args) > 0).then(|| m.ty.list_get(args, 0));
-                            record(ImplSigFinding::UnmetConst { at, cond, found })?;
+                            record(ImplSigFinding::UnmetConst { at, cond, found });
                         }
                         Goal::ForFields { container, .. } => {
-                            record(ImplSigFinding::UnmetForFields { at, container })?;
+                            record(ImplSigFinding::UnmetForFields { at, container });
                         }
                         Goal::WellFormed(_) => {}
                     }
@@ -442,9 +440,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let lower_list = |m: &mut Self, l: crate::ids::List| -> Result<TyList, Stop> {
             let src = types.list(l)?;
             let mut out = crate::scratch_vec::<Ty>(m.alloc);
-            ({ let alloc = m.alloc; out.try_reserve(src.len().min(super::MAX_INITIAL_CAPACITY), alloc) }).map_err(table_alloc)?;
+            ({  out.try_reserve(src.len().min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
             for &t in src {
-                ({ let alloc = m.alloc; out.try_push(m.lower_fully_normalized(types, t, subst)?, alloc) }).map_err(|r| table_alloc(r.why))?;
+                out.push(m.lower_fully_normalized(types, t, subst)?);
             }
             m.mk_list(&out)
         };
@@ -469,9 +467,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     fn lower_list_with(&mut self, types: PTys<'_>, l: crate::ids::List, mode: Lower) -> Result<TyList, Stop> {
         let src = types.list(l)?;
         let mut out = crate::scratch_vec::<Ty>(self.alloc);
-        ({ let alloc = self.alloc; out.try_reserve(src.len().min(super::MAX_INITIAL_CAPACITY), alloc) }).map_err(table_alloc)?;
+        ({  out.try_reserve(src.len().min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for &t in src {
-            ({ let alloc = self.alloc; out.try_push(self.lower(types, t, mode, Cause::Body)?, alloc) }).map_err(|r| table_alloc(r.why))?;
+            out.push(self.lower(types, t, mode, Cause::Body)?);
         }
         self.mk_list(&out)
     }
@@ -506,7 +504,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let mut stack = crate::scratch_vec::<(Ty, bool)>(self.alloc);
         let mut kids = crate::scratch_vec::<Ty>(self.alloc);
         let mut items = crate::scratch_vec::<Ty>(self.alloc);
-        ({ let alloc = self.alloc; stack.try_push((root, false), alloc) }).map_err(|r| table_alloc(r.why))?;
+        stack.push((root, false));
         let mut steps = 0usize;
         while let Some((t, expanded)) = stack.pop() {
             let t = self.ty.shallow_resolve(t);
@@ -519,14 +517,14 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             }
             let view = self.ty.view(t);
             if !expanded {
-                ({ let alloc = self.alloc; stack.try_push((t, true), alloc) }).map_err(|r| table_alloc(r.why))?;
+                stack.push((t, true));
                 kids.clear();
                 let available = (MOST_OUTPUT_NODES - steps).checked_sub(stack.len())
                     .ok_or(CheckError::Limit(Limit::Steps))?;
                 self.bounded_ty_children(view, &mut kids, available)?;
                 for &c in kids.iter().rev() {
                     if self.ty.ty_flags(c).has(TyFlags::HAS_ALIAS) && !done.contains_key(&c) {
-                        ({ let alloc = self.alloc; stack.try_push((c, false), alloc) }).map_err(|r| table_alloc(r.why))?;
+                        stack.push((c, false));
                     }
                 }
                 continue;
@@ -550,7 +548,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     let old = m.ty.list_get(l, i);
                     let new = norm_child(m, old, done);
                     changed |= new != old;
-                    ({ let alloc = m.alloc; items.try_push(new, alloc) }).map_err(|r| table_alloc(r.why))?;
+                    items.push(new);
                 }
                 if changed { m.mk_list(items) } else { Ok(l) }
             };

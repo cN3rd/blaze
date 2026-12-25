@@ -1,5 +1,6 @@
 //! A budget exit must not turn an incomplete search into a successful negative answer.
 
+use blaze_own::cap::VecCompat;
 use blaze_hash::cap::Map;
 use blaze_own::{Alloc, cap::Vec};
 
@@ -81,11 +82,11 @@ pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, at: usize) -> 
             loops: Vec::new(), blocks: Vec::new(), headers: Map::new(), labels: Map::new(), breaks: Vec::new(),
         };
         let result = scan.check(v, sink, body, end, alloc);
-        scan.breaks.free(alloc);
+        drop(scan.breaks);
         scan.labels.free(alloc);
         scan.headers.free(alloc);
-        scan.blocks.free(alloc);
-        scan.loops.free(alloc);
+        drop(scan.blocks);
+        drop(scan.loops);
         result
     }
 }
@@ -104,7 +105,7 @@ impl<'a> Scan<'a> {
         alloc: Alloc<'_>,
     ) -> Result<(), LintError> {
         let Self { loops, blocks, headers, labels, breaks } = self;
-        blocks.try_push(Block::default(), alloc)?;
+        blocks.push(Block::default());
         let mut guard_open = None;
         let mut else_open = None;
         let mut i = body + 1;
@@ -116,7 +117,7 @@ impl<'a> Scan<'a> {
             let Some(block) = blocks.last_mut() else { break };
             if matches!(v.ident(i), Some("while" | "loop")) || is_for_loop_start(v, i) {
                 if let Some(open) = find_loop_body_open(v, i + 1).filter(|&open| open < end) {
-                    let _previous = headers.try_insert(open, i, alloc)?;
+                    let _previous = headers.try_put(open, i, alloc)?;
                 }
             } else if v.is_ident(i, "if") {
                 guard_open = budget_body(v, i + 1);
@@ -141,19 +142,19 @@ impl<'a> Scan<'a> {
                         || (v.is_ident(before, "return") && matches!(v.kind(close + 1), Some(K::P(b';' | b'}'))));
                     child.own_loop = Some(loops.len());
                     child.target = child.own_loop;
-                    loops.try_push(Loop { open: i, next: None, success: false, returned }, alloc)?;
+                    loops.push(Loop { open: i, next: None, success: false, returned });
                 }
                 if labeled {
                     let label = v.str_at(keyword - 2);
-                    child.label = Some((label, labels.try_insert(label, blocks.len(), alloc)?));
+                    child.label = Some((label, labels.try_put(label, blocks.len(), alloc)?));
                 }
-                blocks.try_push(child, alloc)?;
+                blocks.push(child);
             } else if v.punct(i, b'}') {
                 let Some(mut closed) = blocks.pop() else { break };
                 let Some(parent) = blocks.last_mut() else { break };
                 if let Some((label, previous)) = closed.label {
                     if let Some(target) = previous {
-                        let _previous = labels.try_insert(label, target, alloc)?;
+                        let _previous = labels.try_put(label, target, alloc)?;
                     } else {
                         let _removed = labels.remove(label);
                     }
@@ -204,12 +205,12 @@ impl<'a> Scan<'a> {
                 if let Some(index) = target.filter(|&k| loops[k].open < guard) {
                     let next = i + 1 + usize::from(labeled);
                     if matches!(v.kind(next), Some(K::P(b';' | b'}' | b',' | b')' | b']'))) {
-                        breaks.try_push((i, index), alloc)?;
+                        breaks.push((i, index));
                     } else if loops[index].returned && success_end(v, next).is_some_and(|after| {
                         matches!(v.kind(after), Some(K::P(b';' | b'}' | b',')))
                     }) {
                         loops[index].success = true;
-                        breaks.try_push((i, index), alloc)?;
+                        breaks.push((i, index));
                     }
                 }
             } else if v.is_ident(i, "continue") {

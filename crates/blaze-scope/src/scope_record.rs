@@ -266,13 +266,13 @@ fn put(strings: &mut RecordBytes<'_>, s: &str) -> Result<(u32, u32), BuildError>
 
 /// Computes the canonical 128-bit export Bloom mask for `module`'s encoded `ModuleScope` bytes,
 /// copying into `scratch` if `scope` is not 16-byte aligned.
-fn scope_export_bloom(module: ItemKey, scope: &[u8], scratch: &mut Vec<u128>, alloc: Alloc<'_>) -> u128 {
+fn scope_export_bloom(module: ItemKey, scope: &[u8], scratch: &mut Vec<u128>) -> u128 {
     let view = if scope.as_ptr().align_offset(ALIGN) == 0 {
         ScopeView::read(scope)
     } else {
         let words = scope.chunks(16).len();
         scratch.clear();
-        scratch.resize(words, 0u128, alloc);
+        scratch.resize(words, 0u128);
         let buf = blaze_own::pod::as_bytes_slice_mut(scratch.as_mut_slice());
         buf[..scope.len()].copy_from_slice(scope);
         ScopeView::read(&buf[..scope.len()])
@@ -298,7 +298,7 @@ pub(crate) fn write<'b>(parts: &Parts<'_>, alloc: Alloc<'b>) -> Result<RecordByt
     let mut scratch = guard(Vec::new(), alloc);
     assemble(parts, |i| {
         let m = &parts.modules[i];
-        scope_export_bloom(m.key, m.scope, &mut scratch.0, alloc)
+        scope_export_bloom(m.key, m.scope, &mut scratch.0)
     }, Some(&[]),
     alloc)
 }
@@ -315,7 +315,7 @@ pub(crate) fn write_with_blooms<'b>(parts: &Parts<'_>, blooms: &[u128], declarat
 fn assemble<'b>(parts: &Parts<'_>, mut bloom: impl FnMut(usize) -> u128, declarations: Option<&[u8]>, alloc: Alloc<'b>) -> Result<RecordBytes<'b>, BuildError> {
     let inner = declarations.is_none();
     let declarations = declarations.unwrap_or(&[]);
-    let mut reaches = guard(Vec::from_slice(parts.reaches, alloc), alloc);
+    let mut reaches = guard(<[_]>::to_vec(parts.reaches), alloc);
     reaches.0.sort_unstable();
     dedup_sorted(&mut reaches.0);
     let reaches = reaches.0.as_slice();
@@ -1472,19 +1472,19 @@ mod bzcs_v12_export_bloom_tests {
         let check = |scope: Builder<'_>, expected: u128| {
             let record = encoded(root, scope, scope.write(alloc).expect("encode scope"));
             let mut scratch = guard(Vec::new(), alloc);
-            let actual = { scope_export_bloom(root, &record.bytes, &mut scratch.0, alloc) };
+            let actual = { scope_export_bloom(root, &record.bytes, &mut scratch.0) };
             assert_eq!(record.bloom, actual);
             assert_eq!(record.bloom, expected);
         };
-        scope.globs.push(GlobEdge { source: Def::module(key("sub")), vis: Visibility::Restricted(root), expansion: 0 }, alloc);
-        scope.macro_exports.push(TextualDef { name: "made", def: key("made"), expansion: 1, shapes: crate::MacroShapes::FN_LIKE }, alloc);
+        scope.globs.push(GlobEdge { source: Def::module(key("sub")), vis: Visibility::Restricted(root), expansion: 0 });
+        scope.macro_exports.push(TextualDef { name: "made", def: key("made"), expansion: 1, shapes: crate::MacroShapes::FN_LIKE });
         check(scope, name_bloom_bits(Namespace::Macros, "made"));
         scope.globs[0].vis = Visibility::Restricted(key("ancestor"));
         check(scope, u128::MAX);
         scope.globs.clear();
         for why in [blaze_surface::RefusedWhy::BuildScriptOutputs, blaze_surface::RefusedWhy::UnknownEnv, blaze_surface::RefusedWhy::Expansion] {
             scope.errors.clear();
-            scope.errors.push(ScopeError::Refused { call: key("call"), name: "made", why }, alloc);
+            scope.errors.push(ScopeError::Refused { call: key("call"), name: "made", why });
             check(scope, u128::MAX);
         }
     }
@@ -1518,8 +1518,7 @@ mod bzcs_v12_export_bloom_tests {
                         ns,
                         name,
                         binding: Binding { def, vis, origin: Origin::Declared, expansion: 0, state: BindingState::Determined },
-                    },
-                    alloc);
+                    });
                     if is_pub {
                         exported.push((ns, name));
                     }
@@ -1528,7 +1527,7 @@ mod bzcs_v12_export_bloom_tests {
             sb_root.bindings.sort_unstable_by(|a, b| (a.ns, a.name).cmp(&(b.ns, b.name)));
             let has_glob = tape.bool("glob");
             if has_glob {
-                sb_root.globs.push(GlobEdge { source: Def::module(sub), vis: Visibility::Public, expansion: 0 }, alloc);
+                sb_root.globs.push(GlobEdge { source: Def::module(sub), vis: Visibility::Public, expansion: 0 });
             }
             let root_scope = sb_root.write(alloc).map_err(|e| Broke::Oracle(std::format!("write scope: {e:?}")))?;
             let root_scope = encoded(root, sb_root, root_scope);
@@ -1599,8 +1598,7 @@ mod bzcs_v12_export_bloom_tests {
                 expansion: 0,
                 state: BindingState::Determined,
             },
-        },
-        alloc);
+        });
         let scope = sb.0.write(alloc).expect("write scope");
         let mods = [Module { key: root, scope: &scope, chain: None }];
         let parts = Parts {

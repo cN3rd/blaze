@@ -2,6 +2,7 @@
 //! or a fixed stack buffer ([`FixedString<N>`]).
 //! [`Count`] measures the output so a buffer can be sized exactly before it is filled.
 
+use blaze_own::cap::StringCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{Alloc, Arena, DropWith, FixedString, LinearGuard, String, cap};
@@ -186,12 +187,12 @@ impl TextSink<'_, '_> {
 impl Put for TextSink<'_, '_> {
     #[inline]
     fn put_str(&mut self, text: &str) {
-        { let alloc = self.1; self.0.push_str(text, alloc) };
+        {  self.0.push_str(text) };
     }
 
     #[inline]
     fn reserve(&mut self, additional: usize) {
-        { let alloc = self.1; self.0.reserve(additional, alloc) };
+        {  self.0.reserve(additional) };
     }
 }
 
@@ -212,7 +213,7 @@ fn write_cap(
     write: impl for<'o, 's, 'a> FnOnce(&'o mut TextSink<'s, 'a>) -> &'o mut TextSink<'s, 'a>,
     alloc: Alloc<'_>,
 ) -> cap::String {
-    let mut text = LinearGuard::new(cap::String::with_capacity(capacity, alloc), |s: cap::String| s.drop_with(alloc));
+    let mut text = LinearGuard::new(cap::String::with_capacity(capacity), |s: cap::String| s.drop_with(alloc));
     write(&mut TextSink(&mut *text, alloc));
     LinearGuard::dismiss(text)
 }
@@ -236,13 +237,24 @@ fn arena_text<'a>(
     write: impl for<'o, 's, 'b> FnOnce(&'o mut TextSink<'s, 'b>) -> &'o mut TextSink<'s, 'b>,
 ) -> &'a str {
     let text = { let alloc = arena.alloc(); write_cap(capacity, write, alloc) };
-    let result: *const str = text.as_str();
-    text.drop_in_bump();
-    // SAFETY: TextSink can only append valid UTF-8 in this arena. Its scoped borrow
-    // cannot escape. drop_in_bump consumes the handle without touching the u8 buffer,
-    // so the original str pointer retains its provenance and length for 'a. An empty
-    // string can also use its original aligned dangling pointer for zero bytes.
-    unsafe { &*result }
+    copy_into(arena.alloc(), &text)
+}
+
+/// `text` copied into the arena behind `alloc`, which keeps it until it is reset: the text was
+/// written into a std string, which frees its buffer when it drops.
+fn copy_into<'a>(alloc: Alloc<'a>, text: &str) -> &'a str {
+    if text.is_empty() {
+        return "";
+    }
+    let layout = core::alloc::Layout::for_value(text.as_bytes());
+    let Ok(block) = alloc.allocate(layout) else { panic!("blaze-text: the arena refused {} bytes of text", text.len()) };
+    let ptr = block.cast::<u8>().as_ptr();
+    // SAFETY: the block is fresh, `text.len()` bytes long and disjoint from `text`; the bytes
+    // copied are `text`'s UTF-8, and the arena keeps the block for 'a.
+    unsafe {
+        ptr.copy_from_nonoverlapping(text.as_ptr(), text.len());
+        core::str::from_utf8_unchecked(core::slice::from_raw_parts(ptr, text.len()))
+    }
 }
 
 /// [`text_in_arena`] at the exact size. The chain runs first into a [`Count`], then

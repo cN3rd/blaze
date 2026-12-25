@@ -32,13 +32,12 @@ mod tests {
              #[macro_export] macro_rules! mr { () => {}; }\nmacro md() {}\nmr!();\n\
              #[tokio::main] fn attr_macro() {}\n#[rustfmt::skip] fn tool() {}\n#[cfg_attr(a, b)] fn held() {}\n\
              fn holds() { struct Inner; }\n/// docs\n#[inline] fn docs() {}\n",
-            alloc,
         );
-        text.push_str("#[doc(alias = \"", alloc);
+        text.push_str("#[doc(alias = \"");
         for _ in 0..BATCH_BYTES + 7 {
-            text.push('x', alloc);
+            text.push('x');
         }
-        text.push_str("\")] fn long() {}\n", alloc);
+        text.push_str("\")] fn long() {}\n");
         for at in 0..3 * BATCH + 5 {
             blaze_own::format_into!(&mut text, "pub fn f{at}(a: u8) -> u8 {{ a }}\n");
         }
@@ -324,13 +323,13 @@ mod tests {
         //    ordinary statements without hitting any fixed block cap.
         let make_many_blocks = |val: &str| {
             let mut s = string(alloc);
-            s.push_str("pub fn big() {\n", alloc);
+            s.push_str("pub fn big() {\n");
             for _ in 0..140 {
-                s.push_str("    if true { let _ = ", alloc);
-                s.push_str(val, alloc);
-                s.push_str("; }\n", alloc);
+                s.push_str("    if true { let _ = ");
+                s.push_str(val);
+                s.push_str("; }\n");
             }
-            s.push_str("    my_macro!(keep);\n}\n", alloc);
+            s.push_str("    my_macro!(keep);\n}\n");
             s
         };
         let big_before = make_many_blocks("1");

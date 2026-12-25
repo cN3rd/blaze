@@ -14,6 +14,7 @@
 //! Cost: a small allocation is a bump in the local block (about 2 ns); a block refill is one
 //! compare-and-swap on the arena; a chunk refill is one pop from the cache.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::{AllocError, Allocator, Layout};
 use core::{
     cell::Cell,
@@ -52,12 +53,12 @@ pub(crate) fn collect_in<'a, T>(
     items: impl IntoIterator<Item = T>,
 ) -> LinearGuard<cap::Vec<T>, impl FnOnce(cap::Vec<T>) + 'a> {
     let items = items.into_iter();
-    { let alloc = arena.alloc();
-        let values = cap::Vec::<T>::with_capacity(items.size_hint().0, alloc);
+    { 
+        let values = cap::Vec::<T>::with_capacity(items.size_hint().0);
         // Returning the top block rewinds the frame even when iteration unwinds.
         // DropWith<Arena> only drops elements and would retain every temporary buffer.
         let mut out = LinearGuard::new(values, move |values| values.drop_with(arena.alloc()));
-        out.extend_from_iter(items, alloc);
+        out.extend(items);
         out
     }
 }
@@ -503,7 +504,7 @@ impl<'a> ArenaLocal<'a> {
         let (ptr, len, _) = LinearGuard::dismiss(values).into_raw_parts();
         // SAFETY: construction here fixes the allocation to this local's arena, which lives
         // for 'a. Consuming the vector transfers exclusive access to its initialized prefix.
-        unsafe { slice::from_raw_parts_mut(ptr.as_ptr(), len) }
+        unsafe { slice::from_raw_parts_mut(ptr, len) }
     }
 
     /// Whether `[ptr, ptr + size)` is in the local block and ends where its free part begins.
@@ -661,3 +662,5 @@ unsafe impl Allocator for ArenaLocal<'_> {
         Ok(NonNull::slice_from_raw_parts(ptr, new.size()))
     }
 }
+
+impl core::alloc::AllocatorNightly for ArenaLocal<'_> {}

@@ -94,10 +94,10 @@ pub fn exact_interiors<'n, 'a, S: NamesSource<'n>>(
         // a region refusal of the borrow lowering (tempo's 45 and 65 rows) no longer leaves the
         // row a superset; only a form or layout refusal does (typeck.md "Witness records", W1).
         let got = match lower_async_witness(&view, done, block, &nested, alloc).and_then(|w| w.interior_parts(done, block, alloc)) {
-            Ok(parts) => BlockInterior::Exact(Covariant::new({ Vec::from_slice(&parts, alloc) }, alloc)),
+            Ok(parts) => BlockInterior::Exact(Covariant::new({ <[_]>::to_vec(&parts) }, alloc)),
             Err(why) => BlockInterior::Refused(why),
         };
-        blocks.push((block, got), alloc);
+        blocks.push((block, got));
     }
     Ok(Some(Exacts { blocks }))
 }

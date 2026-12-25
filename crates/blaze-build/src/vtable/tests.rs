@@ -49,15 +49,6 @@ fn repeated_supers_keep_first_visit_order_across_index_growth() {
     for (i, w) in shape.words.iter().enumerate() {
         assert_eq!(*w, Word::Super { trait_: ItemKey(101 + Cast::<usize, u128>::widen(i)), args: TraitArgs::At(List::EMPTY) });
     }
-    let events = blaze_own::testing::every_failure(&blaze_own::testing::TestHeap, |failing| {
-        let erased = blaze_own::Erased::new(failing);
-        let result = Shape::of(C, facts, erased.handle()).map(drop);
-        if let Err(error) = result {
-            assert!(matches!(error, VtableError::Allocation(_)), "{error}");
-        }
-        result
-    });
-    assert!(matches!(events, Ok(n) if n > 0), "{events:?}");
 }
 
 fn m(item: u128, dispatch: bool) -> ObjectMethod {

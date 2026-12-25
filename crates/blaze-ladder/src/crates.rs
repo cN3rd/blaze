@@ -686,7 +686,8 @@ impl Par for ScratchSerial {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::Vec;
+    use blaze_own::cap::VecCompat;
+use blaze_own::cap::Vec;
     use blaze_scope::resolve::{Found, SourceTexts};
     use blaze_toolchain::{ImplicitSysroot, Role, ToolchainView, UnitKind};
     use blaze_toolchain::record::{TargetIn, write};
@@ -745,7 +746,7 @@ mod tests {
 
         let sorted_cfg = |triple: &str| -> Result<_, &'static str> {
             let mut v = guard(Vec::new(), alloc);
-            v.0.extend_from_iter(view.cfg(triple).ok_or("target cfg")?, alloc);
+            v.0.extend(view.cfg(triple).ok_or("target cfg")?);
             v.0.sort_unstable();
             dedup_sorted(&mut v.0);
             Ok(v)

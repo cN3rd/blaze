@@ -12,6 +12,7 @@
 //! - Deterministic RFC 8878 output (`blaze-zstd`, rule 25) with `XXH64` content checksum and
 //!   strict caller `max_bytes` bounds checked before allocation (rules 18, 21, 26).
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -217,7 +218,7 @@ fn write_envelope<A: Allocator + Copy>(
     let [m0, m1, m2, m3] = MAGIC;
     let [l0, l1, l2, l3] = raw_len.to_le_bytes();
     let header: [u8; HEADER_LEN] = [m0, m1, m2, m3, VERSION, codec.to_byte(), 0, 0, l0, l1, l2, l3];
-    let mut out = Vec::try_with_capacity_in(total, alloc)?;
+    let mut out = Vec::try_with_capacity_in(total, alloc).map_err(blaze_own::AllocFailure::from)?;
     out.try_extend_from_slice(&header)?;
     out.try_extend_from_slice(body)?;
     Ok(out)
@@ -245,7 +246,7 @@ pub fn encode_selective_in<'a, A: Allocator + Copy>(
         return Ok(Encoded::Raw(raw));
     }
     let raw_len = u32::try_from(raw.len()).map_err(|_| RecordCodecError::InputTooLarge { len: raw.len() })?;
-    let compressed = bstd::zstd::compress_in(raw, FAST_ZSTD_OPTS, alloc)?;
+    let compressed = bstd::zstd::compress(raw, FAST_ZSTD_OPTS)?;
     let framed_len = HEADER_LEN.saturating_add(compressed.len());
     if framed_len < max_accepted_bytes(raw.len()) {
         let out = write_envelope(Codec::Zstd, raw_len, compressed.as_slice(), alloc)?;
@@ -264,7 +265,7 @@ fn encode_envelope_in<A: Allocator + Copy>(
 ) -> Result<Vec<u8, A>, RecordCodecError> {
     let raw_len = u32::try_from(raw.len()).map_err(|_| RecordCodecError::InputTooLarge { len: raw.len() })?;
     if raw.len() >= COMPRESS_MIN_BYTES {
-        let compressed = bstd::zstd::compress_in(raw, FAST_ZSTD_OPTS, alloc)?;
+        let compressed = bstd::zstd::compress(raw, FAST_ZSTD_OPTS)?;
         if HEADER_LEN.saturating_add(compressed.len()) < max_accepted_bytes(raw.len()) {
             return write_envelope(Codec::Zstd, raw_len, compressed.as_slice(), alloc);
         }
@@ -358,7 +359,9 @@ fn decode_envelope_impl<'a, A: Allocator + Copy>(
                 most_window_bytes: MAX_WINDOW_BYTES,
                 most_frames: 1,
             };
-            let decoded = bstd::zstd::decompress_in(body, limits, alloc)?;
+            let plain = bstd::zstd::decompress(body, limits)?;
+            let mut decoded = Vec::try_with_capacity_in(plain.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
+            decoded.extend_from_slice(&plain);
             if check_len && decoded.len() != declared {
                 return Err(RecordCodecError::LengthMismatch { declared, actual: decoded.len() });
             }

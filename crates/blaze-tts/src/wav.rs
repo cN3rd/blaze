@@ -4,6 +4,7 @@
 //! [`Alloc`] allocation with zero stored allocators, zero `std::io`, zero `as` casts,
 //! and deterministic IEEE-754 quantization.
 
+use blaze_own::cap::VecCompat;
 use bstd::audio::Pcm;
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
 
@@ -87,15 +88,15 @@ impl WavBuffer {
 
     /// Releases the byte buffer back into `alloc`.
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
-        self.bytes.free(alloc);
+    pub fn free(self) {
+        drop(self.bytes);
     }
 }
 
 impl<'a> DropWith<Alloc<'a>> for WavBuffer {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.free(alloc)
+        self.free()
     }
 }
 
@@ -260,9 +261,9 @@ pub fn encode_wav(
     let total_bytes = WAV_HEADER_BYTES
         .checked_add(data_bytes_usize)
         .ok_or(TtsError::InvalidAudioFormat { rate, channels })?;
-    let out = Vec::try_with_capacity(total_bytes, alloc).map_err(TtsError::Allocation)?;
+    let out = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(total_bytes).map_err(blaze_own::AllocFailure::from).map_err(TtsError::Allocation)?;
     let mut out = LinearGuard::new(out, |v| v.drop_with(alloc));
-    let mut append = |bytes: &[u8]| out.try_extend_from_slice(bytes, alloc).map_err(TtsError::Allocation);
+    let mut append = |bytes: &[u8]| out.try_extend_from_slice(bytes).map_err(TtsError::Allocation);
 
     // RIFF header (12 bytes)
     append(b"RIFF")?;

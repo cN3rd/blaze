@@ -26,6 +26,7 @@
 
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, Vec};
 
 use crate::body::{Expr, Pat, Stmt, UnOp};
@@ -809,9 +810,9 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
                                 }
                                 for i in 0..n_args {
                                     let value = EnvEntry::Live(self.ty.list_get(args, i));
-                                    ({ let alloc = self.alloc; envs.try_push(value, alloc) }).map_err(|r| table_alloc(r.why))?;
+                                    envs.push(value);
                                 }
-                                ({ let alloc = self.alloc; env_ranges.try_push((start, n_args), alloc) }).map_err(|r| table_alloc(r.why))?;
+                                env_ranges.push((start, n_args));
                                 Some(id)
                             } else {
                                 None
@@ -924,9 +925,9 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
                                 }
                                 for &a in arg_slice {
                                     let value = EnvEntry::Portable { owner, tys, ty: a, env };
-                                    ({ let alloc = self.alloc; envs.try_push(value, alloc) }).map_err(|r| table_alloc(r.why))?;
+                                    envs.push(value);
                                 }
-                                ({ let alloc = self.alloc; env_ranges.try_push((start, args.len), alloc) }).map_err(|r| table_alloc(r.why))?;
+                                env_ranges.push((start, args.len));
                                 Some(id)
                             } else {
                                 None

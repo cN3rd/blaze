@@ -46,6 +46,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{
@@ -325,7 +326,7 @@ impl<B: Allocator> Ring<'_, B> {
         let first = pending.min(WINDOW - start);
         let head = self.window.get(start..start + first).ok_or(full)?;
         let tail = self.window.get(..pending - first).ok_or(full)?;
-        self.out.try_reserve(pending).map_err(Why::Alloc)?;
+        self.out.try_reserve(pending).map_err(blaze_own::AllocFailure::from).map_err(Why::Alloc)?;
         self.out.try_extend_from_slice(head).map_err(Why::Alloc)?;
         self.out.try_extend_from_slice(tail).map_err(Why::Alloc)?;
         *self.flushed = at;
@@ -1008,7 +1009,7 @@ pub struct PlantedInflate<A: Allocator, P> {
 impl<A: Allocator, P> Drop for PlantedInflate<A, P> {
     fn drop(&mut self) {
         { let alloc = self.storage.handle();
-            replace_linear(&mut self.window, cap::Vec::new()).free(alloc);
+            drop(replace_linear(&mut self.window, cap::Vec::new()));
             let ended = Error::new(Format::Deflate, 0, Why::Truncated);
             if let Ok(core) = replace_linear(&mut self.core, Err(ended)) {
                 core.free(alloc);
@@ -1034,7 +1035,7 @@ impl<A: Allocator, P: Planted<DeflatePlant>> PlantedInflate<A, P> {
         let (core, window) = { let alloc = storage.handle();
             match cap::Box::try_new(Core::new(limits, Path::Careful, plant), alloc) {
                 Err(refused) => (Err(Error::new(Format::Deflate, 0, Why::Alloc(refused.why))), cap::Vec::new()),
-                Ok(core) => match cap::Vec::try_from_elem(0u8, WINDOW, alloc) {
+                Ok(core) => match blaze_own::cap::try_from_elem(0u8, WINDOW) {
                     Ok(window) => (Ok(core), window),
                     Err(why) => {
                         core.free(alloc);

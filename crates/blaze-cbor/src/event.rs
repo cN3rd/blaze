@@ -4,6 +4,7 @@
 //! refuses an event that would (a key out of order is refused, not moved: a stream cannot be
 //! reordered, and choosing quietly is not this crate's).
 
+use blaze_own::cap::VecCompat;
 use core::{alloc::Allocator, cmp::Ordering, fmt};
 
 use blaze_data::Int;
@@ -77,7 +78,7 @@ impl<A: Allocator> Stack<A> {
 
 impl<A: Allocator> Drop for Stack<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.frames, cap::Vec::new()).drop_with_fn(&self.storage, drop);
+        drop(replace_linear(&mut self.frames, cap::Vec::new()));
     }
 }
 
@@ -160,7 +161,7 @@ impl<'a, A: Allocator> Decoder<'a, A> {
         self.heads_due -= 1;
         if let Some(index) = parent {
             let error = Error { at, why: why::END_IN_VALUE };
-            let top = self.stack.frames.get_mut_at(index).ok_or(error)?;
+            let top = self.stack.frames.get_mut(index).ok_or(error)?;
             top.left = top.left.checked_sub(1).ok_or(error)?;
         }
         Ok(Some(item))
@@ -232,12 +233,7 @@ impl<'a, A: Allocator> Decoder<'a, A> {
             return self.fail(start, if map { why::MAP_PAST_INPUT } else { why::ARRAY_PAST_INPUT });
         }
         let frame = Frame::opened(len, map, self.reader.at);
-        let erased = Erased::new(&self.stack.storage);
-        let pushed = { let alloc = erased.handle(); self.stack.frames.try_push(frame, alloc) };
-        if pushed.is_err() {
-            self.reader.at = start;
-            return self.fail(start, why::ALLOCATION);
-        }
+        self.stack.frames.push(frame);
         self.values_left = left;
         self.heads_due += children;
         Ok(())
@@ -500,9 +496,8 @@ impl<'o, A: Allocator, S: Allocator> Encoder<'o, A, S> {
                 return self.fail(StreamWhat::TooMany);
             }
         }
-        let erased = Erased::new(&self.stack.storage);
         if matches!(event, Event::StartList { .. } | Event::StartMap { .. }) {
-            { let alloc = erased.handle(); self.stack.frames.reserve(1, alloc); }
+            {  self.stack.frames.reserve(1); }
         }
         head.append(self.out, payload);
         if let Some(top) = self.stack.frames.as_mut_slice().last_mut() {
@@ -510,8 +505,8 @@ impl<'o, A: Allocator, S: Allocator> Encoder<'o, A, S> {
         }
         if let Event::StartList { len } | Event::StartMap { len } = *event {
             let map = matches!(event, Event::StartMap { .. });
-            { let alloc = erased.handle();
-                self.stack.frames.push(Frame::opened(len, map, self.out.len()), alloc);
+            { 
+                self.stack.frames.push(Frame::opened(len, map, self.out.len()));
             }
         }
         self.written = Written::after(self.stack.frames.is_empty());

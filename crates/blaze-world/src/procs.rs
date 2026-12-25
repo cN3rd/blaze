@@ -90,7 +90,7 @@ impl MacroIdentity {
     /// different sources and dependency build-scripts) invalidates the proc-macro module key
     /// (rule 21). Refuses mismatched `wasm_graph` roots and unpinned reachable path dependencies
     /// with [`Unidentified::Closure`].
-    pub fn with_unit_features<D: AsRef<str>, A: core::alloc::Allocator + Copy>(
+    pub fn with_unit_features<D: AsRef<str>, A: core::alloc::Allocator + Copy + core::alloc::AllocatorClone>(
         mut self,
         lock: &Lock<'_>,
         unit_graph: &blaze_unit_graph::UnitGraph<'_>,
@@ -358,7 +358,7 @@ fn unit_dep_packages<'a>(graph: &blaze_unit_graph::UnitGraph<'_>, unit: &Unit<'_
                 continue;
             }
             seen_units.set(id.index(), true);
-            stack.push(id, alloc);
+            stack.push(id);
         }
         Some(())
     };
@@ -366,7 +366,7 @@ fn unit_dep_packages<'a>(graph: &blaze_unit_graph::UnitGraph<'_>, unit: &Unit<'_
     let mut deps = UnitDependencies { packages: crate::Scoped::new(cap::Vec::new(), alloc) };
     while let Some(uid) = stack.pop() {
         let u = graph.units.get(uid.index())?;
-        deps.packages.push(u.package, alloc);
+        deps.packages.push(u.package);
         enqueue(u, stack)?;
     }
     Some(deps)
@@ -417,7 +417,7 @@ pub struct Registered {
 /// A macro needing dependency probes is reported as unpinned. Use
 /// [`register_macro_crates_with_probes`] with the CLI's probe digest for those macros.
 #[cfg(feature = "procs-run")]
-pub fn register_macro_crates<'u, A: core::alloc::Allocator + Copy>(
+pub fn register_macro_crates<'u, A: core::alloc::Allocator + Copy + core::alloc::AllocatorClone>(
     procs: &mut ProcMacros<'_>,
     modules: &Path,
     lock: &Lock<'_>,
@@ -477,7 +477,7 @@ impl PathPins<'_> {
 /// Like [`register_macro_crates`], with the command's checked dependency probe identity.
 /// Only macros reaching a build script depend on this digest.
 #[cfg(feature = "procs-run")]
-pub fn register_macro_crates_with_probes<'u, A: core::alloc::Allocator + Copy>(
+pub fn register_macro_crates_with_probes<'u, A: core::alloc::Allocator + Copy + core::alloc::AllocatorClone>(
     procs: &mut ProcMacros<'_>,
     modules: &Path,
     lock: &Lock<'_>,
@@ -493,8 +493,8 @@ pub fn register_macro_crates_with_probes<'u, A: core::alloc::Allocator + Copy>(
     let mut made = Registered { keys: Vec::new(), unregistered: Vec::new() };
     let scratch = Erased::new(alloc);
     let cap = scratch.handle();
-    let slots = { let alloc = cap;
-        cap::Vec::try_from_elem(None::<PathPin>, lock.packages.len(), alloc)
+    let slots = { 
+        blaze_own::cap::try_from_elem(None::<PathPin>, lock.packages.len())
     };
     let slots = slots.map_err(|error| ProcsError::Store {
         at: modules.to_path_buf(),
@@ -571,7 +571,7 @@ fn needs_dep_probes<'a>(graph: &blaze_unit_graph::UnitGraph<'_>, root: &Unit<'_>
             let index = dep.unit.index();
             if !seen.get(index)? && matches!(graph.units.get(index)?.kind, UnitKind::Lib | UnitKind::ProcMacro) {
                 seen.set(index, true);
-                stack.push(index, alloc);
+                stack.push(index);
             }
         }
         Some(false)

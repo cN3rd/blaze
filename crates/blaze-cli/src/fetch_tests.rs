@@ -37,7 +37,7 @@ const ARCHIVE_AT: &str = "c/registry/cache/index.crates.io-1949cf8c6b5b557f/c-1.
 
 /// A `.crate`: a gzip of a tar whose every entry is under `c-1.0.0/` (the form crates.io serves).
 fn archive() -> OwnVec<u8, Alloc<'static>> {
-    let mut tar = OwnVec::new_in(Alloc::global());
+    let mut tar = std::vec::Vec::new();
     let mut w = Writer::new();
     w.entry("c-1.0.0", Make::Dir, &[], &mut tar).expect("a folder entry");
     w.entry("c-1.0.0/Cargo.toml", Make::File { exec: false }, b"[package]\nname = \"c\"\nversion = \"1.0.0\"\n", &mut tar)
@@ -233,7 +233,7 @@ fn a_tampered_archive_in_cargos_cache_is_refused_and_named() {
     let env = env(&io, CHECKOUT);
     let mut cargo = CargoCache::new();
     let mut tries = { let alloc = env.heap.alloc(); crate::guarded::Scratch::new(alloc) };
-    { let alloc = env.heap.alloc(); tries.push(Try { place: STORE_PLACE, miss: Miss::Absent }, alloc); }
+    {  tries.push(Try { place: STORE_PLACE, miss: Miss::Absent }); }
     let adopted = adopt_local(&cx, &root, &mut cargo, &env, unit, &mut tries).expect("no error of the tool's");
     assert!(!adopted, "a tampered archive is never adopted");
     assert!(held_bytes(&cx, &root, unit).is_none(), "nothing is written at the unit's key");
@@ -519,7 +519,7 @@ fn a_git_db_without_the_pinned_commit_or_tampered_is_refused_and_named() {
     let env = env(&io, CHECKOUT);
     let mut cargo = CargoCache::new();
     let mut tries = { let alloc = env.heap.alloc(); crate::guarded::Scratch::new(alloc) };
-    { let alloc = env.heap.alloc(); tries.push(Try { place: STORE_PLACE, miss: Miss::Absent }, alloc); }
+    {  tries.push(Try { place: STORE_PLACE, miss: Miss::Absent }); }
     let adopted = adopt_local(&cx, &root, &mut cargo, &env, unit, &mut tries).expect("no tool error");
     assert!(!adopted, "missing and tampered git dbs are never adopted");
     assert!(held_bytes(&cx, &root, unit).is_none(), "nothing written to sources store");

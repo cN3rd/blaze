@@ -200,7 +200,7 @@ fn recv_one_frame<'a>(fd: i32, inbox: &mut Guarded<'a, cap::Vec<u8>>) -> Guarded
     let timeout = blaze_sys::Timespec::from_duration(Duration::from_secs(5));
     loop {
         if let Some((item, took)) = split(inbox.as_slice()).expect("split frame") {
-            let owned = guard({ cap::Vec::from_slice(item) }, alloc);
+            let owned = guard({ <[_]>::to_vec(item) }, alloc);
             let remaining = inbox.as_slice().len() - took;
             inbox.as_mut_slice().copy_within(took.., 0);
             inbox.get_mut().0.truncate(remaining);

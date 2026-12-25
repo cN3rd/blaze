@@ -94,6 +94,9 @@
 #![no_std]
 #![feature(allocator_ext, coerce_unsized, unsize, dropck_eyepatch, pin_coerce_unsized_trait, fmt_internals)]
 #![feature(fn_traits, unboxed_closures, tuple_trait)]
+#![feature(box_into_inner)]
+#![cfg_attr(any(test, feature = "testing"), feature(alloc_error_hook))]
+#![feature(vec_fallible_shrink)]
 // The fast paths of `spec`: one block copy or one byte search where a generic method would go
 // element by element.
 #![feature(min_specialization, trusted_len, trivial_clone)]
@@ -101,6 +104,8 @@
 #![feature(register_tool, custom_inner_attributes)]
 // Rule 83's defaulted tunables in an options struct.
 #![feature(default_field_values)]
+#![feature(try_reserve_kind)]
+#![feature(btreemap_alloc)]
 #![register_tool(blaze)]
 // The ambient lint reads crate attributes. Outside tests, no_std keeps std scoped to mod host.
 #![expect(blaze::std_use, reason = "the std feature bridges std::alloc::Global, OsStr, and Path in mod host")]
@@ -112,6 +117,8 @@
 // Tests compare against std's types and use its threads.
 #[cfg(test)]
 extern crate std;
+
+extern crate alloc;
 
 #[cfg(any(test, feature = "std"))]
 mod host {
@@ -200,15 +207,15 @@ pub use alloc_ref::{
     ExtendTop, Extension, Headed, Header, Provide, SharedAlloc, with_alloc,
 };
 #[cfg(any(test, feature = "std"))]
-pub use alloc_ref::Heap;
+pub use alloc_ref::{Heap, VecIntoGlobal};
 pub use paths::{DirId, PathId, PathsView};
 pub use segs::{Appender, SharedSegs};
 pub use blaze_memchr::blaze_int::{self, Idx, Int};
-pub use arc::Arc;
+pub use arc::{Arc, try_arc_in};
 pub use archetypal::{ArchetypeHandle, MAX_ROWS_PER_VARIANT, MAX_VARIANTS};
 pub use arena_ptr::{ArenaBase, ArenaVec, ArenaVecIdx, Ref32};
 pub use buckets::{BucketBuilder, BucketCounts, BucketsIter};
-pub use boxed::{Box, CallOnce};
+pub use boxed::{Box, BoxCompat, BoxSliceCompat, CallOnce, try_box_in};
 pub use brand::{
     Arena, Brand, BrandedAlloc, BrandedBump, DropWith, LinearGuard, MayDangleDropWith, replace_linear, swap_linear,
     take_option, with_brand,
@@ -248,7 +255,7 @@ pub use pod::{
 };
 pub use pow2_table::{FixedTable, Pow2Array, SlackSlice, low_u32, top_bits};
 pub use raw::RawBuf;
-pub use rc::Rc;
+pub use rc::{Rc, try_rc_in};
 pub use soa::{Soa, SoaSlab};
 pub use spin::{OnceCell, OnceCellError, OnceCellOpts, SpinGuard, SpinMutex, SpinMutexOpts, Stuck, Yield};
 pub use sorted_slice::SortedSlice;

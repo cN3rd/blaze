@@ -20,6 +20,7 @@
 #![feature(register_tool)]
 #![register_tool(blaze)]
 
+use blaze_own::cap::VecCompat;
 mod common;
 #[path = "common/native.rs"]
 pub mod native;
@@ -79,7 +80,7 @@ fn put64(bytes: &mut [u8], at: u64, value: u64) {
 /// (0x30080, value 7) and an 8-byte `.tbss` one (0x30088); 16 bytes of zero fill; libraries c, m,
 /// pthread.
 fn image(tp_rel: bool) -> common::TestGuard<Image<'static>> {
-    { let alloc = alloc();
+    { 
         let mut regions = cap::Vec::new();
         let rows: [(Region, u64, u64, u8); 12] = [
             (Region::Text, 0x1_0000, 8, 2),
@@ -96,10 +97,10 @@ fn image(tp_rel: bool) -> common::TestGuard<Image<'static>> {
             (Region::Zero, 0x3_0090, 16, 3),
         ];
         for (region, at, len, align_log2) in rows {
-            regions.push(Placed { region, at, len, align_log2 }, alloc);
+            regions.push(Placed { region, at, len, align_log2 });
         }
         let mut bytes = cap::Vec::new();
-        bytes.resize(offset(0x3_0088 - START), 0, alloc);
+        bytes.resize(offset(0x3_0088 - START), 0);
         put32(&mut bytes, 0x1_0000, RET);
         put32(&mut bytes, 0x1_0004, RET);
         // The descriptor (BNL2, blaze-native descriptor.rs): tag, words, inits, pointers, word_at,
@@ -122,30 +123,30 @@ fn image(tp_rel: bool) -> common::TestGuard<Image<'static>> {
         put64(&mut bytes, 0x3_0050, 0xDEAD);
         put64(&mut bytes, 0x3_0060, 0xBEEF);
         let mut fixups = cap::Vec::new();
-        fixups.push(Fixup { at: 0x2_0000, to: FixTo::Import { index: 0, addend: 0 } }, alloc);
-        fixups.push(Fixup { at: 0x3_0050, to: FixTo::rebase(0x1_0000) }, alloc);
-        fixups.push(Fixup { at: 0x3_0058, to: FixTo::Import { index: 1, addend: 8 } }, alloc);
-        fixups.push(Fixup { at: 0x3_0060, to: FixTo::Word { index: 0 } }, alloc);
-        fixups.push(Fixup { at: 0x3_0070, to: FixTo::rebase(0x1_0004) }, alloc);
+        fixups.push(Fixup { at: 0x2_0000, to: FixTo::Import { index: 0, addend: 0 } });
+        fixups.push(Fixup { at: 0x3_0050, to: FixTo::rebase(0x1_0000) });
+        fixups.push(Fixup { at: 0x3_0058, to: FixTo::Import { index: 1, addend: 8 } });
+        fixups.push(Fixup { at: 0x3_0060, to: FixTo::Word { index: 0 } });
+        fixups.push(Fixup { at: 0x3_0070, to: FixTo::rebase(0x1_0004) });
         let mut tls = cap::Vec::new();
         if tp_rel {
-            tls.push(TlsReloc::TpRel { got_at: 0x2_0008, offset: 0 }, alloc);
+            tls.push(TlsReloc::TpRel { got_at: 0x2_0008, offset: 0 });
         }
-        tls.push(TlsReloc::Desc { got_at: 0x2_0010, offset: 8 }, alloc);
+        tls.push(TlsReloc::Desc { got_at: 0x2_0010, offset: 8 });
         let mut imports = cap::Vec::new();
-        imports.push(Import { name: b"puts", weak: false }, alloc);
-        imports.push(Import { name: b"weak_hook", weak: true }, alloc);
+        imports.push(Import { name: b"puts", weak: false });
+        imports.push(Import { name: b"weak_hook", weak: true });
         let mut exports = cap::Vec::new();
-        exports.push((b"__blaze_native_v1".as_slice(), 0x3_0000), alloc);
-        exports.push((b"c_entry".as_slice(), 0x1_0000), alloc);
-        exports.push((b"c_entry2".as_slice(), 0x1_0004), alloc);
-        exports.push((b"c_tls".as_slice(), 0x3_0080), alloc);
+        exports.push((b"__blaze_native_v1".as_slice(), 0x3_0000));
+        exports.push((b"c_entry".as_slice(), 0x1_0000));
+        exports.push((b"c_entry2".as_slice(), 0x1_0004));
+        exports.push((b"c_tls".as_slice(), 0x3_0080));
         let mut words = cap::Vec::new();
-        words.push(b"rust_six".as_slice(), alloc);
+        words.push(b"rust_six".as_slice());
         let mut libraries = cap::Vec::new();
         for name in ["c", "m", "pthread"] {
             match source(Platform::LinuxArm64, Library { kind: LibraryKind::Dylib, name }) {
-                Ok(Source::Linked(linked)) => libraries.push(linked, alloc),
+                Ok(Source::Linked(linked)) => libraries.push(linked),
                 Ok(Source::Stub(_)) => panic!("unexpected SDK stub for Linux library `{name}`"),
                 Err(error) => panic!("resolve Linux library `{name}`: {error:?}"),
             }
@@ -178,13 +179,13 @@ fn u16_at(b: &[u8], at: usize) -> u16 {
 /// One program header: (type, flags, offset, vaddr, filesz, memsz).
 type Phdr = (u32, u32, u64, u64, u64, u64);
 
-fn phdrs(file: &[u8], alloc: Alloc<'_>) -> cap::Vec<Phdr> {
+fn phdrs(file: &[u8]) -> cap::Vec<Phdr> {
     let phoff = offset(u64_at(file, 32));
     let phnum = usize::from(u16_at(file, 56));
-    let mut out = cap::Vec::with_capacity(phnum, alloc);
+    let mut out = cap::Vec::with_capacity(phnum);
     for k in 0..phnum {
         let p = phoff + 56 * k;
-        out.push((u32_at(file, p), u32_at(file, p + 4), u64_at(file, p + 8), u64_at(file, p + 16), u64_at(file, p + 32), u64_at(file, p + 40)), alloc);
+        out.push((u32_at(file, p), u32_at(file, p + 4), u64_at(file, p + 8), u64_at(file, p + 16), u64_at(file, p + 32), u64_at(file, p + 40)));
     }
     out
 }
@@ -198,7 +199,7 @@ fn offset_of(ph: &[Phdr], v: u64) -> usize {
 }
 
 /// The dynamic section's entries.
-fn dynamic(file: &[u8], ph: &[Phdr], alloc: Alloc<'_>) -> cap::Vec<(u64, u64)> {
+fn dynamic(file: &[u8], ph: &[Phdr]) -> cap::Vec<(u64, u64)> {
     let Some(d) = ph.iter().find(|p| p.0 == PT_DYNAMIC) else { panic!("missing PT_DYNAMIC") };
     let mut at = offset(d.2);
     let mut out = cap::Vec::new();
@@ -207,7 +208,7 @@ fn dynamic(file: &[u8], ph: &[Phdr], alloc: Alloc<'_>) -> cap::Vec<(u64, u64)> {
         if tag == 0 {
             return out;
         }
-        out.push((tag, val), alloc);
+        out.push((tag, val));
         at += 16;
     }
 }
@@ -268,13 +269,12 @@ fn gnu_lookup(file: &[u8], ph: &[Phdr], dynamic: &[(u64, u64)], name: &[u8]) -> 
 /// Prints: `native_so: DT_NEEDED [libc.so.6, libm.so.6], PT_TLS 8+8 at 0x30080, 6 relocations (2 relative), __blaze_native_v1 at 0x30000 by DT_GNU_HASH`
 #[test]
 fn so_shape() {
-    let alloc = alloc();
     let file = written(&image(true));
     assert_eq!(&file[..7], &[0x7F, b'E', b'L', b'F', 2, 1, 1], "ELF64 little-endian, version 1");
     assert_eq!((u16_at(&file, 16), u16_at(&file, 18)), (3, 183), "ET_DYN for EM_AARCH64");
     {
-        let ph = phdrs(&file, alloc);
-        let d = dynamic(&file, &ph, alloc);
+        let ph = phdrs(&file);
+        let d = dynamic(&file, &ph);
         let strtab = offset_of(&ph, tag(&d, DT_STRTAB));
         let needed = d.iter().filter(|e| e.0 == DT_NEEDED).map(|e| cstr(&file, strtab + offset(e.1)));
         assert!(needed.eq([&b"libc.so.6"[..], &b"libm.so.6"[..]]));
@@ -320,8 +320,8 @@ fn so_shape() {
             n,
             tag(&d, DT_RELACOUNT)
         );
-        d.free(alloc);
-        ph.free(alloc);
+        drop(d);
+        drop(ph);
     }
 }
 
@@ -332,12 +332,12 @@ fn so_shape() {
 fn static_tls_flag_follows_tp_rel() {
     let flags = |tp_rel: bool| {
         let file = written(&image(tp_rel));
-        { let alloc = alloc();
-            let ph = phdrs(&file, alloc);
-            let entries = dynamic(&file, &ph, alloc);
+        { 
+            let ph = phdrs(&file);
+            let entries = dynamic(&file, &ph);
             let flags = tag(&entries, DT_FLAGS);
-            entries.free(alloc);
-            ph.free(alloc);
+            drop(entries);
+            drop(ph);
             flags
         }
     };
@@ -378,14 +378,14 @@ fn bare_linux_so_links_libm_for_rtld_local_dlsym() -> TestResult<()> {
     let mut img = image(false);
     img.libraries.clear();
     let file = written(&img);
-    { let alloc = alloc();
-        let ph = phdrs(&file, alloc);
-        let entries = dynamic(&file, &ph, alloc);
+    { 
+        let ph = phdrs(&file);
+        let entries = dynamic(&file, &ph);
         let strtab = offset_of(&ph, tag(&entries, DT_STRTAB));
         let needed = entries.iter().filter(|e| e.0 == DT_NEEDED).map(|e| cstr(&file, strtab + offset(e.1)));
         assert!(needed.eq([&b"libc.so.6"[..], &b"libm.so.6"[..]]));
-        entries.free(alloc);
-        ph.free(alloc);
+        drop(entries);
+        drop(ph);
     }
 
     #[cfg(all(target_os = "linux", target_arch = "aarch64"))]

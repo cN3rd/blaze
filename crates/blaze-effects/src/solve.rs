@@ -8,6 +8,8 @@
 //! each word and each parameter mode propagates only to calls that depend on it.
 #![blaze::sans_io]
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::{BTreeMap, Vec};
 use blaze_own::{Alloc, DropWith, LinearGuard, replace_linear};
 use blaze_ty::effect_ty::{EFFECT_BITS, EffectSet};
@@ -211,10 +213,10 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
         }, alloc);
         // Reserve both columns before publishing the instance ID. No growth
         // can fail between transferring ownership and committing the node.
-        if self.nodes.try_reserve(1, alloc).is_err() || self.settled.try_reserve(1, alloc).is_err() {
+        if self.nodes.try_reserve(1).is_err() || self.settled.try_reserve(1).is_err() {
             return Err(SolveError::TooManyInstances);
         }
-        if self.by_inst.try_insert(inst, n, alloc).is_err() {
+        if self.by_inst.try_insert(inst, n).is_err() {
             return Err(SolveError::TooManyInstances);
         }
         // A source may enumerate equivalent sites or parameters in any order.
@@ -232,12 +234,12 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
         via.retain_mut(|v| last.replace(v.param) != Some(v.param));
         if let Known::Summary(s) = &*known {
             for (index, v) in s.via.iter().enumerate() {
-                if self.via_slot.try_insert((n, v.param), index, alloc).is_err() {
+                if self.via_slot.try_insert((n, v.param), index).is_err() {
                     // A retry may give n to a different instance.
                     for prior in s.via.iter().take(index) {
-                        let _removed = self.via_slot.remove(&(n, prior.param), alloc);
+                        let _removed = self.via_slot.remove(&(n, prior.param));
                     }
-                    let _removed = self.by_inst.remove(&inst, alloc);
+                    let _removed = self.by_inst.remove(&inst);
                     return Err(SolveError::TooManyInstances);
                 }
             }
@@ -246,8 +248,8 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
             Known::Scan(s) => (Some(s), None),
             Known::Summary(s) => (None, Some(s)),
         };
-        self.nodes.push(Node { inst, mark: None, scan }, alloc);
-        self.settled.push(settled, alloc);
+        self.nodes.push(Node { inst, mark: None, scan });
+        self.settled.push(settled);
         Ok(Answer::Have(n))
     }
 
@@ -268,11 +270,11 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
         if self.walk.first().map(|&(n, _)| n) != Some(r) {
             // A different request interrupted a pending walk. Keep all completed components.
             while let Some(n) = self.stack.pop() {
-                self.nodes.get_mut_at(usize_of(n)).ok_or(SolveError::TooManyInstances)?.mark = None;
+                self.nodes.get_mut(usize_of(n)).ok_or(SolveError::TooManyInstances)?.mark = None;
             }
             self.walk.clear();
             self.counter = 0;
-            self.enter(r, alloc).ok_or(SolveError::TooManyInstances)?;
+            self.enter(r).ok_or(SolveError::TooManyInstances)?;
         }
         while let Some(&(n, k)) = self.walk.last() {
             let node = self.nodes.get(usize_of(n)).ok_or(SolveError::TooManyInstances)?;
@@ -288,7 +290,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
                 if self.settled.get(usize_of(c)).ok_or(SolveError::TooManyInstances)?.is_none() {
                     let mark = self.nodes.get(usize_of(c)).ok_or(SolveError::TooManyInstances)?.mark;
                     match mark {
-                        None => self.enter(c, alloc),
+                        None => self.enter(c),
                         Some(m) => self.lower(n, m.index),
                     }
                     .ok_or(SolveError::TooManyInstances)?;
@@ -302,7 +304,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
                     let start = self.stack.iter().rposition(|&id| id == n)
                         .ok_or(SolveError::TooManyInstances)?;
                     let component = self.stack.get(start..).ok_or(SolveError::TooManyInstances)?;
-                    let Ok(members) = Vec::try_from_slice(component, alloc) else {
+                    let Ok(members) = blaze_own::cap::try_to_vec(component) else {
                         return Err(SolveError::TooManyInstances);
                     };
                     let mut members = guard(members, alloc);
@@ -312,7 +314,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
                         // Discard the whole component on allocation or index failure.
                         self.walk.clear();
                         for &member in members.iter() {
-                            if let Some(node) = self.nodes.get_mut_at(usize_of(member)) {
+                            if let Some(node) = self.nodes.get_mut(usize_of(member)) {
                                 node.mark = None;
                             }
                             if let Some(slot) = self.settled.get_mut(usize_of(member)) {
@@ -322,8 +324,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
                         let settled = &self.settled;
                         self.via_slot.retain(|&(id, _), _| {
                             matches!(settled.get(usize_of(id)), Some(Some(_)))
-                        },
-                        alloc);
+                        });
                         return Err(SolveError::TooManyInstances);
                     }
                 }
@@ -336,20 +337,20 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
         Ok(Answer::Have(()))
     }
 
-    fn enter(&mut self, n: u32, alloc: Alloc<'_>) -> Option<()> {
-        if self.stack.try_reserve(1, alloc).is_err() || self.walk.try_reserve(1, alloc).is_err() {
+    fn enter(&mut self, n: u32) -> Option<()> {
+        if self.stack.try_reserve(1).is_err() || self.walk.try_reserve(1).is_err() {
             return None;
         }
         let index = self.counter;
         self.counter = index.checked_add(1)?;
-        self.nodes.get_mut_at(usize_of(n))?.mark = Some(Mark { index, low: index });
-        self.stack.push(n, alloc);
-        self.walk.push((n, 0), alloc);
+        self.nodes.get_mut(usize_of(n))?.mark = Some(Mark { index, low: index });
+        self.stack.push(n);
+        self.walk.push((n, 0));
         Some(())
     }
 
     fn lower(&mut self, n: u32, to: u32) -> Option<()> {
-        let mark = self.nodes.get_mut_at(usize_of(n))?.mark.as_mut()?;
+        let mark = self.nodes.get_mut(usize_of(n))?.mark.as_mut()?;
         mark.low = mark.low.min(to);
         Some(())
     }
@@ -414,7 +415,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
                     *slot = None;
                 }
             }
-            let Ok(hops) = Vec::try_from_slice(&scan.hops, alloc) else { return None };
+            let Ok(hops) = blaze_own::cap::try_to_vec(&scan.hops) else { return None };
             let mut summary = guard(Summary {
                 row: scan.row.difference(mask),
                 witness,
@@ -435,16 +436,14 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
                     let w = Witness { at: call.at, cause: Cause::Recursion { callee: call.target } };
                     let _grew = summary.word(EffectSet::DIVERGE, w);
                 }
-                if edges.try_push(Dependency { callee, caller: n, site, sub: None }, alloc).is_err() {
-                    return None;
-                }
+                edges.push(Dependency { callee, caller: n, site, sub: None });
                 if !call.allocator && !mask.contains(EffectSet::STATE) {
                     let subs = scan.subs_of(call)?;
-                    if edges.try_reserve(subs.len(), alloc).is_err() {
+                    if edges.try_reserve(subs.len()).is_err() {
                         return None;
                     }
                     for &sub in subs {
-                        edges.push(Dependency { callee, caller: n, site, sub: Some(sub) }, alloc);
+                        edges.push(Dependency { callee, caller: n, site, sub: Some(sub) });
                     }
                 }
             }
@@ -476,7 +475,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
             }
         }
         for &n in members {
-            self.nodes.get_mut_at(usize_of(n))?.mark = None;
+            self.nodes.get_mut(usize_of(n))?.mark = None;
             let summary = self.settled.get_mut(usize_of(n))?.as_mut()?;
             summary.via.sort_unstable_by_key(|v| v.param);
             for (slot, v) in summary.via.iter().enumerate() {
@@ -552,7 +551,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
                         let target = self.settled.get_mut(usize_of(caller))?.as_mut()?;
                         let via = Via { param, mode, witness: w };
                         if add_via(&mut self.via_slot, caller, target, via, alloc)?
-                            && pending.try_push((caller, Some(param)), alloc).is_err()
+                            && ({ pending.push((caller, Some(param))); false })
                         {
                             return None;
                         }
@@ -562,7 +561,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
             }
         };
         let target = self.settled.get_mut(usize_of(caller))?.as_mut()?;
-        if target.word(words, w) && pending.try_push((caller, None), alloc).is_err() {
+        if target.word(words, w) && ({ pending.push((caller, None)); false }) {
             return None;
         }
         Some(())
@@ -613,10 +612,10 @@ fn add_via<I: Copy>(
             *current = v;
         }
         None => {
-            if summary.via.try_reserve(1, alloc).is_err() || slots.try_insert(key, summary.via.len(), alloc).is_err() {
+            if summary.via.try_reserve(1).is_err() || slots.try_insert(key, summary.via.len()).is_err() {
                 return None;
             }
-            summary.via.push(v, alloc);
+            summary.via.push(v);
         }
     }
     Some(true)

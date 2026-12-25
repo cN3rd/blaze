@@ -21,6 +21,7 @@
 //! which is the step that refused `Pin<Box<{async block}>>` to
 //! `Pin<Box<dyn Future<Output = u8> + Send>>` (tempo's `BoxFuture` bodies).
 
+use blaze_own::cap::VecCompat;
 use crate::error::{Stop, table_alloc};
 use crate::machine::Machine;
 use crate::ty::{Ty, TyList, TyView, TypeCtx};
@@ -46,7 +47,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
         remaining -= n;
         for i in 0..n {
-            ({ let alloc = self.alloc; work.try_push(self.ty.list_get(lb, i), alloc) }).map_err(|r| table_alloc(r.why))?;
+            work.push(self.ty.list_get(lb, i));
         }
         while let Some(t) = work.pop() {
             let view = self.view(t);
@@ -60,14 +61,14 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
                 remaining -= n;
                 for i in 0..n {
-                    ({ let alloc = self.alloc; work.try_push(self.ty.list_get(args, i), alloc) }).map_err(|r| table_alloc(r.why))?;
+                    work.push(self.ty.list_get(args, i));
                 }
             } else if let TyView::Ref(_, pointee) | TyView::Ptr(_, pointee) = view {
                 if remaining == 0 {
                     return Ok(true);
                 }
                 remaining -= 1;
-                ({ let alloc = self.alloc; work.try_push(pointee, alloc) }).map_err(|r| table_alloc(r.why))?;
+                work.push(pointee);
             }
         }
         Ok(false)

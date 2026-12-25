@@ -60,6 +60,7 @@
 //! own (its tables, the handles' shared state, what they carry) is in the `SharedAlloc` its
 //! maker names; the handles' is `'static`, as the loop's thread outlives no borrow.
 
+use blaze_own::cap::VecCompat;
 use core::{fmt, net::SocketAddr, time::Duration};
 use std::time::Instant;
 
@@ -1415,11 +1416,8 @@ impl Routes {
             }
             Message::SetIdentity { identity, reply } => deliver(&reply, endpoint.set_identity(identity)),
             Message::CloseAll { code, reason, reply } => {
-                let queued = { let alloc = self.alloc.local(); self.closing.try_push(reply, alloc) };
-                match queued {
-                    Ok(()) => endpoint.close_all(code, &reason),
-                    Err(refused) => deliver(&refused.value, Err(AskError::Allocation(refused.why))),
-                }
+                self.closing.push(reply);
+                endpoint.close_all(code, &reason)
             }
             Message::Quit => {}
         }

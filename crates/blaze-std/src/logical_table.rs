@@ -24,6 +24,7 @@
 #![forbid(unsafe_code)]
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::cmp::Ordering;
 use core::fmt;
 use core::hash::{Hash, Hasher};
@@ -364,7 +365,7 @@ impl<T> Table<T> {
 
     /// Drop every row without reclaiming bump storage.
     #[inline]
-    pub fn drop_in_bump(self) { self.rows.drop_in_bump(); }
+    pub fn drop_in_bump(self) { drop(self.rows); }
 }
 
 impl<T> Default for Table<T> {
@@ -418,51 +419,49 @@ impl<T> Table<T> {
 
     /// Creates an empty table with pre-reserved room for at least `capacity` rows.
     #[inline]
-    pub fn try_with_capacity(capacity: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
-        Ok(Self { rows: CapVec::try_with_capacity(capacity, alloc)? })
+    pub fn try_with_capacity(capacity: usize) -> Result<Self, AllocFailure> {
+        Ok(Self { rows: <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity)? })
     }
 
     /// Creates an empty table with pre-reserved room for at least `capacity` rows.
     #[inline]
     #[must_use]
-    pub fn with_capacity(capacity: usize, alloc: Alloc<'_>) -> Self {
-        Self { rows: CapVec::with_capacity(capacity, alloc) }
+    pub fn with_capacity(capacity: usize) -> Self {
+        Self { rows: CapVec::with_capacity(capacity) }
     }
 
     /// Ensures room for at least `additional` more rows, returning [`AllocFailure`] on OOM.
     #[inline]
-    pub fn try_reserve(&mut self, additional: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
-        self.rows.try_reserve(additional, alloc)
+    pub fn try_reserve(&mut self, additional: usize) -> Result<(), AllocFailure> {
+        self.rows.try_reserve(additional).map_err(blaze_own::AllocFailure::from)
     }
 
     /// Ensures room for at least `additional` more rows.
     #[inline]
-    pub fn reserve(&mut self, additional: usize, alloc: Alloc<'_>) {
-        self.rows.reserve(additional, alloc);
+    pub fn reserve(&mut self, additional: usize) {
+        self.rows.reserve(additional);
     }
 
     /// Appends `row` and returns its branded [`RowId<T>`], returning ownership on failure.
     /// Valid row indices span `0..u32::MAX` so [`Table::ids`] covers every pushed row exactly.
     #[inline]
-    pub fn try_push(&mut self, row: T, alloc: Alloc<'_>) -> Result<RowId<T>, TablePushError<T>> {
+    pub fn try_push(&mut self, row: T) -> Result<RowId<T>, TablePushError<T>> {
         let raw = match u32::try_from(self.rows.len()) {
             Ok(index) if index < u32::MAX => index,
             Ok(_) | Err(_) => return Err(TablePushError::IndexOverflow { value: row }),
         };
-        if let Err(refused) = self.rows.try_push(row, alloc) {
-            return Err(TablePushError::Alloc { value: refused.value, why: refused.why });
-        }
+        self.rows.push(row);
         Ok(RowId::from_raw(raw))
     }
 
     /// Appends `row` and returns its branded [`RowId<T>`].
     #[inline]
-    pub fn push(&mut self, row: T, alloc: Alloc<'_>) -> RowId<T> {
+    pub fn push(&mut self, row: T) -> RowId<T> {
         let raw = u32::try_from(self.rows.len())
             .ok()
             .filter(|&r| r < u32::MAX)
             .expect("Table<T> exceeded maximum 2^32 - 1 rows");
-        self.rows.push(row, alloc);
+        self.rows.push(row);
         RowId::from_raw(raw)
     }
 
@@ -507,7 +506,7 @@ impl<T> Table<T> {
     pub fn remove_swap(&mut self, id: RowId<T>) -> Option<T> {
         let idx = id.index();
         if idx < self.rows.len() {
-            Some(self.rows.remove_swap(idx))
+            Some(self.rows.swap_remove(idx))
         } else {
             None
         }
@@ -623,23 +622,19 @@ impl<T> Table<T> {
     #[inline]
     pub fn materialize_field<V: Copy>(
         &self,
-        lens: FieldLens<T, V>,
-        alloc: Alloc<'_>,
+        lens: FieldLens<T, V>
     ) -> Result<CapVec<V>, AllocFailure> {
-        let mut out = CapVec::try_with_capacity(self.rows.len(), alloc)?;
+        let mut out = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.rows.len())?;
         for row in self.rows.as_slice() {
-            if let Err(refused) = out.try_push(*lens.get(row), alloc) {
-                out.free(alloc);
-                return Err(refused.why);
-            }
+            out.push(*lens.get(row));
         }
         Ok(out)
     }
 
     /// Drops every row and deallocates the table's backing storage through `using alloc`.
     #[inline]
-    pub fn free(self, alloc: Alloc<'_>) {
-        self.rows.free(alloc);
+    pub fn free(self) {
+        drop(self.rows);
     }
 }
 
@@ -876,7 +871,8 @@ impl<'a, T, V: 'a> FusedIterator for LensProjMut<'a, T, V> {}
 
 #[cfg(test)]
 mod tests {
-    use core::mem::size_of;
+    use blaze_own::cap::VecCompat;
+use core::mem::size_of;
 
     use blaze_own::{DropWith as _, Erased, Inline};
 
@@ -906,9 +902,9 @@ mod tests {
         let erased = Erased::new(&scratch);
         let handle = erased.handle();
         {
-            let mut tbl = Table::<Entity>::with_capacity(4, handle);
-            let a = tbl.push(Entity { hp: 100, x: 1, y: 2, team: 0 }, handle);
-            let b = tbl.push(Entity { hp: 80, x: 5, y: 6, team: 1 }, handle);
+            let mut tbl = Table::<Entity>::with_capacity(4);
+            let a = tbl.push(Entity { hp: 100, x: 1, y: 2, team: 0 });
+            let b = tbl.push(Entity { hp: 80, x: 5, y: 6, team: 1 });
             assert_eq!(tbl.len(), 2);
             assert_eq!(tbl[a].hp, 100);
             assert_eq!(tbl.get_field(b, LENS_X), Some(&5));
@@ -921,9 +917,9 @@ mod tests {
             let proj_sum: i32 = tbl.project(|e| &e.hp).copied().sum();
             assert_eq!(proj_sum, 200);
 
-            let xs = tbl.materialize_field(LENS_X, handle).expect("materialize");
+            let xs = tbl.materialize_field(LENS_X).expect("materialize");
             assert_eq!(xs.as_slice(), &[1, 5]);
-            xs.free(handle);
+            drop(xs);
 
             let removed = tbl.remove_swap(a).expect("swap remove");
             assert_eq!(removed.hp, 110);

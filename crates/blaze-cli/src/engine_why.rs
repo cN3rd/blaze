@@ -168,7 +168,7 @@ fn find_target_row<'g, A: core::alloc::Allocator>(
 }
 
 /// Formats target attribution, root cause, structured causal hops, and compact `blaze-tab` path.
-fn format_target_causal<A: core::alloc::Allocator + Copy>(
+fn format_target_causal<A: core::alloc::Allocator + Copy + core::alloc::AllocatorClone>(
     graph: &blaze_causal::CausalGraph<A>,
     meta: &blaze_causal::CausalMeta,
     row: &blaze_causal::CausalRow<A>,
@@ -380,7 +380,7 @@ impl<'n, 'm> Names<'n, 'm, '_> {
             let erased = blaze_own::Erased::new(self.frame);
             let mut names = { let alloc = erased.handle(); crate::guarded::Scratch::new(alloc) };
             while let Some(entry) = at {
-                { let alloc = erased.handle(); names.push(entry.name.map_or("_", |range| entry.text(text, range)), alloc); }
+                {  names.push(entry.name.map_or("_", |range| entry.text(text, range))); }
                 at = entry.parent.map(|up| outline.item(up));
             }
             for (i, name) in names.iter().rev().enumerate() {
@@ -709,7 +709,7 @@ mod tests {
         let said = io
             .script(|host| {
                 let text = core::str::from_utf8(&host.out[before..]).expect("utf8 stdout");
-                crate::guarded::guard(blaze_own::cap::String::from_str(text, alloc), alloc)
+                crate::guarded::guard(str::to_owned(text), alloc)
             })
             .expect("simulated world");
         (status, said)

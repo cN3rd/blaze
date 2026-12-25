@@ -9,6 +9,7 @@
 //!   style ECS entities.
 //! - Zero headless browser, zero external image crates, zero `as` casts, zero stops, zero recursion!
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_ecs::{ChildOf, Entity, World, guarded::{GuardedIn, guard_in}};
@@ -86,9 +87,7 @@ fn pack_words_run<'a, A: Allocator + Copy>(
             }
             let gid = u32::try_from(g).unwrap_or(0);
             let gx = x_em + w.xs.get(k).copied().unwrap_or(0.0);
-            glyphs.0
-                .try_push(ShapedGlyph { glyph_id: gid, x_em: gx, color: col }, alloc)
-                .map_err(|r| SiteError::Alloc(r.why))?;
+            glyphs.0.push(ShapedGlyph { glyph_id: gid, x_em: gx, color: col });
         }
         x_em += w.adv;
         last_drawn_end = x_em;
@@ -474,14 +473,14 @@ pub fn render_og_card_rgba<'a, A: Allocator + Copy + 'static>(
     let bg_g = float_to_u8(green);
     let bg_b = float_to_u8(blue);
     let mut curves_v4 = guard_in(Vec::new(), scratch);
-    curves_v4.0.try_reserve_exact(table.curves().len().min(crate::MAX_INITIAL_CAPACITY), scratch)?;
+    curves_v4.0.try_reserve_exact(table.curves().len().min(crate::MAX_INITIAL_CAPACITY)).map_err(blaze_own::AllocFailure::from)?;
     for &[x, y, z, w] in table.curves() {
-        curves_v4.0.try_push(vec4(x, y, z, w), scratch).map_err(|r| SiteError::Alloc(r.why))?;
+        curves_v4.0.push(vec4(x, y, z, w));
     }
-    rgba_out.try_reserve(total_bytes.saturating_sub(rgba_out.len()), scratch)?;
+    rgba_out.try_reserve(total_bytes.saturating_sub(rgba_out.len())).map_err(blaze_own::AllocFailure::from)?;
     rgba_out.clear();
     for _ in 0..w.saturating_mul(h) {
-        rgba_out.try_extend_from_slice(&[bg_r, bg_g, bg_b, 255], scratch)?;
+        rgba_out.try_extend_from_slice(&[bg_r, bg_g, bg_b, 255])?;
     }
     let tex_px = [Vec4::splat(1.0)];
     let tex = Texture2d::from_rgba32f(1, 1, &tex_px);

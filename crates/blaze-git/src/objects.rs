@@ -5,6 +5,7 @@
 
 #![blaze::sans_io]
 
+use core::str::FromStr;
 use core::cmp::Ordering;
 
 use blaze_git_fetch::{Kind as ObjectKind, Oid, oid_of};
@@ -230,11 +231,11 @@ impl<'a> DiffDir<'a> {
         let name = core::str::from_utf8(name).map_err(|e| GitError {
             file: GitFile::TreeObject(self.tree_oid), at: crate::offset(e.valid_up_to()), kind: ErrorKind::Malformed,
         })?;
-        let mut path = guard(String::from_str(self.prefix.0.as_str(), alloc), alloc);
+        let mut path = guard(String::from(self.prefix.0.as_str()), alloc);
         if !path.0.is_empty() {
-            path.0.push('/', alloc);
+            path.0.push('/');
         }
-        path.0.push_str(name, alloc);
+        path.0.push_str(name);
         Ok(path)
     }
 }
@@ -304,8 +305,7 @@ impl<'a> StagedDiff<'a> {
             index_start: 0,
             index_end: index.entries.len(),
             depth: 0,
-        },
-        alloc);
+        });
         diff
     }
 
@@ -335,9 +335,9 @@ impl<'a> StagedDiff<'a> {
         for item in self.queue.0.iter() {
             if !cached(&item.tree_oid) && !seen.contains(&item.tree_oid) {
                 let file = GitFile::TreeObject(item.tree_oid);
-                out.try_reserve(1, alloc).map_err(|why| GitError::allocation(file, out.len(), why))?;
+                out.try_reserve(1).map_err(|why| GitError::allocation(file, out.len(), why.into()))?;
                 seen.try_insert(item.tree_oid, alloc).map_err(|err| GitError::allocation(file, out.len(), err.why))?;
-                out.push(item.tree_oid, alloc);
+                out.push(item.tree_oid);
             }
         }
         Ok(())
@@ -540,7 +540,7 @@ impl<'a> StagedDiff<'a> {
             return;
         }
         if let Ok(s) = core::str::from_utf8(path) {
-            self.staged_entries.0.push((guard(String::from_str(s, alloc), alloc), status), alloc);
+            self.staged_entries.0.push((guard(String::from(s), alloc), status));
         }
     }
 
@@ -565,7 +565,7 @@ impl<'a> StagedDiff<'a> {
                 }
                 self.counts.deleted = self.counts.deleted.saturating_add(1);
                 if self.detail == Detail::Full && !full.0.is_empty() {
-                    self.staged_entries.0.push((full, FileStatus::Deleted), alloc);
+                    self.staged_entries.0.push((full, FileStatus::Deleted));
                 }
             } else {
                 self.counts.deleted = self.counts.deleted.saturating_add(1);
@@ -614,8 +614,7 @@ impl<'a> StagedDiff<'a> {
             index_start,
             index_end,
             depth: parent.depth + 1,
-        },
-        alloc);
+        });
         Ok(())
     }
 }
@@ -761,8 +760,8 @@ impl<'a> AheadBehindWalker<'a> {
         } else {
             colors.0.insert(head, COLOR_HEAD, alloc);
             colors.0.insert(upstream, COLOR_UPSTREAM, alloc);
-            pending_push.push((head, COLOR_HEAD), alloc);
-            pending_push.push((upstream, COLOR_UPSTREAM), alloc);
+            pending_push.push((head, COLOR_HEAD));
+            pending_push.push((upstream, COLOR_UPSTREAM));
             None
         };
 
@@ -834,9 +833,9 @@ impl<'a> AheadBehindWalker<'a> {
                     self.non_common_in_heap += 1;
                 }
             } else {
-                still_waiting.push((oid, color), alloc);
+                still_waiting.push((oid, color));
                 // Filtering a distinct batch preserves first-seen order and uniqueness.
-                self.pending_lookup.push(oid, alloc);
+                self.pending_lookup.push(oid);
             }
         }
         self.pending_push = still_waiting;
@@ -862,8 +861,8 @@ impl<'a> AheadBehindWalker<'a> {
 
             let Some(info) = self.lookup_info(item.oid, graph, alloc) else {
                 // Re-queue to fetch info.
-                self.pending_push.push((item.oid, my_color), alloc);
-                self.pending_lookup.push(item.oid, alloc);
+                self.pending_push.push((item.oid, my_color));
+                self.pending_lookup.push(item.oid);
                 return WalkStep::NeedCommits;
             };
 
@@ -904,10 +903,10 @@ impl<'a> AheadBehindWalker<'a> {
                         self.non_common_in_heap += 1;
                     }
                 } else {
-                    self.pending_push.push((parent, next_color), alloc);
+                    self.pending_push.push((parent, next_color));
                     // Each batch comes from one commit. A repeated parent already
                     // has my_color and skips this branch at the color comparison.
-                    self.pending_lookup.push(parent, alloc);
+                    self.pending_lookup.push(parent);
                     need_fetch = true;
                 }
             }

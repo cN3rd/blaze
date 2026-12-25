@@ -4,6 +4,9 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
+use core::str::FromStr;
 use core::fmt;
 
 use blaze_own::cap::{BTreeMap, CompactString, CompactVec};
@@ -64,14 +67,14 @@ pub struct ReplDefKey {
 
 impl ReplDefKey {
     /// Clone into `alloc`.
-    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
-        Self { kind: self.kind, name: CompactString::from_str(self.name.as_str(), alloc) }
+    pub fn clone_in(&self) -> Self {
+        Self { kind: self.kind, name: CompactString::from(self.name.as_str()) }
     }
 
     /// Consume and free the key's name buffer in `alloc`.
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
-        self.name.free(alloc);
+    pub fn free(self) {
+        drop(self.name);
     }
 }
 
@@ -79,8 +82,8 @@ impl<'a> DropWith<Alloc<'a>> for ReplDefKey {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx;
-            self.free(alloc);
+        { 
+            self.free();
         }
     }
 }
@@ -104,7 +107,7 @@ impl fmt::Debug for ReplDefKey {
 
 #[cfg(target_pointer_width = "64")]
 const _: () = {
-    assert!(core::mem::size_of::<ReplDefKey>() == 24);
+    assert!(core::mem::size_of::<ReplDefKey>() == 32);
 };
 
 /// Interactive REPL meta-command (`:help`, `:reset`, `:items`, `:bindings`, `:edition`, `:quit`).
@@ -123,9 +126,9 @@ pub enum MetaCommand {
 impl MetaCommand {
     /// Consume and free any owned payload string in `alloc`.
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
+    pub fn free(self) {
         match self {
-            Self::Unknown(s) => s.free(alloc),
+            Self::Unknown(s) => drop(s),
             Self::Help | Self::Reset | Self::Items | Self::Bindings | Self::Edition(_) | Self::Quit => {}
         }
     }
@@ -135,8 +138,8 @@ impl<'a> DropWith<Alloc<'a>> for MetaCommand {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx;
-            self.free(alloc);
+        { 
+            self.free();
         }
     }
 }
@@ -206,18 +209,18 @@ impl Snippet {
     pub fn free(self, alloc: Alloc<'_>) {
         match self {
             Self::Empty => {}
-            Self::Meta(m) => m.free(alloc),
+            Self::Meta(m) => m.free(),
             Self::Item { key, src } => {
-                key.free(alloc);
-                src.free(alloc);
+                key.free();
+                drop(src);
             }
             Self::Binding { name, ty_text, rhs, src, .. } => {
-                name.free(alloc);
+                drop(name);
                 ty_text.drop_with(alloc);
-                rhs.free(alloc);
-                src.free(alloc);
+                drop(rhs);
+                drop(src);
             }
-            Self::Expr { src } | Self::Stmts { src } => src.free(alloc),
+            Self::Expr { src } | Self::Stmts { src } => drop(src),
         }
     }
 }
@@ -625,23 +628,23 @@ const fn is_ident_continue(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
-pub(crate) fn tokenize<'a>(src: &'a str, alloc: Alloc<'_>) -> CompactVec<Tok<'a>> {
+pub(crate) fn tokenize<'a>(src: &'a str) -> CompactVec<Tok<'a>> {
     let mut out = CompactVec::new();
     for tok in TokenIter::new(src) {
-        out.push(tok, alloc);
+        out.push(tok);
     }
     out
 }
 
 /// Produce canonical whitespace-collapsed token text (comments stripped) for stable layout hashing.
-pub(crate) fn canonical_token_text(src: &str, alloc: Alloc<'_>) -> CompactString {
+pub(crate) fn canonical_token_text(src: &str) -> CompactString {
     let mut out = CompactString::new();
     let mut first = true;
     for tok in TokenIter::new(src) {
         if !first {
-            out.push(' ', alloc);
+            out.push(' ');
         }
-        out.push_str(tok.text, alloc);
+        out.push_str(tok.text);
         first = false;
     }
     out
@@ -743,20 +746,20 @@ pub(crate) fn has_outer_blaze_operator<'a>(tokens: impl Iterator<Item = Tok<'a>>
 /// Split a multi-statement or multi-item REPL input into top-level executable units at
 /// delimiter-depth 0 (after `;` and after item-closing `}`), while keeping control-flow blocks
 /// (`if`/`else`, `match`, `loop`) and meta-commands (`:...`) intact.
-pub fn split_snippet_units(raw: &str, alloc: Alloc<'_>) -> CompactVec<CompactString> {
+pub fn split_snippet_units(raw: &str) -> CompactVec<CompactString> {
     let mut out = CompactVec::new();
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return out;
     }
     if trimmed.starts_with(':') && !trimmed.starts_with("::") {
-        out.push(CompactString::from_str(trimmed, alloc), alloc);
+        out.push(CompactString::from(trimmed));
         return out;
     }
 
-    let toks = tokenize(trimmed, alloc);
+    let toks = tokenize(trimmed);
     if toks.is_empty() {
-        toks.free(alloc);
+        drop(toks);
         return out;
     }
 
@@ -776,7 +779,7 @@ pub fn split_snippet_units(raw: &str, alloc: Alloc<'_>) -> CompactVec<CompactStr
                         let end_byte = tok.start_in(trimmed) + tok.text.len();
                         let piece = trimmed.get(unit_start_byte..end_byte).unwrap_or_default().trim();
                         if !piece.is_empty() {
-                            out.push(CompactString::from_str(piece, alloc), alloc);
+                            out.push(CompactString::from(piece));
                         }
                         unit_start_byte = end_byte;
                         item_head = unit_item_head(toks.as_slice(), idx + 1);
@@ -787,7 +790,7 @@ pub fn split_snippet_units(raw: &str, alloc: Alloc<'_>) -> CompactVec<CompactStr
                 let end_byte = tok.start_in(trimmed) + tok.text.len();
                 let piece = trimmed.get(unit_start_byte..end_byte).unwrap_or_default().trim();
                 if !piece.is_empty() {
-                    out.push(CompactString::from_str(piece, alloc), alloc);
+                    out.push(CompactString::from(piece));
                 }
                 unit_start_byte = end_byte;
                 item_head = unit_item_head(toks.as_slice(), idx + 1);
@@ -799,16 +802,16 @@ pub fn split_snippet_units(raw: &str, alloc: Alloc<'_>) -> CompactVec<CompactStr
     if unit_start_byte < trimmed.len() {
         let tail = trimmed.get(unit_start_byte..).unwrap_or_default().trim();
         if !tail.is_empty() {
-            let tail_toks = tokenize(tail, alloc);
+            let tail_toks = tokenize(tail);
             let non_empty = !tail_toks.is_empty();
-            tail_toks.free(alloc);
+            drop(tail_toks);
             if non_empty {
-                out.push(CompactString::from_str(tail, alloc), alloc);
+                out.push(CompactString::from(tail));
             }
         }
     }
 
-    toks.free(alloc);
+    drop(toks);
     out
 }
 
@@ -828,25 +831,25 @@ fn unit_item_head(toks: &[Tok<'_>], offset: usize) -> Option<usize> {
 
 /// Classify a raw REPL snippet into a meta-command, top-level item, persistent `let` binding,
 /// single-shot expression, or statement block.
-pub fn classify_snippet(raw: &str, alloc: Alloc<'_>) -> Snippet {
+pub fn classify_snippet(raw: &str) -> Snippet {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Snippet::Empty;
     }
 
     if trimmed.starts_with(':') && !trimmed.starts_with("::") {
-        return Snippet::Meta(parse_meta_command(trimmed, alloc));
+        return Snippet::Meta(parse_meta_command(trimmed));
     }
 
-    let toks = tokenize(trimmed, alloc);
+    let toks = tokenize(trimmed);
     if toks.is_empty() {
-        toks.free(alloc);
+        drop(toks);
         return Snippet::Empty;
     }
 
-    if let Some(key) = try_classify_item(trimmed, toks.as_slice(), alloc) {
-        toks.free(alloc);
-        return Snippet::Item { key, src: CompactString::from_str(trimmed, alloc) };
+    if let Some(key) = try_classify_item(trimmed, toks.as_slice()) {
+        drop(toks);
+        return Snippet::Item { key, src: CompactString::from(trimmed) };
     }
 
     let mut depth = 0usize;
@@ -866,22 +869,22 @@ pub fn classify_snippet(raw: &str, alloc: Alloc<'_>) -> Snippet {
     }
 
     if single_stmt && toks.first().is_some_and(|t| t.kind == TokKind::Ident && t.text == "let") {
-        if let Some(binding) = try_parse_simple_binding(trimmed, toks.as_slice(), alloc) {
-            toks.free(alloc);
+        if let Some(binding) = try_parse_simple_binding(trimmed, toks.as_slice()) {
+            drop(toks);
             return binding;
         }
     }
 
-    toks.free(alloc);
+    drop(toks);
 
     if has_semis {
-        return Snippet::Stmts { src: CompactString::from_str(trimmed, alloc) };
+        return Snippet::Stmts { src: CompactString::from(trimmed) };
     }
 
-    Snippet::Expr { src: CompactString::from_str(trimmed, alloc) }
+    Snippet::Expr { src: CompactString::from(trimmed) }
 }
 
-fn parse_meta_command(trimmed: &str, alloc: Alloc<'_>) -> MetaCommand {
+fn parse_meta_command(trimmed: &str) -> MetaCommand {
     let mut parts = trimmed.split_whitespace();
     let head = parts.next().unwrap_or("");
     let rest = parts.next();
@@ -894,9 +897,9 @@ fn parse_meta_command(trimmed: &str, alloc: Alloc<'_>) -> MetaCommand {
         (":quit" | ":q", None, None) => MetaCommand::Quit,
         (":edition", Some(ed), None) => match ReplEdition::parse(ed) {
             Some(parsed) => MetaCommand::Edition(parsed),
-            None => MetaCommand::Unknown(CompactString::from_str(trimmed, alloc)),
+            None => MetaCommand::Unknown(CompactString::from(trimmed)),
         },
-        (_, None | Some(_), None | Some(_)) => MetaCommand::Unknown(CompactString::from_str(trimmed, alloc)),
+        (_, None | Some(_), None | Some(_)) => MetaCommand::Unknown(CompactString::from(trimmed)),
     }
 }
 
@@ -966,8 +969,7 @@ fn skip_item_qualifiers(toks: &[Tok<'_>], mut i: usize) -> usize {
 
 fn try_classify_item(
     src: &str,
-    toks: &[Tok<'_>],
-    alloc: Alloc<'_>,
+    toks: &[Tok<'_>]
 ) -> Option<ReplDefKey> {
     let start = skip_leading_attrs(toks);
     if start >= toks.len() {
@@ -1006,7 +1008,7 @@ fn try_classify_item(
             } else {
                 src.len()
             };
-            canonical_token_text(src.get(body_start..body_end)?, alloc)
+            canonical_token_text(src.get(body_start..body_end)?)
         }
         ItemKind::Impl => {
             let header_start = toks.get(idx + 1)?.start_in(src);
@@ -1023,14 +1025,14 @@ fn try_classify_item(
                     TokKind::Ident | TokKind::Literal | TokKind::Punct => {}
                 }
             }
-            canonical_token_text(src.get(header_start..header_end)?, alloc)
+            canonical_token_text(src.get(header_start..header_end)?)
         }
         ItemKind::MacroRules => {
             let name_tok = toks.get(idx + 2)?;
             if name_tok.kind != TokKind::Ident {
                 return None;
             }
-            CompactString::from_str(name_tok.text, alloc)
+            CompactString::from(name_tok.text)
         }
         ItemKind::Static => {
             let mut name_i = idx + 1;
@@ -1041,7 +1043,7 @@ fn try_classify_item(
             if name_tok.kind != TokKind::Ident {
                 return None;
             }
-            CompactString::from_str(name_tok.text, alloc)
+            CompactString::from(name_tok.text)
         }
         ItemKind::Fn | ItemKind::Struct | ItemKind::Enum | ItemKind::Trait
         | ItemKind::TypeAlias | ItemKind::Const | ItemKind::Mod => {
@@ -1049,7 +1051,7 @@ fn try_classify_item(
             if name_tok.kind != TokKind::Ident {
                 return None;
             }
-            CompactString::from_str(name_tok.text, alloc)
+            CompactString::from(name_tok.text)
         }
     };
 
@@ -1094,8 +1096,7 @@ fn has_trailing_tokens_after_item(toks: &[Tok<'_>], start_idx: usize, kind: Item
 
 fn try_parse_simple_binding(
     src: &str,
-    toks: &[Tok<'_>],
-    alloc: Alloc<'_>,
+    toks: &[Tok<'_>]
 ) -> Option<Snippet> {
     let mut i = 1usize;
     let mut mutable = false;
@@ -1151,26 +1152,25 @@ fn try_parse_simple_binding(
         return None;
     }
 
-    let ty_text = ty_slice.map(|s| CompactString::from_str(s, alloc));
+    let ty_text = ty_slice.map(|s| CompactString::from(s));
     Some(Snippet::Binding {
-        name: CompactString::from_str(name, alloc),
+        name: CompactString::from(name),
         mutable,
         ty_text,
-        rhs: CompactString::from_str(rhs_slice, alloc),
-        src: CompactString::from_str(src, alloc),
+        rhs: CompactString::from(rhs_slice),
+        src: CompactString::from(src),
     })
 }
 
 /// Best-effort syntactic type hint for an unannotated binding RHS.
 pub fn infer_rhs_type_hint(
     rhs: &str,
-    known_type_names: &[&str],
-    alloc: Alloc<'_>,
+    known_type_names: &[&str]
 ) -> CompactString {
-    let toks = tokenize(rhs, alloc);
+    let toks = tokenize(rhs);
     let hint = infer_rhs_type_hint_str(toks.as_slice(), known_type_names);
-    toks.free(alloc);
-    CompactString::from_str(hint, alloc)
+    drop(toks);
+    CompactString::from(hint)
 }
 
 fn infer_rhs_type_hint_str<'a>(toks: &[Tok<'a>], known_type_names: &[&str]) -> &'a str {
@@ -1286,14 +1286,14 @@ pub fn infer_var_accesses(
     vars: &[VarBinding],
     alloc: Alloc<'_>,
 ) -> CompactVec<VarUseIndex> {
-    let toks = tokenize(snippet, alloc);
+    let toks = tokenize(snippet);
     // Link identifiers to their enclosing delimiter and openers to their closer.
     // The openers themselves form the stack until we fill their closing index.
     let mut links: CompactVec<Option<usize>> =
-        CompactVec::with_capacity(toks.len().min(crate::MAX_PREALLOC), alloc);
+        CompactVec::with_capacity(toks.len().min(crate::MAX_PREALLOC));
     let mut enclosing = None;
     for (i, tok) in toks.iter().enumerate() {
-        links.push(enclosing, alloc);
+        links.push(enclosing);
         match tok.kind {
             TokKind::OpenDelim => enclosing = Some(i),
             TokKind::CloseDelim => {
@@ -1306,7 +1306,7 @@ pub fn infer_var_accesses(
     }
     let mut accesses: BTreeMap<(&str, bool), Option<VarAccess>> = BTreeMap::new();
     for var in vars {
-        let _ = accesses.insert((var.name.as_str(), var.mutable), None, alloc);
+        let _ = accesses.insert((var.name.as_str(), var.mutable), None);
     }
     for (i, tok) in toks.iter().enumerate() {
         if tok.kind != TokKind::Ident || is_non_value_ident_position(toks.as_slice(), i) {
@@ -1319,15 +1319,15 @@ pub fn infer_var_accesses(
             }
         }
     }
-    links.free(alloc);
-    toks.free(alloc);
+    drop(links);
+    drop(toks);
     let mut out = CompactVec::new();
     for (idx, var) in vars.iter().enumerate() {
         if let Some(&Some(access)) = accesses.get(&(var.name.as_str(), var.mutable)) {
-            out.push(VarUseIndex { var_index: idx, access }, alloc);
+            out.push(VarUseIndex { var_index: idx, access });
         }
     }
-    accesses.free(alloc);
+    drop(accesses);
     out
 }
 

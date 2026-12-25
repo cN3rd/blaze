@@ -17,6 +17,7 @@
 //! Error>` written `R::<u8>::f()`): each default over the arguments before it (the Reference,
 //! "Generic parameters": "a default ... may refer to earlier parameters").
 
+use blaze_own::cap::VecCompat;
 use crate::body::Segment;
 use crate::diag::{About, At, DiagCode};
 use crate::error::{CheckError, Limit, Stop};
@@ -57,14 +58,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
         let given = self.explicit_args(at, Some(seg), k, 0, w)?;
         let mut v = self.list(given)?;
-        { let alloc = self.alloc;
+        { 
             for i in w..n {
                 let Some(&Some(d)) = def.defaults.get(crate::u32_to_usize(i)) else {
                     return self.explicit_args(at, Some(seg), k, 0, n);
                 };
                 let before = self.mk_list(&v)?;
-                v.value_mut().try_push(self.lower(def.types, d, Lower::Args(before), cause)?, alloc)
-                    .map_err(|r| crate::error::table_alloc(r.why))?;
+                v.value_mut().push(self.lower(def.types, d, Lower::Args(before), cause)?);
             }
         }
         self.mk_list(&v)

@@ -6,6 +6,7 @@
 //! `where` on their own lines) and the forms of the pinned nightly read as the plain ones:
 //! `const impl<T> Trait for T` and `impl<T> const Trait for T` are both a const impl.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, cap::Vec};
 use crate::{Guarded, scratch::vector};
 use blaze_surface::{Edition, ImplFlags};
@@ -317,7 +318,7 @@ pub fn impl_header<'t, 'a>(
         let start = offset;
         offset = offset.checked_add(lexed.text_len(i)).ok_or(HeaderError::Lex)?;
         let kind = lexed.kind(i);
-        if !kind.is_trivia() && toks.try_push(Tok { kind, start, end: offset }, alloc).is_err() {
+        if !kind.is_trivia() && ({ toks.push(Tok { kind, start, end: offset }); false }) {
             return Err(HeaderError::Lex);
         }
     }
@@ -360,9 +361,7 @@ pub fn impl_header<'t, 'a>(
                         (tok.kind == IDENT).then(|| word(&tok))
                     };
                     if let Some(name) = name {
-                        if params.try_push(name, alloc).is_err() {
-                            return Err(HeaderError::Lex);
-                        }
+                        params.push(name);
                     }
                 }
                 ParamTok::Unclosed => return Err(HeaderError::Unclosed),

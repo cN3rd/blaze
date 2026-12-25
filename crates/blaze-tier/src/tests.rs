@@ -46,7 +46,7 @@ fn arm64_sets_are_disjoint() {
 fn live_of_refuses_a_range_past_the_list() {
     let alloc = blaze_own::testing::heap().alloc();
     let mut out = Emitted::new_in(alloc);
-    out.live.push(Live { value: 3, place: Place::Reg(Reg(19)) }, alloc);
+    out.live.push(Live { value: 3, place: Place::Reg(Reg(19)) });
     assert_eq!(out.live_of(LoopHeader { at: 0, first: 0, count: 1 }).map(<[Live]>::len), Some(1));
     assert!(out.live_of(LoopHeader { at: 0, first: 0, count: 2 }).is_none());
     assert!(out.live_of(LoopHeader { at: 0, first: u32::MAX, count: u32::MAX }).is_none());

@@ -2,6 +2,7 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::VecCompat;
 use crate::splitmix64 as mix;
 use blaze_int::{Int, Narrowed};
 use blaze_own::{Alloc, AllocFailure, DropWith, Erased, LinearGuard, cap::Vec, replace_linear};
@@ -73,8 +74,8 @@ fn slot(hash: u64, salt: u64, slots: usize) -> usize {
     reduce(mix(hash ^ salt), slots)
 }
 
-fn scratch<T: Clone>(len: usize, value: T, alloc: Alloc<'_>) -> Option<Vec<T>> {
-    match Vec::try_from_elem(value, len, alloc) {
+fn scratch<T: Clone>(len: usize, value: T) -> Option<Vec<T>> {
+    match blaze_own::cap::try_from_elem(value, len) {
         Ok(out) => Some(out),
         Err(AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. }) => None,
     }
@@ -100,25 +101,24 @@ impl<A: Allocator + Clone> PtrHash<A> {
         };
         let (buckets, slots, remap_width) = sizes(n)?;
         let len = HEADER + buckets + (slots - keys.len()) * remap_width;
-        let erased = Erased::new(&alloc);
         let owner = Erased::new(alloc.clone());
-        let (bytes, hashes, seed) = { let alloc = erased.handle();
-            let mut bytes = scratch(len, 0u8, alloc)?;
+        let (bytes, hashes, seed) = { 
+            let mut bytes = scratch(len, 0u8)?;
             bytes.get_mut(..4)?.copy_from_slice(&n.to_le_bytes());
             // Hashes escape with their allocator, independently of the table.
-            let hashes = { let alloc = owner.handle();
-                let mut hashes = match Vec::try_with_capacity(keys.len(), alloc) {
+            let hashes = { 
+                let mut hashes = match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(keys.len()) {
                     Ok(hashes) => hashes,
                     Err(AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. }) => return None,
                 };
-                hashes.extend_from_iter(keys.iter().map(key_hash), alloc);
+                hashes.extend(keys.iter().map(key_hash));
                 hashes
             };
             let hashes = LinearGuard::new(hashes, move |v: Vec<(u64, u64)>| v.drop_with(owner.handle()));
             let seed = if n == 0 {
                 0
             } else {
-                Self::place(&mut bytes, &hashes, buckets, slots, remap_width, alloc)?
+                Self::place(&mut bytes, &hashes, buckets, slots, remap_width)?
             };
             bytes.get_mut(4..8)?.copy_from_slice(&(MIXER_TAG | seed).to_le_bytes());
             (bytes, hashes, seed)
@@ -131,15 +131,14 @@ impl<A: Allocator + Clone> PtrHash<A> {
         hashes: &[(u64, u64)],
         buckets: usize,
         slots: usize,
-        remap_width: usize,
-        alloc: Alloc<'_>,
+        remap_width: usize
     ) -> Option<u32> {
-        let mut members = scratch(hashes.len(), (0usize, 0u64), alloc)?;
-        let mut offsets = scratch(buckets + 1, 0usize, alloc)?;
-        let mut order = scratch(buckets, 0usize, alloc)?;
-        let mut owner = scratch(slots, EMPTY, alloc)?;
+        let mut members = scratch(hashes.len(), (0usize, 0u64))?;
+        let mut offsets = scratch(buckets + 1, 0usize)?;
+        let mut order = scratch(buckets, 0usize)?;
+        let mut owner = scratch(slots, EMPTY)?;
         // A displaced bucket is either queued or placed, never both.
-        let mut pending = match Vec::try_with_capacity(buckets, alloc) {
+        let mut pending = match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(buckets) {
             Ok(pending) => pending,
             Err(AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. }) => return None,
         };
@@ -173,7 +172,7 @@ impl<A: Allocator + Clone> PtrHash<A> {
             order.sort_unstable_by_key(|&b| offsets.get(b + 1).copied());
             for &b in order.iter() {
                 if *offsets.get(b + 1)? != 0 {
-                    pending.push(b, alloc);
+                    pending.push(b);
                 }
             }
             let mut total = 0;
@@ -241,7 +240,7 @@ impl<A: Allocator + Clone> PtrHash<A> {
                         for &(_, old) in members_of(displaced)? {
                             *owner.get_mut(slot(old, old_salt, slots))? = EMPTY;
                         }
-                        pending.push(displaced, alloc);
+                        pending.push(displaced);
                         *recent.get_mut(recent_at)? = displaced;
                         recent_at = (recent_at + 1) % recent.len();
                     }

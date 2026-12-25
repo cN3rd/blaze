@@ -3,9 +3,8 @@
 //!
 //! An [`Engine`] is an alphabet and a padding rule: [`STANDARD`], [`STANDARD_NO_PAD`],
 //! [`URL_SAFE`] and [`URL_SAFE_NO_PAD`] are the four RFC 4648 names. Encoding writes into the
-//! caller's buffer ([`Engine::encode_into`], sized by [`Engine::encoded_len`]) or appends to a
-//! [`String<A>`](blaze_own::String) in the allocator the caller names; nothing allocates
-//! otherwise.
+//! caller's buffer ([`Engine::encode_into`], sized by [`Engine::encoded_len`]) or to a std
+//! `String`/`Vec` ([`Engine::encode`], [`Engine::decode`]).
 //!
 //! Decoding is canonical, so one text has one meaning: a padded engine requires the padding and
 //! an unpadded one refuses it; bits past the last whole byte must be zero; a byte outside the
@@ -31,13 +30,13 @@
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
-use core::alloc::Allocator;
+extern crate alloc;
+
+use alloc::string::String;
+use alloc::vec::Vec;
 use core::fmt;
 
-use blaze_own::{
-    String, Vec,
-    planted::{NoPlant, Planted},
-};
+use blaze_own::planted::{NoPlant, Planted};
 
 mod plant;
 #[cfg(test)]
@@ -373,7 +372,7 @@ impl Engine {
     }
 
     /// Appends the encoding of `input` to `out`.
-    pub fn encode_append<A: Allocator>(&self, input: &[u8], out: &mut String<A>) {
+    pub fn encode_append(&self, input: &[u8], out: &mut String) {
         if let Some(need) = self.encoded_len(input.len()) {
             out.reserve(need.min(INITIAL_BYTES));
         }
@@ -384,18 +383,18 @@ impl Engine {
         });
     }
 
-    /// Appends `input` encoded to `out`, bytes in the caller's allocator: [`Engine::encode_append`]
-    /// for a writer that builds a wire message (an HTTP header, a protocol frame) as bytes.
-    pub fn encode_append_bytes<A: Allocator>(&self, input: &[u8], out: &mut Vec<u8, A>) {
+    /// Appends `input` encoded to `out` as bytes: [`Engine::encode_append`] for a writer that
+    /// builds a wire message (an HTTP header, a protocol frame) as bytes.
+    pub fn encode_append_bytes(&self, input: &[u8], out: &mut Vec<u8>) {
         if let Some(need) = self.encoded_len(input.len()) {
             out.reserve(need);
         }
         self.encode_quanta(input, NoPlant, |symbols| out.extend_from_slice(symbols));
     }
 
-    /// The encoding of `input`, in `alloc`.
-    pub fn encode_in<A: Allocator>(&self, input: &[u8], alloc: A) -> String<A> {
-        let mut out = String::new_in(alloc);
+    /// The encoding of `input`.
+    pub fn encode(&self, input: &[u8]) -> String {
+        let mut out = String::new();
         self.encode_append(input, &mut out);
         out
     }
@@ -466,11 +465,11 @@ impl Engine {
         Ok(o)
     }
 
-    /// The decoding of `input`, in `alloc`. Invalid input allocates nothing.
-    pub fn decode_in<A: Allocator>(&self, input: &[u8], alloc: A) -> Result<Vec<u8, A>, DecodeError> {
+    /// The decoding of `input`. Invalid input allocates nothing.
+    pub fn decode(&self, input: &[u8]) -> Result<Vec<u8>, DecodeError> {
         let symbols = self.symbols_of(input)?;
         let need = self.decode_symbols(input, symbols, |_| Ok(()))?;
-        let mut out = Vec::with_capacity_in(need, alloc);
+        let mut out = Vec::with_capacity(need);
         self.decode_symbols(input, symbols, |byte| {
             out.push(byte);
             Ok(())

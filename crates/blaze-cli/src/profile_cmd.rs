@@ -1,6 +1,7 @@
 //! Durable command profiles and the BZEX01 range installer.
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecInCompat;
 use core::fmt;
 use core::ops::Range;
 

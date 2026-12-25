@@ -10,6 +10,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::planted::Planted;
 use blaze_units::{Angle, Length};
 
@@ -475,7 +476,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
                     let shift = Placement::shift(Length::m(mx), Length::m(my), Length::ZERO);
                     self.place(bar, shift.then_after(&rot))?
                 };
-                { let alloc = self.alloc(); pieces.try_push(piece, alloc).map_err(|err| err.why)? };
+                {  pieces.push(piece) };
             }
             cursor_x += advance_m;
         }

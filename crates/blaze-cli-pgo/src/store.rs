@@ -9,6 +9,7 @@
 //!   under that checkout-path-free key and hands it to `export_lto::optimize_export_all_par_with_calls`
 //!   (as `ExportLtoOpts::pgo_bytes`).
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_bpg2::{Bpg2Error, Bpg2Profile, BranchEntropyEntry, ValueProfileEntry};
@@ -90,7 +91,7 @@ impl<'a> WitnessSpecializationPlanner<'a> {
         if let Some(profile) = profile.filter(|_| budget != 0) {
             let mut candidates = {
                 let mut candidates = Scratch::new(alloc);
-                candidates.extend_from_iter(profile.contexts().filter(|&(_, weight)| weight >= threshold), alloc);
+                candidates.extend(profile.contexts().filter(|&(_, weight)| weight >= threshold));
                 candidates
             };
             let rank = |a: &(CallContextKey, u64), b: &(CallContextKey, u64)| {
@@ -101,10 +102,9 @@ impl<'a> WitnessSpecializationPlanner<'a> {
                 candidates.truncate(budget);
             }
             {
-                selected.extend_from_iter(candidates.iter().filter_map(|&(key, weight)| {
+                selected.extend(candidates.iter().filter_map(|&(key, weight)| {
                     GuardPolicy::should_admit_hot(&mut guard, key, weight, threshold).then_some(key)
-                }),
-                alloc);
+                }));
             }
             selected.sort_unstable();
         }
@@ -629,7 +629,7 @@ pub fn merge_jit_call_counts<'a>(
     let bodies = {
         let mut bodies = Scratch::with_capacity(weights.0.len(), alloc);
         for (&sym, &weight) in weights.0.iter() {
-            bodies.push(BodyWeight { body: BodyId(sym), weight }, alloc);
+            bodies.push(BodyWeight { body: BodyId(sym), weight });
         }
         bodies
     };
@@ -674,7 +674,7 @@ fn ranked_body_entries<'a>(
     alloc: Alloc<'a>,
 ) -> Scratch<'a, ([u8; 32], u64)> {
     let mut entries = Scratch::with_capacity(weights.size_hint().0, alloc);
-    entries.extend_from_iter(weights, alloc);
+    entries.extend(weights);
     entries.sort_unstable_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     entries
 }
@@ -819,23 +819,23 @@ fn encode_pgo_record<'a>(
         }
         let mut rows = [(CallContextKey::EMPTY, 0); CONTEXT_SKETCH_CAP];
         let n = sketch.write_bpg3_context_rows(&mut rows);
-        contexts.extend_from_slice(&rows[..n], alloc);
+        contexts.extend_from_slice(&rows[..n]);
     } else {
-        contexts.extend_from_slice(fresh, alloc);
+        contexts.extend_from_slice(fresh);
     }
     if let Some(prior) = prior {
         for (key, weight) in prior.contexts() {
             let decay = weight / PGO_DECAY_DEN + u64::from(weight % PGO_DECAY_DEN != 0);
-            contexts.push((key, weight - decay), alloc);
+            contexts.push((key, weight - decay));
         }
     }
     contexts.sort_unstable_by_key(|&(key, _)| key);
     let mut encoded = Scratch::new(alloc);
-    encoded.extend_from_slice(b"BPG3", alloc);
+    encoded.extend_from_slice(b"BPG3");
     let flat_len = u32::try_from(flat.len()).map_err(|_| PgoRecordError::LimitExceeded)?;
-    encoded.extend_from_slice(&flat_len.to_le_bytes(), alloc);
-    encoded.extend_from_slice(&0u32.to_le_bytes(), alloc);
-    encoded.extend_from_slice(flat, alloc);
+    encoded.extend_from_slice(&flat_len.to_le_bytes());
+    encoded.extend_from_slice(&0u32.to_le_bytes());
+    encoded.extend_from_slice(flat);
     let mut count = 0u32;
     for rows in adjacent_runs(contexts.as_slice(), |a, b| a.0 == b.0) {
         let weight = rows.iter().fold(0u64, |sum, &(_, weight)| sum.saturating_add(weight));
@@ -847,10 +847,10 @@ fn encode_pgo_record<'a>(
             return Err(PgoRecordError::LimitExceeded);
         }
         let key = rows.first().ok_or(PgoRecordError::MalformedEntry)?.0;
-        encoded.extend_from_slice(&key.caller_body_digest.0, alloc);
-        encoded.extend_from_slice(&key.callee_body_digest.0, alloc);
-        encoded.extend_from_slice(&key.type_arg_shape_digest.0, alloc);
-        encoded.extend_from_slice(&weight.to_le_bytes(), alloc);
+        encoded.extend_from_slice(&key.caller_body_digest.0);
+        encoded.extend_from_slice(&key.callee_body_digest.0);
+        encoded.extend_from_slice(&key.type_arg_shape_digest.0);
+        encoded.extend_from_slice(&weight.to_le_bytes());
     }
     encoded[8..12].copy_from_slice(&count.to_le_bytes());
     Ok(encoded)
@@ -882,28 +882,20 @@ pub fn build_local_portable_pgo<'id>(
         if w == 0 {
             continue;
         }
-        ({ let alloc = owner;
-            raw.0.try_push(BodyObservation {
+        raw.0.push(BodyObservation {
                 key: portable_body_key(sym, cfg_shape_digest),
                 source,
                 count: w,
-            },
-            alloc)
-        })
-        .map_err(|_| PortablePgoError::AllocFailure)?;
+            });
     }
     for &sym in hot_symbols {
-        ({ let alloc = owner;
-            raw.0.try_push(BodyObservation {
+        raw.0.push(BodyObservation {
                 key: portable_body_key(sym, cfg_shape_digest),
                 source,
                 count: JIT_HOT_BODY_WEIGHT,
-            },
-            alloc)
-        })
-        .map_err(|_| PortablePgoError::AllocFailure)?;
+            });
     }
-    PortablePgo::from_observations(raw.0.as_slice(), &[], &[], &[], alloc)
+    PortablePgo::from_observations(raw.0.as_slice(), &[], &[], &[])
 }
 
 /// Join-semilattice merge of optional persisted `.blzpgo`, optional external CI/attested `.blzpgo`
@@ -917,32 +909,32 @@ pub fn merge_portable_pgo_bytes<'a, 'id>(
     local_pgo: &PortablePgo<'_>,
     alloc: &BrandedAlloc<'id, Alloc<'a>>,
 ) -> Result<blaze_ladder::Covariant<'a, blaze_own::cap::Vec<u8>>, PortablePgoError> {
-    let mut acc = LinearGuard::new(PortablePgo::empty(), move |p: PortablePgo<'id>| p.free(alloc));
+    let mut acc = LinearGuard::new(PortablePgo::empty(), move |p: PortablePgo<'id>| p.free());
 
     if let Some(bytes) = existing_blzpgo {
         let verified = decode_blzpgo(bytes)?;
-        let decoded = LinearGuard::new(verified.to_portable(alloc)?, move |p: PortablePgo<'id>| {
-            p.free(alloc);
+        let decoded = LinearGuard::new(verified.to_portable()?, move |p: PortablePgo<'id>| {
+            p.free();
         });
-        let joined = acc.join(&decoded, alloc)?;
+        let joined = acc.join(&decoded)?;
         let prev = blaze_own::replace_linear(&mut *acc, joined);
-        prev.free(alloc);
+        prev.free();
     }
 
     if let Some(bytes) = external_blzpgo {
         let verified = decode_blzpgo(bytes)?;
-        let decoded = LinearGuard::new(verified.to_portable(alloc)?, move |p: PortablePgo<'id>| {
-            p.free(alloc);
+        let decoded = LinearGuard::new(verified.to_portable()?, move |p: PortablePgo<'id>| {
+            p.free();
         });
-        let joined = acc.join(&decoded, alloc)?;
+        let joined = acc.join(&decoded)?;
         let prev = blaze_own::replace_linear(&mut *acc, joined);
-        prev.free(alloc);
+        prev.free();
     }
 
     if !local_pgo.is_empty() {
-        let joined = acc.join(local_pgo, alloc)?;
+        let joined = acc.join(local_pgo)?;
         let prev = blaze_own::replace_linear(&mut *acc, joined);
-        prev.free(alloc);
+        prev.free();
     }
 
     let owner = *alloc.alloc();
@@ -960,10 +952,10 @@ pub fn project_blzpgo_body_weights<'a>(
 ) -> Result<Scratch<'a, ([u8; 32], u64)>, PortablePgoError> {
     let verified = decode_blzpgo(blzpgo_bytes)?;
     BrandedAlloc::scope(alloc, |ba| {
-        let pgo = LinearGuard::new(verified.to_portable(ba)?, |p: PortablePgo<'_>| p.free(ba));
+        let pgo = LinearGuard::new(verified.to_portable()?, |p: PortablePgo<'_>| p.free());
         let projected = LinearGuard::new(
-            project_weights(&pgo, bucket_weights, ba)?,
-            |w: ProjectedPortableWeights<'_>| w.free(ba),
+            project_weights(&pgo, bucket_weights)?,
+            |w: ProjectedPortableWeights<'_>| w.free(),
         );
         let mut by_sym = guard(Map::with_hasher(BuildKeyHasher::default()), alloc);
         for row in projected.bodies() {
@@ -993,8 +985,8 @@ pub fn project_blzpgo_body_weights_stale<'a>(
     let verified = decode_blzpgo(blzpgo_bytes)?;
     BrandedAlloc::scope(alloc, |ba| {
         let projected = LinearGuard::new(
-            project_verified_weights(&verified, bucket_weights, ba)?,
-            |w: ProjectedPortableWeights<'_>| w.free(ba),
+            project_verified_weights(&verified, bucket_weights)?,
+            |w: ProjectedPortableWeights<'_>| w.free(),
         );
         let mut stats = StaleMatchStats::ZERO;
         let mut by_sym = guard(Map::with_hasher(BuildKeyHasher::default()), alloc);
@@ -1046,8 +1038,8 @@ pub fn merge_bpg1_with_blzpgo<'a>(
     let mut blzpgo_by_sym = guard(Map::with_hasher(BuildKeyHasher::default()), alloc);
     BrandedAlloc::scope(alloc, |ba| {
         let projected = LinearGuard::new(
-            project_verified_weights(&verified, bucket_weights, ba)?,
-            |w: ProjectedPortableWeights<'_>| w.free(ba),
+            project_verified_weights(&verified, bucket_weights)?,
+            |w: ProjectedPortableWeights<'_>| w.free(),
         );
         for row in projected.bodies() {
             if row.weight < PGO_WARMUP_MIN_WEIGHT {
@@ -1078,7 +1070,7 @@ pub fn merge_bpg1_with_blzpgo<'a>(
         }
         let mut bodies = Scratch::with_capacity(weights.0.len(), alloc);
         for (&sym, &weight) in weights.0.iter() {
-            bodies.push(BodyWeight { body: BodyId(sym), weight }, alloc);
+            bodies.push(BodyWeight { body: BodyId(sym), weight });
         }
         bodies
     };

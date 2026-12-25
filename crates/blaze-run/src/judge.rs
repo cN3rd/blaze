@@ -638,7 +638,7 @@ pub fn open(bytes: &[u8]) -> Result<JudgeFinding, JudgeRecordError> {
 /// Judges one change: pushes to `out`, in item order then kind code order, one finding per test
 /// and kind whose judge the change weakened (see the module's documentation for when).
 /// Allocates nothing itself; `out` grows by at most five findings per base test.
-pub fn judge(change: &Change<'_>, out: &mut Vec<JudgeFinding>, alloc: Alloc<'_>) -> Result<(), JudgeError> {
+pub fn judge(change: &Change<'_>, out: &mut Vec<JudgeFinding>) -> Result<(), JudgeError> {
     rows_in_order(change.base, Side::Base)?;
     rows_in_order(change.tree, Side::Tree)?;
     for (a, b) in change.moved.iter().zip(change.moved.iter().skip(1)) {
@@ -668,11 +668,10 @@ pub fn judge(change: &Change<'_>, out: &mut Vec<JudgeFinding>, alloc: Alloc<'_>)
                 tree: change.tree_checkout,
                 reach: Reach::Gone,
                 changed: Changed::TestDeleted { last: WasLast::of(last.map(|row| row.kept.last)) },
-            },
-            alloc),
+            }),
             Some(tree) => {
                 at += 1;
-                both_sides(change, base, tree, last, out, alloc);
+                both_sides(change, base, tree, last, out);
             }
         }
     }
@@ -694,8 +693,7 @@ fn both_sides(
     base: &JudgeRow<'_>,
     tree: &JudgeRow<'_>,
     last: Option<RowRef>,
-    out: &mut Vec<JudgeFinding>,
-    alloc: Alloc<'_>,
+    out: &mut Vec<JudgeFinding>
 ) {
     let reach = match last {
         None => Reach::Unknown,
@@ -715,14 +713,13 @@ fn both_sides(
         changed,
     };
     if base.asked.ignore.is_none() && tree.asked.ignore.is_some() {
-        out.push(finding(Changed::IgnoreAdded), alloc);
+        out.push(finding(Changed::IgnoreAdded));
     }
     if base.asked.should_panic != tree.asked.should_panic {
         out.push(finding(Changed::ShouldPanicChanged {
             from: Panics::of(base.asked.should_panic),
             to: Panics::of(tree.asked.should_panic),
-        }),
-        alloc);
+        }));
     }
     if let Some(from) = base.budget {
         let lowered = match tree.budget {
@@ -730,7 +727,7 @@ fn both_sides(
             None => true,
         };
         if lowered {
-            out.push(finding(Changed::BudgetLowered { from, to: tree.budget }), alloc);
+            out.push(finding(Changed::BudgetLowered { from, to: tree.budget }));
         }
     }
     // The last two read the head's asks, and so need its row.
@@ -747,10 +744,10 @@ fn both_sides(
         }
     }
     if let Some(read) = read {
-        out.push(finding(Changed::ExpectationChanged { read, more }), alloc);
+        out.push(finding(Changed::ExpectationChanged { read, more }));
     }
     if change.moved.binary_search(&base.own).is_ok() {
-        out.push(finding(Changed::JudgeAndCodeMoved), alloc);
+        out.push(finding(Changed::JudgeAndCodeMoved));
     }
 }
 

@@ -1,5 +1,6 @@
 //! Mach-O signing with exporter storage, parallel execution and patch spans.
 
+use blaze_own::cap::VecCompat;
 pub use crate::sign_core::{
     BLOB_HEADER, CODE_DIRECTORY, DIRECTORY_HEADER, HASH, PAGE, SUPER_BLOB, VERSION, len, page_digest,
 };
@@ -17,16 +18,15 @@ const PAGES_PER_JOB: usize = 16;
 /// `text_len` is `__TEXT`'s file size (it starts at offset 0); `main` marks an executable.
 /// Returns false without changing the file if the identifier or either 32-bit
 /// LC_CODE_SIGNATURE field is unrepresentable, or the signed size overflows.
-pub fn sign(file: &mut Vec<u8>, identifier: &str, text_len: u64, main: bool, alloc: Alloc<'_>) -> bool {
-    matches!(sign_par(file, identifier, text_len, main, &SequentialExportRunner, alloc), Ok(true))
+pub fn sign(file: &mut Vec<u8>, identifier: &str, text_len: u64, main: bool) -> bool {
+    matches!(sign_par(file, identifier, text_len, main, &SequentialExportRunner), Ok(true))
 }
 
 /// Parallel [`sign`]: hashes every 4 KiB code page in `file[..limit]` across `runner` directly
 /// into the pre-allocated `CS_CodeDirectory` hash slots (bit-for-bit identical to [`sign`], Rule 25).
 /// A failed worker leaves the input bytes intact and returns the runner error.
 pub fn sign_par<R: ExportRunner>(
-    file: &mut Vec<u8>, identifier: &str, text_len: u64, main: bool, runner: &R,
-    alloc: Alloc<'_>,
+    file: &mut Vec<u8>, identifier: &str, text_len: u64, main: bool, runner: &R
 ) -> Result<bool, ExportError> {
     let limit = file.len();
     let size = len(identifier, usize_to_u64(limit));
@@ -38,7 +38,7 @@ pub fn sign_par<R: ExportRunner>(
     if isize::try_from(end).is_err() {
         return Ok(false);
     }
-    file.try_resize(end, 0, alloc).map_err(|cause| ExportError::Allocation { what: "Mach-O code signature", cause })?;
+    file.try_resize(end, 0).map_err(|cause| ExportError::Allocation { what: "Mach-O code signature", cause })?;
     if let Err(error) = write_signature_into(file, limit, identifier, text_len, main, runner) {
         file.truncate(limit);
         return Err(error);
@@ -153,7 +153,8 @@ pub(crate) fn write_signature_into<R: ExportRunner>(
 
 #[cfg(test)]
 mod tests {
-    use super::{BLOB_HEADER, DIRECTORY_HEADER, HASH, PAGE, refresh_page, signature_header, write_signature_into};
+    use blaze_own::cap::VecCompat;
+use super::{BLOB_HEADER, DIRECTORY_HEADER, HASH, PAGE, refresh_page, signature_header, write_signature_into};
     use crate::par::SequentialExportRunner;
 
     #[test]
@@ -171,7 +172,7 @@ mod tests {
             let Ok(Ok(())) = result else {
                 panic!("signature validation failed in memory sink: {result:?}");
             };
-            bytes.free(alloc);
+            drop(bytes);
         }
     }
 

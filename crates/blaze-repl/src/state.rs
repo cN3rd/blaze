@@ -13,6 +13,9 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
+use core::str::FromStr;
 use core::fmt;
 use core::mem;
 
@@ -119,10 +122,10 @@ impl VarBinding {
     }
 
     /// Clone into `alloc`.
-    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
+    pub fn clone_in(&self) -> Self {
         Self {
-            name: CompactString::from_str(self.name.as_str(), alloc),
-            ty_text: CompactString::from_str(self.ty_text.as_str(), alloc),
+            name: CompactString::from(self.name.as_str()),
+            ty_text: CompactString::from(self.ty_text.as_str()),
             layout_hash: self.layout_hash,
             mutable: self.mutable,
             defined_turn: self.defined_turn,
@@ -131,9 +134,9 @@ impl VarBinding {
 
     /// Consume and free all owned string buffers in `alloc`.
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
-        self.name.free(alloc);
-        self.ty_text.free(alloc);
+    pub fn free(self) {
+        drop(self.name);
+        drop(self.ty_text);
     }
 }
 
@@ -141,8 +144,8 @@ impl<'a> DropWith<Alloc<'a>> for VarBinding {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx;
-            self.free(alloc);
+        { 
+            self.free();
         }
     }
 }
@@ -184,10 +187,10 @@ pub struct StateSlot {
 
 impl StateSlot {
     /// Clone into `alloc`.
-    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
+    pub fn clone_in(&self) -> Self {
         Self {
-            name: CompactString::from_str(self.name.as_str(), alloc),
-            ty_text: CompactString::from_str(self.ty_text.as_str(), alloc),
+            name: CompactString::from(self.name.as_str()),
+            ty_text: CompactString::from(self.ty_text.as_str()),
             layout_hash: self.layout_hash,
             ptr: self.ptr,
             drop_fn: self.drop_fn,
@@ -197,9 +200,9 @@ impl StateSlot {
 
     /// Consume and free all owned string buffers in `alloc`.
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
-        self.name.free(alloc);
-        self.ty_text.free(alloc);
+    pub fn free(self) {
+        drop(self.name);
+        drop(self.ty_text);
     }
 }
 
@@ -207,8 +210,8 @@ impl<'a> DropWith<Alloc<'a>> for StateSlot {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx;
-            self.free(alloc);
+        { 
+            self.free();
         }
     }
 }
@@ -266,8 +269,8 @@ pub struct EvictedSlot {
 impl EvictedSlot {
     /// Consume and free the slot's name buffer in `alloc`.
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
-        self.name.free(alloc);
+    pub fn free(self) {
+        drop(self.name);
     }
 }
 
@@ -275,8 +278,8 @@ impl<'a> DropWith<Alloc<'a>> for EvictedSlot {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx;
-            self.free(alloc);
+        { 
+            self.free();
         }
     }
 }
@@ -317,9 +320,9 @@ pub enum StateError {
 impl StateError {
     /// Consume and free any owned error string in `alloc`.
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
+    pub fn free(self) {
         match self {
-            Self::MissingSlot { name } | Self::LayoutMismatch { name, .. } => name.free(alloc),
+            Self::MissingSlot { name } | Self::LayoutMismatch { name, .. } => drop(name),
         }
     }
 }
@@ -328,8 +331,8 @@ impl<'a> DropWith<Alloc<'a>> for StateError {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx;
-            self.free(alloc);
+        { 
+            self.free();
         }
     }
 }
@@ -406,15 +409,14 @@ impl ReplStateTable {
     pub fn check_slot(
         &self,
         name: &str,
-        expected_layout_hash: [u8; 32],
-        alloc: Alloc<'_>,
+        expected_layout_hash: [u8; 32]
     ) -> Result<&StateSlot, StateError> {
         let Some(slot) = self.get(name) else {
-            return Err(StateError::MissingSlot { name: CompactString::from_str(name, alloc) });
+            return Err(StateError::MissingSlot { name: CompactString::from(name) });
         };
         if slot.layout_hash != expected_layout_hash {
             return Err(StateError::LayoutMismatch {
-                name: CompactString::from_str(name, alloc),
+                name: CompactString::from(name),
                 expected: expected_layout_hash,
                 found: slot.layout_hash,
             });
@@ -426,14 +428,13 @@ impl ReplStateTable {
     /// returned as an [`EvictedSlot`] with [`EvictReason::Rebound`].
     pub fn store(
         &mut self,
-        slot: StateSlot,
-        alloc: Alloc<'_>,
+        slot: StateSlot
     ) -> Option<EvictedSlot> {
         if let Some(pos) = self.slots.iter().position(|s| s.name.as_str() == slot.name.as_str()) {
             // Rebinding creates the newest definition, dropped first on reset.
-            let old = self.slots.remove_shift(pos);
-            self.slots.push(slot, alloc);
-            old.ty_text.free(alloc);
+            let old = self.slots.remove(pos);
+            self.slots.push(slot);
+            drop(old.ty_text);
             Some(EvictedSlot {
                 name: old.name,
                 layout_hash: old.layout_hash,
@@ -442,7 +443,7 @@ impl ReplStateTable {
                 reason: EvictReason::Rebound,
             })
         } else {
-            self.slots.push(slot, alloc);
+            self.slots.push(slot);
             None
         }
     }
@@ -451,21 +452,20 @@ impl ReplStateTable {
     pub fn take(
         &mut self,
         name: &str,
-        expected_layout_hash: [u8; 32],
-        alloc: Alloc<'_>,
+        expected_layout_hash: [u8; 32]
     ) -> Result<EvictedSlot, StateError> {
         let Some((pos, slot)) = self.slots.iter().enumerate().find(|(_, s)| s.name.as_str() == name) else {
-            return Err(StateError::MissingSlot { name: CompactString::from_str(name, alloc) });
+            return Err(StateError::MissingSlot { name: CompactString::from(name) });
         };
         if slot.layout_hash != expected_layout_hash {
             return Err(StateError::LayoutMismatch {
-                name: CompactString::from_str(name, alloc),
+                name: CompactString::from(name),
                 expected: expected_layout_hash,
                 found: slot.layout_hash,
             });
         }
-        let old = self.slots.remove_shift(pos);
-        old.ty_text.free(alloc);
+        let old = self.slots.remove(pos);
+        drop(old.ty_text);
         Ok(EvictedSlot {
             name: old.name,
             layout_hash: old.layout_hash,
@@ -481,14 +481,12 @@ impl ReplStateTable {
     /// Returns evicted slots in removal order with [`EvictReason::StaleType`].
     pub fn evict_stale(
         &mut self,
-        mut expected_hash: impl FnMut(&str) -> [u8; 32],
-        alloc: Alloc<'_>,
+        mut expected_hash: impl FnMut(&str) -> [u8; 32]
     ) -> CompactVec<EvictedSlot> {
         let mut evicted = CompactVec::new();
         self.evict_matching(EvictReason::StaleType, &mut evicted, |slot| {
             slot.layout_hash != expected_hash(slot.ty_text.as_str())
-        },
-        alloc);
+        });
         evicted
     }
 
@@ -498,8 +496,7 @@ impl ReplStateTable {
         &mut self,
         reason: EvictReason,
         evicted: &mut CompactVec<EvictedSlot>,
-        mut evict: impl FnMut(&StateSlot) -> bool,
-        alloc: Alloc<'_>,
+        mut evict: impl FnMut(&StateSlot) -> bool
     ) {
         let mut kept = 0;
         let mut i = 0;
@@ -511,8 +508,7 @@ impl ReplStateTable {
                     ptr: slot.ptr,
                     drop_fn: slot.drop_fn,
                     reason,
-                },
-                alloc);
+                });
             } else {
                 if i != kept {
                     swap_survivor(self.slots.as_mut_slice(), i, kept);
@@ -523,16 +519,16 @@ impl ReplStateTable {
         }
         while self.slots.len() > kept {
             if let Some(slot) = self.slots.pop() {
-                slot.free(alloc);
+                slot.free();
             }
         }
     }
 
     /// Evict every slot on `:reset`, returning them in reverse definition order (LIFO drop order).
-    pub fn clear(&mut self, alloc: Alloc<'_>) -> CompactVec<EvictedSlot> {
-        let mut evicted = CompactVec::with_capacity(self.slots.len().min(crate::MAX_PREALLOC), alloc);
+    pub fn clear(&mut self) -> CompactVec<EvictedSlot> {
+        let mut evicted = CompactVec::with_capacity(self.slots.len().min(crate::MAX_PREALLOC));
         while let Some(old) = self.slots.pop() {
-            old.ty_text.free(alloc);
+            drop(old.ty_text);
             evicted.push(
                 EvictedSlot {
                     name: old.name,
@@ -541,17 +537,16 @@ impl ReplStateTable {
                     drop_fn: old.drop_fn,
                     reason: EvictReason::SessionReset,
                 },
-                alloc,
             );
         }
         evicted
     }
 
     /// Clone the entire table into `alloc`.
-    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
-        let mut slots = CompactVec::with_capacity(self.slots.len().min(crate::MAX_PREALLOC), alloc);
+    pub fn clone_in(&self) -> Self {
+        let mut slots = CompactVec::with_capacity(self.slots.len().min(crate::MAX_PREALLOC));
         for slot in self.slots.iter() {
-            slots.push(slot.clone_in(alloc), alloc);
+            slots.push(slot.clone_in());
         }
         Self { slots }
     }
@@ -575,6 +570,6 @@ impl<'a> DropWith<Alloc<'a>> for ReplStateTable {
 
 #[cfg(target_pointer_width = "64")]
 const _: () = {
-    assert!(mem::size_of::<ReplStateTable>() == 16);
-    assert!(mem::size_of::<Option<ReplStateTable>>() == 16);
+    assert!(mem::size_of::<ReplStateTable>() == 24);
+    assert!(mem::size_of::<Option<ReplStateTable>>() == 24);
 };

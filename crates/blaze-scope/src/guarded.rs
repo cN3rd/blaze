@@ -1,3 +1,4 @@
+use blaze_own::cap::VecCompat;
 pub use blaze_lib_features::GuardedString;
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, DropWith, replace_linear};
@@ -138,7 +139,7 @@ const _: () = assert!(core::mem::size_of::<GuardedVec<'static, u8>>() <= 4 * cor
 impl<T> Drop for GuardedVec<'_, T> {
     #[inline]
     fn drop(&mut self) {
-        { let alloc = self.1; self.0.clear_and_free(alloc); }
+        {  self.0.clear(); self.0.shrink_to_fit(); }
     }
 }
 
@@ -154,7 +155,7 @@ impl<'a, T> GuardedVec<'a, T> {
     where
         T: Clone,
     {
-        let value = { Vec::<T>::from_slice(items, alloc) };
+        let value = { <[_]>::to_vec(items) };
         Self(value, alloc)
     }
 
@@ -167,12 +168,12 @@ impl<'a, T> GuardedVec<'a, T> {
 
     #[inline]
     pub fn reserve(&mut self, additional: usize) {
-        { let alloc = self.1; self.0.reserve(additional, alloc) }
+        {  self.0.reserve(additional) }
     }
 
     #[inline]
     pub(crate) fn insert_shift(&mut self, index: usize, value: T) {
-        { let alloc = self.1; self.0.insert_shift(index, value, alloc) }
+        {  self.0.insert(index, value) }
     }
 
     #[inline]
@@ -183,7 +184,7 @@ impl<'a, T> GuardedVec<'a, T> {
     #[cfg(test)]
     #[inline]
     pub(crate) fn remove_swap(&mut self, index: usize) -> T {
-        self.0.remove_swap(index)
+        self.0.swap_remove(index)
     }
 
     pub(crate) fn retain(&mut self, mut keep: impl FnMut(&T) -> bool) {
@@ -211,7 +212,7 @@ impl<'a, T> GuardedVec<'a, T> {
 
     #[inline]
     pub(crate) fn with_capacity_in(capacity: usize, alloc: Alloc<'a>) -> Self {
-        let vec = { Vec::<T>::with_capacity(capacity, alloc) };
+        let vec = { Vec::<T>::with_capacity(capacity) };
         Self(vec, alloc)
     }
 
@@ -242,7 +243,7 @@ impl<'a, T> GuardedVec<'a, T> {
 
     #[inline]
     pub fn push(&mut self, value: T) {
-        { let alloc = self.1; self.0.push(value, alloc) }
+        {  self.0.push(value) }
     }
 
     #[inline]
@@ -250,7 +251,7 @@ impl<'a, T> GuardedVec<'a, T> {
     where
         T: Clone,
     {
-        { let alloc = self.1; self.0.extend_from_slice(values, alloc) }
+        {  self.0.extend_from_slice(values) }
     }
 
     #[inline]
@@ -258,7 +259,7 @@ impl<'a, T> GuardedVec<'a, T> {
     where
         T: Clone,
     {
-        { let alloc = self.1; self.0.resize(len, value, alloc) }
+        {  self.0.resize(len, value) }
     }
 
     #[inline]
@@ -331,7 +332,7 @@ impl<T: Clone> Clone for GuardedVec<'_, T> {
 impl<T> Extend<T> for GuardedVec<'_, T> {
     #[inline]
     fn extend<I: IntoIterator<Item = T>>(&mut self, items: I) {
-        { let alloc = self.1; self.0.extend_from_iter(items, alloc) }
+        {  self.0.extend(items) }
     }
 }
 
@@ -407,7 +408,7 @@ mod tests {
         let drops = Cell::new(0);
         let alloc = Alloc::global();
         let mut original = guard(Vec::new(), alloc);
-        original.0.push(Counted(0, &drops), alloc);
+        original.0.push(Counted(0, &drops));
         let values = GuardedVec::from_guard(original);
         assert_eq!(drops.get(), 0);
         assert_eq!(values.first().map(|item| item.0), Some(0));
@@ -415,7 +416,7 @@ mod tests {
         assert_eq!(drops.get(), 1);
 
         let mut direct = guard(Vec::new(), alloc);
-        direct.0.push(Counted(1, &drops), alloc);
+        direct.0.push(Counted(1, &drops));
         drop(direct);
         assert_eq!(drops.get(), 2);
     }

@@ -2,6 +2,8 @@
 //! writes and reads: each struct encoded and decoded by hand in the compact protocol. A field
 //! a reader has no use for is skipped; a field of a known id and another type is refused.
 
+use blaze_own::CloneIn;
+use blaze_own::cap::VecCompat;
 use core::{alloc::Allocator, mem::size_of};
 
 use blaze_int::Int;
@@ -292,8 +294,7 @@ impl<A: Allocator + Copy> ColumnMeta<A> {
             column: crate::column_name(""), what: "column path copy allocation refused",
         })?;
         let statistics = self.statistics.as_ref().map(|s| s.try_clone_in(alloc)).transpose()?;
-        let storage = Erased::new(&alloc);
-        let encodings = { let alloc = storage.handle(); self.encodings.try_clone_in(alloc) };
+        let encodings = Ok::<_, blaze_own::AllocFailure>(self.encodings.clone());
         let Ok(encodings) = encodings else {
             return Err(ParquetError::TooLarge {
                 column: crate::column_name(""), what: "column encoding copy allocation refused",
@@ -327,8 +328,7 @@ impl<A: Allocator + Copy> KeyValue<A> {
 
 impl<A: Allocator + Copy> SchemaElement<A> {
     pub(crate) fn try_clone_in(&self, alloc: A) -> Result<Self, ParquetError> {
-        let storage = Erased::new(&alloc);
-        let name = { let alloc = storage.handle(); cap::String::try_from_str(self.name.as_str(), alloc) };
+        let name = {  blaze_own::cap::try_to_owned(self.name.as_str()) };
         let Ok(name) = name else {
             return Err(ParquetError::TooLarge {
                 column: crate::column_name(""), what: "schema name copy allocation refused",
@@ -693,7 +693,7 @@ fn read_schema_element<A: Allocator + Copy>(input: &mut In<'_>, alloc: A) -> Res
             4 => {
                 input.require_type(ty, BINARY, "a schema element's name is not a string")?;
                 let text = input.string()?;
-                let name = { let alloc = storage.handle(); cap::String::try_from_str(text, alloc) };
+                let name = {  blaze_own::cap::try_to_owned(text) };
                 let Ok(name) = name else {
                     return Err(ParquetError::TooLarge {
                         column: crate::column_name(""), what: "schema name allocation refused",
@@ -735,7 +735,7 @@ pub(crate) fn copy_statistic<A: Allocator>(
     bytes: &[u8], slot: &mut Option<cap::Vec<u8>>, alloc: A,
 ) -> Result<(), ParquetError> {
     let storage = Erased::new(&alloc);
-    let value = { let alloc = storage.handle(); cap::Vec::try_from_slice(bytes, alloc) };
+    let value = {  blaze_own::cap::try_to_vec(bytes) };
     let Ok(value) = value else {
         return Err(ParquetError::TooLarge {
             column: crate::column_name(""), what: "statistic allocation refused",
@@ -763,7 +763,6 @@ fn read_statistics<A: Allocator + Copy>(input: &mut In<'_>, alloc: A) -> Result<
 }
 
 fn read_column_meta<A: Allocator + Copy>(input: &mut In<'_>, alloc: A) -> Result<ColumnMeta<A>, ParquetError> {
-    let storage = Erased::new(&alloc);
     let mut has_encodings = false;
     let mut it = ColumnMeta {
         alloc,
@@ -788,10 +787,8 @@ fn read_column_meta<A: Allocator + Copy>(input: &mut In<'_>, alloc: A) -> Result
                 input.list(I32, "a column's encodings are not i32s", |input| {
                     input.charge(size_of::<i32>())?;
                     let encoding = input.i32()?;
-                    let pushed = { let alloc = storage.handle(); it.encodings.try_push(encoding, alloc) };
-                    pushed.map_err(|_| ParquetError::TooLarge {
-                        column: crate::column_name(""), what: "column encoding allocation refused",
-                    })
+                    it.encodings.push(encoding);
+                    Ok(())
                 })?;
             }
             3 => {
@@ -950,10 +947,8 @@ pub(crate) fn read_file_meta<A: Allocator + Copy>(bytes: &[u8], alloc: A) -> Res
                 input.list(STRUCT, "the footer's schema is not structs", |input| {
                     input.charge(size_of::<SchemaElement<A>>())?;
                     let element = read_schema_element(input, alloc)?;
-                    let pushed = { let alloc = storage.handle(); it.schema.try_push(element, alloc) };
-                    pushed.map_err(|_| ParquetError::TooLarge {
-                        column: crate::column_name(""), what: "schema allocation refused",
-                    })
+                    it.schema.push(element);
+                    Ok(())
                 })?;
             }
             3 => it.num_rows = i64_field(input, ty, "the footer's rows are not an i64")?,
@@ -1000,7 +995,7 @@ pub(crate) fn read_file_meta<A: Allocator + Copy>(bytes: &[u8], alloc: A) -> Res
             6 => {
                 input.require_type(ty, BINARY, "the footer's writer is not a string")?;
                 let text = input.string()?;
-                let writer = { let alloc = storage.handle(); cap::String::try_from_str(text, alloc) };
+                let writer = {  blaze_own::cap::try_to_owned(text) };
                 let Ok(writer) = writer else {
                     return Err(ParquetError::TooLarge {
                         column: crate::column_name(""), what: "writer name allocation refused",

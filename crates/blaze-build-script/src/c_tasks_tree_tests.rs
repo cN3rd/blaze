@@ -70,12 +70,12 @@ fn record(shape: Shape, alloc: Alloc<'_>) -> GuardedVec<'_, u8> {
     outputs.link_libs.push(GuardedString::from_str_in(shape.library, alloc));
     outputs.link_search.push((shape.search, GuardedString::from_str_in(shape.directory, alloc)));
     let (configure, prefix, cwd) = {
-        let mut configure = guard(blaze_own::cap::String::from_str(OUT, alloc), alloc);
-        configure.0.push_str("/build/configure", alloc);
-        let mut prefix = guard(blaze_own::cap::String::from_str("--prefix=", alloc), alloc);
-        prefix.0.push_str(OUT, alloc);
-        let mut cwd = guard(blaze_own::cap::String::from_str(OUT, alloc), alloc);
-        cwd.0.push_str("/build", alloc);
+        let mut configure = guard(blaze_own::cap::String::from(OUT), alloc);
+        configure.0.push_str("/build/configure");
+        let mut prefix = guard(blaze_own::cap::String::from("--prefix="), alloc);
+        prefix.0.push_str(OUT);
+        let mut cwd = guard(blaze_own::cap::String::from(OUT), alloc);
+        cwd.0.push_str("/build");
         (configure, prefix, cwd)
     };
     let requests: [&[&str]; 3] = [&["sh", configure.0.as_str(), prefix.0.as_str()], &["make", "-j", "1"], &["make", "-j", "1", "install_lib_static", "install_include"]];
@@ -120,16 +120,16 @@ impl TreeRunner for Fake {
         let archive = {
             let mut archive = Scratch::new(alloc);
             for step in job.steps.iter() {
-                archive.extend_from_slice(step.text.as_bytes(), alloc);
-                archive.extend_from_slice(step.tree.cwd.as_bytes(), alloc);
+                archive.extend_from_slice(step.text.as_bytes());
+                archive.extend_from_slice(step.tree.cwd.as_bytes());
                 for (name, value) in step.tree.env() {
-                    archive.extend_from_slice(name.as_bytes(), alloc);
-                    archive.extend_from_slice(value.as_bytes(), alloc);
+                    archive.extend_from_slice(name.as_bytes());
+                    archive.extend_from_slice(value.as_bytes());
                 }
             }
             for (name, bytes) in laid.iter() {
-                archive.extend_from_slice(name.as_bytes(), alloc);
-                archive.extend_from_slice(bytes.unwrap_or(b"(folder)"), alloc);
+                archive.extend_from_slice(name.as_bytes());
+                archive.extend_from_slice(bytes.unwrap_or(b"(folder)"));
             }
             archive
         };
@@ -147,11 +147,11 @@ struct Store {
 }
 
 impl CStore for Store {
-    fn get(&mut self, key: ContentId, into: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) -> Result<bool, StoreFailed> {
+    fn get(&mut self, key: ContentId, into: &mut blaze_own::cap::Vec<u8>) -> Result<bool, StoreFailed> {
         into.clear();
         match self.held.iter().find(|(k, _)| *k == key) {
             Some((_, bytes)) => {
-                into.extend_from_slice(bytes, alloc);
+                into.extend_from_slice(bytes);
                 Ok(true)
             }
             None => Ok(false),
@@ -188,7 +188,7 @@ impl crate::c_tasks::Area for AlwaysPresentArea {
         Err(crate::c_tasks::StoreFailed)
     }
 
-    fn read(&self, _file: crate::c_tasks::FileRef, _into: &mut blaze_own::cap::Vec<u8>, _alloc: Alloc<'_>) -> Result<(), crate::c_tasks::StoreFailed> {
+    fn read(&self, _file: crate::c_tasks::FileRef, _into: &mut blaze_own::cap::Vec<u8>) -> Result<(), crate::c_tasks::StoreFailed> {
         Err(crate::c_tasks::StoreFailed)
     }
 
@@ -204,7 +204,7 @@ impl crate::c_tasks::Area for EmptyArea {
         Err(crate::c_tasks::StoreFailed)
     }
 
-    fn read(&self, _file: crate::c_tasks::FileRef, _into: &mut blaze_own::cap::Vec<u8>, _alloc: Alloc<'_>) -> Result<(), crate::c_tasks::StoreFailed> {
+    fn read(&self, _file: crate::c_tasks::FileRef, _into: &mut blaze_own::cap::Vec<u8>) -> Result<(), crate::c_tasks::StoreFailed> {
         Err(crate::c_tasks::StoreFailed)
     }
 

@@ -1,5 +1,6 @@
 //! Verify builder-generated LIR while its operations and operand words are borrowed.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::ops::Range;
 
@@ -79,27 +80,27 @@ pub struct StreamVerifier<A: Allocator + Copy> {
 // when a refused stream is abandoned before finish.
 impl<A: Allocator + Copy> Drop for StreamVerifier<A> {
     fn drop(&mut self) {
-        { let alloc = self.alloc.handle();
-            self.tys.clear_and_free(alloc);
-            self.memory_facts.clear_and_free(alloc);
-            self.checked_slots.clear_and_free(alloc);
-            self.checked_refs.clear_and_free(alloc);
-            self.blocks.clear_and_free(alloc);
-            self.layout.clear_and_free(alloc);
-            self.successors.clear_and_free(alloc);
-            self.argument_types.clear_and_free(alloc);
-            self.edge_definitions.clear_and_free(alloc);
-            self.cross_block_uses.clear_and_free(alloc);
-            self.checked_sigs.clear_and_free(alloc);
-            self.checked_sig_params.clear_and_free(alloc);
-            self.checked_compounds.clear_and_free(alloc);
-            self.checked_compound_tys.clear_and_free(alloc);
-            self.checked_intrinsics.clear_and_free(alloc);
-            self.checked_names.clear_and_free(alloc);
-            self.checked_asms.clear_and_free(alloc);
-            self.checked_asm_operands.clear_and_free(alloc);
-            self.checked_asm_pieces.clear_and_free(alloc);
-            self.checked_asm_text.clear_and_free(alloc);
+        { 
+            self.tys.clear(); self.tys.shrink_to_fit();
+            self.memory_facts.clear(); self.memory_facts.shrink_to_fit();
+            self.checked_slots.clear(); self.checked_slots.shrink_to_fit();
+            self.checked_refs.clear(); self.checked_refs.shrink_to_fit();
+            self.blocks.clear(); self.blocks.shrink_to_fit();
+            self.layout.clear(); self.layout.shrink_to_fit();
+            self.successors.clear(); self.successors.shrink_to_fit();
+            self.argument_types.clear(); self.argument_types.shrink_to_fit();
+            self.edge_definitions.clear(); self.edge_definitions.shrink_to_fit();
+            self.cross_block_uses.clear(); self.cross_block_uses.shrink_to_fit();
+            self.checked_sigs.clear(); self.checked_sigs.shrink_to_fit();
+            self.checked_sig_params.clear(); self.checked_sig_params.shrink_to_fit();
+            self.checked_compounds.clear(); self.checked_compounds.shrink_to_fit();
+            self.checked_compound_tys.clear(); self.checked_compound_tys.shrink_to_fit();
+            self.checked_intrinsics.clear(); self.checked_intrinsics.shrink_to_fit();
+            self.checked_names.clear(); self.checked_names.shrink_to_fit();
+            self.checked_asms.clear(); self.checked_asms.shrink_to_fit();
+            self.checked_asm_operands.clear(); self.checked_asm_operands.shrink_to_fit();
+            self.checked_asm_pieces.clear(); self.checked_asm_pieces.shrink_to_fit();
+            self.checked_asm_text.clear(); self.checked_asm_text.shrink_to_fit();
         }
     }
 }
@@ -152,7 +153,7 @@ impl<A: Allocator + Copy> StreamVerifier<A> {
         if id.0 == NONE {
             self.refuse(func("more blocks than a u32 counts"));
         } else {
-            { let alloc = self.alloc.handle();
+            { 
                 self.blocks.push(BlockFacts {
                     first_arguments: 0..0,
                     successors: 0..0,
@@ -161,8 +162,7 @@ impl<A: Allocator + Copy> StreamVerifier<A> {
                     predecessor_count: 0,
                     kind,
                     has_return_edge: false,
-                },
-                alloc);
+                });
             }
         }
         id
@@ -215,19 +215,19 @@ impl<A: Allocator + Copy> StreamVerifier<A> {
     ) -> core::result::Result<(), &'static str> {
         let sigs = self.checked_sigs.len();
         let compounds = self.checked_compounds.len();
-        { let alloc = self.alloc.handle();
-            record_suffix(&mut self.checked_slots, tables.slots, "slot table changed after entry", alloc)?;
-            record_suffix(&mut self.checked_refs, tables.refs, "reference table changed after entry", alloc)?;
-            record_suffix(&mut self.checked_intrinsics, tables.intrinsics, "intrinsic table shrank", alloc)?;
-            record_suffix(&mut self.checked_names, tables.names, "intrinsic names shrank", alloc)?;
-            record_suffix(&mut self.checked_asms, tables.asms, "asm table shrank", alloc)?;
-            record_suffix(&mut self.checked_asm_operands, tables.asm_operands, "asm operands shrank", alloc)?;
-            record_suffix(&mut self.checked_asm_pieces, tables.asm_pieces, "asm pieces shrank", alloc)?;
-            record_suffix(&mut self.checked_asm_text, tables.asm_text, "asm text shrank", alloc)?;
-            record_suffix(&mut self.checked_sigs, tables.sigs, SIG_CHANGED, alloc)?;
-            record_suffix(&mut self.checked_sig_params, tables.sig_params, SIG_CHANGED, alloc)?;
-            record_suffix(&mut self.checked_compounds, tables.compounds, SIG_CHANGED, alloc)?;
-            record_suffix(&mut self.checked_compound_tys, tables.compound_tys, SIG_CHANGED, alloc)?;
+        { 
+            record_suffix(&mut self.checked_slots, tables.slots, "slot table changed after entry")?;
+            record_suffix(&mut self.checked_refs, tables.refs, "reference table changed after entry")?;
+            record_suffix(&mut self.checked_intrinsics, tables.intrinsics, "intrinsic table shrank")?;
+            record_suffix(&mut self.checked_names, tables.names, "intrinsic names shrank")?;
+            record_suffix(&mut self.checked_asms, tables.asms, "asm table shrank")?;
+            record_suffix(&mut self.checked_asm_operands, tables.asm_operands, "asm operands shrank")?;
+            record_suffix(&mut self.checked_asm_pieces, tables.asm_pieces, "asm pieces shrank")?;
+            record_suffix(&mut self.checked_asm_text, tables.asm_text, "asm text shrank")?;
+            record_suffix(&mut self.checked_sigs, tables.sigs, SIG_CHANGED)?;
+            record_suffix(&mut self.checked_sig_params, tables.sig_params, SIG_CHANGED)?;
+            record_suffix(&mut self.checked_compounds, tables.compounds, SIG_CHANGED)?;
+            record_suffix(&mut self.checked_compound_tys, tables.compound_tys, SIG_CHANGED)?;
         };
         // Unlike whole-function verification, type checking runs before canonical()
         // checks the final tables. Prove each appended range once before borrowing it.
@@ -287,7 +287,7 @@ impl<A: Allocator + Copy> StreamVerifier<A> {
         facts.first_value = first;
         let edge_start = u32::try_from(self.successors.len()).map_err(|_| func(TOO_MANY_EDGES))?;
         facts.successors = edge_start..edge_start;
-        { let alloc = self.alloc.handle(); self.layout.push(id, alloc) };
+        {  self.layout.push(id) };
         self.params_open = true;
         self.ended = false;
         Ok(())
@@ -326,7 +326,7 @@ impl<A: Allocator + Copy> StreamVerifier<A> {
             }
         }
         // The builder still reads types after a refusal to return its first error on finish.
-        { let alloc = self.alloc.handle(); self.tys.push(ty.0, alloc) };
+        {  self.tys.push(ty.0) };
     }
 
     #[expect(
@@ -457,7 +457,7 @@ impl<A: Allocator + Copy> StreamVerifier<A> {
                         .ok_or("a value without a defining block")?
                 };
                 if defining != current {
-                    { let alloc = self.alloc.handle(); cross_uses.push(CrossBlockUse { defining, user: current, at }, alloc) };
+                    {  cross_uses.push(CrossBlockUse { defining, user: current, at }) };
                 }
             }
             Ok(())
@@ -488,7 +488,7 @@ impl<A: Allocator + Copy> StreamVerifier<A> {
         })?;
         if op == Op::SlotAddr || Ty::int(view.head.ptr_bits) == Some(ty) {
             if let Some(fact) = memory_fact(op, operands, view.head.ptr_bits) {
-                { let alloc = self.alloc.handle(); self.memory_facts.push((val, fact), alloc) };
+                {  self.memory_facts.push((val, fact)) };
             }
         }
         let current_facts = self.blocks.get_mut(current.index()).ok_or("an undeclared current block")?;
@@ -531,7 +531,7 @@ impl<A: Allocator + Copy> StreamVerifier<A> {
                     return;
                 };
                 target.predecessor_count = count;
-                { let alloc = self.alloc.handle(); self.successors.push(edge.to.0, alloc) };
+                {  self.successors.push(edge.to.0) };
                 match edge.kind {
                     EdgeKind::Plain(args) if !landing => {
                         let types = args.iter().map(|arg| self.tys.get(arg.index()).copied());
@@ -550,7 +550,7 @@ impl<A: Allocator + Copy> StreamVerifier<A> {
                                     result = Err("an argument past the value table");
                                     return;
                                 };
-                                { let alloc = self.alloc.handle(); self.argument_types.push(ty, alloc) };
+                                {  self.argument_types.push(ty) };
                             }
                             target.first_arguments = start..self.argument_types.len();
                         }
@@ -561,7 +561,7 @@ impl<A: Allocator + Copy> StreamVerifier<A> {
                     EdgeKind::Normal if !landing => {
                         target.has_return_edge = true;
                         if !ty.is_none() {
-                            { let alloc = self.alloc.handle(); self.edge_definitions.push((val, edge.to), alloc) };
+                            {  self.edge_definitions.push((val, edge.to)) };
                         }
                         result = require_no_arguments(target);
                     }
@@ -683,11 +683,10 @@ fn offset(row: u32) -> core::result::Result<usize, &'static str> {
 fn record_suffix<T: Copy>(
     saved: &mut Vec<T>,
     live: &[T],
-    rule: &'static str,
-    alloc: Alloc<'_>,
+    rule: &'static str
 ) -> core::result::Result<(), &'static str> {
     let suffix = live.get(saved.len()..).ok_or(rule)?;
-    saved.extend_from_slice(suffix, alloc);
+    saved.extend_from_slice(suffix);
     Ok(())
 }
 

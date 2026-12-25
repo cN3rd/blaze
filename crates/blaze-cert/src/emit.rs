@@ -33,6 +33,7 @@
 //! Every walk is an explicit stack of at most [`MAX_EMIT_DEPTH`] frames; a certificate holds at
 //! most [`MAX_EMIT_ROWS`] rows (rule 18).
 
+use blaze_own::cap::VecCompat;
 use blaze_int::len32;
 use blaze_own::cap::Vec as CapVec;
 use blaze_own::{Alloc, LinearGuard};
@@ -224,15 +225,14 @@ impl<'a> Emitter<'a> {
         mode: TypingMode,
         env: EnvId,
         root: Pred,
-        out: &mut CapVec<u8>,
-        alloc: Alloc<'_>,
+        out: &mut CapVec<u8>
     ) -> Result<(), NotCertifiable> {
         let mut steps = [0u64; 8];
         let r = {
             let snap = tys.snapshot();
             // Restore the caller's bindings even if a fact query or output allocation unwinds.
             let mut arena = LinearGuard::new(tys, |arena| arena.rollback_to(snap));
-            self.run(solver, &mut **arena, facts, mode, env, root, out, &mut steps, alloc)
+            self.run(solver, &mut **arena, facts, mode, env, root, out, &mut steps)
         };
         match &r {
             Ok(()) => {
@@ -259,8 +259,7 @@ impl<'a> Emitter<'a> {
         env: EnvId,
         root: Pred,
         out: &mut CapVec<u8>,
-        steps: &mut [u64; 8],
-        alloc: Alloc<'_>,
+        steps: &mut [u64; 8]
     ) -> Result<(), NotCertifiable> {
         self.frames.get_mut().clear();
         self.args.get_mut().clear();
@@ -270,8 +269,8 @@ impl<'a> Emitter<'a> {
         self.backs.get_mut().clear();
         self.reads.clear();
         self.env.get_mut().clear();
-        { let alloc = self.alloc;
-            self.env.get_mut().extend_from_slice(solver.env_clauses(env), alloc);
+        { 
+            self.env.get_mut().extend_from_slice(solver.env_clauses(env));
         }
         let ask = Ask::new(facts);
         let root = self.resolved(tys, root)?;
@@ -283,18 +282,18 @@ impl<'a> Emitter<'a> {
                 let &g = self.kids.as_slice().get(top.next).ok_or(missing)?;
                 top.next += 1;
                 // Keep the ancestor visible while checking for a back-edge.
-                { let alloc = self.alloc; self.frames.get_mut().push(top, alloc) };
+                {  self.frames.get_mut().push(top) };
                 if let Ok(i) = self.memo.as_slice().binary_search_by(|(p, _)| p.cmp(&g)) {
                     let &(_, id) = self.memo.as_slice().get(i).ok_or(missing)?;
-                    { let alloc = self.alloc;
-                        self.ids.get_mut().push(id, alloc);
+                    { 
+                        self.ids.get_mut().push(id);
                     }
                 } else if let Some(j) = self.frames.iter().position(|f| f.goal == g) {
                     let s = b.back_edge(&*tys, g).map_err(NotCertifiable::Build)?;
                     steps[7] += 1;
-                    { let alloc = self.alloc;
-                        self.backs.get_mut().push((s, j), alloc);
-                        self.ids.get_mut().push(s, alloc);
+                    { 
+                        self.backs.get_mut().push((s, j));
+                        self.ids.get_mut().push(s);
                     }
                 } else {
                     if self.frames.len() >= MAX_EMIT_DEPTH {
@@ -329,19 +328,19 @@ impl<'a> Emitter<'a> {
             while let Some(&(back, ancestor)) = self.backs.as_slice().get(i) {
                 if ancestor == depth {
                     b.close_cycle(back, s).map_err(NotCertifiable::Build)?;
-                    self.backs.get_mut().remove_swap(i);
+                    self.backs.get_mut().swap_remove(i);
                 } else {
                     i += 1;
                 }
             }
             if let Err(at) = self.memo.as_slice().binary_search_by(|(p, _)| p.cmp(&top.goal)) {
-                { let alloc = self.alloc;
-                    self.memo.get_mut().insert_shift(at, (top.goal, s), alloc);
-                    self.ids.get_mut().push(s, alloc);
+                { 
+                    self.memo.get_mut().insert(at, (top.goal, s));
+                    self.ids.get_mut().push(s);
                 }
             }
         }
-        b.finish(out, alloc).map_err(NotCertifiable::Build)
+        b.finish(out).map_err(NotCertifiable::Build)
     }
 
     /// `goal` through the final substitution; a variable left refuses it.
@@ -352,8 +351,8 @@ impl<'a> Emitter<'a> {
                 for i in 0..args.len {
                     let t = tys.list_get(args, i);
                     let t = fold::resolve(tys, &mut self.scratch, t).map_err(se)?;
-                    { let alloc = self.alloc;
-                        self.list.get_mut().push(t, alloc);
+                    { 
+                        self.list.get_mut().push(t);
                     }
                 }
                 let args = tys.mk_list(self.list.as_slice()).map_err(se)?;
@@ -415,12 +414,12 @@ impl<'a> Emitter<'a> {
         let mut cost = Cost::default();
         self.checker.apply_rule(tys, ask, &mut self.reads, self.env.as_slice(), step, goal, rule, &mut cost).map_err(NotCertifiable::Refused)?;
         let kids_lo = self.kids.len();
-        { let alloc = self.alloc;
-            self.kids.get_mut().extend_from_slice(self.checker.expected(), alloc);
+        { 
+            self.kids.get_mut().extend_from_slice(self.checker.expected());
         }
         let o = Open { goal, rule, args_lo, args_hi, kids_lo, kids_hi: self.kids.len(), next: kids_lo, ids_lo: self.ids.len() };
-        { let alloc = self.alloc;
-            self.frames.get_mut().push(o, alloc);
+        { 
+            self.frames.get_mut().push(o);
         }
         Ok(())
     }
@@ -439,8 +438,8 @@ impl<'a> Emitter<'a> {
     ) -> Result<(), NotCertifiable> {
         let h = ask.impl_header(&mut self.reads, impl_).map_err(NotCertifiable::Stop)?;
         let vars = coherence::fresh_for(tys, &mut self.scratch, &h, self.alloc).map_err(se)?;
-        let header = { let alloc = self.alloc;
-            import_list(tys, &mut self.scratch, h.portable, h.args, &vars, self.list.get_mut(), alloc)
+        let header = { 
+            import_list(tys, &mut self.scratch, h.portable, h.args, &vars, self.list.get_mut())
         }.map_err(se)?;
         let mismatch = NotCertifiable::Refused(CheckError::HeaderMismatch { step, impl_ });
         if header.len > want.len {
@@ -459,8 +458,8 @@ impl<'a> Emitter<'a> {
             if tys.flags(t).has(Flags::HAS_INFER) {
                 return Err(NotCertifiable::Unconstrained { goal, impl_ });
             }
-            { let alloc = self.alloc;
-                self.args.get_mut().push(t, alloc);
+            { 
+                self.args.get_mut().push(t);
             }
         }
         Ok(())

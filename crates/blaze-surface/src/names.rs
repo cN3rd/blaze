@@ -55,8 +55,8 @@ impl<'a> TextualEntry<'a> {
     /// The next `macro_rules!` in textual order: its name and its [`crate::MacroDef`]'s item.
     pub fn push(&mut self, name: &str, def: ItemKey) -> Result<(), BuildError> {
         let name = self.staging.push(name, "TextualEntry strings")?;
-        { let alloc = self.alloc;
-            self.rows.push(MacroRow { name, def: def.0 }, alloc);
+        { 
+            self.rows.push(MacroRow { name, def: def.0 });
         }
         Ok(())
     }
@@ -166,8 +166,8 @@ impl<'a> ModuleFile<'a> {
     /// A candidate path read and found absent, relative as the module's path is.
     pub fn absent(&mut self, path: &str) -> Result<(), BuildError> {
         let path = self.staging.push(path, "ModuleFile strings")?;
-        { let alloc = self.alloc;
-            self.absent.push(path, alloc);
+        { 
+            self.absent.push(path);
         }
         Ok(())
     }

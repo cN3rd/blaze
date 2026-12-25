@@ -34,7 +34,9 @@
 #![cfg_attr(feature = "std", feature(allocator_ext))]
 #![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
+#![feature(btreemap_alloc)]
 
+use blaze_own::cap::VecCompat;
 #[cfg(any(test, feature = "std"))]
 extern crate std;
 
@@ -117,7 +119,7 @@ impl<T> core::ops::DerefMut for Scoped<'_, T> {
 
 impl<T> Drop for Scoped<'_, T> {
     fn drop(&mut self) {
-        { let alloc = self.1; self.0.clear_and_free(alloc); }
+        {  self.0.clear(); self.0.shrink_to_fit(); }
     }
 }
 
@@ -475,7 +477,7 @@ pub struct Texts<'w> {
 
 impl Drop for Texts<'_> {
     fn drop(&mut self) {
-        { let alloc = self.bump.alloc(); self.envs.clear_and_free(alloc); }
+        {  self.envs.clear(); self.envs.shrink_to_fit(); }
     }
 }
 
@@ -570,9 +572,7 @@ impl<'w> ModuleFiles<'w> {
         if path != entry && path.ends_with(".rs") {
             { let alloc = self.bump.alloc();
                 let name: &'w str = self.bump.alloc_str(&join("src", path, alloc));
-                self.files.try_push(name, alloc).map_err(|_| Unread {
-                    path: name, why: &"module inventory allocation refused",
-                })?;
+                self.files.push(name);
             }
         }
         Ok(())
@@ -834,7 +834,7 @@ fn correct_pack<'w>(
             version: &unit.version,
             why: "source correction predicate count overflow",
         })?;
-        corrected.push((tree, bump.alloc_str(&path_of(file)), bump.alloc_str(fixed.text.as_str())), alloc);
+        corrected.push((tree, bump.alloc_str(&path_of(file)), bump.alloc_str(fixed.text.as_str())));
     }
     used.push(Corrected {
         package: &unit.name,

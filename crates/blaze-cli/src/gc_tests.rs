@@ -34,7 +34,7 @@ fn payload(n: u32, size: usize) -> crate::guarded::Scratch<'static, u8> {
     {
         let mut out = crate::guarded::Scratch::with_capacity(size, alloc);
         for i in 0..size {
-            out.push(u8::try_from((usize::try_from(n).unwrap_or(0).wrapping_mul(29).wrapping_add(i)) & 0xff).unwrap_or(0), alloc);
+            out.push(u8::try_from((usize::try_from(n).unwrap_or(0).wrapping_mul(29).wrapping_add(i)) & 0xff).unwrap_or(0));
         }
         out
     }

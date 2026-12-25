@@ -131,7 +131,7 @@ struct Text<'a, B: Allocator> {
 impl<B: Allocator> fmt::Write for Text<'_, B> {
     fn write_str(&mut self, s: &str) -> fmt::Result {
         if let Err(cause) = self.bytes.try_reserve(s.len()) {
-            self.failure = TelemetryError::reservation::<u8>("the report's text", cause);
+            self.failure = TelemetryError::reservation::<u8>("the report's text", blaze_own::AllocFailure::from(cause));
             return Err(fmt::Error);
         }
         self.bytes.extend_from_slice(s.as_bytes());

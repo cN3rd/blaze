@@ -2,6 +2,8 @@
 //! method spelling and written types, but cannot prove a receiver is Option
 //! or that moving evaluation into a closure preserves effects. Advice only.
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::VecCompat;
 use core::cell::Cell;
 
 use blaze_own::Alloc;
@@ -87,12 +89,12 @@ impl<'u> Stream<'u> {
                 let piped = v.after_pipe(i) || (i >= 3 && v.colons(i - 2)
                     && v.is_ident(i - 3, "Option") && crate::rules::scope_track::piped_path(v, i - 3));
                 if (t.after_dot() || piped) && eager_argument(v, i + 1, piped) {
-                    report(v, cands, i, Template::EagerOkOrConstruct, alloc)?;
+                    report(v, cands, i, Template::EagerOkOrConstruct)?;
                 }
             }
             if set.runs(Rule::LargeResultErr) {
                 if t.k == K::P(b'{') {
-                    self.scopes.try_push(i + 1, alloc)?;
+                    self.scopes.push(i + 1);
                 } else if t.k == K::P(b'}') {
                     let _ = self.scopes.pop();
                 } else if t.k == K::Ident && matches!(t.word(), W_ENUM | W_STRUCT) {
@@ -103,10 +105,10 @@ impl<'u> Stream<'u> {
                             // Duplicate names (e.g. cfg alternatives) cannot be resolved reliably.
                             def.set(Definition::Unknown);
                         } else {
-                            let _previous = self.definitions.try_insert(key, Cell::new(Definition::At(i)), alloc)?;
+                            let _previous = self.definitions.try_insert(key, Cell::new(Definition::At(i)))?;
                         }
                         if t.word() == W_ENUM && error_name(name) {
-                            self.errors.try_push((scope, i), alloc)?;
+                            self.errors.push((scope, i));
                         }
                     }
                 }
@@ -120,7 +122,7 @@ impl<'u> Stream<'u> {
                 if layout.definition(at, MAX_TYPE_DEPTH).is_ok_and(|payload| {
                     payload.bytes > PAYLOAD_LIMIT || payload.errors >= 2 || payload.opaque_cause
                 }) {
-                    report(v, cands, at + 1, Template::LargeResultErr, alloc)?;
+                    report(v, cands, at + 1, Template::LargeResultErr)?;
                 }
             }
         }
@@ -128,9 +130,9 @@ impl<'u> Stream<'u> {
     }
 
     pub(crate) fn finish(self, cands: &mut Vec<Cand>, alloc: Alloc<'_>) -> Result<(), LintError> {
-        self.scopes.free(alloc);
-        self.definitions.free(alloc);
-        self.errors.free(alloc);
+        drop(self.scopes);
+        drop(self.definitions);
+        drop(self.errors);
         if let Some(modules) = self.modules {
             modules.finish(cands, alloc)?;
         }
@@ -139,11 +141,10 @@ impl<'u> Stream<'u> {
 }
 
 fn report(
-    v: &View<'_, '_>, cands: &mut Vec<Cand>, at: usize, template: Template,
-    alloc: Alloc<'_>,
+    v: &View<'_, '_>, cands: &mut Vec<Cand>, at: usize, template: Template
 ) -> Result<(), LintError> {
     if !template.rule().lint().is_some_and(|name| is_locally_allowed(v, at, name)) {
-        cands.try_push(Cand { template, range: v.span(at, at), arg: None, plan: Plan::None }, alloc)?;
+        cands.push(Cand { template, range: v.span(at, at), arg: None, plan: Plan::None });
     }
     Ok(())
 }

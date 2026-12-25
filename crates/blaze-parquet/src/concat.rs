@@ -3,6 +3,8 @@
 //! footer, or, where a chunk is of another codec than the merge's, its pages recompressed.
 //! Page indexes and bloom filters are not carried (this crate writes neither).
 
+use blaze_own::cap::VecInCompat;
+use blaze_own::cap::VecCompat;
 use core::{alloc::Allocator, fmt::Write};
 
 use blaze_int::Int;
@@ -154,7 +156,7 @@ fn recode<A: Allocator + Copy>(
         uncompressed = uncompressed.checked_add(written)
             .and_then(|n| n.checked_add(i64::from(header.uncompressed_page_size)))
             .ok_or_else(|| corrupt("uncompressed chunk size overflow"))?;
-        let copied = { out.try_extend_from_slice(body, storage) };
+        let copied = { out.try_extend_from_slice(body) };
         if copied.is_err() {
             return Err(ParquetError::TooLarge { column: crate::column_name(name), what: "recompressed page allocation refused" });
         }
@@ -171,7 +173,7 @@ fn recode<A: Allocator + Copy>(
 
 impl<B: AsRef<[u8]>, A: Allocator + Copy> Drop for Concat<'_, B, A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.out, cap::Vec::new()).drop_with_fn(&self.alloc, drop);
+        drop(replace_linear(&mut self.out, cap::Vec::new()));
     }
 }
 
@@ -192,8 +194,7 @@ impl<'i, B: AsRef<[u8]>, A: Allocator + Copy> Concat<'i, B, A> {
         if inputs.is_empty() {
             return Err(Failed { input: None, doing: "starting a merge of no input", error: ParquetError::SchemaDiffers });
         }
-        let storage = Erased::new(&alloc);
-        let out = { let alloc = storage.handle(); cap::Vec::try_from_slice(&MAGIC, alloc) };
+        let out = {  blaze_own::cap::try_to_vec(&MAGIC) };
         let Ok(out) = out else {
             return Err(Failed { input: None, doing: "starting a merge", error: ParquetError::TooLarge {
                 column: crate::column_name(""), what: "merge output allocation refused",
@@ -270,7 +271,7 @@ impl<'i, B: AsRef<[u8]>, A: Allocator + Copy> Concat<'i, B, A> {
                 failed("reading an input", ParquetError::Corrupt { column: crate::column_name(""), what: "input shortened after open" })
             })?;
             let mut columns = Vec::try_with_capacity_in(group.columns.len().min(1024), self.alloc)
-                .map_err(|why| too_large(why.what()))?;
+                .map_err(blaze_own::AllocFailure::from).map_err(|why| too_large(why.what()))?;
             let group_start = offset(self.out.len())?;
             let mut compressed = 0i64;
             let mut uncompressed = 0i64;
@@ -308,7 +309,7 @@ impl<'i, B: AsRef<[u8]>, A: Allocator + Copy> Concat<'i, B, A> {
                 column.dictionary_page_offset = column.dictionary_page_offset.map(relocate).transpose()?;
                 column.index_page_offset = column.index_page_offset.map(relocate).transpose()?;
                 if column.codec == self.compression.codec() {
-                    let copied = { let alloc = storage.handle(); self.out.try_extend_from_slice(raw, alloc) };
+                    let copied = {  self.out.try_extend_from_slice(raw) };
                     if copied.is_err() {
                         return Err(too_large("merge output allocation refused"));
                     }
@@ -373,7 +374,7 @@ impl<'i, B: AsRef<[u8]>, A: Allocator + Copy> Concat<'i, B, A> {
         let alloc = self.alloc;
         let refused = |what| failed("copying the footer", ParquetError::TooLarge { column: crate::column_name(""), what });
         let mut key_value = Vec::try_with_capacity_in(first.key_value.len().min(1024) + 1, alloc)
-            .map_err(|why| refused(why.what()))?;
+            .map_err(blaze_own::AllocFailure::from).map_err(|why| refused(why.what()))?;
         for kv in first.key_value.iter().filter(|it| it.key.as_str() != self.rows_key) {
             let copy = kv.try_clone_in(alloc).map_err(|error| failed("copying footer metadata", error))?;
             key_value.try_push(copy).map_err(|r| refused(r.why.what()))?;
@@ -387,7 +388,7 @@ impl<'i, B: AsRef<[u8]>, A: Allocator + Copy> Concat<'i, B, A> {
         let storage = Erased::new(&alloc);
         let created_by = match &first.created_by {
             Some(creator) => {
-                let copy = { let alloc = storage.handle(); cap::String::try_from_str(creator.as_str(), alloc) };
+                let copy = {  blaze_own::cap::try_to_owned(creator.as_str()) };
                 match copy {
                     Ok(name) => Some(name),
                     Err(why) => return Err(refused(why.what())),
@@ -405,10 +406,10 @@ impl<'i, B: AsRef<[u8]>, A: Allocator + Copy> Concat<'i, B, A> {
             created_by,
             column_orders: first.column_orders,
         };
-        { let alloc = storage.handle();
+        { 
             for element in first.schema.iter() {
                 let copy = element.try_clone_in(footer.alloc).map_err(|error| failed("copying a schema element", error))?;
-                footer.schema.try_push(copy, alloc).map_err(|r| refused(r.why.what()))?;
+                footer.schema.push(copy);
             }
         }
         let start = self.out.len();
@@ -417,9 +418,9 @@ impl<'i, B: AsRef<[u8]>, A: Allocator + Copy> Concat<'i, B, A> {
         let Ok(len) = (self.out.len() - start).narrow::<u32>() else {
             return Err(failed("ending", ParquetError::TooLarge { column: crate::column_name(""), what: "a footer past 4 GiB" }));
         };
-        { let alloc = storage.handle();
-            if self.out.try_extend_from_slice(&len.to_le_bytes(), alloc).is_err()
-                || self.out.try_extend_from_slice(&MAGIC, alloc).is_err()
+        { 
+            if self.out.try_extend_from_slice(&len.to_le_bytes()).is_err()
+                || self.out.try_extend_from_slice(&MAGIC).is_err()
             {
                 return Err(failed("ending", ParquetError::TooLarge { column: crate::column_name(""), what: "merge trailer allocation refused" }));
             }
@@ -433,9 +434,8 @@ impl<'i, B: AsRef<[u8]>, A: Allocator + Copy> Concat<'i, B, A> {
         if self.next()?.is_none() {
             self.out.clear();
         }
-        let alloc = self.alloc;
         let out = replace_linear(&mut self.out, cap::Vec::new());
-        Ok(LinearGuard::new(out, move |bytes| bytes.drop_with_fn(&alloc, drop)))
+        Ok(LinearGuard::new(out, move |bytes| drop(bytes)))
     }
 }
 

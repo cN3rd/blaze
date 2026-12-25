@@ -224,12 +224,12 @@ pub fn cuts_of_view<'g>(view: &FileItemsView<'_>, edition: Edition, g: Alloc<'g>
             let (above, above_cfg) = entry.parent.and_then(|parent| chain.get(parent.at()).copied()).unwrap_or((own, own_cfg));
             let cut = above.and(own_cut(view, Some(&entry.item), edition, g));
             let cfg = fold_cfgs(above_cfg, view, Some(&entry.item));
-            chain.push((cut, cfg), g);
+            chain.push((cut, cfg));
             if cut != Cut::HOLDS {
-                at.push((entry.range.start, cut), g);
+                at.push((entry.range.start, cut));
             }
             if let Some(digest) = cfg {
-                cfgs.push((entry.range.start, digest), g);
+                cfgs.push((entry.range.start, digest));
             }
         }
         // FileItemsView::read checks parent containment and sibling order.

@@ -2,6 +2,8 @@
 //! A store borrows one portable type universe. Descriptors can be discarded after
 //! registration. Use the same allocation grant for registration and teardown.
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::VecCompat;
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::cap::{BTreeMap, Vec};
 use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard};
@@ -83,13 +85,12 @@ impl Entry {
         key: ItemKey,
         name: Name,
         payload: SynthVariantFields<'_>,
-        resolve: &mut impl FnMut(ContentId) -> Option<PTy>,
-        alloc: Alloc<'_>,
+        resolve: &mut impl FnMut(ContentId) -> Option<PTy>
     ) -> Result<(), Error> {
         let start = column(self.fields.len())?;
         let mut field = |name, id| -> Result<(), Error> {
             let ty = resolve(id).ok_or(Error::MissingFieldType(id))?;
-            self.fields.try_push(Field { name, ty }, alloc).map_err(|r| Error::Alloc(r.why))
+            Ok(self.fields.push(Field { name, ty }))
         };
         let (ctor, count) = match payload {
             SynthVariantFields::Unit => (CtorKind::Unit, 0),
@@ -107,8 +108,7 @@ impl Entry {
             }
         };
         let fields = List { start, len: column(count)? };
-        self.variants.try_push(Variant { key, name, ctor, is_cold: false, fields }, alloc)
-            .map_err(|r| Error::Alloc(r.why))
+        Ok(self.variants.push(Variant { key, name, ctor, is_cold: false, fields }))
     }
 }
 
@@ -188,7 +188,7 @@ impl<'w> ComptimeTypes<'w> {
         {
             return Err(Error::Collision(key));
         }
-        index.try_insert(key, row, alloc).map(|_| ()).map_err(|r| Error::Alloc(r.why))
+        index.try_insert(key, row).map(|_| ()).map_err(|r| Error::Alloc(r.why))
     }
 
     /// Register an evaluator descriptor. The resolver must return
@@ -241,15 +241,15 @@ impl<'w> ComptimeTypes<'w> {
         let mut field_type = |id| resolve(id).filter(|&t| self.types.get(t).is_some());
         match def {
             ComptimeTypeDef::Struct(s) => {
-                entry.variant(item, Name::of("Self"), SynthVariantFields::Struct(s.fields), &mut field_type, alloc)?;
+                entry.variant(item, Name::of("Self"), SynthVariantFields::Struct(s.fields), &mut field_type)?;
             }
             ComptimeTypeDef::Enum(e) => {
                 for v in e.variants {
                     let mut h = Hasher::new("blaze-build comptime variant v1");
                     h.id(&digest).part(v.name.as_bytes());
                     let key = ItemKey(h.finish().fingerprint().0);
-                    entry.variant(key, Name::of(v.name), v.fields, &mut field_type, alloc)?;
-                    entry.discriminants.try_push(v.discriminant, alloc).map_err(|r| r.why)?;
+                    entry.variant(key, Name::of(v.name), v.fields, &mut field_type)?;
+                    entry.discriminants.push(v.discriminant);
                 }
             }
         }
@@ -258,18 +258,12 @@ impl<'w> ComptimeTypes<'w> {
         for (n, (key, target)) in entry.keys(item, alias, row).enumerate() {
             if let Err(error) = Self::claim(&mut self.index, self.occupied, key, target, alloc) {
                 for (prior, _) in entry.keys(item, alias, row).take(n) {
-                    self.index.remove(&prior, alloc);
+                    self.index.remove(&prior);
                 }
                 return Err(error);
             }
         }
-        if let Err(refused) = self.entries.try_push(LinearGuard::dismiss(entry), alloc) {
-            for (prior, _) in refused.value.keys(item, alias, row) {
-                self.index.remove(&prior, alloc);
-            }
-            refused.value.drop_with(alloc);
-            return Err(Error::Alloc(refused.why));
-        }
+        self.entries.push(LinearGuard::dismiss(entry));
         Ok(Registered { item, id, digest, cache_hit: false })
     }
 }

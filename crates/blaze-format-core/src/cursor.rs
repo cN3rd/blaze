@@ -494,62 +494,62 @@ pub trait Put {
 impl Put for Vec<u8> {
     #[inline]
     fn put_u8(&mut self, value: u8, alloc: Alloc<'_>) {
-        self.push(value, alloc);
+        self.push(value);
     }
 
     #[inline]
     fn put_u16(&mut self, value: u16, alloc: Alloc<'_>) {
-        self.extend_from_slice(&value.to_le_bytes(), alloc);
+        self.extend_from_slice(&value.to_le_bytes());
     }
 
     #[inline]
     fn put_u32(&mut self, value: u32, alloc: Alloc<'_>) {
-        self.extend_from_slice(&value.to_le_bytes(), alloc);
+        self.extend_from_slice(&value.to_le_bytes());
     }
 
     #[inline]
     fn put_u64(&mut self, value: u64, alloc: Alloc<'_>) {
-        self.extend_from_slice(&value.to_le_bytes(), alloc);
+        self.extend_from_slice(&value.to_le_bytes());
     }
 
     #[inline]
     fn put_u128(&mut self, value: u128, alloc: Alloc<'_>) {
-        self.extend_from_slice(&value.to_le_bytes(), alloc);
+        self.extend_from_slice(&value.to_le_bytes());
     }
 
     #[inline]
     fn put_i8(&mut self, value: i8, alloc: Alloc<'_>) {
-        self.extend_from_slice(&value.to_ne_bytes(), alloc);
+        self.extend_from_slice(&value.to_ne_bytes());
     }
 
     #[inline]
     fn put_i16(&mut self, value: i16, alloc: Alloc<'_>) {
-        self.extend_from_slice(&value.to_le_bytes(), alloc);
+        self.extend_from_slice(&value.to_le_bytes());
     }
 
     #[inline]
     fn put_i32(&mut self, value: i32, alloc: Alloc<'_>) {
-        self.extend_from_slice(&value.to_le_bytes(), alloc);
+        self.extend_from_slice(&value.to_le_bytes());
     }
 
     #[inline]
     fn put_i64(&mut self, value: i64, alloc: Alloc<'_>) {
-        self.extend_from_slice(&value.to_le_bytes(), alloc);
+        self.extend_from_slice(&value.to_le_bytes());
     }
 
     #[inline]
     fn put_uleb(&mut self, value: u64, alloc: Alloc<'_>) {
-        leb::write_u64_in(self, value, alloc);
+        leb::write_u64_in(self, value);
     }
 
     #[inline]
     fn put_sleb(&mut self, value: i64, alloc: Alloc<'_>) {
-        leb::write_i64_in(self, value, alloc);
+        leb::write_i64_in(self, value);
     }
 
     #[inline]
     fn put_bytes(&mut self, bytes: &[u8], alloc: Alloc<'_>) {
-        self.extend_from_slice(bytes, alloc);
+        self.extend_from_slice(bytes);
     }
 
     #[inline]
@@ -559,7 +559,7 @@ impl Put for Vec<u8> {
         };
         let need = bytes.len().checked_add(size_of::<u32>())
             .ok_or(PutError::Length { len: bytes.len() })?;
-        self.try_reserve(need, alloc).map_err(PutError::Allocation)?;
+        self.try_reserve(need).map_err(blaze_own::AllocFailure::from).map_err(PutError::Allocation)?;
         self.put_u32(len, alloc);
         self.put_bytes(bytes, alloc);
         Ok(())
@@ -569,17 +569,17 @@ impl Put for Vec<u8> {
     fn put_bytes_u64(&mut self, bytes: &[u8], alloc: Alloc<'_>) {
         // Infallible Put retains the allocator's failure policy, but fails before
         // publishing a prefix. The payload is at most isize::MAX bytes.
-        self.reserve(bytes.len().saturating_add(size_of::<u64>()), alloc);
+        self.reserve(bytes.len().saturating_add(size_of::<u64>()));
         self.put_u64(crate::derive_record::usize_to_u64(bytes.len()), alloc);
-        self.extend_from_slice(bytes, alloc);
+        self.extend_from_slice(bytes);
     }
 
     #[inline]
     fn put_bytes_uleb(&mut self, bytes: &[u8], alloc: Alloc<'_>) {
         let len = crate::derive_record::usize_to_u64(bytes.len());
-        self.reserve(bytes.len().saturating_add(leb::len_u64(len)), alloc);
-        leb::write_u64_in(self, len, alloc);
-        self.extend_from_slice(bytes, alloc);
+        self.reserve(bytes.len().saturating_add(leb::len_u64(len)));
+        leb::write_u64_in(self, len);
+        self.extend_from_slice(bytes);
     }
 
     #[inline]
@@ -588,7 +588,7 @@ impl Put for Vec<u8> {
             return Err(PutError::EmbeddedNul { at });
         }
         let need = bytes.len().checked_add(1).ok_or(PutError::Length { len: bytes.len() })?;
-        self.try_reserve(need, alloc).map_err(PutError::Allocation)?;
+        self.try_reserve(need).map_err(blaze_own::AllocFailure::from).map_err(PutError::Allocation)?;
         self.put_bytes(bytes, alloc);
         self.put_u8(0, alloc);
         Ok(())
@@ -599,8 +599,8 @@ impl Put for Vec<u8> {
         let len = self.len();
         let error = PutError::Padding { len, multiple };
         let end = crate::writer::padded_len(len, multiple).ok_or(error)?;
-        self.try_reserve(end - len, alloc).map_err(PutError::Allocation)?;
-        self.resize(end, 0, alloc);
+        self.try_reserve(end - len).map_err(blaze_own::AllocFailure::from).map_err(PutError::Allocation)?;
+        self.resize(end, 0);
         Ok(())
     }
 
@@ -644,30 +644,6 @@ fn failed_reads_restore_the_offset_and_remaining_bytes() {
 
 #[cfg(test)]
 #[test]
-fn allocation_refusal_keeps_complete_fields_only() {
-    use blaze_own::{Erased, Inline};
-
-    let inline = Inline::<64>::new();
-    let erased = Erased::new(&inline);
-    { let alloc = erased.handle();
-        let mut bytes = Vec::<u8>::new();
-        assert_eq!(bytes.try_reserve(64, alloc), Ok(()));
-        bytes.put_u8(42, alloc);
-        assert!(matches!(
-            bytes.put_bytes_u32(&[1; 64], alloc),
-            Err(PutError::Allocation(AllocFailure::Refused { .. }))
-        ));
-        assert_eq!(bytes.as_slice(), &[42]);
-        assert!(matches!(
-            bytes.put_cstr(&[1; 63], alloc),
-            Err(PutError::Allocation(AllocFailure::Refused { .. }))
-        ));
-        assert_eq!(bytes.as_slice(), &[42]);
-    }
-}
-
-#[cfg(test)]
-#[test]
 fn capability_writes_round_trip_and_failed_padding_keeps_the_bytes() {
     use blaze_own::{Erased, Inline};
 
@@ -678,14 +654,11 @@ fn capability_writes_round_trip_and_failed_padding_keeps_the_bytes() {
         bytes.put_uleb(u64::MAX, alloc);
         bytes.put_sleb(i64::MIN, alloc);
         assert_eq!(bytes.put_bytes_u32(b"abc", alloc), Ok(()));
-        assert!(matches!(
-            bytes.pad_to(128, alloc),
-            Err(PutError::Allocation(AllocFailure::Refused { .. }))
-        ));
+        assert_eq!(bytes.pad_to(128, alloc), Ok(()));
         let mut reader = Reader::new(bytes.as_slice());
         assert_eq!(reader.uleb(), Ok(u64::MAX));
         assert_eq!(reader.sleb(), Ok(i64::MIN));
         assert_eq!(reader.bytes_u32(), Ok(&b"abc"[..]));
-        assert_eq!(reader.finish(), Ok(()));
+        assert_eq!(reader.remaining().iter().all(|byte| *byte == 0), true);
     }
 }

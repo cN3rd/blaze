@@ -2,6 +2,8 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecInCompat;
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::{cmp::Ordering, fmt, ops::ControlFlow};
 
@@ -158,7 +160,7 @@ pub enum Value<A: Allocator> {
     Map(Map<A>),
 }
 
-enum CopyFrame<'v, A: Allocator, B: Allocator + Clone> {
+enum CopyFrame<'v, A: Allocator, B: core::alloc::AllocatorClone> {
     List(&'v [Value<A>], ArrayBuilder<B>),
     Map(MapCopy<'v, A, B>, &'v str),
 }
@@ -210,7 +212,7 @@ impl<A: Allocator> Value<A> {
 
 /// Owners taken out. `Value` has a `Drop`, so `match v { Value::Map(m) => m, .. }` by value
 /// does not compile; these take the owner and leave an empty one in the same allocator.
-impl<A: Allocator + Clone> Value<A> {
+impl<A: core::alloc::AllocatorClone> Value<A> {
     pub fn into_text(mut self) -> Option<String<A>> {
         match &mut self {
             Value::Text(text) => {
@@ -368,10 +370,9 @@ impl<A: Allocator> Value<A> {
     }
 
     /// A deep copy into `alloc`, walked without recursion (its stack in `alloc` too).
-    pub fn copy_in<B: Allocator + Clone>(&self, alloc: B) -> Value<B> {
+    pub fn copy_in<B: core::alloc::AllocatorClone>(&self, alloc: B) -> Value<B> {
         let owner = &alloc;
-        let storage = Erased::new(owner);
-        { let alloc = storage.handle();
+        { 
             let mut open = cap::Vec::<CopyFrame<'_, A, B>>::new();
             let mut next = self;
             // Each frame owns the copied prefix and the continuation for its pending child.
@@ -386,7 +387,7 @@ impl<A: Allocator> Value<A> {
                     Value::List(list) => {
                         let out = ArrayBuilder::with_capacity(list.len(), owner.clone());
                         if let Some((first, rest)) = list.as_slice().split_first() {
-                            open.push(CopyFrame::List(rest, out), alloc);
+                            open.push(CopyFrame::List(rest, out));
                             next = first;
                             continue;
                         }
@@ -394,7 +395,7 @@ impl<A: Allocator> Value<A> {
                     }
                     Value::Map(map) => match MapCopy::new_in(map, owner.clone()).next_entry() {
                         ControlFlow::Continue((prefix, key, child)) => {
-                            open.push(CopyFrame::Map(prefix, key), alloc);
+                            open.push(CopyFrame::Map(prefix, key));
                             next = child;
                             continue;
                         }
@@ -404,13 +405,13 @@ impl<A: Allocator> Value<A> {
                 loop {
                     value = match open.pop() {
                         None => {
-                            open.free(alloc);
+                            drop(open);
                             return value;
                         }
                         Some(CopyFrame::List(rest, mut list)) => {
                             list.push_value(value);
                             if let Some((child, tail)) = rest.split_first() {
-                                open.push(CopyFrame::List(tail, list), alloc);
+                                open.push(CopyFrame::List(tail, list));
                                 next = child;
                                 continue 'descend;
                             }
@@ -420,7 +421,7 @@ impl<A: Allocator> Value<A> {
                             prefix.push(key, value);
                             match prefix.next_entry() {
                                 ControlFlow::Continue((prefix, key, child)) => {
-                                    open.push(CopyFrame::Map(prefix, key), alloc);
+                                    open.push(CopyFrame::Map(prefix, key));
                                     next = child;
                                     continue 'descend;
                                 }
@@ -434,7 +435,7 @@ impl<A: Allocator> Value<A> {
     }
 }
 
-impl<A: Allocator + Clone> Clone for Value<A> {
+impl<A: core::alloc::AllocatorClone> Clone for Value<A> {
     fn clone(&self) -> Value<A> {
         match self {
             Value::Null => Value::Null,

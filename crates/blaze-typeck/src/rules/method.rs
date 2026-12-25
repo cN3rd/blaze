@@ -36,6 +36,7 @@
 //! `unstable_name_collisions` lint), and `self: Box<Self>`-style receivers beyond what
 //! autoderef reaches.
 
+use blaze_own::cap::VecCompat;
 use blaze_hash::HashSet;
 use blaze_own::Alloc;
 #[cfg(test)]
@@ -439,8 +440,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             if let TyView::Array(elem, _) = self.view(last.ty) {
                 let slice = self.mk(TyView::Slice(elem))?;
                 unsize_at = Some(steps.len());
-                ({ let alloc = self.alloc; steps.try_push(Step { ty: slice, overloaded: false }, alloc) })
-                    .map_err(|r| table_alloc(r.why))?;
+                steps.push(Step { ty: slice, overloaded: false });
             }
         }
         // The extension candidates: one per trait in scope with an item of this name.
@@ -449,7 +449,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             if let Some(it) = self.reads.assoc_item(tr, name)? {
                 if let AssocKind::Fn { self_param } = it.kind {
                     let c = Cand { container: tr, item: it.item, is_trait: true, is_method: self_param, on: None, denied: false };
-                    ({ let alloc = self.alloc; ext.try_push(c, alloc) }).map_err(|r| table_alloc(r.why))?;
+                    ext.push(c);
                 }
             }
         }
@@ -461,7 +461,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             if let Some(it) = self.reads.assoc_item(tr, name)? {
                 if let AssocKind::Fn { self_param } = it.kind {
                     let c = Cand { container: tr, item: it.item, is_trait: true, is_method: self_param, on: None, denied: false };
-                    ({ let alloc = self.alloc; ext.try_push(c, alloc) }).map_err(|r| table_alloc(r.why))?;
+                    ext.push(c);
                 }
             }
         }
@@ -485,7 +485,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         for &step in steps.iter() {
             if let Some(shape) = self.shape(step.ty) {
                 inh_buf.clear();
-                self.ty.inherent_into(shape, name, &mut self.reads, &mut inh_buf, self.alloc)?;
+                self.ty.inherent_into(shape, name, &mut self.reads, &mut inh_buf)?;
                 for it in inh_buf.as_slice() {
                     if let AssocKind::Fn { self_param } = it.kind {
                         let c = Cand { container: it.container, item: it.item, is_trait: false, is_method: self_param, on: None, denied: false };
@@ -494,9 +494,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         }
                         if self.reads.member_visible(it.container, name)? {
                             let denied = self.reads.member_unstable(it.container, name)?;
-                            ({ let alloc = self.alloc; inh.try_push(Cand { denied, ..c }, alloc) }).map_err(|r| table_alloc(r.why))?;
+                            inh.push(Cand { denied, ..c });
                         } else {
-                            ({ let alloc = self.alloc; private.try_push(c, alloc) }).map_err(|r| table_alloc(r.why))?;
+                            private.push(c);
                         }
                     }
                 }
@@ -512,7 +512,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 self.param_bound_traits(p, &mut bounds)?;
             } else if let TyView::Dynamic(l) = view {
                 if let Some((k, _)) = self.principal_args(l) {
-                    ({ let alloc = self.alloc; bounds.try_push(k, alloc) }).map_err(|r| table_alloc(r.why))?;
+                    bounds.push(k);
                     self.elaborate_bound_traits(&mut bounds, 0)?;
                 }
             } else {
@@ -523,7 +523,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     if let AssocKind::Fn { self_param } = it.kind {
                         let c = Cand { container: tr, item: it.item, is_trait: true, is_method: self_param, on: Some(step.ty), denied: false };
                         if first_candidate(&mut seen, &inh, &private, c) {
-                            ({ let alloc = self.alloc; inh.try_push(c, alloc) }).map_err(|r| table_alloc(r.why))?;
+                            inh.push(c);
                         }
                     }
                 }
@@ -660,7 +660,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// a variable the walk made or is not a positive trait goal ([`TypeCtx::why_chain`]).
     fn failed_impl_clause(&mut self, trait_: ItemKey, args: TyList) -> Result<Option<(ItemKey, TyList)>, Stop> {
         let mut steps = crate::scratch_vec::<PendingWhyStep>(self.alloc);
-        if self.ty.why_chain(Goal::Trait { trait_, args }, &mut steps, &mut self.reads, self.alloc)?.is_none() {
+        if self.ty.why_chain(Goal::Trait { trait_, args }, &mut steps, &mut self.reads)?.is_none() {
             return Ok(None);
         }
         let Some(&PendingWhyStep { goal, reached: WhyReached::ImplClause { .. } }) = steps.get(1) else {

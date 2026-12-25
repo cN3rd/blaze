@@ -4063,7 +4063,7 @@ pub(crate) fn parse_float_bits(raw: &str, ty: PNode, scratch: Alloc<'_>) -> Opti
 
 /// Digits are least significant first. The value is the integer they spell
 /// times 10^(point - len). Halving is multiplication by five and a point shift.
-fn scale_decimal(digits: &mut cap::Vec<u8>, point: &mut i64, halve: bool, alloc: Alloc<'_>) {
+fn scale_decimal(digits: &mut cap::Vec<u8>, point: &mut i64, halve: bool) {
     let factor = if halve { 5u8 } else { 2u8 };
     if halve {
         *point -= 1;
@@ -4075,7 +4075,7 @@ fn scale_decimal(digits: &mut cap::Vec<u8>, point: &mut i64, halve: bool, alloc:
         carry = n / 10;
     }
     if carry != 0 {
-        digits.push(carry, alloc);
+        digits.push(carry);
         *point += 1;
     }
 }
@@ -4104,7 +4104,7 @@ fn decimal_bits(text: &[u8], single: bool, alloc: Alloc<'_>) -> Option<u64> {
                 } else if digits.len() < 800 {
                     // Even a fractional f64 midpoint needs at most 768 digits:
                     // removing its denominator gives at most (2^54 - 1) * 5^1075.
-                    digits.push(b - b'0', alloc);
+                    digits.push(b - b'0');
                 } else if b != b'0' {
                     sticky = true;
                 }
@@ -4149,11 +4149,11 @@ fn decimal_bits(text: &[u8], single: bool, alloc: Alloc<'_>) -> Option<u64> {
         if exp == max_exp {
             return Some(infinity);
         }
-        scale_decimal(&mut digits, &mut point, true, alloc);
+        scale_decimal(&mut digits, &mut point, true);
         exp += 1;
     }
     while point < 1 && exp > min_exp {
-        scale_decimal(&mut digits, &mut point, false, alloc);
+        scale_decimal(&mut digits, &mut point, false);
         exp -= 1;
     }
 
@@ -4174,7 +4174,7 @@ fn decimal_bits(text: &[u8], single: bool, alloc: Alloc<'_>) -> Option<u64> {
                 point -= 1;
             }
         }
-        scale_decimal(&mut digits, &mut point, false, alloc);
+        scale_decimal(&mut digits, &mut point, false);
     }
     let mut significand = bits >> 1;
     if bits & 1 != 0 && (sticky || !digits.is_empty() || significand & 1 != 0) {

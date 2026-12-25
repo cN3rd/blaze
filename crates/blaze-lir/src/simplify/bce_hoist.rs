@@ -24,6 +24,7 @@
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, `#![no_std]` compatible, deterministic (Rule 25),
 //! bounded loops (Rule 18), explicit allocator only.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_hash::{FixedState, Map, MapOpts, Set, SetOpts};
@@ -440,7 +441,7 @@ fn discover_counted_loops<'a, A: Allocator + Copy>(
         if !cfg.graph.is_reachable(header) {
             continue;
         }
-        let preheader = cfg.loop_entries(header, &mut back_latches, wave_alloc);
+        let preheader = cfg.loop_entries(header, &mut back_latches);
         if back_latches.is_empty() {
             continue;
         }
@@ -1974,7 +1975,7 @@ fn find_version_plan<'a, A: Allocator + Copy>(
                 }
             }
         }
-        let outer = counted.remove_swap(cand_idx);
+        let outer = counted.swap_remove(cand_idx);
         return Some(VersionPlan {
             preheader: outer.preheader,
             header: outer.header,

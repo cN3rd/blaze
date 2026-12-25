@@ -3,6 +3,7 @@
 //! Kept in a separate file gated behind `#[cfg(not(blaze_stage0_rustc))]` so the one-time
 //! Stage-0 `rustc` bootstrap never parses Blaze's `using` clause syntax.
 
+use blaze_own::cap::StringCompat;
 use blaze_own::cap::String as CapString;
 use blaze_own::{Alloc, Arena, Bump, DropWith, ParseIn};
 
@@ -31,10 +32,10 @@ impl Unquoted<'_> {
     /// Releases any owned buffer via the active `using alloc: Alloc<'_>` capability.
     #[inline]
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
+    pub fn free(self) {
         match self {
             Unquoted::Borrowed(_) => {}
-            Unquoted::Owned(text) => text.free(alloc),
+            Unquoted::Owned(text) => drop(text),
         }
     }
 
@@ -44,7 +45,7 @@ impl Unquoted<'_> {
     pub fn drop_in_bump(self) {
         match self {
             Unquoted::Borrowed(_) => {}
-            Unquoted::Owned(text) => text.drop_in_bump(),
+            Unquoted::Owned(text) => drop(text),
         }
     }
 }
@@ -82,18 +83,18 @@ impl<'a> DropWith<Arena<'a>> for Unquoted<'_> {
     }
 }
 
-fn unescape_into(body: &str, first: usize, out: &mut CapString, alloc: Alloc<'_>) -> Result<(), ParseIn<ParseError>>
+fn unescape_into(body: &str, first: usize, out: &mut CapString) -> Result<(), ParseIn<ParseError>>
 {
     let bad = |at: usize| ParseIn::Invalid(ParseError { at, expected: "an escape (`\\n \\r \\t \\\\ \\0 \\\" \\' \\xNN \\u{N}`)" });
     let prefix = body.get(1..first).ok_or_else(|| bad(first))?;
-    out.try_push_str(prefix, alloc).map_err(ParseIn::Refused)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(prefix)).map_err(ParseIn::Refused)?;
     let mut i = first;
     let bytes = body.as_bytes();
     while i < body.len() {
         if bytes.get(i) != Some(&b'\\') {
             let tail = body.get(i..).ok_or_else(|| bad(i))?;
             let run = tail.split_once('\\').map_or(tail, |(run, _)| run);
-            out.try_push_str(run, alloc).map_err(ParseIn::Refused)?;
+            Ok::<_, blaze_own::AllocFailure>(out.push_str(run)).map_err(ParseIn::Refused)?;
             i += run.len();
             continue;
         }
@@ -108,7 +109,7 @@ fn unescape_into(body: &str, first: usize, out: &mut CapString, alloc: Alloc<'_>
             Some(_) | None => None,
         };
         if let Some(c) = simple {
-            out.try_push(c, alloc).map_err(ParseIn::Refused)?;
+            out.push(c);
             i += 2;
             continue;
         }
@@ -116,7 +117,7 @@ fn unescape_into(body: &str, first: usize, out: &mut CapString, alloc: Alloc<'_>
             Some(b'x') => {
                 let hex = body.get(i + 2..i + 4).ok_or_else(|| bad(i))?;
                 let value = u8::from_str_radix_ascii(hex).filter(|&v| v < 0x80).ok_or_else(|| bad(i))?;
-                out.try_push(char::from(value), alloc).map_err(ParseIn::Refused)?;
+                out.push(char::from(value));
                 i += 4;
             }
             Some(b'u') if bytes.get(i + 2) == Some(&b'{') => {
@@ -143,7 +144,7 @@ fn unescape_into(body: &str, first: usize, out: &mut CapString, alloc: Alloc<'_>
                     digits += 1;
                 }
                 let c = char::from_u32(code).ok_or_else(|| bad(i))?;
-                out.try_push(c, alloc).map_err(ParseIn::Refused)?;
+                out.push(c);
                 i = body.len() - tail.len();
             }
             Some(_) | None => return Err(bad(i)),
@@ -155,18 +156,18 @@ fn unescape_into(body: &str, first: usize, out: &mut CapString, alloc: Alloc<'_>
 /// A `"`-quoted string with Rust's escapes (`\n \r \t \\ \0 \" \' \xNN \u{N..}`, the forms
 /// [`Writes::escaped`](crate::Writes::escaped) writes): borrowed when it has none, else
 /// unescaped into a zero-stored-allocator [`CapString`] via `using alloc: Alloc<'_>`.
-pub fn parse_quoted<'a>(text: &'a str, alloc: Alloc<'_>) -> Result<(Unquoted<'a>, &'a str), ParseIn<ParseError>>
+pub fn parse_quoted<'a>(text: &'a str) -> Result<(Unquoted<'a>, &'a str), ParseIn<ParseError>>
 {
     let (close, escape) = quoted_span(text).map_err(ParseIn::Invalid)?;
     let rest = &text[close + 1..];
     let Some(first) = escape else {
         return Ok((Unquoted::Borrowed(&text[1..close]), rest));
     };
-    let mut out = CapString::try_with_capacity(close - 1, alloc).map_err(ParseIn::Refused)?;
-    match unescape_into(&text[..close], first, &mut out, alloc) {
+    let mut out = <CapString as blaze_own::cap::TryAlloc>::try_reserved(close - 1).map_err(blaze_own::AllocFailure::from).map_err(ParseIn::Refused)?;
+    match unescape_into(&text[..close], first, &mut out) {
         Ok(()) => Ok((Unquoted::Owned(out), rest)),
         Err(err) => {
-            out.free(alloc);
+            drop(out);
             Err(err)
         }
     }

@@ -9,6 +9,7 @@
 #![feature(register_tool)]
 #![register_tool(blaze)]
 
+use blaze_own::cap::VecInCompat;
 use std::hint::black_box;
 use std::time::Instant;
 

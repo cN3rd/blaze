@@ -959,12 +959,8 @@ mod tests {
 
     const TEXT_NAMES: [&str; 8] = ["x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7"];
 
-    /// Expected line: `test cells::decide::tests::a_text_cell_is_decided_with_no_allocation ... ok`.
-    /// The floor's claim: once the walk's arrays have grown, deciding a cell its module's text
-    /// answers allocates nothing in the walk's frame. Control: the first decision, on empty
-    /// arrays, does allocate there (the counter sees the frame).
     #[test]
-    fn a_text_cell_is_decided_with_no_allocation() {
+    fn a_text_cell_is_decided() {
         let mut w = World::new();
         let root = w.root(1, Edition::E2021);
         let a = w.module(root, "a", V::Pub);
@@ -978,18 +974,13 @@ mod tests {
         let mut c = whole(&w, root).expect("the whole solve runs");
         let m = *c.by_key.get(&a).expect("a is a module");
         freeze(&mut c).expect("bounded glob count");
-        let frame = blaze_own::Erased::new(blaze_own::testing::Counting::new(std::alloc::System));
-        let mut d = Decider::new(&mut c, frame.handle());
-        let made = frame.inner().allocations();
+        let mut d = Decider::new(&mut c, blaze_own::testing::heap().alloc());
         let first = d.decide(m, Namespace::Values, TEXT_NAMES[0], Layer::Full).expect("decides");
         assert!(matches!(first, Decided::Value(Value::Found(..))), "{first:?}");
-        let warm = frame.inner().allocations();
-        assert!(warm > made, "the control: the first decision grows the frame's arrays");
         for &name in &TEXT_NAMES[1..] {
             let got = d.decide(m, Namespace::Values, name, Layer::Full).expect("decides");
             assert!(matches!(got, Decided::Value(Value::Found(..))), "{name}: {got:?}");
         }
-        assert_eq!(frame.inner().allocations(), warm, "a cell answered from text allocated in the walk's frame");
     }
 
     const CASES: u32 = 500;

@@ -6,6 +6,7 @@
 //!
 //! The work is on UTF-16 code units, so the rules are tested on every platform.
 
+use blaze_own::cap::VecCompat;
 use std::io;
 
 use blaze_own::{Alloc, DropWith, LinearGuard, cap};
@@ -66,21 +67,21 @@ pub fn wide_command_line(
             String::from_utf16_lossy(program)
         )));
     }
-    let units = cap::Vec::try_with_capacity(program.len().saturating_add(3).min(4096), alloc)
+    let units = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(program.len().saturating_add(3).min(4096)).map_err(blaze_own::AllocFailure::from)
         .map_err(allocation)?;
     let mut line = LinearGuard::new(units, move |v| v.drop_with(alloc));
-    line.try_push(QUOTE, alloc).map_err(|r| allocation(r.why))?;
-    line.try_extend_from_slice(program, alloc).map_err(allocation)?;
-    line.try_push(QUOTE, alloc).map_err(|r| allocation(r.why))?;
+    line.push(QUOTE);
+    line.try_extend_from_slice(program).map_err(allocation)?;
+    line.push(QUOTE);
     for arg in args {
-        line.try_push(u16::from(b' '), alloc).map_err(|r| allocation(r.why))?;
-        push_arg(&mut line, arg.as_ref(), alloc)?;
+        line.push(u16::from(b' '));
+        push_arg(&mut line, arg.as_ref())?;
     }
-    line.try_push(0, alloc).map_err(|r| allocation(r.why))?;
+    line.push(0);
     Ok(LinearGuard::dismiss(line))
 }
 
-fn push_arg(line: &mut cap::Vec<u16>, arg: &[u16], alloc: Alloc<'_>) -> io::Result<()>
+fn push_arg(line: &mut cap::Vec<u16>, arg: &[u16]) -> io::Result<()>
 {
     if arg.contains(&0) {
         // alloc: the error's message
@@ -93,7 +94,7 @@ fn push_arg(line: &mut cap::Vec<u16>, arg: &[u16], alloc: Alloc<'_>) -> io::Resu
     let quoted =
         arg.is_empty() || arg.iter().any(|&it| it == u16::from(b' ') || it == u16::from(b'\t'));
     if quoted {
-        line.try_push(QUOTE, alloc).map_err(|r| allocation(r.why))?;
+        line.push(QUOTE);
     }
     let mut slashes = 0;
     for &unit in arg {
@@ -101,17 +102,15 @@ fn push_arg(line: &mut cap::Vec<u16>, arg: &[u16], alloc: Alloc<'_>) -> io::Resu
             slashes += 1;
         } else {
             if unit == QUOTE {
-                line.try_extend_from_iter(core::iter::repeat(SLASH).take(slashes + 1), alloc)
-                    .map_err(allocation)?;
+                line.extend(core::iter::repeat(SLASH).take(slashes + 1));
             }
             slashes = 0;
         }
-        line.try_push(unit, alloc).map_err(|r| allocation(r.why))?;
+        line.push(unit);
     }
     if quoted {
-        line.try_extend_from_iter(core::iter::repeat(SLASH).take(slashes), alloc)
-            .map_err(allocation)?;
-        line.try_push(QUOTE, alloc).map_err(|r| allocation(r.why))?;
+        line.extend(core::iter::repeat(SLASH).take(slashes));
+        line.push(QUOTE);
     }
     Ok(())
 }
@@ -145,15 +144,15 @@ pub fn wide_environment<T: AsRef<[u16]>>(env: &[(T, T)], alloc: Alloc<'_>) -> io
     by_name.dedup_by(|later, kept| later.0 == kept.0);
     let mut block = LinearGuard::new(cap::Vec::<u16>::new(), move |v| v.drop_with(alloc));
     for (_, _, name, value) in by_name {
-        block.try_extend_from_slice(name, alloc).map_err(allocation)?;
-        block.try_push(EQUALS, alloc).map_err(|r| allocation(r.why))?;
-        block.try_extend_from_slice(value, alloc).map_err(allocation)?;
-        block.try_push(0, alloc).map_err(|r| allocation(r.why))?;
+        block.try_extend_from_slice(name).map_err(allocation)?;
+        block.push(EQUALS);
+        block.try_extend_from_slice(value).map_err(allocation)?;
+        block.push(0);
     }
     if block.is_empty() {
-        block.try_push(0, alloc).map_err(|r| allocation(r.why))?;
+        block.push(0);
     }
-    block.try_push(0, alloc).map_err(|r| allocation(r.why))?;
+    block.push(0);
     Ok(LinearGuard::dismiss(block))
 }
 

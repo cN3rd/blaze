@@ -175,9 +175,9 @@ fn encode_rows<'b>(
     alloc: Alloc<'b>,
 ) -> Result<GuardedVec<'b, u8>, HeadError> {
     let tests = count(rows.len(), "rows")?;
-    let mut order = LinearGuard::new(CapVec::with_capacity(rows.len(), alloc), |v| v.drop_with(alloc));
+    let mut order = LinearGuard::new(CapVec::with_capacity(rows.len()), |v| v.drop_with(alloc));
     for row in rows {
-        order.push(row, alloc);
+        order.push(row);
     }
     order.as_mut_slice().sort_unstable_by_key(|row| row.test);
     for (left, right) in order.as_slice().iter().zip(order.as_slice().iter().skip(1)) {
@@ -194,7 +194,7 @@ fn encode_rows<'b>(
         }
     }
     let mut asks = LinearGuard::new(CapVec::new(), |v| v.drop_with(alloc));
-    let mut ranges = LinearGuard::new(CapVec::with_capacity(order.len(), alloc), |v| v.drop_with(alloc));
+    let mut ranges = LinearGuard::new(CapVec::with_capacity(order.len()), |v| v.drop_with(alloc));
     let mut scratch = GuardedVec::new(alloc);
     for row in order.as_slice() {
         scratch.clear();
@@ -213,8 +213,8 @@ fn encode_rows<'b>(
         if end > isize::MAX.unsigned_abs() / ASK {
             return Err(HeadError::TooMany { what: "asks", count: end });
         }
-        ranges.push((start, total - start), alloc);
-        asks.extend_from_slice(&scratch, alloc);
+        ranges.push((start, total - start));
+        asks.extend_from_slice(&scratch);
     }
     let (ask_count, read_count) = (count(asks.len(), "asks")?, count(table.len(), "reads")?);
     let (_, _, len) = table_ends(order.len(), asks.len(), table.len())

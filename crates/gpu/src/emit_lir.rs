@@ -5,6 +5,8 @@
 
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_gpu_emit::gpu::{
@@ -122,18 +124,18 @@ impl CompiledGpuKernel {
 
     /// Releases every emitted shader buffer back into `alloc`.
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
+    pub fn free(self) {
         if let Some(s) = self.msl {
-            s.free(alloc);
+            drop(s);
         }
         if let Some(s) = self.wgsl {
-            s.free(alloc);
+            drop(s);
         }
         if let Some(m) = self.spirv {
-            m.free(alloc);
+            m.free();
         }
         if let Some(p) = self.ptx {
-            p.free(alloc);
+            drop(p);
         }
     }
 }
@@ -141,7 +143,7 @@ impl CompiledGpuKernel {
 impl<'a> DropWith<Alloc<'a>> for CompiledGpuKernel {
     #[inline]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.free(alloc)
+        self.free()
     }
 }
 
@@ -336,7 +338,7 @@ pub fn lower_bound_kernel_to_gpu_air(
         alloc,
     );
     let [p_a, p_b, p_c, p_dims, sh_a, sh_b, s0] = air_values::<7>(m.region_params(root))?;
-    m.shared_tiles.try_extend_from_slice(&[(sh_a, tile_a), (sh_b, tile_b)], alloc)
+    m.shared_tiles.try_extend_from_slice(&[(sh_a, tile_a), (sh_b, tile_b)])
         .map_err(|error| LowerGpuError::Safety(GpuAirVerifyError::ScratchAllocation(error)))?;
 
     // Both verified operand layouts are dense row-major with the same swizzle. The root
@@ -567,7 +569,7 @@ pub fn lower_bound_kernel_to_gpu_air(
     else {
         return Err(LowerGpuError::InvalidKernel);
     };
-    m.seal_region(for_body, body_nodes.as_slice(), &[acc_next, loop_s2], alloc);
+    m.seal_region(for_body, body_nodes.as_slice(), &[acc_next, loop_s2]);
     // Failed pool appends leave invalid ranges, which the AIR readers expose as empty slices.
     if m.region_nodes(for_body).len() != body_nodes.len() || m.region_results(for_body).len() != 2 {
         return Err(LowerGpuError::Safety(GpuAirVerifyError::InvalidTypeOrTable {
@@ -575,7 +577,7 @@ pub fn lower_bound_kernel_to_gpu_air(
         }));
     }
 
-    let for_inits = m.push_val_list(&[zero_f, s6], alloc);
+    let for_inits = m.push_val_list(&[zero_f, s6]);
     if m.val_slice(for_inits).len() != 2 {
         return Err(LowerGpuError::Safety(GpuAirVerifyError::InvalidTypeOrTable {
             what: "missing GPU AIR loop initial values",
@@ -646,13 +648,13 @@ pub fn lower_bound_kernel_to_gpu_air(
     else {
         return Err(LowerGpuError::InvalidKernel);
     };
-    m.seal_region(root, root_nodes.as_slice(), &[s9], alloc);
+    m.seal_region(root, root_nodes.as_slice(), &[s9]);
     if m.region_nodes(root).len() != root_nodes.len() || m.region_results(root).len() != 1 {
         return Err(LowerGpuError::Safety(GpuAirVerifyError::InvalidTypeOrTable {
             what: "incomplete GPU AIR root region",
         }));
     }
-    let entry = m.push_func(entry_name, root, true, wg, alloc);
+    let entry = m.push_func(entry_name, root, true, wg);
     if m.funcs.as_slice().get(entry).map(|func| m.func_name(func)) != Some(entry_name) {
         return Err(LowerGpuError::Safety(GpuAirVerifyError::InvalidTypeOrTable {
             what: "missing GPU AIR function or entry name",

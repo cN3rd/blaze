@@ -22,6 +22,7 @@
 //!   - Unsized `MyBox<[i32]>` (`CoerceUnsized`) captured by ref/mut ref and indexed/read in closure.
 //!   - `move ||` and non-`Copy` field move out of `MyBox` with drop/free accounting.
 
+use blaze_own::cap::VecCompat;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
 use blaze_ladder::refusal::SourceFile;
@@ -170,7 +171,7 @@ fn check_borrow_cases(wanted: &[&'static str]) -> Covariant<'static, Vec<Verdict
         );
         let (v, b) = world.check_borrows(BodyRef::Free(key), alloc);
         let mut borrow_codes = Covariant::new(Vec::new(), alloc);
-        borrow_codes.extend_from_iter(b.findings.iter().map(|d| d.code), alloc);
+        borrow_codes.extend(b.findings.iter().map(|d| d.code));
         let verdict = Verdict {
             name,
             types_clean: v.is_clean() && v.reads.is_some(),
@@ -185,7 +186,7 @@ fn check_borrow_cases(wanted: &[&'static str]) -> Covariant<'static, Vec<Verdict
             println!("  stopped by: gaps={:?} undecided={:?} refused={:?} borrow_refused={:?}", v.gaps, v.undecided, v.refused, b.refused);
         }
         {
-            out.push(verdict, alloc);
+            out.push(verdict);
         }
     }
     out

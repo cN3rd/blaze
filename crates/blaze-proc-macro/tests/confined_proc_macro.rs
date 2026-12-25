@@ -591,7 +591,6 @@ fn make_package(escape_path: &Path) -> Arc<Package> {
             &ComptimeCall::Look { path: b"/package/hello.txt", want: ComptimeWant::Read },
             &mut framed,
             WireLimits::SHIPPED,
-            alloc,
         )
         .unwrap_or_else(|e| panic!("encode comptime Look(Read): {e:?}"));
         blaze_hex::Hex(framed.as_slice()).to_string()

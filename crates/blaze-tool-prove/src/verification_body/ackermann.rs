@@ -124,7 +124,7 @@ impl<'a> Lower<'_, '_, 'a> {
                 self.builder.add_assume(domain);
             }
         }
-        let _ = self.vars.0.insert(var, id, alloc);
+        let _ = self.vars.0.insert(var, id);
         Ok(id)
     }
 
@@ -166,12 +166,12 @@ impl<'a> Lower<'_, '_, 'a> {
                 }
                 let mut args = Scratch::with_capacity(expected.min(4096), alloc);
                 for &arg in actual {
-                    args.push(self.expr(arg, child, alloc)?, alloc);
+                    args.push(self.expr(arg, child, alloc)?);
                 }
                 self.application(func, args, u32::from(args_len), alloc)?
             }
         };
-        let _ = self.terms.0.insert(id, term, alloc);
+        let _ = self.terms.0.insert(id, term);
         Ok(term)
     }
 
@@ -214,7 +214,7 @@ impl<'a> Lower<'_, '_, 'a> {
                 }
             }
         };
-        let _ = self.preds.0.insert(id, pred, alloc);
+        let _ = self.preds.0.insert(id, pred);
         Ok(pred)
     }
 
@@ -223,7 +223,7 @@ impl<'a> Lower<'_, '_, 'a> {
     // the caller discards the builder, never solving with a partial axiom set.
     fn application(&mut self, func: FuncSymId, args: Scratch<'a, BvId>, arity: u32, alloc: Alloc<'a>)
         -> Result<BvId, BvLowerError> {
-        let mut calls = match self.calls.0.remove(&func, alloc) {
+        let mut calls = match self.calls.0.remove(&func) {
             Some(calls) => calls,
             None => Scratch::new(alloc),
         };
@@ -233,7 +233,7 @@ impl<'a> Lower<'_, '_, 'a> {
             })?;
             if args == old.args {
                 let result = old.result;
-                let _ = self.calls.0.insert(func, calls, alloc);
+                let _ = self.calls.0.insert(func, calls);
                 return Ok(result);
             }
         }
@@ -249,8 +249,8 @@ impl<'a> Lower<'_, '_, 'a> {
             let axiom = self.builder.pred_implies(same, equal);
             self.builder.add_assume(axiom);
         }
-        calls.push(Application { args, result }, alloc);
-        let _ = self.calls.0.insert(func, calls, alloc);
+        calls.push(Application { args, result });
+        let _ = self.calls.0.insert(func, calls);
         Ok(result)
     }
 }
@@ -334,7 +334,7 @@ pub fn prove_verify_pred_bv_lrat<'id, 'a>(
             }
             let mut signed = { Scratch::with_capacity(ce.bv_values.len().min(4096), alloc) };
             for _ in ce.bv_values.as_slice() {
-                signed.push(width.signed, alloc);
+                signed.push(width.signed);
             }
             ObligationReport {
                 counterexample: Some(format_bv_counterexample(&ce, Some(signed.as_slice()), alloc)),
@@ -373,16 +373,16 @@ mod tests {
             let mut ir = VerifyIr::new(VerifyLimits::SHIPPED);
             let env = SpecEnv::new();
             let Some(width) = BvWidth::new(8, false) else { panic!("u8") };
-            let Ok(x) = ir.add_var("x", U8, a) else { panic!("x") };
-            let Ok(y) = ir.add_var("y", U8, a) else { panic!("y") };
-            let Ok(x) = ir.var(x, a) else { panic!("x reference") };
-            let Ok(y) = ir.var(y, a) else { panic!("y reference") };
-            let Ok(f) = ir.add_func("f", FuncArity::UNARY, a) else { panic!("f") };
-            let Ok(fx) = ir.app(f, x, a) else { panic!("f(x)") };
-            let Ok(fy) = ir.app(f, y, a) else { panic!("f(y)") };
-            let Ok(same) = ir.eq(x, y, a) else { panic!("x == y") };
-            let Ok(equal) = ir.eq(fx, fy, a) else { panic!("f(x) == f(y)") };
-            let Ok(goal) = ir.implies(same, equal, a) else { panic!("congruence") };
+            let Ok(x) = ir.add_var("x", U8) else { panic!("x") };
+            let Ok(y) = ir.add_var("y", U8) else { panic!("y") };
+            let Ok(x) = ir.var(x) else { panic!("x reference") };
+            let Ok(y) = ir.var(y) else { panic!("y reference") };
+            let Ok(f) = ir.add_func("f", FuncArity::UNARY) else { panic!("f") };
+            let Ok(fx) = ir.app(f, x) else { panic!("f(x)") };
+            let Ok(fy) = ir.app(f, y) else { panic!("f(y)") };
+            let Ok(same) = ir.eq(x, y) else { panic!("x == y") };
+            let Ok(equal) = ir.eq(fx, fy) else { panic!("f(x) == f(y)") };
+            let Ok(goal) = ir.implies(same, equal) else { panic!("congruence") };
             let budget = ProveBudget::DEFAULT;
             let Ok(builder) = lower_verify_pred_to_bv_ackermann(
                 &mut ir, goal, &env, UnfoldFuel::Zero, width, budget, a,
@@ -407,18 +407,18 @@ mod tests {
             assert_eq!(control.status, ProveStatus::Refuted);
             // Sharing just one coordinate cannot force a binary UF's results
             // equal. Check both coordinates to detect either dropped premise.
-            let Ok(g) = ir.add_func("g", FuncArity::BINARY, a) else { panic!("g") };
-            let Ok(gxx) = ir.app2(g, x, x, a) else { panic!("g(x, x)") };
-            let Ok(gxy) = ir.app2(g, x, y, a) else { panic!("g(x, y)") };
-            let Ok(gyx) = ir.app2(g, y, x, a) else { panic!("g(y, x)") };
+            let Ok(g) = ir.add_func("g", FuncArity::BINARY) else { panic!("g") };
+            let Ok(gxx) = ir.app2(g, x, x) else { panic!("g(x, x)") };
+            let Ok(gxy) = ir.app2(g, x, y) else { panic!("g(x, y)") };
+            let Ok(gyx) = ir.app2(g, y, x) else { panic!("g(y, x)") };
             for other in [gxy, gyx] {
-                let Ok(eq) = ir.eq(gxx, other, a) else { panic!("binary equality") };
+                let Ok(eq) = ir.eq(gxx, other) else { panic!("binary equality") };
                 let control = prove_verify_pred_bv_lrat(
                     "binary_control", ObligationKind::Theorem, &mut ir, eq, &env,
                     UnfoldFuel::Zero, width, budget, a,
                 );
                 assert_eq!(control.status, ProveStatus::Refuted);
-                let Ok(goal) = ir.implies(same, eq, a) else { panic!("binary congruence") };
+                let Ok(goal) = ir.implies(same, eq) else { panic!("binary congruence") };
                 let proved = prove_verify_pred_bv_lrat(
                     "binary_congruence", ObligationKind::Theorem, &mut ir, goal, &env,
                     UnfoldFuel::Zero, width, budget, a,
@@ -443,8 +443,8 @@ mod tests {
             assert!(matches!(
                 refused, Err(BvLowerError::PairLimit { func, limit: cap }) if func == f && cap == limit
             ));
-            let Ok(again) = ir.app(f, x, a) else { panic!("second f(x)") };
-            let Ok(repeat) = ir.eq(fx, again, a) else { panic!("f(x) == f(x)") };
+            let Ok(again) = ir.app(f, x) else { panic!("second f(x)") };
+            let Ok(repeat) = ir.eq(fx, again) else { panic!("f(x) == f(x)") };
             let Ok(builder) = lower_verify_pred_to_bv_ackermann(
                 &mut ir, repeat, &env, UnfoldFuel::Zero, width, budget, a,
             ) else {
@@ -463,19 +463,19 @@ mod tests {
             let mut ir = VerifyIr::new(VerifyLimits::SHIPPED);
             let mut env = SpecEnv::new();
             let Some(width) = BvWidth::new(8, false) else { panic!("u8") };
-            let Ok(param) = ir.add_var("p", U8, a) else { panic!("parameter") };
-            let Ok(body) = ir.var(param, a) else { panic!("identity body") };
-            let Ok(id) = ir.add_func("id", FuncArity::UNARY, a) else { panic!("id") };
-            if let Err(error) = env.add_spec_def(&ir, id, &[param], U8, body, None, a) {
+            let Ok(param) = ir.add_var("p", U8) else { panic!("parameter") };
+            let Ok(body) = ir.var(param) else { panic!("identity body") };
+            let Ok(id) = ir.add_func("id", FuncArity::UNARY) else { panic!("id") };
+            if let Err(error) = env.add_spec_def(&ir, id, &[param], U8, body, None) {
                 panic!("identity: {error:?}");
             }
-            let Ok(v) = ir.add_var("x", U8, a) else { panic!("x") };
-            let Ok(x) = ir.var(v, a) else { panic!("x reference") };
-            let Ok(f) = ir.add_func("f", FuncArity::UNARY, a) else { panic!("f") };
-            let Ok(inner) = ir.app(id, x, a) else { panic!("id(x)") };
-            let Ok(left) = ir.app(f, inner, a) else { panic!("f(id(x))") };
-            let Ok(right) = ir.app(f, x, a) else { panic!("f(x)") };
-            let Ok(goal) = ir.eq(left, right, a) else { panic!("goal") };
+            let Ok(v) = ir.add_var("x", U8) else { panic!("x") };
+            let Ok(x) = ir.var(v) else { panic!("x reference") };
+            let Ok(f) = ir.add_func("f", FuncArity::UNARY) else { panic!("f") };
+            let Ok(inner) = ir.app(id, x) else { panic!("id(x)") };
+            let Ok(left) = ir.app(f, inner) else { panic!("f(id(x))") };
+            let Ok(right) = ir.app(f, x) else { panic!("f(x)") };
+            let Ok(goal) = ir.eq(left, right) else { panic!("goal") };
             let open = prove_verify_pred_bv_lrat(
                 "opaque_id", ObligationKind::Theorem, &mut ir, goal, &env, UnfoldFuel::Zero,
                 width, ProveBudget::DEFAULT, a,

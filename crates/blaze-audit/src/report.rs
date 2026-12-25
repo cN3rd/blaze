@@ -19,6 +19,7 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::VecCompat;
 use alloc::{borrow::ToOwned, format, string::String, string::ToString};
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
 use alloc::alloc::Global;

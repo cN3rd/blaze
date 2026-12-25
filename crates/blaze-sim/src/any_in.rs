@@ -223,14 +223,6 @@ impl<A: Allocator + Clone, T: AnyIn<A>> AnyIn<A> for Vec<T, A> {
 }
 
 /// Up to [`LONGEST`] elements, as the list above.
-impl<A: Allocator + Clone, T: AnyIn<A>> AnyIn<A> for blaze_own::Vec<T, A> {
-    fn any_in(tape: &Tape, label: &'static str, alloc: A) -> blaze_own::Vec<T, A> {
-        let mut out = blaze_own::Vec::with_capacity_in(0, alloc.clone());
-        let _shape: Vec<()> = tape.vec(0..=LONGEST, label, |tape| out.push(T::any_in(tape, label, alloc.clone())));
-        out
-    }
-}
-
 /// Up to [`LONGEST`] characters, with the same shapes and spans as `Tape::text`.
 impl<A: Allocator> AnyIn<A> for blaze_own::String<A> {
     fn any_in(tape: &Tape, label: &'static str, alloc: A) -> blaze_own::String<A> {

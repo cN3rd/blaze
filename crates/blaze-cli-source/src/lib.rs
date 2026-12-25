@@ -3,6 +3,8 @@
 #![feature(register_tool)]
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
+#![feature(btreemap_alloc)]
+#![feature(allocator_ext)]
 
 pub mod launcher_stub;
 pub mod sdk;

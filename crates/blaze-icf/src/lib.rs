@@ -10,6 +10,7 @@
 #![deny(blaze::implicit_allocator)]
 #![deny(blaze::process_static)]
 
+use blaze_own::cap::VecCompat;
 use blaze_code::record::{OWN_CODE, OWN_RELRO, Space, Symbol, Target};
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec as CapVec};
 use blaze_tier::record::{RecordView, RelocKind};
@@ -42,9 +43,9 @@ pub struct DataDedupPlan {
 }
 
 impl DataDedupPlan {
-    pub fn free(self, alloc: Alloc<'_>) {
-        self.rep.free(alloc);
-        self.effective_align.free(alloc);
+    pub fn free(self) {
+        drop(self.rep);
+        drop(self.effective_align);
     }
 }
 
@@ -84,18 +85,18 @@ pub fn dedup_readonly_data<D: Datum>(
     }
     validate_pins(pinned_symbols)?;
     let mut rep = LinearGuard::new(
-        CapVec::try_with_capacity(data.len(), alloc)
-            .map_err(|cause| FoldError::Allocation { what: "ICF datum representatives", cause })?,
+        <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(data.len())
+            .map_err(|cause| FoldError::Allocation { what: "ICF datum representatives", cause: cause.into() })?,
         move |v| v.drop_with(alloc),
     );
     let mut effective_align = LinearGuard::new(
-        CapVec::try_with_capacity(data.len(), alloc)
-            .map_err(|cause| FoldError::Allocation { what: "ICF datum alignments", cause })?,
+        <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(data.len())
+            .map_err(|cause| FoldError::Allocation { what: "ICF datum alignments", cause: cause.into() })?,
         move |v| v.drop_with(alloc),
     );
     for i in 0..count {
-        rep.push(i, alloc);
-        effective_align.push(0, alloc);
+        rep.push(i);
+        effective_align.push(0);
     }
 
     let mut entries = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
@@ -118,8 +119,7 @@ pub fn dedup_readonly_data<D: Datum>(
             }
             previous = Some(symbol);
             if !*at(is_init, idx(i))? && !*at(is_custom, idx(i))? && pinned_symbols.binary_search(&symbol).is_err() {
-                entries.try_push((datum.digest(), rank, i), alloc)
-                    .map_err(|failure| FoldError::Allocation { what: "ICF datum hashes", cause: failure.why })?;
+                entries.push((datum.digest(), rank, i));
             }
         }
     }
@@ -189,7 +189,7 @@ mod datum_tests {
                 (second, [0, 1], reversed.as_slice()),
             ] {
                 let result = dedup_readonly_data(&[first, item], &order, &[false; 2], &[false; 2], pins, alloc);
-                assert!(result.map(|plan| plan.free(alloc)).is_err());
+                assert!(result.map(|plan| plan.free()).is_err());
             }
         }
     }
@@ -215,7 +215,7 @@ mod datum_tests {
             assert_eq!(plan.rep.as_slice(), &[3, 1, 2, 3]);
             assert_eq!(plan.effective_align.as_slice(), &[1 << 31, 4, 4, 1 << 31]);
             assert_eq!((plan.deduped_items, plan.deduped_bytes), (1, 1));
-            plan.free(alloc);
+            plan.free();
         }
     }
 }
@@ -228,9 +228,9 @@ pub struct IcfPlan {
 }
 
 impl IcfPlan {
-    pub fn free(self, alloc: Alloc<'_>) {
-        self.rep.free(alloc);
-        self.param_groups.free(alloc);
+    pub fn free(self) {
+        drop(self.rep);
+        drop(self.param_groups);
     }
 }
 
@@ -399,15 +399,14 @@ fn equal_code_requires_matching_frame_pads_traps_and_position_slots() {
         let make = |frame, kind, site, action: Action| {
             let mut record = Emitted::new_in(alloc);
             record.frame = frame;
-            record.code.extend_from_slice(&0x9400_0000u32.to_le_bytes(), alloc);
-            record.code.extend_from_slice(&0xd420_0000u32.to_le_bytes(), alloc);
-            record.pads.push(Pad { start: 0, len: 4, landing: 4, action: action.code() }, alloc);
-            record.relro.extend_from_slice(&[0; 8], alloc);
-            record.traps.push(TrapRow { at: 4, kind, site: None, held: Held::Unknown, subject: None }, alloc);
+            record.code.extend_from_slice(&0x9400_0000u32.to_le_bytes());
+            record.code.extend_from_slice(&0xd420_0000u32.to_le_bytes());
+            record.pads.push(Pad { start: 0, len: 4, landing: 4, action: action.code() });
+            record.relro.extend_from_slice(&[0; 8]);
+            record.traps.push(TrapRow { at: 4, kind, site: None, held: Held::Unknown, subject: None });
             record.position_slots.push(PositionRow {
                 part: PositionPart::Relro, at: 0, item: 1, site, field: PositionField::Line,
-            },
-            alloc);
+            });
             match seal(record) {
                 Ok(sealed) => encoded(&sealed, alloc),
                 Err(error) => panic!("seal test record: {error:?}"),
@@ -444,8 +443,8 @@ fn record_admission_bounds_branch_fields_before_folding() {
         let kind = RelocKind::Branch26;
         let admit = |at| {
             let mut record = Emitted::new_in(alloc);
-            record.code.extend_from_slice(&0x9400_0000u32.to_le_bytes(), alloc);
-            record.relocs.push(Reloc { at, in_relro: false, kind, target: OWN_CODE, addend: 0 }, alloc);
+            record.code.extend_from_slice(&0x9400_0000u32.to_le_bytes());
+            record.relocs.push(Reloc { at, in_relro: false, kind, target: OWN_CODE, addend: 0 });
             seal(record)
         };
         assert!(admit(0).is_ok());
@@ -850,7 +849,7 @@ fn discover_param_groups(
 ) -> Result<CapVec<ParamMergeGroup>, FoldError> {
     let mut groups = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
     let mut claimed = LinearGuard::new(
-        CapVec::try_from_elem(false, rep.len(), alloc).map_err(FoldError::allocation)?,
+        blaze_own::cap::try_from_elem(false, rep.len()).map_err(FoldError::allocation)?,
         move |v| v.drop_with(alloc),
     );
     let eligible = |pos| -> Result<bool, FoldError> {
@@ -867,10 +866,9 @@ fn discover_param_groups(
             let savings = code_len.checked_sub(thunk_bytes).ok_or(FoldError::Incomplete("ICF group code size"))?;
             let saved_bytes = u64::from(merged).checked_mul(usize_to_u64(savings))
                 .ok_or(FoldError::Limit("ICF group bytes", u64::MAX))?;
-            groups.try_push(ParamMergeGroup {
+            groups.push(ParamMergeGroup {
                 canonical_pos: pos, member_count, diff_reloc_idx, saved_bytes,
-            },
-            alloc).map_err(|error| FoldError::allocation(error.why))?;
+            });
             stats.icf_param_merged_fns += merged;
             stats.icf_param_bytes_saved = stats.icf_param_bytes_saved.checked_add(saved_bytes)
                 .ok_or(FoldError::Limit("ICF saved bytes", u64::MAX))?;
@@ -916,7 +914,7 @@ fn discover_param_groups(
                         records.resolve_target_norm(member, target, class_of).mix(&mut hash);
                     }
                 }
-                signatures.try_push((slot, hash, entry.pos), alloc).map_err(|error| FoldError::allocation(error.why))?;
+                signatures.push((slot, hash, entry.pos));
             }
         }
         signatures.as_mut_slice().sort_unstable();
@@ -1012,8 +1010,7 @@ impl Signature {
 fn sort_words<T: Copy, const N: usize>(
     rows: &mut [T],
     scratch: &mut CapVec<T>,
-    key: impl Fn(T) -> Result<[u32; N], FoldError>,
-    alloc: Alloc<'_>,
+    key: impl Fn(T) -> Result<[u32; N], FoldError>
 ) -> Result<(), FoldError> {
     if rows.len() <= 32 {
         // Stable insertion keeps the lower-order sites sorted across passes.
@@ -1030,7 +1027,7 @@ fn sort_words<T: Copy, const N: usize>(
         }
         return Ok(());
     }
-    scratch.try_resize(rows.len(), *at(rows, 0)?, alloc).map_err(FoldError::allocation)?;
+    scratch.try_resize(rows.len(), *at(rows, 0)?).map_err(FoldError::allocation)?;
     for word in (0..N).rev() {
         for byte in 0usize..4 {
             let digit = |row| -> Result<usize, FoldError> {
@@ -1064,8 +1061,7 @@ fn sort_words<T: Copy, const N: usize>(
 fn group_signatures(
     touches: &[Touch],
     signatures: &mut CapVec<Signature>,
-    scratch: &mut CapVec<Signature>,
-    alloc: Alloc<'_>,
+    scratch: &mut CapVec<Signature>
 ) -> Result<(), FoldError> {
     signatures.clear();
     let mut start = 0;
@@ -1074,11 +1070,11 @@ fn group_signatures(
             let h = (h ^ site.2).wrapping_mul(0x9e37_79b9);
             (h ^ site.3).wrapping_mul(0x9e37_79b9)
         });
-        signatures.try_push(Signature { hash, start, len: sites.len() }, alloc).map_err(|error| FoldError::allocation(error.why))?;
+        signatures.push(Signature { hash, start, len: sites.len() });
         start += sites.len();
     }
     let sigs = signatures.as_mut_slice();
-    sort_words(sigs, scratch, |s| Ok([index(s.len), s.hash]), alloc)?;
+    sort_words(sigs, scratch, |s| Ok([index(s.len), s.hash]))?;
     let mut run_start = 0;
     while run_start < sigs.len() {
         let first = *at(sigs, run_start)?;
@@ -1097,8 +1093,7 @@ fn group_signatures(
                     let site = s.sites(touches).and_then(|sites| sites.get(i))
                         .ok_or(FoldError::Incomplete("ICF signature site"))?;
                     Ok([site.2, site.3])
-                },
-                alloc)?;
+                })?;
             }
         }
         run_start = run_end;
@@ -1117,7 +1112,7 @@ struct Partition<'a> {
 impl Partition<'_> {
     // Each wave drains its queue before splitting each original class at most once.
     // Membership in the largest piece follows from the parent and all its siblings.
-    fn schedule(&mut self, retained: usize, new: usize, alloc: Alloc<'_>) -> Result<(), FoldError> {
+    fn schedule(&mut self, retained: usize, new: usize) -> Result<(), FoldError> {
         let children = new..self.classes.len();
         let mut omit = retained;
         for cid in children.clone() {
@@ -1127,13 +1122,13 @@ impl Partition<'_> {
         }
         for cid in core::iter::once(retained).chain(children) {
             if cid != omit {
-                self.worklist.push(index(cid), alloc);
+                self.worklist.push(index(cid));
             }
         }
         Ok(())
     }
 
-    fn split(&mut self, cid: usize, touches: &[Touch], signatures: &[Signature], alloc: Alloc<'_>) -> Result<(), FoldError>
+    fn split(&mut self, cid: usize, touches: &[Touch], signatures: &[Signature]) -> Result<(), FoldError>
 {
         let new = self.classes.len();
         let mut groups = runs(signatures, |a, b| a.same(*b, touches));
@@ -1160,10 +1155,10 @@ impl Partition<'_> {
                 *at_mut(self.loc, idx(caller))? = index(to);
                 *at_mut(self.class_of, idx(caller))? = child;
             }
-            self.classes.push(ClassSpan { start, len }, alloc);
+            self.classes.push(ClassSpan { start, len });
         }
         if self.classes.len() != new {
-            self.schedule(cid, new, alloc)?;
+            self.schedule(cid, new)?;
         }
         Ok(())
     }
@@ -1206,12 +1201,12 @@ fn refine_splits(
     alloc: Alloc<'_>,
 ) -> Result<(), FoldError> {
     let n = rep.len();
-    let mut elems = LinearGuard::new(CapVec::try_from_elem(u32::MAX, n, alloc).map_err(FoldError::allocation)?, move |v| v.drop_with(alloc));
-    let mut loc = LinearGuard::new(CapVec::try_from_elem(0u32, n, alloc).map_err(FoldError::allocation)?, move |v| v.drop_with(alloc));
-    let mut classes = LinearGuard::new(CapVec::try_with_capacity(n, alloc).map_err(FoldError::allocation)?, move |v| v.drop_with(alloc));
+    let mut elems = LinearGuard::new(blaze_own::cap::try_from_elem(u32::MAX, n).map_err(FoldError::allocation)?, move |v| v.drop_with(alloc));
+    let mut loc = LinearGuard::new(blaze_own::cap::try_from_elem(0u32, n).map_err(FoldError::allocation)?, move |v| v.drop_with(alloc));
+    let mut classes = LinearGuard::new(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(n).map_err(blaze_own::AllocFailure::from).map_err(FoldError::allocation)?, move |v| v.drop_with(alloc));
     // Each initial class queues at most once. Each split queues one item per new class.
     let mut worklist = LinearGuard::new(
-        CapVec::try_with_capacity(n, alloc).map_err(FoldError::allocation)?, move |v| v.drop_with(alloc),
+        <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(n).map_err(blaze_own::AllocFailure::from).map_err(FoldError::allocation)?, move |v| v.drop_with(alloc),
     );
     let mut part = Partition {
         elems: elems.as_mut_slice(), loc: loc.as_mut_slice(), class_of,
@@ -1224,7 +1219,7 @@ fn refine_splits(
         let canonical = idx(*slot);
         if canonical == p {
             *at_mut(part.loc, p)? = index(part.classes.len());
-            part.classes.push(ClassSpan { start: *at(rep, p)?, len: 0 }, alloc);
+            part.classes.push(ClassSpan { start: *at(rep, p)?, len: 0 });
         }
         let cid = *at(part.loc, canonical)?;
         *slot = cid;
@@ -1241,7 +1236,7 @@ fn refine_splits(
     let mut end = 0;
     for (cid, class) in part.classes.iter_mut().enumerate() {
         if *at(part.elems, idx(class.start))? != index(cid) {
-            part.worklist.push(index(cid), alloc);
+            part.worklist.push(index(cid));
         }
         end += class.len;
         class.start = end;
@@ -1254,7 +1249,7 @@ fn refine_splits(
     }
 
     // Count into end offsets, then fill backwards to leave start offsets.
-    let mut rev_off = LinearGuard::new(CapVec::try_from_elem(0usize, n + 1, alloc).map_err(FoldError::allocation)?, move |v| v.drop_with(alloc));
+    let mut rev_off = LinearGuard::new(blaze_own::cap::try_from_elem(0usize, n + 1).map_err(FoldError::allocation)?, move |v| v.drop_with(alloc));
     part.reverse_edges(records, member_to_pos, |q, _| {
         *at_mut(rev_off.as_mut_slice(), q)? += 1;
         Ok(())
@@ -1265,7 +1260,7 @@ fn refine_splits(
         *offset = edges;
     }
     let mut rev_edges = LinearGuard::new(
-        CapVec::try_from_elem(RevEdge { caller: 0, use_idx: 0 }, edges, alloc).map_err(FoldError::allocation)?,
+        blaze_own::cap::try_from_elem(RevEdge { caller: 0, use_idx: 0 }, edges).map_err(FoldError::allocation)?,
         move |v| v.drop_with(alloc),
     );
     part.reverse_edges(records, member_to_pos, |q, edge| {
@@ -1306,16 +1301,16 @@ fn refine_splits(
                     }
                     let cid = *at(part.class_of, idx(edge.caller))?;
                     if at(part.classes.as_slice(), idx(cid))?.len > 1 {
-                        touches.try_push((cid, edge.caller, edge.use_idx, splitter), alloc).map_err(|error| FoldError::allocation(error.why))?;
+                        touches.push((cid, edge.caller, edge.use_idx, splitter));
                     }
                 }
             }
         }
         wl_head = wave_end;
-        sort_words(touches.as_mut_slice(), &mut touch_scratch, |(c, p, i, s)| Ok([c, p, i, s]), alloc)?;
+        sort_words(touches.as_mut_slice(), &mut touch_scratch, |(c, p, i, s)| Ok([c, p, i, s]))?;
         for class in runs(touches.as_slice(), |a, b| a.0 == b.0) {
-            group_signatures(class, &mut signatures, &mut sig_scratch, alloc)?;
-            part.split(idx(at(class, 0)?.0), class, signatures.as_slice(), alloc)?;
+            group_signatures(class, &mut signatures, &mut sig_scratch)?;
+            part.split(idx(at(class, 0)?.0), class, signatures.as_slice())?;
         }
         stats.icf_rounds += 1;
     }
@@ -1358,16 +1353,16 @@ fn reversed_hash_jobs_choose_the_first_exact_match_even_on_collision() {
 fn equal_sized_splits_queue_one_child_per_new_class() {
     let alloc = blaze_own::testing::heap().alloc();
     {
-        let mut classes = LinearGuard::new(CapVec::<ClassSpan>::with_capacity(3, alloc), move |v| v.drop_with(alloc));
-        classes.push(ClassSpan { start: 0, len: 3 }, alloc);
-        let mut worklist = LinearGuard::new(CapVec::<u32>::with_capacity(3, alloc), move |v| v.drop_with(alloc));
+        let mut classes = LinearGuard::new(CapVec::<ClassSpan>::with_capacity(3), move |v| v.drop_with(alloc));
+        classes.push(ClassSpan { start: 0, len: 3 });
+        let mut worklist = LinearGuard::new(CapVec::<u32>::with_capacity(3), move |v| v.drop_with(alloc));
         let mut part = Partition {
             elems: &mut [0, 1, 2], loc: &mut [0, 1, 2], class_of: &mut [0; 3],
             classes: &mut classes, worklist: &mut worklist,
         };
         let touches = [(0, 0, 0, 1), (0, 1, 0, 2), (0, 2, 0, 3)];
         let signatures = [0, 1, 2].map(|start| Signature { hash: 0, start, len: 1 });
-        assert_eq!(part.split(0, &touches, &signatures, alloc), Ok(()));
+        assert_eq!(part.split(0, &touches, &signatures), Ok(()));
         assert_eq!(part.worklist.as_slice(), &[1, 2]);
         assert_eq!(&*part.class_of, &[0, 1, 2]);
     }
@@ -1375,7 +1370,7 @@ fn equal_sized_splits_queue_one_child_per_new_class() {
 
 fn member_positions(records: &Records<'_, impl Source>, alloc: Alloc<'_>) -> Result<CapVec<u32>, FoldError> {
     let mut positions = LinearGuard::new(
-        CapVec::try_from_elem(u32::MAX, records.source.members(), alloc).map_err(FoldError::allocation)?,
+        blaze_own::cap::try_from_elem(u32::MAX, records.source.members()).map_err(FoldError::allocation)?,
         move |v| v.drop_with(alloc),
     );
     assign_positions(positions.as_mut_slice(), records.order)?;
@@ -1402,10 +1397,10 @@ pub fn fold_records<J: HashJobs>(
     let member_to_pos = LinearGuard::new(member_positions(records, alloc)?, move |v| v.drop_with(alloc));
     let member_to_pos = member_to_pos.as_slice();
     let mut structures = LinearGuard::new(
-        CapVec::try_from_elem(Entry::default(), n, alloc).map_err(FoldError::allocation)?,
+        blaze_own::cap::try_from_elem(Entry::default(), n).map_err(FoldError::allocation)?,
         move |v| v.drop_with(alloc),
     );
-    let mut rep = LinearGuard::new(CapVec::try_from_elem(0u32, n, alloc).map_err(FoldError::allocation)?, move |v| v.drop_with(alloc));
+    let mut rep = LinearGuard::new(blaze_own::cap::try_from_elem(0u32, n).map_err(FoldError::allocation)?, move |v| v.drop_with(alloc));
     let is_pinned = |symbol| pinned_symbols.binary_search(&symbol).is_ok();
     hash_positions(runner, structures.as_mut_slice(), |pos| {
         let member = records.member(pos)?;
@@ -1428,10 +1423,10 @@ pub fn fold_records<J: HashJobs>(
     }
     if refine && n != 0 {
         let mut entries = LinearGuard::new(
-            CapVec::try_from_elem(Entry::default(), n, alloc).map_err(FoldError::allocation)?,
+            blaze_own::cap::try_from_elem(Entry::default(), n).map_err(FoldError::allocation)?,
             move |v| v.drop_with(alloc),
         );
-        let mut next = LinearGuard::new(CapVec::try_from_elem(0u32, n, alloc).map_err(FoldError::allocation)?, move |v| v.drop_with(alloc));
+        let mut next = LinearGuard::new(blaze_own::cap::try_from_elem(0u32, n).map_err(FoldError::allocation)?, move |v| v.drop_with(alloc));
         let classes = rep.as_slice();
         let class_of = |member| function_class(member_to_pos, classes, member);
         hash_positions(runner, entries.as_mut_slice(), |pos| {
@@ -1551,11 +1546,11 @@ fn colliding_site_hashes_still_group_by_exact_positions() {
         for caller in 0..64u32 {
             let first = caller % 2;
             let prefix = (first.wrapping_mul(mix) ^ 1).wrapping_mul(mix);
-            touches.push((0, caller, 0, first), alloc);
-            touches.push((0, caller, 1, prefix), alloc);
+            touches.push((0, caller, 0, first));
+            touches.push((0, caller, 1, prefix));
         }
         let touches = touches.as_slice();
-        assert!(group_signatures(touches, &mut signatures, &mut scratch, alloc).is_ok());
+        assert!(group_signatures(touches, &mut signatures, &mut scratch).is_ok());
         assert_eq!(signatures[0].hash, signatures[32].hash);
         let mut groups = runs(signatures.as_slice(), |a, b| a.same(*b, touches));
         assert_eq!(groups.next().map(|group| group.len()), Some(32));

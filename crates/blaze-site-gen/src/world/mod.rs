@@ -77,7 +77,7 @@ pub(crate) fn add_block<'a>(
     alloc: Alloc<'a>,
 ) -> Result<Entity, EcsError>
 {
-    let e = w.spawn(alloc)?;
+    let e = w.spawn()?;
     w.set_parent(e, parent, alloc)?;
     w.set(e, block, alloc)?;
     Ok(e)

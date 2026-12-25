@@ -23,6 +23,7 @@
 //! header, ELF's first load), which the loader slides as a whole. The layout's bytes depend on
 //! nothing but its input: no map order, no machine.
 
+use blaze_own::cap::VecCompat;
 use blaze_code::a64::{self, ADRP, B_OR_BL, BLR, BR_X16, LDR64, NOP, add_lo12, adrp, expect, ldr_lo12, read32, write32};
 use blaze_code::image::ImageError;
 use blaze_code::place::PlaceError;
@@ -347,16 +348,16 @@ pub struct Laid<'a, 'r> {
 
 impl Laid<'_, '_> {
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
-        self.text.free(alloc);
-        self.konst.free(alloc);
-        self.data.free(alloc);
-        self.imports.free(alloc);
-        self.fixups.free(alloc);
-        self.placed.free(alloc);
-        self.placed_data.free(alloc);
-        self.placed_sections.free(alloc);
-        self.placed_member.free(alloc);
+    pub fn free(self) {
+        drop(self.text);
+        drop(self.konst);
+        drop(self.data);
+        drop(self.imports);
+        drop(self.fixups);
+        drop(self.placed);
+        drop(self.placed_data);
+        drop(self.placed_sections);
+        drop(self.placed_member);
     }
 
     /// Byte length of `__text` (whether materialized in `self.text` or deferred to direct-write).
@@ -623,13 +624,13 @@ pub fn count_shared_stencils(members: &[Member<'_>], alloc: Alloc<'_>) -> usize 
         return 0;
     }
     {
-        let mut digests: CapVec<StencilDigest> = CapVec::with_capacity(members.len(), alloc);
+        let mut digests: CapVec<StencilDigest> = CapVec::with_capacity(members.len());
         for m in members {
-            digests.push(stencil_digest(m.record, alloc), alloc);
+            digests.push(stencil_digest(m.record, alloc));
         }
         digests.sort_unstable();
         let duplicates = digests.windows(2).filter(|pair| pair.first() == pair.last()).count();
-        digests.free(alloc);
+        drop(digests);
         duplicates
     }
 }
@@ -912,13 +913,13 @@ pub(crate) struct ConstAndData<'r> {
 
 impl ConstAndData<'_> {
     #[blaze::consumes]
-    fn free(self, alloc: Alloc<'_>) {
-        self.konst.free(alloc);
-        self.tls_targets.free(alloc);
-        self.relro_at.free(alloc);
-        self.data_home.free(alloc);
-        self.placed_sections.free(alloc);
-        self.data.free(alloc);
+    fn free(self) {
+        drop(self.konst);
+        drop(self.tls_targets);
+        drop(self.relro_at);
+        drop(self.data_home);
+        drop(self.placed_sections);
+        drop(self.data);
     }
 
     /// Returns the 0-based index of thread-local `symbol`, or `None` if no `Space::Tls` datum
@@ -963,12 +964,12 @@ struct DatumSections<'r> {
 
 impl DatumSections<'_> {
     #[blaze::consumes]
-    fn free(self, alloc: Alloc<'_>) {
-        self.is_init.free(alloc);
-        self.is_custom.free(alloc);
-        self.sorted_inits.free(alloc);
-        self.custom_entries.free(alloc);
-        self.custom_groups.free(alloc);
+    fn free(self) {
+        drop(self.is_init);
+        drop(self.is_custom);
+        drop(self.sorted_inits);
+        drop(self.custom_entries);
+        drop(self.custom_groups);
     }
 }
 
@@ -981,12 +982,12 @@ fn plan_datum_sections<'r>(
     // Resolve, validate, deduplicate, and priority-sort Rust initializer statics (ascending
     // `.init_array.<N>` priority, then unsuffixed `.init_array` / `__mod_init_func`, tie-broken
     // by symbol for byte-exact determinism).
-    let mut is_init = LinearGuard::new(CapVec::from_elem(false, data.len(), alloc), move |v| v.drop_with(alloc));
-    let mut sorted_inits = LinearGuard::new(CapVec::try_with_capacity(init_plan.statics.len(), alloc)
-        .map_err(|cause| ExportError::Allocation { what: "initializer indices", cause })?, move |v| v.drop_with(alloc));
+    let mut is_init = LinearGuard::new(CapVec::from_iter(core::iter::repeat_n(false, data.len())), move |v| v.drop_with(alloc));
+    let mut sorted_inits = LinearGuard::new(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(init_plan.statics.len())
+        .map_err(|cause| ExportError::Allocation { what: "initializer indices", cause: cause.into() })?, move |v| v.drop_with(alloc));
     let mut rust_inits_bytes = 0u64;
     if !init_plan.statics.is_empty() {
-        let mut raw_inits = LinearGuard::new(CapVec::try_from_slice(init_plan.statics, alloc)
+        let mut raw_inits = LinearGuard::new(blaze_own::cap::try_to_vec(init_plan.statics)
             .map_err(|cause| ExportError::Allocation { what: "initializer statics", cause })?, move |v| v.drop_with(alloc));
         raw_inits.sort_unstable_by(|a, b| {
             a.symbol
@@ -1018,7 +1019,7 @@ fn plan_datum_sections<'r>(
             if let Some(flag) = is_init.get_mut(d) {
                 *flag = true;
             }
-            sorted_inits.push(d_u32, alloc);
+            sorted_inits.push(d_u32);
             rust_inits_bytes = rust_inits_bytes.saturating_add(u64::try_from(datum.bytes.len()).unwrap_or(u64::MAX));
         }
     }
@@ -1031,9 +1032,9 @@ fn plan_datum_sections<'r>(
         .saturating_add(native_tail_len);
     // Validate, deduplicate, and deterministically group custom `#[link_section]` statics by
     // `(segment, section)` with elements ordered by ascending `Symbol` (Rule 25).
-    let mut is_custom = LinearGuard::new(CapVec::from_elem(false, data.len(), alloc), move |v| v.drop_with(alloc));
-    let mut custom_entries = LinearGuard::new(CapVec::try_with_capacity(init_plan.sections.len(), alloc)
-        .map_err(|cause| ExportError::Allocation { what: "custom section entries", cause })?, move |v| v.drop_with(alloc));
+    let mut is_custom = LinearGuard::new(CapVec::from_iter(core::iter::repeat_n(false, data.len())), move |v| v.drop_with(alloc));
+    let mut custom_entries = LinearGuard::new(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(init_plan.sections.len())
+        .map_err(|cause| ExportError::Allocation { what: "custom section entries", cause: cause.into() })?, move |v| v.drop_with(alloc));
     let mut custom_groups = LinearGuard::new(CapVec::<CustomGroup<'r>>::new(), move |v| v.drop_with(alloc));
     if !init_plan.sections.is_empty() {
         for sec in init_plan.sections {
@@ -1053,7 +1054,7 @@ fn plan_datum_sections<'r>(
                 what: "a custom section datum index",
                 len: u64::try_from(d).unwrap_or(u64::MAX),
             })?;
-            custom_entries.push((seg, name, sec.symbol, d_u32), alloc);
+            custom_entries.push((seg, name, sec.symbol, d_u32));
         }
         custom_entries.sort_unstable_by(|a, b| a.2.cmp(&b.2).then_with(|| (a.0, a.1).cmp(&(b.0, b.1))));
         for pair in custom_entries.windows(2) {
@@ -1091,7 +1092,7 @@ fn plan_datum_sections<'r>(
                     }
                 }
             }
-            custom_groups.push(CustomGroup { segment: seg, section: name, start: g_start, end: g_end, align: group_align, writable }, alloc);
+            custom_groups.push(CustomGroup { segment: seg, section: name, start: g_start, end: g_end, align: group_align, writable });
             g_start = g_end;
         }
     }
@@ -1137,7 +1138,7 @@ fn lay_out_const_and_data<'r>(
             if usize_to_u64(tls_targets.len()) >= TLS_CAP {
                 return Err(ExportError::TooLarge { what: "the thread-local table's CAP (65536)", len: TLS_CAP + 1 });
             }
-            tls_targets.push((datum.target.symbol, d), alloc);
+            tls_targets.push((datum.target.symbol, d));
         }
     }
     let tls_count = usize_to_u64(tls_targets.len());
@@ -1221,34 +1222,34 @@ fn lay_out_const_and_data<'r>(
     let const_capacity = usize::try_from(const_len)
         .map_err(|cause| ExportError::Integer { cause, what: "const region", len: const_len })?;
     let mut konst = LinearGuard::new(
-        CapVec::try_with_capacity(const_capacity, alloc).map_err(|cause| ExportError::Allocation { what: "const region", cause })?,
+        <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(const_capacity).map_err(|cause| ExportError::Allocation { what: "const region", cause: cause.into() })?,
         move |v| v.drop_with(alloc),
     );
     let const_head = usize::try_from(plan.const_head)
         .map_err(|cause| ExportError::Integer { cause, what: "const region header", len: plan.const_head })?;
-    resize_zero(&mut konst, const_head, alloc)?;
-    pad_to(&mut konst, const_at, 8, alloc)?;
+    resize_zero(&mut konst, const_head)?;
+    pad_to(&mut konst, const_at, 8)?;
     let got_len = usize::try_from(got_len).map_err(|cause| ExportError::Integer { cause, what: "the GOT", len: got_len })?;
-    extend_zeros(&mut konst, got_len, alloc)?;
-    let mut data_home = LinearGuard::new(CapVec::from_elem(0, data.len(), alloc), move |v| v.drop_with(alloc));
+    extend_zeros(&mut konst, got_len)?;
+    let mut data_home = LinearGuard::new(CapVec::from_iter(core::iter::repeat_n(0, data.len())), move |v| v.drop_with(alloc));
     let fixed_bytes = init_plan.fixed_slot_bytes();
     let tls_init_at = init_plan.tls_init_fn.map(|_| inits_start);
     let bootstrap_init_at = init_plan.bootstrap_init_fn.map(|_| inits_start + (fixed_bytes - 8));
     let fixed_len = usize::try_from(fixed_bytes)
         .map_err(|cause| ExportError::Integer { cause, what: "initializer slots", len: fixed_bytes })?;
-    extend_zeros(&mut konst, fixed_len, alloc)?;
+    extend_zeros(&mut konst, fixed_len)?;
     for &d in sorted_inits.iter() {
         let idx = to_idx(d);
         let datum = layout_row(data, idx, "initializer datum")?;
         *layout_row_mut(&mut data_home, idx, "initializer home")? = const_at + usize_to_u64(konst.len());
-        konst.extend_from_slice(datum.bytes, alloc);
+        konst.extend_from_slice(datum.bytes);
     }
     let native_tail_len = init_plan.native_tail_len();
     let native_inits_at = if native_tail_len > 0 {
         let at = const_at + u64::try_from(konst.len()).unwrap_or(u64::MAX);
         let tail_usize = usize::try_from(native_tail_len)
             .map_err(|cause| ExportError::Integer { cause, what: "native Inits tail", len: native_tail_len })?;
-        extend_zeros(&mut konst, tail_usize, alloc)?;
+        extend_zeros(&mut konst, tail_usize)?;
         Some(at)
     } else {
         None
@@ -1258,16 +1259,16 @@ fn lay_out_const_and_data<'r>(
     // when non-empty so Mach-O's `__const` section header (`align = 4`) matches its start address.
     let post_tables = konst.len();
     if !tls_targets.is_empty() {
-        pad_to(&mut konst, const_at, 16, alloc)?;
+        pad_to(&mut konst, const_at, 16)?;
     }
     let tls_indices_at = const_at + u64::try_from(konst.len()).unwrap_or(u64::MAX);
     for k in 0..tls_count {
-        konst.extend_from_slice(&k.to_le_bytes(), alloc);
+        konst.extend_from_slice(&k.to_le_bytes());
     }
     let tls_rows_at = const_at + u64::try_from(konst.len()).unwrap_or(u64::MAX);
     let tls_rows_offset = konst.len();
-    extend_zeros(&mut konst, tls_rows_len, alloc)?;
-    let mut relro_at = LinearGuard::new(CapVec::from_elem(0, n, alloc), move |v| v.drop_with(alloc));
+    extend_zeros(&mut konst, tls_rows_len)?;
+    let mut relro_at = LinearGuard::new(CapVec::from_iter(core::iter::repeat_n(0, n)), move |v| v.drop_with(alloc));
     for (pos, &i) in order.iter().enumerate() {
         let r = to_idx(*layout_row(rep, pos, "representative")?);
         if r != pos {
@@ -1281,9 +1282,9 @@ fn lay_out_const_and_data<'r>(
         if relro.is_empty() {
             continue;
         }
-        pad_to(&mut konst, const_at, member.relro_alignment()?, alloc)?;
+        pad_to(&mut konst, const_at, member.relro_alignment()?)?;
         *layout_row_mut(&mut relro_at, to_idx(i), "RELRO home")? = const_at + usize_to_u64(konst.len());
-        konst.extend_from_slice(relro, alloc);
+        konst.extend_from_slice(relro);
     }
     for &d in by_target.iter() {
         let idx = to_idx(d);
@@ -1305,38 +1306,38 @@ fn lay_out_const_and_data<'r>(
                 continue;
             }
             if konst.len() == post_tables {
-                pad_to(&mut konst, const_at, 16, alloc)?;
+                pad_to(&mut konst, const_at, 16)?;
             }
             let align = match data_dedup {
                 Some(dedup) => *layout_row(&dedup.effective_align, idx, "data alignment")?,
                 None => datum.align,
             };
-            pad_to(&mut konst, const_at, u64::from(align), alloc)?;
+            pad_to(&mut konst, const_at, u64::from(align))?;
             *layout_row_mut(&mut data_home, idx, "data home")? = const_at + usize_to_u64(konst.len());
-            konst.extend_from_slice(datum.bytes, alloc);
+            konst.extend_from_slice(datum.bytes);
         }
     }
     let regular_const_end = const_at + usize_to_u64(konst.len());
-    let mut placed_sections = LinearGuard::new(CapVec::try_with_capacity(custom_groups.len(), alloc)
-        .map_err(|cause| ExportError::Allocation { what: "placed sections", cause })?, move |v| v.drop_with(alloc));
+    let mut placed_sections = LinearGuard::new(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(custom_groups.len())
+        .map_err(|cause| ExportError::Allocation { what: "placed sections", cause: cause.into() })?, move |v| v.drop_with(alloc));
     for g in custom_groups.iter() {
         if g.writable {
             continue;
         }
-        pad_to(&mut konst, const_at, u64::from(g.align), alloc)?;
+        pad_to(&mut konst, const_at, u64::from(g.align))?;
         let sec_start = const_at + usize_to_u64(konst.len());
         for &(_, _, _, d) in custom_entries.get(g.start..g.end)
                 .ok_or(ExportError::TooLarge { what: "custom section group", len: usize_to_u64(g.end) })? {
             let idx = to_idx(d);
             let datum = layout_row(data, idx, "datum")?;
-            pad_to(&mut konst, const_at, u64::from(datum.align), alloc)?;
+            pad_to(&mut konst, const_at, u64::from(datum.align))?;
             *layout_row_mut(&mut data_home, idx, "data home")? = const_at + usize_to_u64(konst.len());
             match datum.place {
                 DataPlace::Zeroed { len } => {
                     let add = usize::try_from(len).map_err(|cause| ExportError::Integer { cause, what: "a custom section datum", len })?;
-                    extend_zeros(&mut konst, add, alloc)?;
+                    extend_zeros(&mut konst, add)?;
                 }
-                DataPlace::ReadOnly | DataPlace::Writable => konst.extend_from_slice(datum.bytes, alloc),
+                DataPlace::ReadOnly | DataPlace::Writable => konst.extend_from_slice(datum.bytes),
             }
         }
         let sec_end = const_at + usize_to_u64(konst.len());
@@ -1347,8 +1348,7 @@ fn lay_out_const_and_data<'r>(
             len: sec_end - sec_start,
             align: g.align,
             writable: false,
-        },
-        alloc);
+        });
     }
     // Populate each TLS `VarRow` (32 bytes: size, align, init=0 rebased in `finish`, init_len).
     for (k, &(_, d)) in tls_targets.iter().enumerate() {
@@ -1374,7 +1374,7 @@ fn lay_out_const_and_data<'r>(
     let data_capacity = usize::try_from(est_data)
         .map_err(|cause| ExportError::Integer { cause, what: "data region", len: est_data })?;
     let mut bytes = LinearGuard::new(
-        CapVec::try_with_capacity(data_capacity, alloc).map_err(|cause| ExportError::Allocation { what: "data region", cause })?,
+        <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(data_capacity).map_err(|cause| ExportError::Allocation { what: "data region", cause: cause.into() })?,
         move |v| v.drop_with(alloc),
     );
     for &d in by_target.iter() {
@@ -1384,16 +1384,16 @@ fn lay_out_const_and_data<'r>(
         }
         let datum = layout_row(data, idx, "datum")?;
         if datum.target.space != Space::Tls && datum.place == DataPlace::Writable {
-            pad_to(&mut bytes, data_at, u64::from(datum.align), alloc)?;
+            pad_to(&mut bytes, data_at, u64::from(datum.align))?;
             *layout_row_mut(&mut data_home, idx, "data home")? = data_at + usize_to_u64(bytes.len());
-            bytes.extend_from_slice(datum.bytes, alloc);
+            bytes.extend_from_slice(datum.bytes);
         }
     }
     let tls_desc = match tls_plan {
         Some(t) => {
-            pad_to(&mut bytes, data_at, 8, alloc)?;
+            pad_to(&mut bytes, data_at, 8)?;
             let at = data_at + u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-            bytes.extend_from_slice(&tls_descriptor(0, t.initial_root, tls_count, tls_count, 0), alloc);
+            bytes.extend_from_slice(&tls_descriptor(0, t.initial_root, tls_count, tls_count, 0));
             Some((t.descriptor, at))
         }
         None => None,
@@ -1403,20 +1403,20 @@ fn lay_out_const_and_data<'r>(
         if !g.writable {
             continue;
         }
-        pad_to(&mut bytes, data_at, u64::from(g.align), alloc)?;
+        pad_to(&mut bytes, data_at, u64::from(g.align))?;
         let sec_start = data_at + usize_to_u64(bytes.len());
         for &(_, _, _, d) in custom_entries.get(g.start..g.end)
                 .ok_or(ExportError::TooLarge { what: "custom section group", len: usize_to_u64(g.end) })? {
             let idx = to_idx(d);
             let datum = layout_row(data, idx, "datum")?;
-            pad_to(&mut bytes, data_at, u64::from(datum.align), alloc)?;
+            pad_to(&mut bytes, data_at, u64::from(datum.align))?;
             *layout_row_mut(&mut data_home, idx, "data home")? = data_at + usize_to_u64(bytes.len());
             match datum.place {
                 DataPlace::Zeroed { len } => {
                     let add = usize::try_from(len).map_err(|cause| ExportError::Integer { cause, what: "a custom section datum", len })?;
-                    extend_zeros(&mut bytes, add, alloc)?;
+                    extend_zeros(&mut bytes, add)?;
                 }
-                DataPlace::ReadOnly | DataPlace::Writable => bytes.extend_from_slice(datum.bytes, alloc),
+                DataPlace::ReadOnly | DataPlace::Writable => bytes.extend_from_slice(datum.bytes),
             }
         }
         let sec_end = data_at + usize_to_u64(bytes.len());
@@ -1427,8 +1427,7 @@ fn lay_out_const_and_data<'r>(
             len: sec_end - sec_start,
             align: g.align,
             writable: true,
-        },
-        alloc);
+        });
     }
     placed_sections.sort_unstable_by(|a, b| (a.segment, a.section).cmp(&(b.segment, b.section)));
     let zero_at = image_end(data_at, usize_to_u64(bytes.len()), 16)?;
@@ -1552,11 +1551,7 @@ impl FastIndices {
         let sym_cap = table_cap(members.len())?;
         let data_cap = table_cap(data.len())?;
         let imp_cap = table_cap(imports.len())?;
-        let mut sym_to_member = LinearGuard::new(CapVec::try_from_elem(
-            SymSlot { symbol: Symbol([0; 32]), idx: EMPTY_SLOT },
-            sym_cap,
-            alloc,
-        ).map_err(|cause| ExportError::Allocation { what: "layout lookup table", cause })?, move |v| v.drop_with(alloc));
+        let mut sym_to_member = LinearGuard::new(blaze_own::cap::try_from_elem(SymSlot { symbol: Symbol([0; 32]), idx: EMPTY_SLOT }, sym_cap).map_err(|cause| ExportError::Allocation { what: "layout lookup table", cause })?, move |v| v.drop_with(alloc));
         if sym_cap > 0 {
             let mask = sym_cap - 1;
             let slots = sym_to_member.as_mut_slice();
@@ -1572,11 +1567,7 @@ impl FastIndices {
             }
         }
 
-        let mut target_to_data = LinearGuard::new(CapVec::try_from_elem(
-            TargetSlot { target: Target { space: Space::Func, symbol: Symbol([0; 32]) }, idx: EMPTY_SLOT },
-            data_cap,
-            alloc,
-        ).map_err(|cause| ExportError::Allocation { what: "layout lookup table", cause })?, move |v| v.drop_with(alloc));
+        let mut target_to_data = LinearGuard::new(blaze_own::cap::try_from_elem(TargetSlot { target: Target { space: Space::Func, symbol: Symbol([0; 32]) }, idx: EMPTY_SLOT }, data_cap).map_err(|cause| ExportError::Allocation { what: "layout lookup table", cause })?, move |v| v.drop_with(alloc));
         if data_cap > 0 {
             let mask = data_cap - 1;
             let slots = target_to_data.as_mut_slice();
@@ -1591,11 +1582,7 @@ impl FastIndices {
             }
         }
 
-        let mut import_to_idx = LinearGuard::new(CapVec::try_from_elem(
-            SymSlot { symbol: Symbol([0; 32]), idx: EMPTY_SLOT },
-            imp_cap,
-            alloc,
-        ).map_err(|cause| ExportError::Allocation { what: "layout lookup table", cause })?, move |v| v.drop_with(alloc));
+        let mut import_to_idx = LinearGuard::new(blaze_own::cap::try_from_elem(SymSlot { symbol: Symbol([0; 32]), idx: EMPTY_SLOT }, imp_cap).map_err(|cause| ExportError::Allocation { what: "layout lookup table", cause })?, move |v| v.drop_with(alloc));
         if imp_cap > 0 {
             let mask = imp_cap - 1;
             let slots = import_to_idx.as_mut_slice();
@@ -1627,10 +1614,10 @@ impl FastIndices {
     }
 
     #[blaze::consumes]
-    fn free(self, alloc: Alloc<'_>) {
-        self.sym_to_member.free(alloc);
-        self.target_to_data.free(alloc);
-        self.import_to_idx.free(alloc);
+    fn free(self) {
+        drop(self.sym_to_member);
+        drop(self.target_to_data);
+        drop(self.import_to_idx);
     }
 }
 
@@ -1809,24 +1796,24 @@ impl<'r> ConstAndData<'r> {
         for &d in by_target.iter() {
             additional_fixups = additional_fixups.checked_add(layout_row(data, to_idx(d), "data")?.words.len()).ok_or(overflow)?;
         }
-        fixups.try_reserve(additional_fixups, alloc)
-            .map_err(|cause| ExportError::Allocation { what: "image fixups", cause })?;
+        fixups.try_reserve(additional_fixups)
+            .map_err(|cause| ExportError::Allocation { what: "image fixups", cause: cause.into() })?;
         // Emit `__mod_init_func` rebase (macOS TLS startup initializer).
         if let (Some(at), Some(init_sym)) = (tls_init_at, tls_init_fn) {
             if let Some(target) = home_of(Target { space: Space::Func, symbol: init_sym }) {
-                fixups.push(Fixup { at, to: FixTo::Rebase { target } }, alloc);
+                fixups.push(Fixup { at, to: FixTo::Rebase { target } });
             }
         }
         // Emit exporter-reserved bootstrap initializer rebase (strictly ahead of all user inits).
         if let (Some(at), Some(init_sym)) = (bootstrap_init_at, bootstrap_init_fn) {
             if let Some(target) = home_of(Target { space: Space::Func, symbol: init_sym }) {
-                fixups.push(Fixup { at, to: FixTo::Rebase { target } }, alloc);
+                fixups.push(Fixup { at, to: FixTo::Rebase { target } });
             }
         }
         // Emit `DESC.vars` and each `VarRow.init` rebase.
         if let Some((_, desc_at)) = tls_desc.filter(|_| !tls_targets.is_empty()) {
             let desc_vars_off = u64::try_from(DESC_VARS).unwrap_or(0);
-            fixups.push(Fixup { at: desc_at + desc_vars_off, to: FixTo::Rebase { target: tls_rows_at } }, alloc);
+            fixups.push(Fixup { at: desc_at + desc_vars_off, to: FixTo::Rebase { target: tls_rows_at } });
             let row_init_off = u64::try_from(ROW_INIT).unwrap_or(0);
             let row_bytes = u64::try_from(TLS_ROW_BYTES).unwrap_or(0);
             for (k, &(_, d)) in tls_targets.iter().enumerate() {
@@ -1841,7 +1828,7 @@ impl<'r> ConstAndData<'r> {
                             h
                         }
                     });
-                fixups.push(Fixup { at: row_at + row_init_off, to: FixTo::Rebase { target } }, alloc);
+                fixups.push(Fixup { at: row_at + row_init_off, to: FixTo::Rebase { target } });
             }
         }
         for (pos, &i) in order.iter().enumerate() {
@@ -1890,7 +1877,7 @@ impl<'r> ConstAndData<'r> {
                         }
                     }
                 };
-                fixups.push(Fixup { at, to }, alloc);
+                fixups.push(Fixup { at, to });
             }
         }
         for &d in by_target.iter() {
@@ -1921,7 +1908,7 @@ impl<'r> ConstAndData<'r> {
                         },
                     },
                 };
-                fixups.push(Fixup { at, to }, alloc);
+                fixups.push(Fixup { at, to });
             }
         }
         fixups.sort_unstable_by_key(|f| f.at);
@@ -1931,10 +1918,7 @@ impl<'r> ConstAndData<'r> {
             cause, what: "TLS target count", len: usize_to_u64(tls_targets.len()),
         })?;
         let has_tls = tls_desc.is_some();
-        let mut placed_data = LinearGuard::new(CapVec::try_with_capacity(
-            by_target.len().checked_add(usize::from(has_tls)).ok_or(ExportError::TooLarge { what: "data count", len: u64::MAX })?,
-            alloc,
-        ).map_err(|cause| ExportError::Allocation { what: "placed data", cause })?, move |v| v.drop_with(alloc));
+        let mut placed_data = LinearGuard::new(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(by_target.len().checked_add(usize::from(has_tls)).ok_or(ExportError::TooLarge { what: "data count", len: u64::MAX })?).map_err(|cause| ExportError::Allocation { what: "placed data", cause: cause.into() })?, move |v| v.drop_with(alloc));
         for &d in by_target.iter() {
             let idx = to_idx(d);
             let datum = layout_row(data, idx, "placed datum")?;
@@ -1942,14 +1926,14 @@ impl<'r> ConstAndData<'r> {
                 continue;
             }
             let at = *layout_row(&data_home, idx, "placed datum home")?;
-            placed_data.push(PlacedData { target: datum.target, at }, alloc);
+            placed_data.push(PlacedData { target: datum.target, at });
         }
         if let Some((symbol, at)) = tls_desc {
             let target = Target { space: Space::Static, symbol };
             let pos = placed_data.partition_point(|p| p.target < target);
-            placed_data.insert_shift(pos, PlacedData { target, at }, alloc);
+            placed_data.insert(pos, PlacedData { target, at });
         }
-        let placed_member = CapVec::try_from_slice(order, alloc)
+        let placed_member = blaze_own::cap::try_to_vec(order)
             .map_err(|cause| ExportError::Allocation { what: "placed members", cause })?;
         let laid = Laid {
             _alloc: core::marker::PhantomData,
@@ -2011,10 +1995,10 @@ fn image_end(at: u64, len: u64, align: u64) -> Result<u64, ExportError> {
 }
 
 /// Pads `bytes` with zeros until `region_at + bytes.len()` is a multiple of `align`.
-pub(crate) fn pad_to(bytes: &mut CapVec<u8>, region_at: u64, align: u64, alloc: Alloc<'_>) -> Result<(), ExportError> {
+pub(crate) fn pad_to(bytes: &mut CapVec<u8>, region_at: u64, align: u64) -> Result<(), ExportError> {
     let len = image_end(region_at, usize_to_u64(bytes.len()), align)? - region_at;
     let size = usize::try_from(len).map_err(|cause| ExportError::Integer { cause, what: "padded image region", len })?;
-    bytes.try_resize(size, 0, alloc).map_err(|cause| ExportError::Allocation { what: "image region padding", cause })
+    bytes.try_resize(size, 0).map_err(|cause| ExportError::Allocation { what: "image region padding", cause })
 }
 
 /// Checks every datum's form and returns their indices sorted by target.
@@ -2022,7 +2006,7 @@ pub(crate) fn check_data(data: &[Data<'_>], tls_desc: Option<Symbol>, page: u64,
     u32::try_from(data.len()).map_err(|cause| ExportError::Integer {
         cause, what: "datum count", len: usize_to_u64(data.len()),
     })?;
-    let mut by_target = LinearGuard::new(CapVec::with_capacity(data.len(), alloc), move |v| v.drop_with(alloc));
+    let mut by_target = LinearGuard::new(CapVec::with_capacity(data.len()), move |v| v.drop_with(alloc));
     for (i, d) in data.iter().enumerate() {
         if !matches!(d.target.space, Space::Static | Space::Vtable | Space::Tls) {
             return Err(ExportError::DataSpace { target: d.target });
@@ -2050,8 +2034,7 @@ pub(crate) fn check_data(data: &[Data<'_>], tls_desc: Option<Symbol>, page: u64,
         }
         by_target.push(u32::try_from(i).map_err(|cause| ExportError::Integer {
             cause, what: "datum index", len: usize_to_u64(i),
-        })?,
-        alloc);
+        })?);
     }
     by_target.sort_unstable_by_key(|&i| data.get(to_idx(i)).map(|row| row.target));
     for (&a, &b) in by_target.iter().zip(by_target.iter().skip(1)) {
@@ -2159,22 +2142,22 @@ fn pack_tier_ext_tsp(
     alloc: Alloc<'_>,
 ) -> Result<(), ExportError> {
     if tier.len() < 2 {
-        order.extend_from_slice(tier, alloc);
+        order.extend_from_slice(tier);
         return Ok(());
     }
-    let mut slot = LinearGuard::new(CapVec::from_elem(usize::MAX, members.len(), alloc), move |v| v.drop_with(alloc));
-    let mut sizes = LinearGuard::new(CapVec::with_capacity(tier.len(), alloc), move |v| v.drop_with(alloc));
-    let mut hotness = LinearGuard::new(CapVec::with_capacity(tier.len(), alloc), move |v| v.drop_with(alloc));
+    let mut slot = LinearGuard::new(CapVec::from_iter(core::iter::repeat_n(usize::MAX, members.len())), move |v| v.drop_with(alloc));
+    let mut sizes = LinearGuard::new(CapVec::with_capacity(tier.len()), move |v| v.drop_with(alloc));
+    let mut hotness = LinearGuard::new(CapVec::with_capacity(tier.len()), move |v| v.drop_with(alloc));
     for (i, &raw) in tier.iter().enumerate() {
         let u = to_idx(raw);
         *layout_row_mut(&mut slot, u, "tier slot")? = i;
         let bytes = aligned(incremental.placement_bytes(layout_row(members, u, "member")?.record), CODE_ALIGN_BYTES).unwrap_or(u64::MAX);
         // Oversized records cannot merge. The placement pass checks the actual u64 extent.
-        sizes.push(u32::try_from(bytes).unwrap_or(u32::MAX), alloc);
+        sizes.push(u32::try_from(bytes).unwrap_or(u32::MAX));
         // Profile.hot supplies ranks, not counts. Retain the exporter's squared
         // reverse-rank proxy. All zeros request the shared static graph proxy.
         let rank = usize_to_u64(*layout_row(ranks, u, "profile rank")?);
-        hotness.push(rank.saturating_mul(rank), alloc);
+        hotness.push(rank.saturating_mul(rank));
     }
     let mut edges = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
     for (i, &raw) in tier.iter().enumerate() {
@@ -2183,19 +2166,18 @@ fn pack_tier_ext_tsp(
         for &target in callee_range(offsets, callees, u)? {
             let j = *layout_row(&slot, to_idx(target), "tier slot")?;
             if j != usize::MAX {
-                edges.push(crate::exttsp::CallEdge { caller: to_u32(i), callee: to_u32(j), weight }, alloc);
+                edges.push(crate::exttsp::CallEdge { caller: to_u32(i), callee: to_u32(j), weight });
             }
         }
     }
-    LinearGuard::dismiss(slot).free(alloc);
-    let packed = LinearGuard::new(crate::exttsp::order_functions_with_cap(&sizes, &hotness, &edges, page, alloc), move |v| v.drop_with(alloc));
+    drop(LinearGuard::dismiss(slot));
+    let packed = crate::exttsp::order_functions_with_cap(&sizes, &hotness, &edges, page);
     for &index in packed.iter() {
-        order.push(*layout_row(tier, to_idx(index), "tier member")?, alloc);
+        order.push(*layout_row(tier, to_idx(index), "tier member")?);
     }
-    LinearGuard::dismiss(packed).free(alloc);
-    LinearGuard::dismiss(edges).free(alloc);
-    LinearGuard::dismiss(hotness).free(alloc);
-    LinearGuard::dismiss(sizes).free(alloc);
+    drop(LinearGuard::dismiss(edges));
+    drop(LinearGuard::dismiss(hotness));
+    drop(LinearGuard::dismiss(sizes));
     Ok(())
 }
 
@@ -2215,16 +2197,16 @@ fn order_members<R: ExportRunner>(
 ) -> Result<CapVec<u32>, ExportError> {
     let n = members.len();
     let indices = LinearGuard::new(FastIndices::build(members, &[], &[], alloc)?, move |v| {
-        v.free(alloc);
+        v.free();
     });
     let lookup = indices.view();
-    let mut queue = LinearGuard::new(CapVec::with_capacity(n, alloc), move |v| v.drop_with(alloc));
-    let mut ranks = LinearGuard::new(CapVec::from_elem(0usize, n, alloc), move |v| v.drop_with(alloc));
-    let mut order = LinearGuard::new(CapVec::with_capacity(n, alloc), move |v| v.drop_with(alloc));
+    let mut queue = LinearGuard::new(CapVec::with_capacity(n), move |v| v.drop_with(alloc));
+    let mut ranks = LinearGuard::new(CapVec::from_iter(core::iter::repeat_n(0usize, n)), move |v| v.drop_with(alloc));
+    let mut order = LinearGuard::new(CapVec::with_capacity(n), move |v| v.drop_with(alloc));
     if let Some(profile) = profile {
         for &sym in profile.hot {
             if let Some(u) = lookup.member_of(sym).filter(|&u| ranks.get(u) == Some(&0)) {
-                queue.push(u, alloc);
+                queue.push(u);
                 *layout_row_mut(&mut ranks, u, "profile rank")? = queue.len();
             }
         }
@@ -2236,7 +2218,7 @@ fn order_members<R: ExportRunner>(
             && plan.const_head == 0
         {
             for &u in queue.iter() {
-                order.push(to_u32(u), alloc);
+                order.push(to_u32(u));
             }
             return Ok(LinearGuard::dismiss(order));
         }
@@ -2244,7 +2226,7 @@ fn order_members<R: ExportRunner>(
 
     // Parallel count and fill over disjoint CSR ranges. Keep only the target
     // index here, since each range already identifies its caller.
-    let mut scan = LinearGuard::new(CapVec::from_elem((usize::MAX, Reach::Unseen), n, alloc), move |v| v.drop_with(alloc));
+    let mut scan = LinearGuard::new(CapVec::from_iter(core::iter::repeat_n((usize::MAX, Reach::Unseen), n)), move |v| v.drop_with(alloc));
     runner.try_for_each_chunk_mut(scan.as_mut_slice(), CALLEE_CHUNK, |start, chunk| {
         for (k, (count, state)) in chunk.iter_mut().enumerate() {
             let Some(u) = start.checked_add(k) else {
@@ -2265,30 +2247,30 @@ fn order_members<R: ExportRunner>(
     if scan.iter().any(|&(count, _)| count == usize::MAX) {
         return Err(ExportError::IncompleteWorker { what: "callee counts" });
     }
-    let mut counts = CapVec::with_capacity(n, alloc);
-    let mut reach = LinearGuard::new(CapVec::with_capacity(n, alloc), move |v| v.drop_with(alloc));
+    let mut counts = CapVec::with_capacity(n);
+    let mut reach = LinearGuard::new(CapVec::with_capacity(n), move |v| v.drop_with(alloc));
     for &(count, state) in scan.iter() {
-        counts.push(count, alloc);
-        reach.push(state, alloc);
+        counts.push(count);
+        reach.push(state);
     }
-    LinearGuard::dismiss(scan).free(alloc);
-    let mut offsets = LinearGuard::new(CapVec::from_elem(0usize, n + 1, alloc), move |v| v.drop_with(alloc));
+    drop(LinearGuard::dismiss(scan));
+    let mut offsets = LinearGuard::new(CapVec::from_iter(core::iter::repeat_n(0usize, n + 1)), move |v| v.drop_with(alloc));
     let total = parallel_prefix_sum_usize(&counts, &mut offsets, runner, alloc);
-    counts.free(alloc);
+    drop(counts);
     let total = total?;
     *layout_row_mut(&mut offsets, n, "callee limit")? = total;
     let mut callees = LinearGuard::new(
-        CapVec::try_from_elem(0u32, total, alloc).map_err(|cause| ExportError::Allocation { what: "callee ranges", cause })?,
+        blaze_own::cap::try_from_elem(0u32, total).map_err(|cause| ExportError::Allocation { what: "callee ranges", cause })?,
         move |v| v.drop_with(alloc),
     );
     if total != 0 {
         let parts = n / CALLEE_CHUNK + usize::from(n % CALLEE_CHUNK != 0);
-        let mut splits = CapVec::with_capacity(parts + 1, alloc);
+        let mut splits = CapVec::with_capacity(parts + 1);
         for &offset in offsets.iter().take(n).step_by(CALLEE_CHUNK) {
-            splits.push(offset, alloc);
+            splits.push(offset);
         }
-        splits.push(total, alloc);
-        let mut done = CapVec::<Option<bool>>::from_elem(None, parts, alloc);
+        splits.push(total);
+        let mut done = CapVec::<Option<bool>>::from_iter(core::iter::repeat_n(None, parts));
         let filled = runner.try_map_splits_mut(callees.as_mut_slice(), &splits, &mut done, |part, slice| {
             let Some(start) = part.checked_mul(CALLEE_CHUNK).filter(|&u| u < n) else { return false };
             let mut output = slice.iter_mut();
@@ -2306,8 +2288,8 @@ fn order_members<R: ExportRunner>(
             filled && output.next().is_none()
         });
         let complete = done.iter().all(|result| *result == Some(true));
-        done.free(alloc);
-        splits.free(alloc);
+        drop(done);
+        drop(splits);
         filled.map_err(|error| ExportError::Runner { what: "callee ranges", error })?;
         if !complete {
             return Err(ExportError::IncompleteWorker { what: "callee ranges" });
@@ -2321,7 +2303,7 @@ fn order_members<R: ExportRunner>(
     }
     if *layout_row(&reach, entry, "reachability")? != Reach::Direct {
         *layout_row_mut(&mut reach, entry, "entry reach")? = Reach::Direct;
-        queue.push(entry, alloc);
+        queue.push(entry);
     }
 
     // A start wrapper can pass main by address. Other address-taken
@@ -2333,7 +2315,7 @@ fn order_members<R: ExportRunner>(
                 match layout_row_mut(reach, v, "callback reach") {
                     Ok(state) if *state == Reach::Unseen => {
                         *state = kind;
-                        queue.push(v, alloc);
+                        queue.push(v);
                     }
                     Ok(_) => {}
                     Err(error) => result = Err(error),
@@ -2359,7 +2341,7 @@ fn order_members<R: ExportRunner>(
                 let v = to_idx(target);
                 if *layout_row(&reach, v, "reachability")? == Reach::Unseen {
                     *layout_row_mut(&mut reach, v, "callee reach")? = kind;
-                    queue.push(v, alloc);
+                    queue.push(v);
                 }
             }
             if kind == Reach::Direct && (u == entry || layout_row(members, u, "member")?.is_made_start()) {
@@ -2367,31 +2349,31 @@ fn order_members<R: ExportRunner>(
             }
         }
     }
-    LinearGuard::dismiss(queue).free(alloc);
+    drop(LinearGuard::dismiss(queue));
     let mut hot = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
     let mut warm = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
     let mut cold = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
     for &raw in by_symbol {
         let u = to_idx(raw);
         match *layout_row(&reach, u, "reachability")? {
-            Reach::Direct if profiled && *layout_row(&ranks, u, "profile rank")? == 0 => warm.push(raw, alloc),
-            Reach::Direct => hot.push(raw, alloc),
-            Reach::Callback => warm.push(raw, alloc),
-            Reach::Trap | Reach::Unseen => cold.push(raw, alloc),
+            Reach::Direct if profiled && *layout_row(&ranks, u, "profile rank")? == 0 => warm.push(raw),
+            Reach::Direct => hot.push(raw),
+            Reach::Callback => warm.push(raw),
+            Reach::Trap | Reach::Unseen => cold.push(raw),
         }
     }
-    LinearGuard::dismiss(reach).free(alloc);
+    drop(LinearGuard::dismiss(reach));
     for tier in [hot.as_slice(), warm.as_slice()] {
         pack_tier_ext_tsp(tier, members, &offsets, &callees, &ranks, plan.page, incremental, &mut order, alloc)?;
     }
-    LinearGuard::dismiss(warm).free(alloc);
-    LinearGuard::dismiss(hot).free(alloc);
-    LinearGuard::dismiss(ranks).free(alloc);
+    drop(LinearGuard::dismiss(warm));
+    drop(LinearGuard::dismiss(hot));
+    drop(LinearGuard::dismiss(ranks));
 
     // Stack order preserves the original cold affinity walk. Roots follow
     // hot/warm callers, then unreferenced symbols. Visit each body once.
     if !cold.is_empty() {
-        let mut pending = LinearGuard::new(CapVec::from_elem(false, n, alloc), move |v| v.drop_with(alloc));
+        let mut pending = LinearGuard::new(CapVec::from_iter(core::iter::repeat_n(false, n)), move |v| v.drop_with(alloc));
         for &raw in cold.iter() {
             *layout_row_mut(&mut pending, to_idx(raw), "cold member")? = true;
         }
@@ -2400,12 +2382,12 @@ fn order_members<R: ExportRunner>(
             let base = stack.len();
             for &raw in callee_range(&offsets, &callees, u)? {
                 if *layout_row(pending, to_idx(raw), "pending member")? {
-                    stack.push(raw, alloc);
+                    stack.push(raw);
                 }
             }
             let mut push = |sym| {
                 if let Some(v) = lookup.member_of(sym).filter(|&v| pending.get(v) == Some(&true)) {
-                    stack.push(to_u32(v), alloc);
+                    stack.push(to_u32(v));
                 }
             };
             let member = layout_row(members, u, "cold member")?;
@@ -2426,13 +2408,13 @@ fn order_members<R: ExportRunner>(
             let u = to_idx(raw);
             if *layout_row(&pending, u, "pending member")? {
                 *layout_row_mut(&mut pending, u, "cold member")? = false;
-                order.push(raw, alloc);
+                order.push(raw);
                 push_refs(u, false, &mut cold, &pending)?;
             }
         }
-        LinearGuard::dismiss(pending).free(alloc);
+        drop(LinearGuard::dismiss(pending));
     }
-    LinearGuard::dismiss(cold).free(alloc);
+    drop(LinearGuard::dismiss(cold));
     Ok(LinearGuard::dismiss(order))
 }
 
@@ -2859,15 +2841,15 @@ pub(crate) struct TextEmitPlan<'id> {
 impl<'id> TextEmitPlan<'id> {
     /// Frees every backing buffer held by this plan.
     #[blaze::consumes]
-    pub(crate) fn free(self, alloc: Alloc<'_>) {
-        self.unique_placed.free(alloc);
-        self.home.free(alloc);
-        self.relro_at.free(alloc);
-        self.data_home.free(alloc);
-        self.tls_targets.free(alloc);
-        self.stub_at.free(alloc);
-        self.veneers.free(alloc);
-        self.indices.free(alloc);
+    pub(crate) fn free(self) {
+        drop(self.unique_placed);
+        drop(self.home);
+        drop(self.relro_at);
+        drop(self.data_home);
+        drop(self.tls_targets);
+        drop(self.stub_at);
+        drop(self.veneers);
+        self.indices.free();
     }
 
     /// Total byte length of `__text` (functions + PLT stubs).
@@ -2958,7 +2940,7 @@ impl<'id> TextEmitPlan<'id> {
         let target = self.fns_text_len.div_ceil(TEXT_WRITER_PARTS).max(TEXT_SLAB_BYTES);
         let mut parts = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
         let mut splits = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
-        splits.push(0usize, alloc);
+        splits.push(0usize);
         let mut first = 0;
         while first < functions.len() {
             let remaining = functions.get(first..).ok_or(ExportError::IncompleteWorker { what: "text functions" })?;
@@ -2974,19 +2956,19 @@ impl<'id> TextEmitPlan<'id> {
                     .map_err(|cause| ExportError::Integer { cause, what: "text worker buffer", len: cap })?;
                 room = room.max(cap);
             }
-            parts.push(first..end, alloc);
+            parts.push(first..end);
             let next = splits.last().copied().unwrap_or(0).checked_add(room)
                 .ok_or(ExportError::TooLarge { what: "text scratch slabs", len: u64::MAX })?;
-            splits.push(next, alloc);
+            splits.push(next);
             first = end;
         }
 
         let mut scratch = LinearGuard::new(
             alloc_zeroed(splits.last().copied().unwrap_or(0), alloc)?, move |v| v.drop_with(alloc),
         );
-        let mut results = LinearGuard::new(CapVec::with_capacity(parts.len(), alloc), move |v| v.drop_with(alloc));
+        let mut results = LinearGuard::new(CapVec::with_capacity(parts.len()), move |v| v.drop_with(alloc));
         for _ in parts.iter() {
-            results.push(None, alloc);
+            results.push(None);
         }
         let ranges = parts.as_slice();
         runner.try_map_splits_mut(scratch.as_mut_slice(), splits.as_slice(), results.as_mut_slice(), |part, slab| {
@@ -3021,7 +3003,7 @@ impl<'id> TextEmitPlan<'id> {
         let result = results.iter_mut().try_for_each(|result| {
             result.take().ok_or(ExportError::IncompleteWorker { what: "positioned text emission" })?
         });
-        LinearGuard::dismiss(results).free(alloc);
+        drop(LinearGuard::dismiss(results));
         result?;
 
         for v in self.veneers.iter() {
@@ -3069,10 +3051,9 @@ impl<'id> TextEmitPlan<'id> {
         members: &[Member<'_>],
         imports: &[Import<'_>],
         dst: &mut [u8],
-        runner: &R,
-        alloc: Alloc<'_>,
+        runner: &R
     ) -> Result<(), ExportError> {
-        self.emit_into_par_with_got(members, imports, None, dst, runner, alloc)
+        self.emit_into_par_with_got(members, imports, None, dst, runner)
     }
 
     /// Like [`Self::emit_into_par`], optionally overriding each import index `k`'s GOT/IAT slot
@@ -3083,8 +3064,7 @@ impl<'id> TextEmitPlan<'id> {
         imports: &[Import<'_>],
         got_overrides: Option<&[u64]>,
         dst: &mut [u8],
-        runner: &R,
-        alloc: Alloc<'_>,
+        runner: &R
     ) -> Result<(), ExportError> {
         let Some(text) = dst.get_mut(..self.total_text_len) else {
             return Err(ExportError::TooLarge {
@@ -3101,30 +3081,30 @@ impl<'id> TextEmitPlan<'id> {
         // parts) so 4/8/16+ workers stay saturated even on medium 4-16 MiB binaries.
         let mut splits = CapVec::new();
         let mut part_fn_ranges = CapVec::new();
-        splits.push(0, alloc);
+        splits.push(0);
         if !unique_slice.is_empty() {
             if fns_text_len < MIN_PAR_TEXT_BYTES || unique_slice.len() < 32 {
-                part_fn_ranges.push((0, unique_slice.len()), alloc);
-                splits.push(fns_text_len, alloc);
+                part_fn_ranges.push((0, unique_slice.len()));
+                splits.push(fns_text_len);
             } else {
                 let target_bytes = (fns_text_len / MAX_TEXT_PARTS).max(TARGET_PART_BYTES);
                 let mut fn_start = 0usize;
                 let mut part_start_byte = 0usize;
                 for (u_idx, &(_member_idx, rel_off)) in unique_slice.iter().enumerate() {
                     if u_idx > fn_start && rel_off.saturating_sub(part_start_byte) >= target_bytes {
-                        part_fn_ranges.push((fn_start, u_idx), alloc);
-                        splits.push(rel_off, alloc);
+                        part_fn_ranges.push((fn_start, u_idx));
+                        splits.push(rel_off);
                         fn_start = u_idx;
                         part_start_byte = rel_off;
                     }
                 }
-                part_fn_ranges.push((fn_start, unique_slice.len()), alloc);
-                splits.push(fns_text_len, alloc);
+                part_fn_ranges.push((fn_start, unique_slice.len()));
+                splits.push(fns_text_len);
             }
         }
 
         let num_parts = part_fn_ranges.len();
-        let mut part_results = CapVec::from_elem(None::<Result<(), ExportError>>, num_parts, alloc);
+        let mut part_results = CapVec::from_iter(core::iter::repeat_n(None::<Result<(), ExportError>>, num_parts));
         let splits_slice = splits.as_slice();
         let ranges_slice = part_fn_ranges.as_slice();
 
@@ -3147,9 +3127,9 @@ impl<'id> TextEmitPlan<'id> {
                 result.take().ok_or(ExportError::IncompleteWorker { what: "contiguous text emission" })?
             })
         });
-        part_results.free(alloc);
-        splits.free(alloc);
-        part_fn_ranges.free(alloc);
+        drop(part_results);
+        drop(splits);
+        drop(part_fn_ranges);
         result?;
 
         // Write synthesized AArch64 `> 128 MiB` range-extension veneers (`adrp x16; add x16; br x16; nop`).
@@ -3242,7 +3222,7 @@ fn plan_a64_veneers(
 
     // Map every member index to its canonical ICF representative's symbol so folded aliases share
     // one deduplicated veneer per island.
-    let mut rep_sym = LinearGuard::new(CapVec::from_elem(Symbol([0; 32]), members.len(), alloc), move |v| v.drop_with(alloc));
+    let mut rep_sym = LinearGuard::new(CapVec::from_iter(core::iter::repeat_n(Symbol([0; 32]), members.len())), move |v| v.drop_with(alloc));
     for (pos, &i) in order.iter().enumerate() {
         let r = to_idx(*layout_row(rep, pos, "representative")?);
         let canonical = to_idx(*layout_row(order, r, "veneer representative")?);
@@ -3260,18 +3240,18 @@ fn plan_a64_veneers(
         let record = layout_row(members, member_idx, "member")?.record;
         let aligned_len = image_end(0, incremental.placement_bytes(record), incremental.slot_alignment(record))?;
         if chunk_bytes > 0 && chunk_bytes.saturating_add(aligned_len) > A64_VENEER_CHUNK_BYTES {
-            chunk_ranges.push((chunk_start, u_idx), alloc);
+            chunk_ranges.push((chunk_start, u_idx));
             chunk_start = u_idx;
             chunk_bytes = aligned_len;
         } else {
             chunk_bytes = chunk_bytes.saturating_add(aligned_len);
         }
     }
-    chunk_ranges.push((chunk_start, u_len), alloc);
+    chunk_ranges.push((chunk_start, u_len));
 
     let num_islands = chunk_ranges.len().saturating_add(1);
-    let mut island_at = LinearGuard::new(CapVec::from_elem(0u64, num_islands, alloc), move |v| v.drop_with(alloc));
-    let mut island_count = LinearGuard::new(CapVec::from_elem(0usize, num_islands, alloc), move |v| v.drop_with(alloc));
+    let mut island_at = LinearGuard::new(CapVec::from_iter(core::iter::repeat_n(0u64, num_islands)), move |v| v.drop_with(alloc));
+    let mut island_count = LinearGuard::new(CapVec::from_iter(core::iter::repeat_n(0usize, num_islands)), move |v| v.drop_with(alloc));
     let mut entries = LinearGuard::new(CapVec::<(usize, IslandVeneer)>::new(), move |v| v.drop_with(alloc));
     let mut final_cursor = 0u64;
 
@@ -3426,7 +3406,7 @@ fn plan_a64_veneers(
                         .binary_search_by(|&(e_isl, ref ev)| (e_isl, ev.key).cmp(&(isl, key)))
                         .is_ok();
                     if !already {
-                        entries.push((isl, IslandVeneer { key, target_idx, at: 0 }), alloc);
+                        entries.push((isl, IslandVeneer { key, target_idx, at: 0 }));
                         added = true;
                     }
                 }
@@ -3446,8 +3426,8 @@ fn plan_a64_veneers(
     }
 
     veneers_out.clear();
-    veneers_out.try_reserve(entries.len(), alloc)
-        .map_err(|cause| ExportError::Allocation { what: "veneer entries", cause })?;
+    veneers_out.try_reserve(entries.len())
+        .map_err(|cause| ExportError::Allocation { what: "veneer entries", cause: cause.into() })?;
     for &(_, ev) in entries.iter() {
         let target_addr = if ev.key.is_import {
             *layout_row(stub_at, to_idx(ev.target_idx), "veneer stub")?
@@ -3456,7 +3436,7 @@ fn plan_a64_veneers(
                 ImageError::OutOfReach { symbol: ev.key.symbol, at: ev.at, what: "veneer target" },
             ))?
         };
-        veneers_out.push(PlacedVeneer { at: ev.at, target_addr, symbol: ev.key.symbol }, alloc);
+        veneers_out.push(PlacedVeneer { at: ev.at, target_addr, symbol: ev.key.symbol });
     }
     veneers_out.sort_unstable_by(|a, b| (a.target_addr, a.at).cmp(&(b.target_addr, b.at)));
     Ok(final_cursor)
@@ -3491,7 +3471,7 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
     })?;
     let page = plan.page;
     let mut stronger_alignment = false;
-    let mut by_symbol = LinearGuard::new(CapVec::with_capacity(n, alloc), move |v| v.drop_with(alloc));
+    let mut by_symbol = LinearGuard::new(CapVec::with_capacity(n), move |v| v.drop_with(alloc));
     for (i, member) in members.iter().enumerate() {
         if incremental.fixed_padding.is_some() {
             let record = member.record;
@@ -3509,7 +3489,7 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
             return Err(ImageError::UnresolvedPosition { symbol: member.symbol, row: member.record.position_slot(0) }.into());
         }
         let idx = u32::try_from(i).map_err(|cause| ExportError::Integer { cause, what: "function count", len: usize_to_u64(i) })?;
-        by_symbol.push(idx, alloc);
+        by_symbol.push(idx);
     }
     by_symbol.sort_unstable_by_key(|&i| members.get(to_idx(i)).map(|row| row.symbol));
     for (&a, &b) in by_symbol.iter().zip(by_symbol.iter().skip(1)) {
@@ -3531,7 +3511,7 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
     let t_fold = runner.now_ns();
     let datum_sections = LinearGuard::new(
         plan_datum_sections(data, by_target.as_slice(), init_plan, alloc)?,
-        move |v| { v.free(alloc); },
+        move |v| { v.free(); },
     );
     let data_dedup_plan = if incremental.independent_slots() {
         None
@@ -3545,14 +3525,14 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
                 init_plan.pinned_exports,
                 alloc,
             )?,
-            move |v| { v.free(alloc); },
+            move |v| { v.free(); },
         ))
     };
     let data_dedup = data_dedup_plan.as_deref();
     let (rep, icf_stats) = if incremental.independent_slots() {
-        let mut ids = CapVec::with_capacity(n, alloc);
+        let mut ids = CapVec::with_capacity(n);
         for i in 0..n {
-            ids.push(to_u32(i), alloc);
+            ids.push(to_u32(i));
         }
         (ids, IcfStats::default())
     } else {
@@ -3561,7 +3541,7 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
             data_dedup, init_plan.pinned_exports, is_x86_64, runner, crate::plant::NoPlant,
             alloc,
         )?;
-        icf_plan.param_groups.free(alloc);
+        drop(icf_plan.param_groups);
         (icf_plan.rep, icf_plan.stats)
     };
     let rep = LinearGuard::new(rep, move |v| v.drop_with(alloc));
@@ -3571,7 +3551,7 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
     let t_reloc = runner.now_ns();
     let order_slice = order.as_slice();
     let rep_slice = rep.as_slice();
-    let mut aligned_sizes = LinearGuard::new(CapVec::from_elem(0u64, n, alloc), move |v| v.drop_with(alloc));
+    let mut aligned_sizes = LinearGuard::new(CapVec::from_iter(core::iter::repeat_n(0u64, n)), move |v| v.drop_with(alloc));
     runner.try_for_each_chunk_mut(aligned_sizes.as_mut_slice(), 256, |start, chunk| {
         for (k, slot) in chunk.iter_mut().enumerate() {
             let pos = start + k;
@@ -3582,7 +3562,7 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
             }
         }
     }).map_err(|error| ExportError::Runner { what: "aligned function sizes", error })?;
-    let mut aligned_offsets = LinearGuard::new(CapVec::from_elem(0u64, n, alloc), move |v| v.drop_with(alloc));
+    let mut aligned_offsets = LinearGuard::new(CapVec::from_iter(core::iter::repeat_n(0u64, n)), move |v| v.drop_with(alloc));
     let first_at = aligned(plan.text_at, CODE_ALIGN_BYTES)
         .filter(|&at| at <= IMAGE_LIMIT)
         .ok_or(ExportError::TooLarge { what: "text start", len: plan.text_at })?;
@@ -3603,14 +3583,14 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
     } else {
         parallel_prefix_sum_u64(aligned_sizes.as_slice(), aligned_offsets.as_mut_slice(), runner, alloc)?
     };
-    LinearGuard::dismiss(aligned_sizes).free(alloc);
+    drop(LinearGuard::dismiss(aligned_sizes));
     if total_aligned > IMAGE_LIMIT.saturating_sub(first_at) {
         return Err(ExportError::TooLarge { what: "the function slots", len: total_aligned });
     }
     let first_pad = first_at - plan.text_at;
 
     // Parallel `pos_home` for every unique position, then parallel `Placed` for every position.
-    let mut pos_home = LinearGuard::new(CapVec::from_elem(0u64, n, alloc), move |v| v.drop_with(alloc));
+    let mut pos_home = LinearGuard::new(CapVec::from_iter(core::iter::repeat_n(0u64, n)), move |v| v.drop_with(alloc));
     let aligned_offsets_slice = aligned_offsets.as_slice();
     runner.try_for_each_chunk_mut(pos_home.as_mut_slice(), 256, |start, chunk| {
         for (k, slot) in chunk.iter_mut().enumerate() {
@@ -3622,10 +3602,10 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
             }
         }
     }).map_err(|error| ExportError::Runner { what: "function addresses", error })?;
-    LinearGuard::dismiss(aligned_offsets).free(alloc);
+    drop(LinearGuard::dismiss(aligned_offsets));
     let pos_home_slice = pos_home.as_slice();
     let mut placed = LinearGuard::new(
-        CapVec::from_elem(Placed { symbol: Symbol([0; 32]), at: 0, len: 0, tier: None, folded: false }, n, alloc),
+        CapVec::from_iter(core::iter::repeat_n(Placed { symbol: Symbol([0; 32]), at: 0, len: 0, tier: None, folded: false }, n)),
         move |v| v.drop_with(alloc),
     );
     runner.try_for_each_chunk_mut(placed.as_mut_slice(), 256, |start, chunk| {
@@ -3645,8 +3625,8 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
         }
     }).map_err(|error| ExportError::Runner { what: "function placement", error })?;
 
-    let mut home = LinearGuard::new(CapVec::from_elem(0u64, n, alloc), move |v| v.drop_with(alloc));
-    let mut unique_placed = LinearGuard::new(CapVec::with_capacity(n, alloc), move |v| v.drop_with(alloc));
+    let mut home = LinearGuard::new(CapVec::from_iter(core::iter::repeat_n(0u64, n)), move |v| v.drop_with(alloc));
+    let mut unique_placed = LinearGuard::new(CapVec::with_capacity(n), move |v| v.drop_with(alloc));
     let mut text_cursor = if incremental.independent_slots() { first_pad + total_aligned } else { 0 };
     for (pos, (&i, &r_u32)) in order.iter().zip(rep.iter()).enumerate() {
         let r = to_idx(r_u32);
@@ -3657,13 +3637,13 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
                 .ok_or(ExportError::IncompleteWorker { what: "function addresses" })?;
             let aligned_usize = usize::try_from(aligned)
                 .map_err(|cause| ExportError::Integer { cause, what: "the code region", len: aligned })?;
-            unique_placed.push((i, aligned_usize), alloc);
+            unique_placed.push((i, aligned_usize));
             if !incremental.independent_slots() {
                 text_cursor = aligned + layout_row(&placed, pos, "placed function")?.len;
             }
         }
     }
-    LinearGuard::dismiss(pos_home).free(alloc);
+    drop(LinearGuard::dismiss(pos_home));
     let mut fns_text_len = usize::try_from(text_cursor)
         .map_err(|cause| ExportError::Integer { cause, what: "the code region", len: text_cursor })?;
 
@@ -3700,7 +3680,7 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
                     let Some(name) = r.name(t.symbol) else {
                         return Err(ExportError::OutsideNameMissing { from: m.symbol, target: t });
                     };
-                    imports.push(Import { symbol: t.symbol, name, weak: t.space == Space::WeakOutside }, alloc);
+                    imports.push(Import { symbol: t.symbol, name, weak: t.space == Space::WeakOutside });
                 }
                 Space::Func | Space::Static | Space::Vtable => {}
             }
@@ -3716,8 +3696,7 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
         // Data::outside need not be sorted. Preserve first-name wins for duplicate keys.
         let mut names = LinearGuard::new(CapVec::<(usize, (Symbol, &str))>::new(), move |v| v.drop_with(alloc));
         if !datum.words.is_empty() && datum.outside.iter().zip(datum.outside.iter().skip(1)).any(|(a, b)| a.0 > b.0) {
-            names.try_extend_from_iter(datum.outside.iter().copied().enumerate(), alloc)
-                .map_err(|cause| ExportError::Allocation { what: "outside names", cause })?;
+            names.extend(datum.outside.iter().copied().enumerate());
             names.sort_unstable_by_key(|&(i, (sym, _))| (sym, i));
         }
         for w in datum.words {
@@ -3728,7 +3707,7 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
                     names.get(names.partition_point(|&(_, (sym, _))| sym < t.symbol)).map(|row| &row.1)
                 };
                 if let Some(&(_, name)) = row.filter(|row| row.0 == t.symbol) {
-                    imports.push(Import { symbol: t.symbol, name, weak: t.space == Space::WeakOutside }, alloc);
+                    imports.push(Import { symbol: t.symbol, name, weak: t.space == Space::WeakOutside });
                 }
             }
         }
@@ -3738,13 +3717,13 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
         cause, what: "import count", len: usize_to_u64(imports.len()),
     })?;
     let indices = LinearGuard::new(FastIndices::build(members, data, &imports, alloc)?, move |v| {
-        v.free(alloc);
+        v.free();
     });
 
     // Direct-branch PLT stubs: one 16-byte stub per C import reached by a direct branch
     // (`Branch26` on arm64, `Pc32` call/jmp on x86-64), placed right after the functions in
     // import order.
-    let mut stub_at = LinearGuard::new(CapVec::from_elem(NO_STUB, imports.len(), alloc), move |v| v.drop_with(alloc));
+    let mut stub_at = LinearGuard::new(CapVec::from_iter(core::iter::repeat_n(NO_STUB, imports.len())), move |v| v.drop_with(alloc));
     {
         let indices_view = indices.view();
         for &(i, _) in unique_placed.as_slice() {
@@ -3883,28 +3862,25 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
             fn_got_count, tls_plan, init_plan, text_end, plan, tail,
             alloc,
         )?,
-        move |v| { v.free(alloc); },
+        move |v| { v.free(); },
     );
-    LinearGuard::dismiss(datum_sections).free(alloc);
+    LinearGuard::dismiss(datum_sections).free();
     times.reloc_ns = runner.now_ns().saturating_sub(t_reloc);
 
     // Every word the loader fixes: the GOT's, `Abs64` relro relocs, `words()`, and data's.
     let t_fixups = runner.now_ns();
-    let mut fixups = LinearGuard::new(CapVec::try_with_capacity(
-        imports.len().checked_add(fn_got_count).ok_or(ExportError::TooLarge { what: "fixup count", len: u64::MAX })?,
-        alloc,
-    ).map_err(|cause| ExportError::Allocation { what: "fixups", cause })?, move |v| v.drop_with(alloc));
+    let mut fixups = LinearGuard::new(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(imports.len().checked_add(fn_got_count).ok_or(ExportError::TooLarge { what: "fixup count", len: u64::MAX })?).map_err(|cause| ExportError::Allocation { what: "fixups", cause: cause.into() })?, move |v| v.drop_with(alloc));
     for k in 0..imports.len() {
         let k_u64 = u64::try_from(k).map_err(|cause| ExportError::Integer { cause, what: "GOT import index", len: u64::MAX })?;
         let k_u32 = u32::try_from(k).map_err(|cause| ExportError::Integer { cause, what: "GOT import index", len: k_u64 })?;
-        fixups.push(Fixup { at: regions.got_at + 8 * k_u64, to: FixTo::Bind { import: k_u32 } }, alloc);
+        fixups.push(Fixup { at: regions.got_at + 8 * k_u64, to: FixTo::Bind { import: k_u32 } });
     }
     let fn_got_at = if fn_got_count > 0 {
         let start = regions.got_at + 8 * usize_to_u64(imports.len());
         for (k, &member) in by_symbol.iter().enumerate() {
             let at = start + 8 * usize_to_u64(k);
             let target = *layout_row(&home, to_idx(member), "function home")?;
-            fixups.push(Fixup { at, to: FixTo::Rebase { target } }, alloc);
+            fixups.push(Fixup { at, to: FixTo::Rebase { target } });
         }
         start
     } else {
@@ -3944,7 +3920,7 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
                             Some(idx) => u32::try_from(idx).map_err(|cause| ExportError::Integer { cause, what: "bind import index", len: usize_to_u64(idx) })?,
                             None => return Err(ExportError::OutOfReach { from: symbol, target: t }),
                         };
-                        fixups.push(Fixup { at, to: FixTo::Bind { import } }, alloc);
+                        fixups.push(Fixup { at, to: FixTo::Bind { import } });
                     }
                     None | Some(_) => {
                         let base = match reloc.target {
@@ -3960,7 +3936,7 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
                         };
                         let target = i128::from(base) + i128::from(reloc.addend);
                         let to = rebase_target_i128(symbol, at, target, regions.end)?;
-                        fixups.push(Fixup { at, to }, alloc);
+                        fixups.push(Fixup { at, to });
                     }
                 }
             }
@@ -4040,13 +4016,13 @@ pub(crate) fn lay_out_with_tls_par<'a, 'r, R: ExportRunner>(
             members, data, entry, profile, plan, tail, tls_plan, init_plan, is_x86_64, IncrementalLayoutConfig::COMPACT, balloc, runner, times,
             alloc,
         )?;
-        let laid = LinearGuard::new(laid, move |v| { v.free(alloc); });
-        let text_plan = LinearGuard::new(text_plan, move |v| { v.free(alloc); });
+        let laid = LinearGuard::new(laid, move |v| { v.free(); });
+        let text_plan = LinearGuard::new(text_plan, move |v| { v.free(); });
         let t_emit = runner.now_ns();
         let mut text = LinearGuard::new(alloc_zeroed(text_plan.total_text_len(), alloc)?, move |v| v.drop_with(alloc));
-        text_plan.emit_into_par(members, laid.imports.as_slice(), text.as_mut_slice(), runner, alloc)?;
+        text_plan.emit_into_par(members, laid.imports.as_slice(), text.as_mut_slice(), runner)?;
         let mut laid = LinearGuard::dismiss(laid);
-        laid.text.free(alloc);
+        drop(laid.text);
         laid.text = LinearGuard::dismiss(text);
         times.reloc_ns = times.reloc_ns.saturating_add(runner.now_ns().saturating_sub(t_emit));
         Ok(laid)
@@ -4435,19 +4411,19 @@ impl SlotRows {
         };
         let release: ReleaseSlotRows = Self::release;
         let mut guarded = LinearGuard::new((rows, alloc), release);
-        guarded.0.slots.reserve_exact(slots, alloc);
-        guarded.0.slot_meta.reserve_exact(meta, alloc);
-        guarded.0.reloc_sums.reserve_exact(meta, alloc);
-        guarded.0.got_imports.reserve_exact(got, alloc);
-        guarded.0.data_homes.reserve_exact(data, alloc);
-        guarded.0.tls_symbols.reserve_exact(tls, alloc);
+        guarded.0.slots.reserve_exact(slots);
+        guarded.0.slot_meta.reserve_exact(meta);
+        guarded.0.reloc_sums.reserve_exact(meta);
+        guarded.0.got_imports.reserve_exact(got);
+        guarded.0.data_homes.reserve_exact(data);
+        guarded.0.tls_symbols.reserve_exact(tls);
         guarded
     }
 
-    fn index_relocs(&mut self, alloc: Alloc<'_>) {
+    fn index_relocs(&mut self) {
         // Both dimensions are u32 on wire, so all intermediate sums fit in u64.
         for meta in self.slot_meta.iter() {
-            self.reloc_sums.push(u64::from(meta.reloc_count), alloc);
+            self.reloc_sums.push(u64::from(meta.reloc_count));
         }
         for i in 0..self.reloc_sums.len() {
             let Some(&subtotal) = self.reloc_sums.get(i) else { break };
@@ -4460,14 +4436,14 @@ impl SlotRows {
     fn release(#[blaze::consumes] owned: (Self, Alloc<'_>)) {
         let (rows, alloc) = owned;
         let Self { slots, slot_meta, reloc_sums, got_imports, data_homes, tls_symbols, free_holes, stub_homes } = rows;
-        slots.free(alloc);
-        slot_meta.free(alloc);
-        reloc_sums.free(alloc);
-        got_imports.free(alloc);
-        data_homes.free(alloc);
-        tls_symbols.free(alloc);
-        free_holes.free(alloc);
-        stub_homes.free(alloc);
+        drop(slots);
+        drop(slot_meta);
+        drop(reloc_sums);
+        drop(got_imports);
+        drop(data_homes);
+        drop(tls_symbols);
+        drop(free_holes);
+        drop(stub_homes);
     }
 }
 
@@ -4744,21 +4720,21 @@ pub(crate) struct SlotExportContext<'a> {
     pub(crate) raw_record_digests: Option<&'a [[u8; 32]]>,
 }
 
-fn slot_address_counts(placed: &[Placed], alloc: Alloc<'_>) -> CapVec<(u64, u32)> {
-    let mut addresses = CapVec::with_capacity(placed.len(), alloc);
+fn slot_address_counts(placed: &[Placed]) -> CapVec<(u64, u32)> {
+    let mut addresses = CapVec::with_capacity(placed.len());
     for row in placed {
-        addresses.push(row.at, alloc);
+        addresses.push(row.at);
     }
     addresses.sort_unstable();
-    let mut counts = CapVec::<(u64, u32)>::with_capacity(addresses.len(), alloc);
+    let mut counts = CapVec::<(u64, u32)>::with_capacity(addresses.len());
     for &at in addresses.iter() {
         if let Some(last) = counts.last_mut().filter(|last| last.0 == at) {
             last.1 = last.1.saturating_add(1);
         } else {
-            counts.push((at, 1), alloc);
+            counts.push((at, 1));
         }
     }
-    addresses.free(alloc);
+    drop(addresses);
     counts
 }
 
@@ -4810,7 +4786,7 @@ impl<'a> SlotTable<'a> {
 
         // Sort unique physical slot addresses so each slot's aligned capacity is exact up to the
         // next placed function (or end of `__text`), and detect folded slots shared by 2+ symbols.
-        let unique_ats = { slot_address_counts(&laid.placed, alloc) };
+        let unique_ats = { slot_address_counts(&laid.placed) };
         let unique_ats = LinearGuard::new(unique_ats, move |values| values.drop_with(alloc));
 
         let mut rows = {
@@ -4861,15 +4837,14 @@ impl<'a> SlotTable<'a> {
                 shared_slot: count > 1,
                 code_digest: hash_fn_code(code_slice),
                 abi_hash: default_symbol_abi_hash(p.symbol, laid.page == crate::elf::PAGE_X86_64),
-            },
-            alloc);
+            });
         }
         rows.0.slots.sort_unstable_by(|a, b| a.symbol.cmp(&b.symbol));
 
         for imp in laid.imports.iter() {
-            rows.0.got_imports.push(GotSlot { symbol: imp.symbol, weak: imp.weak }, alloc);
+            rows.0.got_imports.push(GotSlot { symbol: imp.symbol, weak: imp.weak });
         }
-        rows.0.data_homes.extend_from_slice(laid.placed_data.as_slice(), alloc);
+        rows.0.data_homes.extend_from_slice(laid.placed_data.as_slice());
 
         Ok(SlotTable {
             text_at: laid.text_at,
@@ -4913,15 +4888,15 @@ impl<'a> SlotTable<'a> {
         let mut veneer_ats = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
         if !text_plan.incremental.independent_slots() {
             for veneer in text_plan.veneers.iter() {
-                veneer_ats.push(veneer.at, alloc);
+                veneer_ats.push(veneer.at);
             }
             veneer_ats.sort_unstable();
         }
 
-        let unique_ats = slot_address_counts(&laid.placed, alloc);
+        let unique_ats = slot_address_counts(&laid.placed);
         let unique_ats = LinearGuard::new(unique_ats, move |values| values.drop_with(alloc));
-        let paired = CapVec::<(SlotEntry, SlotMeta)>::try_with_capacity(laid.placed.len(), alloc)
-            .map_err(|cause| ExportError::Allocation { what: "slot metadata", cause })?;
+        let paired = <CapVec::<(SlotEntry, SlotMeta)> as blaze_own::cap::TryAlloc>::try_reserved(laid.placed.len())
+            .map_err(|cause| ExportError::Allocation { what: "slot metadata", cause: cause.into() })?;
         let mut paired = LinearGuard::new(paired, move |values| values.drop_with(alloc));
         let mut user_fn_count = 0u32;
         for (p, &member_idx_u32) in laid.placed.iter().zip(laid.placed_member.iter()) {
@@ -5001,7 +4976,7 @@ impl<'a> SlotTable<'a> {
                 has_interior_incoming: false,
                 is_user_fn,
             };
-            paired.push((entry, meta), alloc);
+            paired.push((entry, meta));
         }
         mark_interior_incoming(laid, members, &mut paired);
 
@@ -5014,26 +4989,26 @@ impl<'a> SlotTable<'a> {
             if text_plan.fn_got_count != 0 {
                 entry.got_at = text_plan.fn_got_at + 8 * usize_to_u64(i);
             }
-            rows.0.slots.push(entry, alloc);
-            rows.0.slot_meta.push(*meta, alloc);
+            rows.0.slots.push(entry);
+            rows.0.slot_meta.push(*meta);
         }
-        rows.0.index_relocs(alloc);
+        rows.0.index_relocs();
         for imp in laid.imports.iter() {
-            rows.0.got_imports.push(GotSlot { symbol: imp.symbol, weak: imp.weak }, alloc);
+            rows.0.got_imports.push(GotSlot { symbol: imp.symbol, weak: imp.weak });
         }
-        rows.0.data_homes.extend_from_slice(laid.placed_data.as_slice(), alloc);
+        rows.0.data_homes.extend_from_slice(laid.placed_data.as_slice());
         if let Some((symbol, at)) = text_plan.tls_desc {
             let target = Target { space: Space::Static, symbol };
             if let Err(i) = rows.0.data_homes.binary_search_by_key(&target, |row| row.target) {
-                rows.0.data_homes.insert_shift(i, PlacedData { target, at }, alloc);
+                rows.0.data_homes.insert(i, PlacedData { target, at });
             }
         }
         for (imp, &at) in laid.imports.iter().zip(text_plan.stub_at.iter()) {
             if at != NO_STUB {
-                rows.0.stub_homes.push((imp.symbol, at), alloc);
+                rows.0.stub_homes.push((imp.symbol, at));
             }
         }
-        rows.0.tls_symbols.extend_from_slice(ctx.tls_symbols, alloc);
+        rows.0.tls_symbols.extend_from_slice(ctx.tls_symbols);
         rows.0.tls_symbols.sort_unstable();
         dedup_by(&mut rows.0.tls_symbols, |a, b| a == b);
 
@@ -5097,37 +5072,37 @@ impl<'a> SlotTable<'a> {
             .ok_or(SlotTableCodecError::TooLarge { what: "total encoded length" })?;
 
         let mut out = LinearGuard::new(
-            CapVec::try_with_capacity(total, alloc).map_err(SlotTableCodecError::Alloc)?,
+            <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(total).map_err(blaze_own::AllocFailure::from).map_err(SlotTableCodecError::Alloc)?,
             move |v| v.drop_with(alloc),
         );
         let mut flags: u32 = if has_meta { SLOT_TABLE_FLAG_HAS_META } else { 0 };
         if self.incremental.incremental_padded {
             flags |= SLOT_TABLE_FLAG_INCREMENTAL_PADDED;
         }
-        out.extend_from_slice(SLOT_TABLE_MAGIC, alloc);
-        out.extend_from_slice(&SLOT_TABLE_VERSION.to_le_bytes(), alloc);
-        out.extend_from_slice(&flags.to_le_bytes(), alloc);
-        out.extend_from_slice(&self.text_at.to_le_bytes(), alloc);
-        out.extend_from_slice(&self.text_len.to_le_bytes(), alloc);
-        out.extend_from_slice(&self.const_at.to_le_bytes(), alloc);
-        out.extend_from_slice(&self.data_at.to_le_bytes(), alloc);
-        out.extend_from_slice(&self.zero_at.to_le_bytes(), alloc);
-        out.extend_from_slice(&self.zero_len.to_le_bytes(), alloc);
-        out.extend_from_slice(&self.end.to_le_bytes(), alloc);
-        out.extend_from_slice(&self.entry.to_le_bytes(), alloc);
-        out.extend_from_slice(&self.got_at.to_le_bytes(), alloc);
-        out.extend_from_slice(&self.tls_indices_at.to_le_bytes(), alloc);
-        out.extend_from_slice(&self.non_text_digest, alloc);
-        out.extend_from_slice(&self.inputs_digest, alloc);
-        out.extend_from_slice(&self.uuid_seed, alloc);
-        out.extend_from_slice(&self.binary_uuid, alloc);
-        out.extend_from_slice(&self.user_fn_count.to_le_bytes(), alloc);
-        out.extend_from_slice(&self.bound_imports.to_le_bytes(), alloc);
-        out.extend_from_slice(&self.eh_functions.to_le_bytes(), alloc);
-        out.extend_from_slice(&slots_len.to_le_bytes(), alloc);
-        out.extend_from_slice(&got_len.to_le_bytes(), alloc);
-        out.extend_from_slice(&data_len.to_le_bytes(), alloc);
-        out.extend_from_slice(&tls_len.to_le_bytes(), alloc);
+        out.extend_from_slice(SLOT_TABLE_MAGIC);
+        out.extend_from_slice(&SLOT_TABLE_VERSION.to_le_bytes());
+        out.extend_from_slice(&flags.to_le_bytes());
+        out.extend_from_slice(&self.text_at.to_le_bytes());
+        out.extend_from_slice(&self.text_len.to_le_bytes());
+        out.extend_from_slice(&self.const_at.to_le_bytes());
+        out.extend_from_slice(&self.data_at.to_le_bytes());
+        out.extend_from_slice(&self.zero_at.to_le_bytes());
+        out.extend_from_slice(&self.zero_len.to_le_bytes());
+        out.extend_from_slice(&self.end.to_le_bytes());
+        out.extend_from_slice(&self.entry.to_le_bytes());
+        out.extend_from_slice(&self.got_at.to_le_bytes());
+        out.extend_from_slice(&self.tls_indices_at.to_le_bytes());
+        out.extend_from_slice(&self.non_text_digest);
+        out.extend_from_slice(&self.inputs_digest);
+        out.extend_from_slice(&self.uuid_seed);
+        out.extend_from_slice(&self.binary_uuid);
+        out.extend_from_slice(&self.user_fn_count.to_le_bytes());
+        out.extend_from_slice(&self.bound_imports.to_le_bytes());
+        out.extend_from_slice(&self.eh_functions.to_le_bytes());
+        out.extend_from_slice(&slots_len.to_le_bytes());
+        out.extend_from_slice(&got_len.to_le_bytes());
+        out.extend_from_slice(&data_len.to_le_bytes());
+        out.extend_from_slice(&tls_len.to_le_bytes());
         let state = self.incremental;
         let platform: u32 = match state.platform {
             Platform::MacosArm64 => 0,
@@ -5140,41 +5115,41 @@ impl<'a> SlotTable<'a> {
             PatchCommitState::Clean => 0,
             PatchCommitState::InProgress => 1,
         };
-        out.extend_from_slice(&platform.to_le_bytes(), alloc);
-        out.extend_from_slice(&commit.to_le_bytes(), alloc);
-        out.extend_from_slice(&state.generation.to_le_bytes(), alloc);
-        out.extend_from_slice(&state.image_len.to_le_bytes(), alloc);
+        out.extend_from_slice(&platform.to_le_bytes());
+        out.extend_from_slice(&commit.to_le_bytes());
+        out.extend_from_slice(&state.generation.to_le_bytes());
+        out.extend_from_slice(&state.image_len.to_le_bytes());
         let stamp = state.file_stamp;
-        out.extend_from_slice(&stamp.dev.to_le_bytes(), alloc);
-        out.extend_from_slice(&stamp.ino.to_le_bytes(), alloc);
-        out.extend_from_slice(&stamp.len.to_le_bytes(), alloc);
-        out.extend_from_slice(&stamp.mtime.to_le_bytes(), alloc);
-        out.extend_from_slice(&stamp.mtime_nsec.to_le_bytes(), alloc);
-        out.extend_from_slice(&stamp.ctime.to_le_bytes(), alloc);
-        out.extend_from_slice(&stamp.ctime_nsec.to_le_bytes(), alloc);
-        out.extend_from_slice(&state.overflow_at.to_le_bytes(), alloc);
-        out.extend_from_slice(&state.overflow_cursor.to_le_bytes(), alloc);
-        out.extend_from_slice(&state.overflow_end.to_le_bytes(), alloc);
-        out.extend_from_slice(&state.fn_got_at.to_le_bytes(), alloc);
-        out.extend_from_slice(&state.fn_got_rela_at.to_le_bytes(), alloc);
-        out.extend_from_slice(&holes_len.to_le_bytes(), alloc);
-        out.extend_from_slice(&stubs_len.to_le_bytes(), alloc);
+        out.extend_from_slice(&stamp.dev.to_le_bytes());
+        out.extend_from_slice(&stamp.ino.to_le_bytes());
+        out.extend_from_slice(&stamp.len.to_le_bytes());
+        out.extend_from_slice(&stamp.mtime.to_le_bytes());
+        out.extend_from_slice(&stamp.mtime_nsec.to_le_bytes());
+        out.extend_from_slice(&stamp.ctime.to_le_bytes());
+        out.extend_from_slice(&stamp.ctime_nsec.to_le_bytes());
+        out.extend_from_slice(&state.overflow_at.to_le_bytes());
+        out.extend_from_slice(&state.overflow_cursor.to_le_bytes());
+        out.extend_from_slice(&state.overflow_end.to_le_bytes());
+        out.extend_from_slice(&state.fn_got_at.to_le_bytes());
+        out.extend_from_slice(&state.fn_got_rela_at.to_le_bytes());
+        out.extend_from_slice(&holes_len.to_le_bytes());
+        out.extend_from_slice(&stubs_len.to_le_bytes());
 
         for entry in self.rows.0.slots.iter() {
             let entry_flags: u8 = u8::from(entry.folded) | (u8::from(entry.shared_slot) << 1);
-            out.extend_from_slice(&entry.symbol.0, alloc);
-            out.extend_from_slice(&entry.at.to_le_bytes(), alloc);
-            out.extend_from_slice(&entry.code_len.to_le_bytes(), alloc);
-            out.extend_from_slice(&entry.slot_cap.to_le_bytes(), alloc);
-            out.extend_from_slice(&entry.home_at.to_le_bytes(), alloc);
-            out.extend_from_slice(&entry.home_cap.to_le_bytes(), alloc);
-            out.extend_from_slice(&entry.got_at.to_le_bytes(), alloc);
-            out.extend_from_slice(&entry.rela_at.to_le_bytes(), alloc);
-            out.extend_from_slice(&entry.relro_at.to_le_bytes(), alloc);
-            out.push(entry_flags, alloc);
-            out.push(0, alloc);
-            out.extend_from_slice(&entry.code_digest, alloc);
-            out.extend_from_slice(&entry.abi_hash, alloc);
+            out.extend_from_slice(&entry.symbol.0);
+            out.extend_from_slice(&entry.at.to_le_bytes());
+            out.extend_from_slice(&entry.code_len.to_le_bytes());
+            out.extend_from_slice(&entry.slot_cap.to_le_bytes());
+            out.extend_from_slice(&entry.home_at.to_le_bytes());
+            out.extend_from_slice(&entry.home_cap.to_le_bytes());
+            out.extend_from_slice(&entry.got_at.to_le_bytes());
+            out.extend_from_slice(&entry.rela_at.to_le_bytes());
+            out.extend_from_slice(&entry.relro_at.to_le_bytes());
+            out.push(entry_flags);
+            out.push(0);
+            out.extend_from_slice(&entry.code_digest);
+            out.extend_from_slice(&entry.abi_hash);
         }
 
         if has_meta {
@@ -5183,42 +5158,42 @@ impl<'a> SlotTable<'a> {
                     | (u8::from(meta.is_user_fn) << 1)
                     | (u8::from(meta.has_unwind) << 2)
                     | (u8::from(meta.has_interior_incoming) << 3);
-                out.extend_from_slice(&meta.record_digest, alloc);
-                out.extend_from_slice(&meta.unwind_digest, alloc);
-                out.extend_from_slice(&meta.relro_digest, alloc);
-                out.extend_from_slice(&meta.baseline_code_len.to_le_bytes(), alloc);
-                out.extend_from_slice(&meta.reloc_count.to_le_bytes(), alloc);
-                out.push(meta_flags, alloc);
-                out.push(0, alloc);
+                out.extend_from_slice(&meta.record_digest);
+                out.extend_from_slice(&meta.unwind_digest);
+                out.extend_from_slice(&meta.relro_digest);
+                out.extend_from_slice(&meta.baseline_code_len.to_le_bytes());
+                out.extend_from_slice(&meta.reloc_count.to_le_bytes());
+                out.push(meta_flags);
+                out.push(0);
             }
         }
 
         for got in self.rows.0.got_imports.iter() {
-            out.extend_from_slice(&got.symbol.0, alloc);
-            out.push(u8::from(got.weak), alloc);
+            out.extend_from_slice(&got.symbol.0);
+            out.push(u8::from(got.weak));
         }
 
         for placed in self.rows.0.data_homes.iter() {
             let space_tag = encode_data_space(placed.target.space)?;
-            out.push(space_tag, alloc);
-            out.extend_from_slice(&placed.target.symbol.0, alloc);
-            out.extend_from_slice(&placed.at.to_le_bytes(), alloc);
+            out.push(space_tag);
+            out.extend_from_slice(&placed.target.symbol.0);
+            out.extend_from_slice(&placed.at.to_le_bytes());
         }
 
         for sym in self.rows.0.tls_symbols.iter() {
-            out.extend_from_slice(&sym.0, alloc);
+            out.extend_from_slice(&sym.0);
         }
         for hole in self.rows.0.free_holes.iter() {
-            out.extend_from_slice(&hole.at.to_le_bytes(), alloc);
-            out.extend_from_slice(&hole.cap.to_le_bytes(), alloc);
+            out.extend_from_slice(&hole.at.to_le_bytes());
+            out.extend_from_slice(&hole.cap.to_le_bytes());
         }
         for &(symbol, at) in self.rows.0.stub_homes.iter() {
-            out.extend_from_slice(&symbol.0, alloc);
-            out.extend_from_slice(&at.to_le_bytes(), alloc);
+            out.extend_from_slice(&symbol.0);
+            out.extend_from_slice(&at.to_le_bytes());
         }
 
         let checksum = Hasher::new(SLOT_TABLE_CHECKSUM_DOMAIN).update(out.as_slice()).finish().0;
-        out.extend_from_slice(&checksum, alloc);
+        out.extend_from_slice(&checksum);
         Ok(LinearGuard::dismiss(out))
     }
 
@@ -5463,8 +5438,7 @@ impl<'a> SlotTable<'a> {
                 shared_slot: (entry_flags & 0b10) != 0,
                 code_digest,
                 abi_hash,
-            },
-            alloc);
+            });
         }
 
         if has_meta {
@@ -5499,15 +5473,14 @@ impl<'a> SlotTable<'a> {
                     is_user_fn: (meta_flags & 0b10) != 0,
                     has_unwind: (meta_flags & 0b0100) != 0,
                     has_interior_incoming: (meta_flags & 0b1000) != 0,
-                },
-                alloc);
+                });
             }
             if users != user_fn_count {
                 return Err(SlotTableCodecError::InvalidRange { what: "user function count" });
             }
         }
 
-        { rows.0.index_relocs(alloc); }
+        { rows.0.index_relocs(); }
 
         let mut prev_got: Option<Symbol> = None;
         for _ in 0..got_len {
@@ -5522,7 +5495,7 @@ impl<'a> SlotTable<'a> {
                 1 => true,
                 other => return Err(SlotTableCodecError::InvalidFlags { what: "GOT weak", value: u32::from(other) }),
             };
-            rows.0.got_imports.push(GotSlot { symbol, weak }, alloc);
+            rows.0.got_imports.push(GotSlot { symbol, weak });
         }
 
         let mut prev_target: Option<Target> = None;
@@ -5538,7 +5511,7 @@ impl<'a> SlotTable<'a> {
             if at < const_at || at > end {
                 return Err(SlotTableCodecError::InvalidRange { what: "data home" });
             }
-            { rows.0.data_homes.push(PlacedData { target, at }, alloc); }
+            { rows.0.data_homes.push(PlacedData { target, at }); }
         }
 
         let mut prev_tls: Option<Symbol> = None;
@@ -5548,12 +5521,12 @@ impl<'a> SlotTable<'a> {
                 return Err(SlotTableCodecError::UnsortedOrDuplicate { table: "tls_symbols" });
             }
             prev_tls = Some(symbol);
-            rows.0.tls_symbols.push(symbol, alloc);
+            rows.0.tls_symbols.push(symbol);
         }
 
         {
-            rows.0.free_holes.reserve_exact(holes_len, alloc);
-            rows.0.stub_homes.reserve_exact(stubs_len, alloc);
+            rows.0.free_holes.reserve_exact(holes_len);
+            rows.0.stub_homes.reserve_exact(stubs_len);
         }
         let mut previous_end = None;
         for _ in 0..holes_len {
@@ -5567,7 +5540,7 @@ impl<'a> SlotTable<'a> {
                 return Err(SlotTableCodecError::InvalidRange { what: "free hole" });
             }
             previous_end = Some(end);
-            rows.0.free_holes.push(FreeHole { at, cap }, alloc);
+            rows.0.free_holes.push(FreeHole { at, cap });
         }
         let mut previous_stub = None;
         for _ in 0..stubs_len {
@@ -5582,7 +5555,7 @@ impl<'a> SlotTable<'a> {
                 return Err(SlotTableCodecError::InvalidRange { what: "stub home" });
             }
             previous_stub = Some(symbol);
-            rows.0.stub_homes.push((symbol, at), alloc);
+            rows.0.stub_homes.push((symbol, at));
         }
 
         // Validate once at decode, never by scanning the table on the sparse patch path.
@@ -5593,19 +5566,19 @@ impl<'a> SlotTable<'a> {
                 if incremental.incremental_padded && (slot.folded || slot.shared_slot) {
                     return Err(SlotTableCodecError::InvalidRange { what: "incremental function home" });
                 }
-                ranges.push((slot.home_at, slot.home_at + slot.home_cap, slot.shared_slot), alloc);
+                ranges.push((slot.home_at, slot.home_at + slot.home_cap, slot.shared_slot));
                 if slot.at != slot.home_at {
-                    ranges.push((slot.at, slot.at + slot.slot_cap, false), alloc);
+                    ranges.push((slot.at, slot.at + slot.slot_cap, false));
                 }
             }
             for hole in rows.0.free_holes.iter() {
-                ranges.push((hole.at, hole.at + hole.cap, false), alloc);
+                ranges.push((hole.at, hole.at + hole.cap, false));
             }
             for &(_, at) in rows.0.stub_homes.iter() {
                 if incremental.incremental_padded && at + STUB_LEN > incremental.overflow_at {
                     return Err(SlotTableCodecError::InvalidRange { what: "incremental stub home" });
                 }
-                ranges.push((at, at + STUB_LEN, false), alloc);
+                ranges.push((at, at + STUB_LEN, false));
             }
             ranges.sort_unstable();
             if ranges.iter().zip(ranges.iter().skip(1)).any(|(a, b)| a.1 > b.0 && !(a.2 && a == b)) {
@@ -5642,14 +5615,14 @@ impl<'a> SlotTable<'a> {
         let mut rows = {
             SlotRows::guarded(source.slots.len(), source.slot_meta.len(), source.got_imports.len(), source.data_homes.len(), source.tls_symbols.len(), alloc)
         };
-        rows.0.slots.extend_from_slice(source.slots.as_slice(), alloc);
-        rows.0.slot_meta.extend_from_slice(source.slot_meta.as_slice(), alloc);
-        rows.0.reloc_sums.extend_from_slice(source.reloc_sums.as_slice(), alloc);
-        rows.0.got_imports.extend_from_slice(source.got_imports.as_slice(), alloc);
-        rows.0.data_homes.extend_from_slice(source.data_homes.as_slice(), alloc);
-        rows.0.tls_symbols.extend_from_slice(source.tls_symbols.as_slice(), alloc);
-        rows.0.free_holes.extend_from_slice(source.free_holes.as_slice(), alloc);
-        rows.0.stub_homes.extend_from_slice(source.stub_homes.as_slice(), alloc);
+        rows.0.slots.extend_from_slice(source.slots.as_slice());
+        rows.0.slot_meta.extend_from_slice(source.slot_meta.as_slice());
+        rows.0.reloc_sums.extend_from_slice(source.reloc_sums.as_slice());
+        rows.0.got_imports.extend_from_slice(source.got_imports.as_slice());
+        rows.0.data_homes.extend_from_slice(source.data_homes.as_slice());
+        rows.0.tls_symbols.extend_from_slice(source.tls_symbols.as_slice());
+        rows.0.free_holes.extend_from_slice(source.free_holes.as_slice());
+        rows.0.stub_homes.extend_from_slice(source.stub_homes.as_slice());
         SlotTable {
             text_at: self.text_at,
             text_len: self.text_len,
@@ -5784,11 +5757,10 @@ impl<'a> SlotTable<'a> {
     }
 
     pub(crate) fn replace_free_holes(&mut self, holes: impl Iterator<Item = FreeHole>) {
-        let alloc = self.rows.1;
         let dest = &mut self.rows.0.free_holes;
         dest.clear();
         for hole in holes {
-            dest.push(hole, alloc);
+            dest.push(hole);
         }
     }
 
@@ -5802,7 +5774,7 @@ impl<'a> SlotTable<'a> {
         if let Some(i) = holes.iter().position(|hole| hole.cap >= cap) {
             let hole = *holes.get(i)?;
             if hole.cap == cap {
-                let _ = holes.remove_shift(i);
+                let _ = holes.remove(i);
             } else {
                 *holes.get_mut(i)? = FreeHole { at: hole.at.checked_add(cap)?, cap: hole.cap - cap };
             }
@@ -5827,7 +5799,6 @@ impl<'a> SlotTable<'a> {
             return false;
         }
         let (_, alloc) = &*self.rows;
-        let alloc = *alloc;
         let holes = &mut self.rows.0.free_holes;
         let i = holes.partition_point(|hole| hole.at < at);
         let prev = i.checked_sub(1).and_then(|j| holes.get(j)).copied();
@@ -5846,7 +5817,7 @@ impl<'a> SlotTable<'a> {
                 let Some(slot) = i.checked_sub(1).and_then(|j| holes.get_mut(j)) else { return false };
                 *slot = merged;
                 if neighbor.is_some() {
-                    let _ = holes.remove_shift(i);
+                    let _ = holes.remove(i);
                 }
             }
             (None, Some(_)) => {
@@ -5854,7 +5825,7 @@ impl<'a> SlotTable<'a> {
                 *slot = merged;
             }
             (None, None) => {
-                holes.insert_shift(i, merged, alloc);
+                holes.insert(i, merged);
             }
         }
         true
@@ -6050,8 +6021,8 @@ type PatchBuffersGuard<'a> = LinearGuard<(PatchBuffers, Alloc<'a>), fn((PatchBuf
 impl PatchBuffers {
     fn release(#[blaze::consumes] owned: (Self, Alloc<'_>)) {
         let (Self { spans, bytes }, alloc) = owned;
-        spans.free(alloc);
-        bytes.free(alloc);
+        drop(spans);
+        drop(bytes);
     }
 }
 
@@ -6197,10 +6168,10 @@ pub struct DeltaPlan<'a> {
 
 impl<'a> DeltaPlan<'a> {
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
+    pub fn free(self) {
         let Self { patches, patch_bytes, .. } = self;
-        patches.free(alloc);
-        patch_bytes.free(alloc);
+        drop(patches);
+        drop(patch_bytes);
     }
 
     /// Number of changed function slots to overwrite.
@@ -6321,10 +6292,10 @@ impl<'a> DeltaPlan<'a> {
             let bytes_len = u32::try_from(write_len)
                 .map_err(|cause| PatchSkipReason::Integer { what: "patch byte length", cause })?;
             {
-                patch_bytes.extend_from_slice(new_code, alloc);
+                patch_bytes.extend_from_slice(new_code);
                 let pad_bytes = write_len.saturating_sub(p.len);
                 for _ in 0..(pad_bytes / 4) {
-                    patch_bytes.extend_from_slice(&nop_le, alloc);
+                    patch_bytes.extend_from_slice(&nop_le);
                 }
                 patches.push(PatchedSlot {
                     symbol: p.symbol,
@@ -6333,8 +6304,7 @@ impl<'a> DeltaPlan<'a> {
                     slot_cap: prev_slot.slot_cap,
                     bytes_offset,
                     bytes_len,
-                },
-                alloc);
+                });
             }
         }
 
@@ -6362,7 +6332,7 @@ impl<'a> DeltaPlan<'a> {
         resolve_tls_index: impl Fn(Symbol) -> Option<u64>,
         alloc: Alloc<'a>,
     ) -> Result<DeltaPlan<'a>, PatchSkipReason> {
-        let patches = { CapVec::<PatchedSlot>::with_capacity(changed.len(), alloc) };
+        let patches = { CapVec::<PatchedSlot>::with_capacity(changed.len()) };
         let mut patches = LinearGuard::new(patches, move |values| values.drop_with(alloc));
         let mut patch_bytes = LinearGuard::new(CapVec::<u8>::new(), move |values| values.drop_with(alloc));
 
@@ -6396,7 +6366,7 @@ impl<'a> DeltaPlan<'a> {
             }
             let write_usize = usize::try_from(write_len)
                 .map_err(|cause| PatchSkipReason::Integer { what: "slot write length", cause })?;
-            let relocated = { CapVec::from_elem(0u8, write_usize, alloc) };
+            let relocated = { CapVec::from_iter(core::iter::repeat_n(0u8, write_usize)) };
             let mut relocated = LinearGuard::new(relocated, move |values| values.drop_with(alloc));
             let code_digest = relocate_a64_record_in_slot(
                 m.symbol,
@@ -6417,7 +6387,7 @@ impl<'a> DeltaPlan<'a> {
                 .map_err(|cause| PatchSkipReason::Integer { what: "patch byte offset", cause })?;
             let bytes_len = u32::try_from(relocated.len())
                 .map_err(|cause| PatchSkipReason::Integer { what: "patch byte length", cause })?;
-            patch_bytes.extend_from_slice(relocated.as_slice(), alloc);
+            patch_bytes.extend_from_slice(relocated.as_slice());
             patches.push(PatchedSlot {
                 symbol: m.symbol,
                 file_offset: prev_slot.at,
@@ -6425,8 +6395,7 @@ impl<'a> DeltaPlan<'a> {
                 slot_cap: prev_slot.slot_cap,
                 bytes_offset,
                 bytes_len,
-            },
-            alloc);
+            });
         }
 
         patches.sort_unstable_by_key(|p| p.file_offset);
@@ -6769,7 +6738,8 @@ impl PatchedSlot {
 
 #[cfg(test)]
 mod bolt_tests {
-    use blaze_code::record::{Space, Symbol, Target, Word};
+    use blaze_own::cap::VecCompat;
+use blaze_code::record::{Space, Symbol, Target, Word};
     use blaze_own::{Alloc, DropWith, LinearGuard};
     use blaze_tier::record::{
         BasicDeclares, Emitted, RecordBytes, Reloc, RelocKind, declare, encoded,
@@ -6844,7 +6814,7 @@ mod bolt_tests {
     ) -> TestResult<(&'static str, RecordBytes<'a>)> {
         let mut r = Emitted::new_in(alloc);
         let push_inst = |record: &mut Emitted<'_>, inst: u32| {
-            record.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+            record.code.extend_from_slice(&inst.to_le_bytes());
         };
         push_inst(&mut r, STP_FP_LR);
         push_inst(&mut r, MOV_FP_SP);
@@ -6855,16 +6825,16 @@ mod bolt_tests {
             push_inst(&mut r, LDR_X16);
             push_inst(&mut r, BLR_X16);
             let target = r.target(func(callee));
-            r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 }, alloc);
-            r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 }, alloc);
+            r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 });
+            r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 });
         }
         for &loaded in loads {
             let at = u32::try_from(r.code.len())?;
             push_inst(&mut r, ADRP_X0);
             push_inst(&mut r, LDR_X0);
             let target = r.target(func(loaded));
-            r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 }, alloc);
-            r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 }, alloc);
+            r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 });
+            r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 });
         }
         let epilogue_bytes = if trap_stub { 4 } else { 8 };
         while r.code.len() + epilogue_bytes < target_bytes {
@@ -6877,10 +6847,10 @@ mod bolt_tests {
             push_inst(&mut r, RET);
         }
         if !relro_refs.is_empty() {
-            r.relro.resize(relro_refs.len() * 8, 0, alloc);
+            r.relro.resize(relro_refs.len() * 8, 0);
             for (k, &name) in relro_refs.iter().enumerate() {
                 let target = r.target(func(name));
-                r.words.push(Word { at: u32::try_from(k * 8)?, target, addend: 0 }, alloc);
+                r.words.push(Word { at: u32::try_from(k * 8)?, target, addend: 0 });
             }
         }
         declare(&mut r, &BasicDeclares)?;
@@ -6956,21 +6926,21 @@ mod bolt_tests {
     fn naive_dfs_pages(members: &[Member<'_>], entry: Symbol, hot_syms: &[Symbol], text_at: u64, alloc: Alloc<'_>) -> TestResult<usize> {
         let n = members.len();
         let find = |s: Symbol| members.iter().position(|m| m.symbol == s);
-        let mut visited = LinearGuard::new(super::CapVec::from_elem(false, n, alloc), move |v| v.drop_with(alloc));
-        let mut order = LinearGuard::new(super::CapVec::with_capacity(n, alloc), move |v| v.drop_with(alloc));
+        let mut visited = LinearGuard::new(super::CapVec::from_iter(core::iter::repeat_n(false, n)), move |v| v.drop_with(alloc));
+        let mut order = LinearGuard::new(super::CapVec::with_capacity(n), move |v| v.drop_with(alloc));
         let mut stack = LinearGuard::new(super::CapVec::new(), move |v| v.drop_with(alloc));
         let entry_idx = find(entry).ok_or("missing entry")?;
         for root in core::iter::once(entry_idx).chain(0..n) {
             if visited[root] {
                 continue;
             }
-            stack.push(root, alloc);
+            stack.push(root);
             while let Some(i) = stack.pop() {
                 if visited[i] {
                     continue;
                 }
                 visited[i] = true;
-                order.push(i, alloc);
+                order.push(i);
                 let r = members[i].record;
                 for w in (0..r.words()).rev() {
                     let word = r.word(w);
@@ -6978,7 +6948,7 @@ mod bolt_tests {
                         let t = r.target(usize::try_from(word.target)?);
                         if t.space == Space::Func {
                             if let Some(j) = find(t.symbol).filter(|&j| !visited[j]) {
-                                stack.push(j, alloc);
+                                stack.push(j);
                             }
                         }
                     }
@@ -6987,7 +6957,7 @@ mod bolt_tests {
                     let reloc = r.reloc(k);
                     if let Some(t) = super::named(&r, reloc.target).filter(|t| t.space == Space::Func) {
                         if let Some(j) = find(t.symbol).filter(|&j| !visited[j]) {
-                            stack.push(j, alloc);
+                            stack.push(j);
                         }
                     }
                 }
@@ -7003,7 +6973,7 @@ mod bolt_tests {
             if hot_syms.contains(&members[i].symbol) {
                 for pg in (start / APPLE_PAGE_BYTES)..=(end / APPLE_PAGE_BYTES) {
                     if !pages.contains(&pg) {
-                        pages.push(pg, alloc);
+                        pages.push(pg);
                     }
                 }
             }
@@ -7012,20 +6982,20 @@ mod bolt_tests {
         Ok(pages.len())
     }
 
-    fn hot_pages_of(placed: &[super::Placed], hot_syms: &[Symbol], alloc: Alloc<'_>) -> usize {
+    fn hot_pages_of(placed: &[super::Placed], hot_syms: &[Symbol]) -> usize {
         let mut pages = super::CapVec::new();
         for p in placed {
             if hot_syms.contains(&p.symbol) {
                 let end = p.at + p.len.saturating_sub(1);
                 for pg in (p.at / APPLE_PAGE_BYTES)..=(end / APPLE_PAGE_BYTES) {
                     if !pages.contains(&pg) {
-                        pages.push(pg, alloc);
+                        pages.push(pg);
                     }
                 }
             }
         }
         let count = pages.len();
-        pages.free(alloc);
+        drop(pages);
         count
     }
 
@@ -7056,7 +7026,7 @@ mod bolt_tests {
             assert_eq!(placed.symbol, symbol);
         }
         assert_eq!(laid.entry, laid.placed[19].at);
-        laid.free(alloc);
+        laid.free();
         Ok(())
     }
 
@@ -7068,8 +7038,8 @@ mod bolt_tests {
         let hot = [sym("hot_loop"), sym("hot_a"), sym("hot_loop"), sym("missing")];
         let profile = Profile { digest: [0x37; 32], hot: &hot };
         for plan in [macho::plan(), elf::plan()] {
-            let laid = LinearGuard::new(lay_out(&members, &[], sym("entry"), Some(profile), plan, 0, alloc)?, move |v| { v.free(alloc); });
-            let again = LinearGuard::new(lay_out(&members, &[], sym("entry"), Some(profile), plan, 0, alloc)?, move |v| { v.free(alloc); });
+            let laid = LinearGuard::new(lay_out(&members, &[], sym("entry"), Some(profile), plan, 0, alloc)?, move |v| { v.free(); });
+            let again = LinearGuard::new(lay_out(&members, &[], sym("entry"), Some(profile), plan, 0, alloc)?, move |v| { v.free(); });
             assert_eq!(laid.placed.as_slice(), again.placed.as_slice());
             assert_eq!(laid.text.as_slice(), again.text.as_slice());
             assert_eq!(laid.placed.len(), members.len());
@@ -7127,9 +7097,9 @@ mod bolt_tests {
             let m0 = members_of(&graph, &id_perm)?;
             let m1 = members_of(&graph, &rev_perm)?;
             let m2 = members_of(&graph, &rot_perm)?;
-            let l0 = LinearGuard::new(lay_out(&m0, &[], sym("entry"), prof, macho::plan(), 0, alloc)?, move |v| { v.free(alloc); });
-            let l1 = LinearGuard::new(lay_out(&m1, &[], sym("entry"), prof, macho::plan(), 0, alloc)?, move |v| { v.free(alloc); });
-            let l2 = LinearGuard::new(lay_out(&m2, &[], sym("entry"), prof, macho::plan(), 0, alloc)?, move |v| { v.free(alloc); });
+            let l0 = LinearGuard::new(lay_out(&m0, &[], sym("entry"), prof, macho::plan(), 0, alloc)?, move |v| { v.free(); });
+            let l1 = LinearGuard::new(lay_out(&m1, &[], sym("entry"), prof, macho::plan(), 0, alloc)?, move |v| { v.free(); });
+            let l2 = LinearGuard::new(lay_out(&m2, &[], sym("entry"), prof, macho::plan(), 0, alloc)?, move |v| { v.free(); });
             assert_eq!(l0.placed.as_slice(), l1.placed.as_slice(), "reversed input permutation must yield identical placement");
             assert_eq!(l0.placed.as_slice(), l2.placed.as_slice(), "rotated input permutation must yield identical placement");
             assert_eq!(l0.text.as_slice(), l1.text.as_slice(), "reversed input permutation must yield identical text bytes");
@@ -7170,9 +7140,9 @@ mod bolt_tests {
 
         let profile = Profile { digest: [0x99; 32], hot: &hot_syms };
         for prof in [None, Some(profile)] {
-            let laid = LinearGuard::new(lay_out(&members, &[], sym("entry"), prof, plan, 0, alloc)?, move |v| { v.free(alloc); });
+            let laid = LinearGuard::new(lay_out(&members, &[], sym("entry"), prof, plan, 0, alloc)?, move |v| { v.free(); });
             assert_eq!(laid.placed.len(), 20);
-            let packed_pages = { hot_pages_of(&laid.placed, &hot_syms, alloc) };
+            let packed_pages = { hot_pages_of(&laid.placed, &hot_syms) };
             assert_eq!(packed_pages, 1, "BOLT 16KB packing must fit all 6 hot functions onto 1 single 16KB page");
             assert!(
                 packed_pages < baseline_pages,
@@ -7214,7 +7184,7 @@ mod bolt_tests {
 
         for plan in [macho::plan(), elf::plan()] {
             for prof in [None, Some(profile)] {
-                let laid_seq = LinearGuard::new(lay_out(&members, &[], sym("entry"), prof, plan, 0, alloc)?, move |v| { v.free(alloc); });
+                let laid_seq = LinearGuard::new(lay_out(&members, &[], sym("entry"), prof, plan, 0, alloc)?, move |v| { v.free(); });
                 let mut times = crate::par::ExportLinkTimes::default();
                 let runner = crate::tests::ThreadExportRunner::new_forced(4);
                 let laid_par = {
@@ -7242,7 +7212,7 @@ mod bolt_tests {
                 assert_eq!(laid_seq.const_at, laid_par.const_at);
                 assert_eq!(laid_seq.data_at, laid_par.data_at);
                 assert_eq!(laid_seq.end, laid_par.end);
-                laid_par.free(alloc);
+                laid_par.free();
             }
         }
         Ok(())

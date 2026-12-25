@@ -27,6 +27,7 @@
 //! the store does not hold (an unkeyed instance's, never put) is not placed ahead: it is
 //! resolved at its first call, as a file the folder does not hold is.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_hash::{BuildKeyHasher, ByHash, ByHashSet};
@@ -145,7 +146,7 @@ impl<'e> DecodedEntry<'e> {
         self, front: &impl Front, out: &mut blaze_ladder::Covariant<'_, blaze_own::cap::Vec<Symbol>>,
     ) -> Result<(), EntryError> {
         let Some(view) = self.view else { return front.statics_named(self.bytes, out) };
-        view.each_static_named(|target| { let alloc = out.get().1; out.push(Symbol(target.0), alloc) })
+        view.each_static_named(|target| {  out.push(Symbol(target.0)) })
     }
 
     pub(crate) fn each_vtable(
@@ -286,7 +287,7 @@ pub(crate) fn admit_record<F: Front>(
                 let held = siblings.records.try_get_or_insert_with(&digest, |id| (*id, { Scratch::new(alloc) }))
                     .map_err(|_| no_room(bytes.len()))?;
                 if held.is_empty() {
-                    held.try_extend_from_slice(bytes, alloc).map_err(|_| no_room(bytes.len()))?;
+                    held.try_extend_from_slice(bytes).map_err(|_| no_room(bytes.len()))?;
                 } else if held.as_slice() != bytes {
                     return Err(mismatch(under));
                 }
@@ -557,10 +558,10 @@ impl<'a> RunBytes<'a> {
             return Err(refused(SentWhy::TooLong { len: bytes.len() }));
         }
         let alloc = self.sent.1;
-        self.bytes.try_reserve(bytes.len(), alloc).map_err(|_| refused(SentWhy::NoRoom { len: bytes.len() }))?;
-        self.queued.try_reserve(1, alloc).map_err(|_| refused(SentWhy::NoRoom { len: bytes.len() }))?;
-        self.bytes.extend_from_slice(bytes, alloc);
-        self.queued.push((id, self.bytes.len()), alloc);
+        self.bytes.try_reserve(bytes.len()).map_err(|_| refused(SentWhy::NoRoom { len: bytes.len() }))?;
+        self.queued.try_reserve(1).map_err(|_| refused(SentWhy::NoRoom { len: bytes.len() }))?;
+        self.bytes.extend_from_slice(bytes);
+        self.queued.push((id, self.bytes.len()));
         self.sent.0.insert(id, alloc);
         Ok(())
     }

@@ -371,8 +371,8 @@ impl<T: OwnedMarker + ?Sized, A: Allocator + OwnedMarker> OwnedMarker for blaze_
 impl<T: OwnedMarker> OwnedMarker for blaze_own::cap::Box<T> {}
 impl<T: OwnedMarker, I: LenIdx + 'static> OwnedMarker for blaze_own::cap::VecIdx<T, I> {}
 impl<I: LenIdx + 'static> OwnedMarker for blaze_own::cap::StringIdx<I> {}
-impl<T: OwnedMarker> OwnedMarker for blaze_own::cap::Arc<T> {}
-impl<T: OwnedMarker> OwnedMarker for blaze_own::cap::Rc<T> {}
+impl<T: OwnedMarker> OwnedMarker for blaze_own::cap::Vec<T> {}
+impl OwnedMarker for blaze_own::cap::String {}
 impl<T: OwnedMarker, const N: usize> OwnedMarker for blaze_own::FixedVec<T, N> {}
 impl<const N: usize> OwnedMarker for blaze_own::FixedString<N> {}
 
@@ -396,9 +396,9 @@ impl<T: ?Sized, A: Allocator> StableBacking for blaze_own::Rc<T, A> {}
 
 impl<T> StableBacking for blaze_own::cap::Box<T> {}
 impl<T, I: LenIdx> StableBacking for blaze_own::cap::VecIdx<T, I> {}
+impl<T> StableBacking for blaze_own::cap::Vec<T> {}
+impl StableBacking for blaze_own::cap::String {}
 impl<I: LenIdx> StableBacking for blaze_own::cap::StringIdx<I> {}
-impl<T> StableBacking for blaze_own::cap::Arc<T> {}
-impl<T> StableBacking for blaze_own::cap::Rc<T> {}
 
 impl<T, I: LenIdx> StableBacking for blaze_own::cap::BrandedVecIdx<'_, T, I> {}
 
@@ -644,7 +644,8 @@ impl<Owner: StableBacking + OwnedMarker, Dep: OwnedMarker> OwnedMarker for SelfC
 
 #[cfg(test)]
 mod tests {
-    use core::cell::Cell;
+    use blaze_own::BoxSliceCompat;
+use core::cell::Cell;
 
     use blaze_own::testing::heap;
 

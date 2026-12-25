@@ -175,20 +175,20 @@ fn block_count(len: usize) -> usize {
     len / crate::ALIGN + usize::from(len % crate::ALIGN != 0)
 }
 
-fn try_block_storage(len: usize, alloc: Alloc<'_>) -> Result<CapVec<MaybeUninit<Block>>, AllocFailure>
+fn try_block_storage(len: usize) -> Result<CapVec<MaybeUninit<Block>>, AllocFailure>
 {
-    CapVec::try_from_elem(MaybeUninit::uninit(), block_count(len), alloc)
+    blaze_own::cap::try_from_elem(MaybeUninit::uninit(), block_count(len))
 }
 
-pub(crate) fn try_copy_into_blocks(bytes: &[u8], alloc: Alloc<'_>) -> Result<CapVec<Block>, AllocFailure>
+pub(crate) fn try_copy_into_blocks(bytes: &[u8]) -> Result<CapVec<Block>, AllocFailure>
 {
-    let slots = try_block_storage(bytes.len(), alloc)?;
+    let slots = try_block_storage(bytes.len())?;
     // SAFETY: try_block_storage rounded the source length up to whole blocks.
     Ok(unsafe { initialize_blocks(bytes, slots) })
 }
 
-pub(crate) fn copy_into_blocks(bytes: &[u8], alloc: Alloc<'_>) -> CapVec<Block> {
-    let slots = CapVec::from_elem(MaybeUninit::uninit(), block_count(bytes.len()), alloc);
+pub(crate) fn copy_into_blocks(bytes: &[u8]) -> CapVec<Block> {
+    let slots = CapVec::from_iter(core::iter::repeat_n(MaybeUninit::uninit(), block_count(bytes.len())));
     // SAFETY: slots holds exactly the rounded source length in blocks.
     unsafe { initialize_blocks(bytes, slots) }
 }
@@ -216,13 +216,16 @@ unsafe fn initialize_blocks(
             unsafe { core::ptr::write_bytes(padding, 0, tail) };
         }
     }
-    // SAFETY: all bytes of every block were copied or zeroed. Block has no padding.
-    unsafe { slots.assume_init() }
+    // SAFETY: all bytes of every block were copied or zeroed. Block has no padding, and
+    // MaybeUninit<Block> has Block's layout, so the same global allocation holds Blocks.
+    let mut slots = core::mem::ManuallyDrop::new(slots);
+    unsafe { CapVec::from_raw_parts(slots.as_mut_ptr().cast::<Block>(), slots.len(), slots.capacity()) }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{bytes_of, in_place, try_block_storage};
+    use blaze_own::cap::VecCompat;
+use super::{bytes_of, in_place, try_block_storage};
     use crate::{FormatError, Record, Rel, Slice, must_ok};
     use blaze_own::AllocFailure;
 
@@ -331,14 +334,13 @@ mod tests {
     fn rounded_block_layout_overflow_precedes_allocation() {
         // Exercise the length calculation without fabricating an invalid slice.
         let inline = blaze_own::Inline::<1>::new();
-        let erased = blaze_own::Erased::new(&inline);
         for len in [usize::MAX >> 1, usize::MAX] {
-            let result = { let alloc = erased.handle(); try_block_storage(len, alloc) };
+            let result = {  try_block_storage(len) };
             match result {
                 Err(AllocFailure::CapacityOverflow { .. }) => {}
                 Err(other) => panic!("expected layout overflow, got {other:?}"),
                 Ok(slots) => {
-                    { let alloc = erased.handle(); slots.free(alloc) };
+                    {  drop(slots) };
                     panic!("oversized layout accepted");
                 }
             }

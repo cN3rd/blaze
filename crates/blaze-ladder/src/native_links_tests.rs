@@ -21,7 +21,7 @@ fn table_of<'a>(text: &'a str, bump: Bump<'a>) -> Covariant<'a, Vec<u8>> {
     let links = text_links("app", text, &[], bump).unwrap_or_else(|e| panic!("the text's links: {e:?}"));
     let alloc = bump.alloc();
     let mut out = Covariant::new(Vec::new(), alloc);
-    ({ write_table(&links, &mut out, alloc) })
+    ({ write_table(&links, &mut out) })
         .unwrap_or_else(|e| panic!("the table writes: {e:?}"));
     out
 }
@@ -56,7 +56,7 @@ fn a_links_table_holds_link_z_and_a_no_mangle_export() {
     assert_eq!(links.exports.len(), 1);
     assert_eq!(links.exports[0].name, "rust_cb");
     let mut again = Covariant::new(Vec::new(), alloc);
-    ({ write_table(&links, &mut again, alloc) }).unwrap_or_else(|e| panic!("{e:?}"));
+    ({ write_table(&links, &mut again) }).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(table.as_slice(), again.as_slice(), "a table read back writes the same bytes");
     println!("native_links: table of one crate: link {} ({:?}), foreign [{}], exports [{}]", links.decls[0].name, links.decls[0].kind, links.foreign[0], links.exports[0].name);
 }

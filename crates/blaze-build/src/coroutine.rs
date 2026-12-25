@@ -28,6 +28,7 @@
 //! value is laid out; a state not made yet is `Missing`, which caches nothing, and the build is
 //! asked again once the record exists (as an enum's explicit discriminant is).
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use crate::lower_lir::{CoroutinePlan, CoroutineRegionPlan, StageBError};
@@ -180,7 +181,7 @@ pub(crate) enum Stage {
     Owned,
 }
 
-pub(crate) fn build_ready<A: Allocator + Copy>(
+pub(crate) fn build_ready<A: Allocator + Copy + core::alloc::AllocatorClone>(
     exec: &blaze_typeck::CheckedExecBody<'_>,
     expr: ExprId,
     ordinal: u32,
@@ -257,17 +258,17 @@ pub(crate) fn build_ready<A: Allocator + Copy>(
                 what: "a coroutine without a return local",
             })?.ty;
             let refused = |cause| BuildError::AirStageB(StageBError::LayoutAllocation { ty, cause });
-            { let alloc = scratch;
-                local_offsets.try_resize(air_view.locals.len(), None, alloc).map_err(refused)?;
-                flag_offsets.try_resize(air_view.places.len(), None, alloc).map_err(refused)?;
-                rest_bases.try_resize(air_view.places.len(), None, alloc).map_err(refused)?;
+            { 
+                local_offsets.try_resize(air_view.locals.len(), None).map_err(refused)?;
+                flag_offsets.try_resize(air_view.places.len(), None).map_err(refused)?;
+                rest_bases.try_resize(air_view.places.len(), None).map_err(refused)?;
             }
             // local_gate creates one root per local. All projections have a parent.
             let root_places = &direct.air.facts.root_places;
             // Distinct flow locals may share storage. Claim each identity once and
             // leave byte overlap validation to the LIR split's lifetime check.
-            let mut claimed = { let alloc = scratch;
-                scratch_vec(CapVec::try_from_elem(false, plan.names.len(), alloc).map_err(refused)?, scratch)
+            let mut claimed = { 
+                scratch_vec(blaze_own::cap::try_from_elem(false, plan.names.len()).map_err(refused)?, scratch)
             };
             for (i, local) in air_view.locals.iter().enumerate() {
                 let Some(id) = local_identities.get(i).copied().flatten() else {
@@ -592,14 +593,14 @@ pub fn coroutine_facts(
         what: "a coroutine generic count outside the address space",
     })?;
     let mut params = scratch_vec(CapVec::<PTy>::new(), scratch);
-    ({ let alloc = scratch; params.try_reserve_exact(count, alloc) }).map_err(|cause| BuildError::Malformed {
-        what: match cause {
+    ({  params.try_reserve_exact(count) }).map_err(|cause| BuildError::Malformed {
+        what: match blaze_own::AllocFailure::from(cause) {
             AllocFailure::CapacityOverflow { .. } => "a coroutine generic table exceeding host capacity",
             AllocFailure::Refused { .. } => "allocation refused for the coroutine generic table",
         },
     })?;
     for i in 0..generics {
-        { let alloc = scratch; params.push(out.intern(PNode::Param(i)).map_err(BuildError::Erasure)?, alloc); }
+        {  params.push(out.intern(PNode::Param(i)).map_err(BuildError::Erasure)?); }
     }
     let from = checked.types.view();
     if let Some(row) = ordinal.checked_sub(CLOSURE_BASE) {
@@ -644,15 +645,15 @@ pub fn coroutine_facts(
                 what: "a coroutine environment field count outside the address space",
             })?;
             let mut fields = scratch_vec(CapVec::<PTy>::new(), scratch);
-            ({ let alloc = scratch; fields.try_reserve_exact(count, alloc) }).map_err(|cause| BuildError::Malformed {
-                what: match cause {
+            ({  fields.try_reserve_exact(count) }).map_err(|cause| BuildError::Malformed {
+                what: match blaze_own::AllocFailure::from(cause) {
                     AllocFailure::CapacityOverflow { .. } => "a coroutine environment exceeding host capacity",
                     AllocFailure::Refused { .. } => "allocation refused for the coroutine environment",
                 },
             })?;
-            { let alloc = scratch; fields.extend_from_slice(cap_elems, alloc); }
+            {  fields.extend_from_slice(cap_elems); }
             for &inp in inputs {
-                { let alloc = scratch; fields.push(crate::copy_written(from, inp, &params, body, out, scratch)?, alloc); }
+                {  fields.push(crate::copy_written(from, inp, &params, body, out, scratch)?); }
             }
             let list = out.intern_list(&fields).map_err(BuildError::Erasure)?;
             out.intern(PNode::Tuple(list)).map_err(BuildError::Erasure)?
@@ -721,7 +722,7 @@ pub fn has_do_exprs(body: &BodyView<'_>) -> bool {
 /// Builds a type-checked one-shot lexical `.do` body and feeds it directly into
 /// [`blaze_lir::coroutine_machine::split_machine`], returning a verified zero-`Pin` sans-IO
 /// machine (`step`, `on_cancel`, `layout`, and `graph`).
-pub fn split_do_machine_body<A: Allocator + Copy>(
+pub fn split_do_machine_body<A: Allocator + Copy + core::alloc::AllocatorClone>(
     body: &BodyView<'_>,
     checked: &Checked<'_>,
     sig: &FnSig<'_>,
@@ -739,7 +740,7 @@ pub fn split_do_machine_body<A: Allocator + Copy>(
 /// Builds a type-checked one-shot lexical `.do` body and feeds it directly into
 /// [`blaze_lir::coroutine_machine::split_machine_bounded`], enforcing `budget` on the lowered
 /// zero-`Pin` machine's suspended state size (`#[blaze::max_state_bytes]`).
-pub fn split_do_machine_body_bounded<A: Allocator + Copy>(
+pub fn split_do_machine_body_bounded<A: Allocator + Copy + core::alloc::AllocatorClone>(
     body: &BodyView<'_>,
     checked: &Checked<'_>,
     sig: &FnSig<'_>,

@@ -529,7 +529,7 @@ mod loopback {
     use super::{DirtySnapshot, DirtyWatchSet, Path, RescanReason};
     use super::super::watch::OsWatcher;
     use super::super::protocol::{
-        ClientMsg, Frame, OutputStream, PROTOCOL_VERSION, ProtocolError, ServerMsg, bytes, run_request, send_stdio, text,
+        ClientMsg, Frame, OutputStream, PROTOCOL_VERSION, ProtocolError, ServerMsg, run_request, send_stdio,
     };
     use super::super::{Endpoint, client, receive, secure_socket, send, server, verify_socket};
 
@@ -537,7 +537,7 @@ mod loopback {
 
     fn check_request(workspace: &Path) -> io::Result<Frame> {
         let cwd = workspace.to_str().ok_or(io::ErrorKind::InvalidInput)?;
-        Ok(Frame::Client(run_request(cwd, &["blaze".into(), "check".into()], &[], None, false)?))
+        Ok(Frame::Client(run_request(cwd, &["blaze".into(), "check".into()], &[], None, false)))
     }
 
     fn with_socket(name: &str, exercise: impl FnOnce(&Endpoint) -> io::Result<()>) -> io::Result<()> {
@@ -654,7 +654,7 @@ mod loopback {
     #[test]
     fn queued_output_and_exit_survive_peer_close() -> io::Result<()> {
         let (mut server, mut client) = UnixStream::pair()?;
-        let chunk = Frame::Server(ServerMsg::StreamChunk { stream: OutputStream::Stderr, data: bytes(b"failed")? });
+        let chunk = Frame::Server(ServerMsg::StreamChunk { stream: OutputStream::Stderr, data: b"failed".to_vec() });
         let exit = Frame::Server(ServerMsg::Exit { code: 37 });
         send(&mut server, &chunk)?;
         send(&mut server, &exit)?;
@@ -709,7 +709,7 @@ mod loopback {
                         ("PWD", path), ("DATABASE_URL", "postgres://private"), ("APP_MODE", mode),
                     ]))?;
                     let mut run = ready(endpoint)?;
-                    send(&mut run, &Frame::Client(run_request(path, &argv, &env_subset, None, false)?))?;
+                    send(&mut run, &Frame::Client(run_request(path, &argv, &env_subset, None, false)))?;
                     send_stdio(&run)?;
                     let reply = receive(&run, WAIT)?;
                     if mode == "debug" {
@@ -833,7 +833,7 @@ mod loopback {
                     assert_eq!(build.as_str(), endpoint.build_id.as_str());
                     assert_eq!(store.as_str(), endpoint.store_id.as_str());
                     send(&mut peer, &Frame::Server(ServerMsg::HelloAck {
-                        protocol_version, build_id: text(build_id)?, store_id: text(store_id)?, pid: std::process::id(),
+                        protocol_version, build_id: String::from(build_id), store_id: String::from(store_id), pid: std::process::id(),
                     }))?;
                     let error = client.join().unwrap_or_else(|e| panic!("client thread: {e:?}")).expect_err("accepted incompatible daemon");
                     assert_eq!(error.get_ref().and_then(|e| e.downcast_ref::<ProtocolError>()), Some(&ProtocolError::HandshakeMismatch));

@@ -3,6 +3,7 @@
 //! - [`super::join_all`] (deterministic input-order collection + lowest-index fail-fast)
 //! - [`super::race`] & [`super::race2`] (cooperative cancellation + guaranteed loser cleanup before return)
 
+use blaze_own::cap::VecCompat;
 use core::{
     sync::atomic::{AtomicBool, AtomicU32, Ordering},
     time::Duration,
@@ -194,7 +195,7 @@ fn join_all_collects_in_input_order_and_preserves_lowest_index_error() {
             match join_all(&cx, TASK_FRAME, fail_tasks, alloc) {
                 Err(err) => err,
                 Ok(unexpected) => {
-                    unexpected.free(alloc);
+                    drop(unexpected);
                     panic!("join_all must fail when tasks fail");
                 }
             }

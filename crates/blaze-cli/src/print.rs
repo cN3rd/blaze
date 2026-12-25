@@ -1053,7 +1053,7 @@ fn drawing<'a>(
     let mut drawn = guard(String::new(), alloc);
     // A blank line between frames.
     if frame_gap(shown) {
-        drawn.0.push_str("\n", alloc);
+        drawn.0.push_str("\n");
     }
     render(&mut drawn.0, &input, shown.caps, alloc)
         .map_err(|_| CliError::Text { what: "a finding's range is outside its file" })?;
@@ -1142,9 +1142,9 @@ pub fn refused(cx: &Cx, words: &str, shown: &Shown<'_>, frame: &Frame, out: &Out
         match shown.view {
             View::Json => plain::json_refused(&mut line.0, words, alloc),
             View::Person | View::Agent => {
-                line.0.push_str("refused: ", alloc);
-                line.0.push_str(words, alloc);
-                line.0.push_str("\n", alloc);
+                line.0.push_str("refused: ");
+                line.0.push_str(words);
+                line.0.push_str("\n");
             }
         }
     }
@@ -1178,12 +1178,12 @@ pub fn closing(
     let ids = {
         let mut ids = crate::guarded::Scratch::new(alloc);
         if shown.replay_fixes.is_empty() {
-            ids.reserve(shown.fixes.len(), alloc);
+            ids.reserve(shown.fixes.len());
             let mut seen = crate::guarded::guard(blaze_hash::cap::Set::with_capacity(shown.fixes.len(), alloc), alloc);
             for id in shown.fixes.iter() {
                 let name = id.as_str();
                 if seen.0.insert(name, alloc) {
-                    ids.push(name, alloc);
+                    ids.push(name);
                 }
             }
         }
@@ -1207,7 +1207,7 @@ pub fn closing(
             return Ok(());
         }
         if shown.caps.form == Form::Frames && shown.counts.failures + shown.counts.errors + shown.counts.warnings + shown.counts.notes > 0 {
-            line.0.push_str("\n", alloc);
+            line.0.push_str("\n");
         }
         closing_line(&mut line.0, &Closing { counts: shown.counts, checked, nanos, changed, fixes: Fixes::Command, coverage, fix_with }, shown.caps, alloc);
         if let Some(tail) = tail {
@@ -1215,9 +1215,9 @@ pub fn closing(
                 let len = line.as_str().len();
                 line.0.truncate(len - 1);
             }
-            line.0.push_str(if shown.caps.unicode { " · " } else { " - " }, alloc);
-            line.0.push_str(tail, alloc);
-            line.0.push_str("\n", alloc);
+            line.0.push_str(if shown.caps.unicode { " · " } else { " - " });
+            line.0.push_str(tail);
+            line.0.push_str("\n");
         }
     }
     out.write_all(cx, line.as_bytes())?;

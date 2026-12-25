@@ -11,6 +11,7 @@
 //! The control (rule 23): the root names only an index of the owner, not the one beside it, and
 //! the records beside the owner are swept while the root lives.
 
+use blaze_own::cap::VecCompat;
 use std::time::Duration;
 
 use blaze_core::sim::{Faults, Sim};
@@ -33,14 +34,14 @@ const BESIDE: core::ops::Range<u32> = 1..17;
 const DEAD: core::ops::Range<u32> = 20_000..20_064;
 
 /// What the history showed: each claim broken. `beside` false is the control.
-fn history(beside: bool, root: &Frame, alloc: Alloc<'_>) -> Result<cap::Vec<String>, String> {
+fn history(beside: bool, root: &Frame) -> Result<cap::Vec<String>, String> {
     let mut w = World { sim: Sim::new(53, Faults::default()), next: 0, plant: Plant::None, root };
     let mut problems = cap::Vec::new();
     let mut puts = cap::Vec::new();
-    puts.extend_from_iter(core::iter::once(OWNER).chain(BESIDE).chain(DEAD), alloc);
+    puts.extend(core::iter::once(OWNER).chain(BESIDE).chain(DEAD));
     puts.sort_unstable();
-    let mut extras = cap::Vec::with_capacity(BESIDE.len(), alloc);
-    extras.extend_from_iter(BESIDE.map(key), alloc);
+    let mut extras = cap::Vec::with_capacity(BESIDE.len());
+    extras.extend(BESIDE.map(key));
     let mut filed = None;
     w.command(
         &puts,
@@ -56,18 +57,18 @@ fn history(beside: bool, root: &Frame, alloc: Alloc<'_>) -> Result<cap::Vec<Stri
         false,
     )?;
     if filed != Some(beside_key(key(OWNER))) {
-        problems.push(format!("the index beside was filed under {filed:?}, not the owner's beside key"), alloc);
+        problems.push(format!("the index beside was filed under {filed:?}, not the owner's beside key"));
     }
     {
         let r = w.open(Plant::None)?;
         match r.get(&beside_key(key(OWNER))) {
             Some(got) if ReservedTag::Index.is(got.tag) &&got.bytes.len() == BESIDE.len() * 32 => {}
-            other => problems.push(format!("the index beside does not read as an index of {} keys: {:?}", BESIDE.len(), other.map(|it| (it.tag, it.bytes.len()))), alloc),
+            other => problems.push(format!("the index beside does not read as an index of {} keys: {:?}", BESIDE.len(), other.map(|it| (it.tag, it.bytes.len())))),
         }
     }
     for g in 0..6u32 {
-        let mut garbage = cap::Vec::with_capacity(32, alloc);
-        garbage.extend_from_iter(30_000 + g * 32..30_000 + (g + 1) * 32, alloc);
+        let mut garbage = cap::Vec::with_capacity(32);
+        garbage.extend(30_000 + g * 32..30_000 + (g + 1) * 32);
         w.command(&garbage, |_| Ok(()), true)?;
         w.sim.advance(MINUTE);
     }
@@ -76,13 +77,13 @@ fn history(beside: bool, root: &Frame, alloc: Alloc<'_>) -> Result<cap::Vec<Stri
         w.command(&[], |_| Ok(()), true)?;
         w.sim.advance(Duration::from_secs(1));
     }
-    let left = readable(&mut w, core::iter::once(OWNER).chain(BESIDE), alloc)?;
+    let left = readable(&mut w, core::iter::once(OWNER).chain(BESIDE))?;
     if left.len() != 1 + BESIDE.len() {
-        problems.push(format!("{} of the owner and its {} records beside it read back after the sweep", left.len(), BESIDE.len()), alloc);
+        problems.push(format!("{} of the owner and its {} records beside it read back after the sweep", left.len(), BESIDE.len()));
     }
-    let dead = readable(&mut w, DEAD, alloc)?;
+    let dead = readable(&mut w, DEAD)?;
     if !dead.is_empty() {
-        problems.push(format!("{} dead records were not swept: no slice ran", dead.len()), alloc);
+        problems.push(format!("{} dead records were not swept: no slice ran", dead.len()));
     }
     Ok(problems)
 }
@@ -93,8 +94,8 @@ fn history(beside: bool, root: &Frame, alloc: Alloc<'_>) -> Result<cap::Vec<Stri
 #[test]
 fn an_index_beside_its_owner_keeps_what_was_put_with_it() {
     let root = test_root();
-    { let alloc = Alloc::of(&root);
-        let problems = must_ok(history(true, &root, alloc), "the history runs");
+    { 
+        let problems = must_ok(history(true, &root), "the history runs");
         assert!(problems.is_empty(), "{:?}", problems.as_slice());
         std::println!("beside: the owner and its {} records kept through the sweep", BESIDE.len());
     }
@@ -106,8 +107,8 @@ fn an_index_beside_its_owner_keeps_what_was_put_with_it() {
 #[test]
 fn a_root_without_the_index_beside_loses_what_was_put_with_it() {
     let root = test_root();
-    { let alloc = Alloc::of(&root);
-        let problems = must_ok(history(false, &root, alloc), "the history runs");
+    { 
+        let problems = must_ok(history(false, &root), "the history runs");
         assert!(problems.iter().any(|it| it.contains("read back after the sweep")), "the missing index beside was not caught: {:?}", problems.as_slice());
         std::println!("beside control: no index beside named: {}", problems[0]);
     }

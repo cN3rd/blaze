@@ -25,6 +25,7 @@
 #![blaze::wire_codec_impl]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -237,7 +238,7 @@ fn pack_store_bundle_impl<A: Allocator + Copy>(
     let storage = Erased::new(alloc);
     let cx = storage.handle();
     let mut unique = LinearGuard::new(
-        { let alloc = cx; CapVec::<(Described, usize)>::try_with_capacity(segments.len(), alloc) }?,
+        {  <CapVec::<(Described, usize)> as blaze_own::cap::TryAlloc>::try_reserved(segments.len()) }.map_err(blaze_own::AllocFailure::from)?,
         |v| v.drop_with(cx),
     );
     for (idx, &raw_seg) in segments.iter().enumerate() {
@@ -249,7 +250,7 @@ fn pack_store_bundle_impl<A: Allocator + Copy>(
                 wanted: meta.namespace,
             });
         }
-        ({ let alloc = cx; unique.try_push((described, idx), alloc) }).map_err(|r| r.why)?;
+        unique.push((described, idx));
     }
     unique.as_mut_slice().sort_unstable_by_key(|(desc, _)| desc.digest);
     let mut previous = None;
@@ -307,7 +308,7 @@ fn pack_store_bundle_impl<A: Allocator + Copy>(
     let table_at = BUNDLE_HEADER_LEN + unique.len() * SEGMENT_CONTRACT;
     let payload_at = table_at + unique.len() * EXTENT_ENTRY_LEN;
     out.clear();
-    out.try_reserve(payload_at)?;
+    out.try_reserve(payload_at).map_err(blaze_own::AllocFailure::from)?;
     out.try_extend_from_slice(&[0; MANIFEST_HEADER_LEN])?;
     out.try_extend_from_slice(&meta.namespace.0.to_le_bytes())?;
     out.try_extend_from_slice(&startup_segments.to_le_bytes())?;
@@ -666,7 +667,7 @@ pub fn parse_bundle_prefix_checked<A: Allocator + Copy>(
     validate_bundle_header(&header, expected, limits)?;
     let dir_end = bundle_prefix_len(&header)?;
     let manifest = UnifiedExtentManifest::decode(prefix_bytes)?;
-    let mut entries: Vec<BundleDirEntry, A> = Vec::try_with_capacity_in(manifest.entries().len(), alloc)?;
+    let mut entries: Vec<BundleDirEntry, A> = Vec::try_with_capacity_in(manifest.entries().len(), alloc).map_err(blaze_own::AllocFailure::from)?;
     let mut wire_cursor = dir_end;
     let mut raw_sum: u64 = 0;
     let rows = manifest.contract.get(FIXED_CONTRACT..).ok_or(StoreBundleError::Malformed {
@@ -837,7 +838,7 @@ pub fn plan_missing_segment_ranges<A: Allocator + Copy>(
             last.end_offset = seg_end;
             last.segment_indices.try_push(idx).map_err(|r| r.why)?;
         } else {
-            let mut segment_indices = Vec::try_with_capacity_in(1, alloc)?;
+            let mut segment_indices = Vec::try_with_capacity_in(1, alloc).map_err(blaze_own::AllocFailure::from)?;
             segment_indices.try_push(idx).map_err(|r| r.why)?;
             ranges
                 .try_push(CoalescedSegmentRange { start_offset: seg_start, end_offset: seg_end, segment_indices })
@@ -1385,7 +1386,7 @@ where
     let storage = Erased::new(alloc);
     let cx = storage.handle();
     let mut verified_all = LinearGuard::new(
-        { let alloc = cx; CapVec::<VerifiedWireSegment<'b, A>>::try_with_capacity(prefix.entries.len(), alloc) }?,
+        {  <CapVec::<VerifiedWireSegment<'b, A>> as blaze_own::cap::TryAlloc>::try_reserved(prefix.entries.len()) }.map_err(blaze_own::AllocFailure::from)?,
         |v| v.drop_with(cx),
     );
     let mut remaining = header.executable_len;
@@ -1399,7 +1400,7 @@ where
         let wire = bundle.get(start..end).ok_or_else(outside)?;
         let verified = verify_stream_segment(wire, *entry, alloc)?;
         account_pages(&mut remaining, &verified, index + 1 == prefix.entries.len())?;
-        ({ let alloc = cx; verified_all.try_push(verified, alloc) }).map_err(|r| r.why)?;
+        verified_all.push(verified);
     }
 
     for verified in verified_all.as_slice() {
@@ -1411,7 +1412,9 @@ where
 
 #[cfg(test)]
 mod tests {
-    use blaze_cas::plain::{Namespace, check_segment};
+    use blaze_own::cap::VecInCompat;
+use blaze_own::cap::VecCompat;
+use blaze_cas::plain::{Namespace, check_segment};
     use blaze_ids::ContentId;
     use blaze_keyed::kind::{CodeRecord, Kind as _, SpanTable, Tag};
     use blaze_own::{Alloc, Vec as OwnVec};
@@ -1925,7 +1928,7 @@ mod tests {
         count: usize,
         alloc: Alloc<'a>,
     ) -> (StoreBundleMeta<'static>, StoreBundleSummary, OwnVec<u8, Alloc<'a>>) {
-        let mut segs = LinearGuard::new({ CapVec::with_capacity(count, alloc) }, |v| v.drop_with(alloc));
+        let mut segs = LinearGuard::new({ CapVec::with_capacity(count) }, |v| v.drop_with(alloc));
         for i in 0..u32::try_from(count).expect("fixture count") {
             let mut spans = OwnVec::with_capacity_in(512, alloc);
             for j in 0..128u32 {
@@ -1938,10 +1941,10 @@ mod tests {
                 body.extend_from_slice(b" { pub fn item() {} }\n");
             }
             let segment = make_segment(&[(SpanTable::TAG, spans.as_slice()), (Tag(3), body.as_slice())], alloc);
-            segs.push(segment, alloc);
+            segs.push(segment);
         }
-        let mut refs = LinearGuard::new({ CapVec::with_capacity(count, alloc) }, |v| v.drop_with(alloc));
-        refs.extend_from_iter(segs.iter().map(|s| s.as_slice()), alloc);
+        let mut refs = LinearGuard::new({ CapVec::with_capacity(count) }, |v| v.drop_with(alloc));
+        refs.extend(segs.iter().map(|s| s.as_slice()));
         let meta = StoreBundleMeta {
             namespace: Namespace::PUBLIC,
             toolchain: "nightly-2026-12-11",

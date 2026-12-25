@@ -3,6 +3,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::StringCompat;
 use core::cmp::Ordering;
 
 use blaze_own::cap::{CompactString, CompactVec};
@@ -140,9 +141,9 @@ impl<'a> ReadList<'a> {
         if at.checked_add(len).map_or(true, |end| end > most_text) {
             return Err(Full::Text { most: most_text });
         }
-        { let alloc = buffers.alloc;
-            buffers.text.push_str(path, alloc);
-            buffers.rows.push(Row { root, at, len, seen }, alloc);
+        { 
+            buffers.text.push_str(path);
+            buffers.rows.push(Row { root, at, len, seen });
         }
         Ok(())
     }
@@ -312,15 +313,15 @@ impl<'a> Checked<'a> {
         // Kept rows are disjoint, so their combined length still fits most_text.
         let kept = rows.iter().map(|row| row.len).sum::<u32>();
         if kept.to_usize() < text.len() {
-            { let alloc = *alloc;
-                let mut compact = CompactString::with_capacity(kept.to_usize(), alloc);
+            { 
+                let mut compact = CompactString::with_capacity(kept.to_usize());
                 let mut write = 0;
                 for row in rows.as_mut_slice() {
-                    compact.push_str(row.text(text), alloc);
+                    compact.push_str(row.text(text));
                     row.at = write;
                     write += row.len;
                 }
-                core::mem::replace(text, compact).free(alloc);
+                drop(core::mem::replace(text, compact));
             }
         }
         list

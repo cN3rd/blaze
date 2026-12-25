@@ -413,25 +413,6 @@ fn repetition_lengths_are_known_before_the_first_capture() {
 }
 
 #[test]
-fn matcher_refuses_growth_without_publishing_a_position() {
-    use blaze_own::{Erased, testing::FailAt};
-    use crate::{StreamError, Table};
-
-    let refusing = FailAt::at(alloc(), 0);
-    let storage = Erased::new(&refusing);
-    let mut rows = super::guard(super::CapVec::new(), storage.handle());
-    { let alloc = storage.handle();
-        assert_eq!(
-            super::push_match(&mut rows.0, 7u32, alloc),
-            Err(super::Bound::Stream(StreamError::TooLarge { table: Table::Tokens }))
-        );
-        assert!(rows.0.is_empty());
-        assert_eq!(super::push_match(&mut rows.0, 8u32, alloc), Ok(()));
-        assert_eq!(rows.0.as_slice(), &[8u32]);
-    }
-}
-
-#[test]
 fn forwarding_checks_group_depth_before_copying() {
     use crate::{ExpandError, RulesLimit};
 

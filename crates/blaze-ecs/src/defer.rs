@@ -6,6 +6,7 @@
 //! safely during active query iteration without invalidating table slices, and flushes all queued
 //! operations deterministically in FIFO order when defer depth returns to `0`.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap;
 use blaze_own::{Alloc, Box as OwnBox, DropWith};
 
@@ -56,7 +57,7 @@ pub(crate) fn box_deferred_set<'a, T: 'static>(
 ) -> Result<OwnBox<dyn AnyDeferredSet<'a> + 'a, Alloc<'a>>, EcsError>
 {
     let boxed: OwnBox<DeferredWrite<T, false>, Alloc<'a>> =
-        OwnBox::try_new_in(DeferredWrite(Some(value)), alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        blaze_own::try_box_in(DeferredWrite(Some(value)), alloc).map_err(|r| EcsError::Alloc(r.why))?;
     let erased: OwnBox<dyn AnyDeferredSet<'a> + 'a, Alloc<'a>> = boxed;
     Ok(erased)
 }
@@ -82,7 +83,7 @@ pub(crate) fn box_deferred_set_copy<'a, T: Copy + 'static>(
 ) -> Result<OwnBox<dyn AnyDeferredSet<'a> + 'a, Alloc<'a>>, EcsError>
 {
     let boxed: OwnBox<DeferredWrite<T, true>, Alloc<'a>> =
-        OwnBox::try_new_in(DeferredWrite(Some(value)), alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        blaze_own::try_box_in(DeferredWrite(Some(value)), alloc).map_err(|r| EcsError::Alloc(r.why))?;
     let erased: OwnBox<dyn AnyDeferredSet<'a> + 'a, Alloc<'a>> = boxed;
     Ok(erased)
 }
@@ -109,7 +110,7 @@ pub(crate) fn box_deferred_pair_set<'a, T: 'static>(
 ) -> Result<OwnBox<dyn AnyDeferredPairSet<'a> + 'a, Alloc<'a>>, EcsError>
 {
     let boxed: OwnBox<DeferredWrite<T, false>, Alloc<'a>> =
-        OwnBox::try_new_in(DeferredWrite(Some(value)), alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        blaze_own::try_box_in(DeferredWrite(Some(value)), alloc).map_err(|r| EcsError::Alloc(r.why))?;
     let erased: OwnBox<dyn AnyDeferredPairSet<'a> + 'a, Alloc<'a>> = boxed;
     Ok(erased)
 }
@@ -148,9 +149,9 @@ impl<'a> DeferQueue<'a> {
     }
 
     #[inline]
-    pub(crate) fn push(&mut self, op: DeferredOp<'a>, alloc: Alloc<'_>) -> Result<(), EcsError>
+    pub(crate) fn push(&mut self, op: DeferredOp<'a>) -> Result<(), EcsError>
 {
-        self.ops.try_push(op, alloc).map_err(|r| EcsError::Alloc(r.why))
+        Ok(self.ops.push(op))
     }
 }
 

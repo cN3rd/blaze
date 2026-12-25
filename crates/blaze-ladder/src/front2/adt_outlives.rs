@@ -20,6 +20,7 @@
 //! - in an ADT (`Mode::Adt`) `'static` is no target (RFC 2093: `T: 'static` is never
 //!   inferred; it stays an ADT's own declared bound); in a signature (`Mode::Fn`) it is.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx as u32_idx;
 use blaze_own::Alloc;
 use blaze_own::cap::Vec;
@@ -82,8 +83,8 @@ impl<'a> OutlivesBuf<'a> {
     /// `T_p: r`.
     pub fn param(&mut self, p: u32, r: Region) {
         if let Err(at) = self.params.binary_search(&(p, r)) {
-            { let alloc = self.params.get().1;
-                self.params.insert_shift(at, (p, r), alloc);
+            { 
+                self.params.insert(at, (p, r));
             }
         }
     }
@@ -94,8 +95,8 @@ impl<'a> OutlivesBuf<'a> {
             return;
         }
         if let Err(at) = self.regions.binary_search(&(long, short)) {
-            { let alloc = self.regions.get().1;
-                self.regions.insert_shift(at, (long, short), alloc);
+            { 
+                self.regions.insert(at, (long, short));
             }
         }
     }

@@ -316,7 +316,7 @@ impl Tape {
                 return LinearGuard::dismiss(out);
             }
         }
-        self.text_from_into(NAME_ALPHABET, sizes, label, Leak::None, &mut |c| out.push(c, alloc));
+        self.text_from_into(NAME_ALPHABET, sizes, label, Leak::None, &mut |c| out.push(c));
         LinearGuard::dismiss(out)
     }
 

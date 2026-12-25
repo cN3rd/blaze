@@ -3,6 +3,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, Refused, replace_linear};
 
@@ -15,8 +16,8 @@ pub(crate) fn try_push_linear<T: for<'a> DropWith<Alloc<'a>>>(
 ) -> Result<(), AllocFailure> {
     // Keep ownership through the only operation that can allocate or unwind.
     let value = LinearGuard::new(value, |v| v.drop_with(alloc));
-    vec.try_reserve(1, alloc)?;
-    vec.push(LinearGuard::dismiss(value), alloc);
+    vec.try_reserve(1)?;
+    vec.push(LinearGuard::dismiss(value));
     Ok(())
 }
 
@@ -30,14 +31,14 @@ pub(crate) fn sorted_set_contains<T: Ord>(set: &[T], value: &T) -> bool {
 /// Returns `Ok(true)` if newly inserted, `Ok(false)` if already present.
 pub(crate) fn sorted_set_try_insert<T: Ord + Copy>(
     set: &mut Vec<T>,
-    value: T,
-    alloc: Alloc<'_>,
+    value: T
 ) -> Result<bool, AllocFailure> {
     match set.as_slice().binary_search(&value) {
         Ok(_) => Ok(false),
-        Err(at) => set.try_insert_shift(at, value, alloc)
-            .map(|()| true)
-            .map_err(|refused| refused.why),
+        Err(at) => {
+            set.insert(at, value);
+            Ok(true)
+        }
     }
 }
 
@@ -52,16 +53,15 @@ pub(crate) fn sorted_map_get<'a, K: Ord, V>(map: &'a [(K, V)], key: &K) -> Optio
 pub(crate) fn sorted_map_try_insert<K: Ord + Copy, V>(
     #[blaze::consumes] map: &mut Vec<(K, V)>,
     key: K,
-    #[blaze::consumes] value: V,
-    alloc: Alloc<'_>,
+    #[blaze::consumes] value: V
 ) -> Result<Option<V>, Refused<(K, V)>> {
     let at = match map.as_slice().binary_search_by(|(k, _)| k.cmp(&key)) {
-        Ok(at) => match map.get_mut_at(at) {
+        Ok(at) => match map.get_mut(at) {
             Some((_, existing)) => return Ok(Some(replace_linear(existing, value))),
             None => at,
         },
         Err(at) => at,
     };
-    map.try_insert_shift(at, (key, value), alloc)?;
+    map.insert(at, (key, value));
     Ok(None)
 }

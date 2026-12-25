@@ -488,13 +488,13 @@ fn seal_inner<'a>(
 
 fn trim_for_sealing<'a>(cnf: &str, raw_lrat: &str, alloc: Alloc<'a>) -> (Guarded<'a, String>, LratTrimStats)
 {
-    let mut trimmed = guard(String::with_capacity(raw_lrat.len(), alloc), alloc);
-    let stats = match trim_lrat_for_cnf(cnf, raw_lrat, |ch| trimmed.get_mut().push(ch, alloc), alloc) {
+    let mut trimmed = guard(String::with_capacity(raw_lrat.len()), alloc);
+    let stats = match trim_lrat_for_cnf(cnf, raw_lrat, |ch| trimmed.get_mut().push(ch), alloc) {
         Ok(stats) => stats,
         Err(_) => {
             // Preserve malformed input for the independent verifier, never a partial trim.
             trimmed.get_mut().truncate(0);
-            trimmed.get_mut().push_str(raw_lrat, alloc);
+            trimmed.get_mut().push_str(raw_lrat);
             LratTrimStats::default()
         }
     };
@@ -518,9 +518,9 @@ fn join_wire<'a>(parts: &[&str], alloc: Alloc<'a>) -> Guarded<'a, String> {
     let Some(len) = total.filter(|&n| isize::try_from(n).is_ok()) else {
         return guard(String::new(), alloc);
     };
-    let mut out = guard(String::with_capacity(len, alloc), alloc);
+    let mut out = guard(String::with_capacity(len), alloc);
     for &part in parts {
-        out.get_mut().push_str(part, alloc);
+        out.get_mut().push_str(part);
     }
     out
 }
@@ -656,14 +656,13 @@ pub fn seal_k_induction_lrat<'a>(
     alloc: Alloc<'a>,
 ) -> KInductionEnvelope<'a> {
     {
-        let mut bases = guard(Vec::with_capacity(base_proofs.len().min(blaze_int::idx(K_INDUCTION_MAX_K)), alloc), alloc);
+        let mut bases = guard(Vec::with_capacity(base_proofs.len().min(blaze_int::idx(K_INDUCTION_MAX_K))), alloc);
         for &(depth, cnf, lrat) in base_proofs {
             bases.get_mut().push(KInductionBaseProof {
                 depth,
                 cnf: Guarded::from_str(cnf, alloc),
                 lrat: trim_for_sealing(cnf, lrat, alloc).0,
-            },
-            alloc);
+            });
         }
         let (step_lrat, _) = trim_for_sealing(step_cnf, step_lrat, alloc);
         let spec_blake3 = blake3_bytes(spec_bytes);
@@ -865,7 +864,7 @@ pub fn parse_k_induction_envelope<'a>(
     let (item, rest) = take_len_block(rest, "item_len: ", "item", alloc)?;
     let (count, mut rest) = take_number::<usize>(rest, "base_count: ", alloc)?;
     checked_k_induction_count(k, count, alloc)?;
-    let mut base_proofs = guard(Vec::with_capacity(count, alloc), alloc);
+    let mut base_proofs = guard(Vec::with_capacity(count), alloc);
     for _ in 0..count {
         let (depth, tail) = take_number::<u32>(rest, "base_depth: ", alloc)?;
         let (cnf, tail) = take_len_block(tail, "base_cnf_len: ", "base CNF", alloc)?;
@@ -874,8 +873,7 @@ pub fn parse_k_induction_envelope<'a>(
             depth,
             cnf: Guarded::from_str(cnf, alloc),
             lrat: Guarded::from_str(lrat, alloc),
-        },
-        alloc);
+        });
         rest = tail;
     }
     let (step_cnf, rest) = take_len_block(rest, "step_cnf_len: ", "step CNF", alloc)?;
@@ -1352,10 +1350,10 @@ mod tests {
     ) -> Guarded<'a, String> {
         assert_eq!(needle.len(), replacement.len());
         let pos = wire.find(needle).expect("needle must exist in wire");
-        let mut out = guard(String::with_capacity(wire.len(), alloc), alloc);
-        out.get_mut().push_str(&wire[..pos], alloc);
-        out.get_mut().push_str(replacement, alloc);
-        out.get_mut().push_str(&wire[pos + needle.len()..], alloc);
+        let mut out = guard(String::with_capacity(wire.len()), alloc);
+        out.get_mut().push_str(&wire[..pos]);
+        out.get_mut().push_str(replacement);
+        out.get_mut().push_str(&wire[pos + needle.len()..]);
         out
     }
 
@@ -1464,10 +1462,10 @@ mod tests {
         let alt_ch = if first_ch == b'0' { '1' } else { '0' };
         let (env_line, flipped_hex) = {
             let mut env_line = Guarded::from_str("envelope_blake3: ", alloc);
-            env_line.get_mut().push_str(expected_hex, alloc);
+            env_line.get_mut().push_str(expected_hex);
             let mut flipped_hex = Guarded::from_str("envelope_blake3: ", alloc);
-            flipped_hex.get_mut().push(alt_ch, alloc);
-            flipped_hex.get_mut().push_str(&expected_hex[1..], alloc);
+            flipped_hex.get_mut().push(alt_ch);
+            flipped_hex.get_mut().push_str(&expected_hex[1..]);
             (env_line, flipped_hex)
         };
         let tampered_digest = {

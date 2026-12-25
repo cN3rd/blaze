@@ -6,6 +6,7 @@
 //! with [`LayoutStyle`], [`PaintStyle`], and text/vector data stored directly as ECS components.
 //! Zero external state, zero hardcoded pixel positions, zero `unsafe`, zero recursion.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_ecs::{ChildOf, Entity, World};
@@ -58,7 +59,7 @@ impl<'w, 'a, A: Allocator + Copy + 'static> ViewScope<'w, 'a, A> {
 
     fn spawn_entity(&mut self, layout: LayoutStyle, kind: WidgetKind, alloc: Alloc<'a>) -> Result<Entity, UiError>
 {
-        let ent = self.world.spawn(alloc)?;
+        let ent = self.world.spawn()?;
         let ord = self.next_order;
         self.next_order = self.next_order.saturating_add(1);
         self.world.set_copy(ent, layout, alloc)?;
@@ -194,8 +195,7 @@ impl<'w, 'a, A: Allocator + Copy + 'static> ViewScope<'w, 'a, A> {
             return Err(UiError::CapacityExceeded);
         }
         let w = advance.max(0.0);
-        let storage = Erased::new(self.alloc);
-        let glyphs = { let alloc = storage.handle(); Vec::try_from_slice(glyphs, alloc) }?;
+        let glyphs = {  blaze_own::cap::try_to_vec(glyphs) }?;
         let shaped = ShapedText { alloc: self.alloc, glyphs, size, adv_em };
         let ent = self.spawn_entity(LayoutStyle::default(), WidgetKind::Label, alloc)?;
         self.world.set(ent, shaped, alloc)?;
@@ -422,7 +422,6 @@ pub fn extract_slug_insts<A: Allocator + Copy + 'static>(
     insts: &mut Vec<SiteInst>,
     alloc: A,
 ) -> Result<u32, UiError> {
-    let storage = Erased::new(alloc);
     let mut glyph_count: u32 = 0;
 
     for &ent in paint_order {
@@ -444,30 +443,24 @@ pub fn extract_slug_insts<A: Allocator + Copy + 'static>(
             }
             let rad = paint.radius.min(r.w * 0.5).min(r.h * 0.5);
             if !paint.bg.is_transparent() {
-                ({ let alloc = storage.handle();
-                    insts.try_push(SiteInst {
+                insts.push(SiteInst {
                         rect: vec4(r.x, r.y, r.w, r.h),
                         a: vec4(rad, rad, rad, rad),
                         color: gpu_vec4(paint.bg.0),
                         fx: vec4(site_kind::PLATE, 0.0, 0.0, 0.0),
                         band_tf: ZERO_V4,
                         gdata: ZERO_U4,
-                    },
-                    alloc)
-                }).map_err(|e| UiError::Alloc(e.why))?;
+                    });
             }
             if paint.border_width > 0.0 && !paint.border.is_transparent() {
-                ({ let alloc = storage.handle();
-                    insts.try_push(SiteInst {
+                insts.push(SiteInst {
                         rect: vec4(r.x, r.y, r.w, r.h),
                         a: vec4(rad, rad, rad, rad),
                         color: gpu_vec4(paint.border.0),
                         fx: vec4(site_kind::RING, 0.0, paint.border_width, 0.0),
                         band_tf: ZERO_V4,
                         gdata: ZERO_U4,
-                    },
-                    alloc)
-                }).map_err(|e| UiError::Alloc(e.why))?;
+                    });
             }
         }
 
@@ -489,8 +482,7 @@ pub fn extract_slug_insts<A: Allocator + Copy + 'static>(
                 if !gx.is_finite() || g.color.0.iter().any(|v| !v.is_finite()) {
                     return Err(UiError::InvalidEntity(ent));
                 }
-                ({ let alloc = storage.handle(); insts.try_push(slug_quad(meta, gx, baseline_y, size, g.color)?, alloc) })
-                    .map_err(|e| UiError::Alloc(e.why))?;
+                insts.push(slug_quad(meta, gx, baseline_y, size, g.color)?);
                 glyph_count = glyph_count.saturating_add(1);
             }
             continue;
@@ -514,8 +506,7 @@ pub fn extract_slug_insts<A: Allocator + Copy + 'static>(
                 if let Some(glyph) = meta {
                     if glyph.drawable {
                         let x = cr.content_rect.x + offset;
-                        ({ let alloc = storage.handle(); insts.try_push(slug_quad(glyph, x, baseline_y, size, ts.color)?, alloc) })
-                            .map_err(|e| UiError::Alloc(e.why))?;
+                        insts.push(slug_quad(glyph, x, baseline_y, size, ts.color)?);
                         glyph_count = glyph_count.saturating_add(1);
                     }
                 }

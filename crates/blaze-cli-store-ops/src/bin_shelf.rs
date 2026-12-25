@@ -874,7 +874,7 @@ fn resolve_canonical_blaze<'a>(
     home_root: blaze_tool_rt::home::HomeRoot<'_>,
     alloc: Alloc<'a>,
 ) -> Guarded<'a, CapString> {
-    let copy = |text: &str| { guard(CapString::from_str(text, alloc), alloc) };
+    let copy = |text: &str| { guard(str::to_owned(text), alloc) };
     let exe_path = std::path::Path::new(blaze_exe);
     let canonical = std::fs::canonicalize(exe_path).ok();
     let active_path = canonical.as_deref().unwrap_or(exe_path);
@@ -927,30 +927,30 @@ pub fn self_upgrade_build_argv<'a>(
 ) -> blaze_tool_rt::guarded::Scratch<'a, &'a str> {
     {
         let mut words = blaze_tool_rt::guarded::Scratch::with_capacity(14, alloc);
-        words.push("blaze", alloc);
-        words.push("build", alloc);
+        words.push("blaze");
+        words.push("build");
         if let Some(d) = dir {
-            words.push(d, alloc);
+            words.push(d);
         }
-        words.push("-p", alloc);
-        words.push("blaze-cli", alloc);
-        words.push("--bin", alloc);
-        words.push("blaze", alloc);
+        words.push("-p");
+        words.push("blaze-cli");
+        words.push("--bin");
+        words.push("blaze");
         if hot {
-            words.push("--bundle=hot", alloc);
-            words.push("--fast-dev", alloc);
+            words.push("--bundle=hot");
+            words.push("--fast-dev");
         } else {
-            words.push("--bundle=all", alloc);
+            words.push("--bundle=all");
             if fast_dev {
-                words.push("--fast-dev", alloc);
+                words.push("--fast-dev");
             }
         }
         if let Some(pgo) = pgo_profile {
-            words.push("--pgo-profile", alloc);
-            words.push(pgo, alloc);
+            words.push("--pgo-profile");
+            words.push(pgo);
         }
-        words.push("-o", alloc);
-        words.push(output, alloc);
+        words.push("-o");
+        words.push(output);
         words
     }
 }

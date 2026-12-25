@@ -12,6 +12,8 @@
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use blaze_api::{ARequest, AResponse, Response, ResponseError, decode_response_json, encode_request_json};
 use blaze_data::ToValue;
 use blaze_mcp::{
@@ -54,8 +56,7 @@ enum Frame {
 fn read_bounded_line(
     cx: &Cx,
     reader: &mut BufReader<'_, ToolInput<'_>>,
-    out: &mut blaze_own::cap::Vec<u8>,
-    alloc: Alloc<'_>,
+    out: &mut blaze_own::cap::Vec<u8>
 ) -> Result<Frame, CliError> {
     out.clear();
     let max_keep = MAX_MESSAGE_BYTES + 2;
@@ -92,7 +93,7 @@ fn read_bounded_line(
         oversized |= keep < len;
         let chunk = available.get(..keep)
             .ok_or(CliError::Text { what: "MCP frame chunk exceeds input buffer" })?;
-        out.extend_from_slice(chunk, alloc);
+        out.extend_from_slice(chunk);
         reader.consume(len);
         if newline.is_some() {
             if unsupported_header {
@@ -194,7 +195,7 @@ fn run_over_reader(
     let mut owns_workspace = false;
     let outcome: Result<Status, CliError> = BrandedAlloc::scope(raw_alloc, |brand_alloc| { let alloc = raw_alloc;
         let mut core = McpCore::new();
-        let session = blaze_own::cap::String::from_str(session_rel.0.as_str(), alloc);
+        let session = blaze_own::cap::String::from(session_rel.0.as_str());
         let mut repl = LinearGuard::new(
             ReplDriver::new(guarded::guard(session, raw_alloc), raw_alloc),
             |r: ReplDriver<'_, '_>| {
@@ -205,7 +206,7 @@ fn run_over_reader(
         let mut line_buf = guarded::Scratch::with_capacity(4096, alloc);
 
         loop {
-            match read_bounded_line(cx, reader, &mut line_buf, alloc) {
+            match read_bounded_line(cx, reader, &mut line_buf) {
                 Ok(Frame::Eof) => break Ok(Status::OK),
                 Ok(Frame::Complete) => {
                     if line_buf.as_slice().trim_ascii().is_empty() {
@@ -223,7 +224,7 @@ fn run_over_reader(
                         alloc,
                     );
                     let res = out.line(cx, reply.as_str());
-                    reply.free(alloc);
+                    drop(reply);
                     res?;
                     out.flush(cx)?;
                     continue;
@@ -235,7 +236,7 @@ fn run_over_reader(
                         alloc,
                     );
                     let res = out.line(cx, reply.as_str());
-                    reply.free(alloc);
+                    drop(reply);
                     res?;
                     out.flush(cx)?;
                     break Ok(Status::FAILED);
@@ -249,10 +250,10 @@ fn run_over_reader(
             }
 
             match core.step(line_buf.as_slice(), alloc) {
-                no @ Step::NoReply => no.free(alloc),
+                no @ Step::NoReply => no.free(),
                 Step::Reply(reply) => {
                     let res = out.line(cx, reply.as_str());
-                    reply.free(alloc);
+                    drop(reply);
                     res?;
                 }
                 Step::CallEval { id, code, reset, edition } => {
@@ -276,11 +277,11 @@ fn run_over_reader(
                     let structured = eval_resp.to_value(raw_alloc);
                     let reply = encode_tool_result_in(&id, summary.as_str(), &structured, is_error, alloc);
                     let res = out.line(cx, reply.as_str());
-                    reply.free(alloc);
-                    summary.free(alloc);
+                    drop(reply);
+                    drop(summary);
                     eval_resp.free(brand_alloc);
-                    code.free(alloc);
-                    id.free(alloc);
+                    drop(code);
+                    id.free();
                     res?;
                 }
                 Step::CallRpc { id, request } => {
@@ -289,13 +290,13 @@ fn run_over_reader(
                         Response::Err { .. } => true,
                         Response::Ok { exit_code, .. } => *exit_code != 0,
                     };
-                    let summary = format_rpc_summary_in(&rpc_resp, alloc);
+                    let summary = format_rpc_summary_in(&rpc_resp);
                     let structured = rpc_resp.to_value(raw_alloc);
                     let reply = encode_tool_result_in(&id, summary.as_str(), &structured, is_error, alloc);
                     let res = out.line(cx, reply.as_str());
-                    reply.free(alloc);
-                    summary.free(alloc);
-                    id.free(alloc);
+                    drop(reply);
+                    drop(summary);
+                    id.free();
                     drop(request);
                     res?;
                 }
@@ -356,7 +357,7 @@ fn run(cx: &Cx, io: Io, heap: bstd::mem::Heap) -> Result<Status, Error> {
     let erased = blaze_own::Erased::new(frame);
     let raw = { let alloc = erased.handle();
         let mut raw = guarded::Scratch::with_capacity(args.len().min(64), alloc);
-        raw.extend_from_iter(args.each(), alloc);
+        raw.extend(args.each());
         raw
     };
     let norm = normalize_tool_argv("mcp", &["mcp"], raw.as_slice(), erased.handle());
@@ -418,7 +419,8 @@ fn main() -> Exit {
 
 #[cfg(test)]
 mod tests {
-    use super::{
+    use blaze_own::cap::StringCompat;
+use super::{
         BufReader, BufReaderOpts, CliError, Cx, Frame, Io, MAX_MESSAGE_BYTES, McpCore,
         Response, Step, ToolInput, decode_sibling_reply, guarded, read_bounded_line,
     };
@@ -442,11 +444,11 @@ mod tests {
         let alloc = heap.alloc();
         let (cx, input) = {
             let mut bytes = guarded::Scratch::new(alloc);
-            bytes.resize(MAX_MESSAGE_BYTES, b' ', alloc);
-            bytes.extend_from_slice(b"\r\n", alloc);
+            bytes.resize(MAX_MESSAGE_BYTES, b' ');
+            bytes.extend_from_slice(b"\r\n");
             let padded_len = bytes.len() + MAX_MESSAGE_BYTES;
-            bytes.resize(padded_len, b' ', alloc);
-            bytes.extend_from_slice(b"\rX\n{}\n  cOntent-lEngth : 2\r\n{}", alloc);
+            bytes.resize(padded_len, b' ');
+            bytes.extend_from_slice(b"\rX\n{}\n  cOntent-lEngth : 2\r\n{}");
             scripted_input(bytes.as_slice())
         }?;
         let mut buf = [0; 257];
@@ -458,7 +460,7 @@ mod tests {
                 Frame::Complete, Frame::Oversized, Frame::Complete, Frame::UnsupportedHeader,
                 Frame::Truncated, Frame::Eof,
             ] {
-                let Ok(frame) = read_bounded_line(&cx, &mut reader, &mut line, alloc) else {
+                let Ok(frame) = read_bounded_line(&cx, &mut reader, &mut line) else {
                     return Err("could not read bounded frame");
                 };
                 assert_eq!(frame, expected);
@@ -474,11 +476,11 @@ mod tests {
         let alloc = heap.alloc();
         let (cx, input) = {
             let mut bytes = guarded::Scratch::new(alloc);
-            bytes.resize(MAX_MESSAGE_BYTES, b' ', alloc);
-            bytes.extend_from_slice(b"Content-Length: 2\r\n", alloc);
+            bytes.resize(MAX_MESSAGE_BYTES, b' ');
+            bytes.extend_from_slice(b"Content-Length: 2\r\n");
             let padded_len = bytes.len() + 2 * MAX_MESSAGE_BYTES;
-            bytes.resize(padded_len, b' ', alloc);
-            bytes.extend_from_slice(b"{}\n", alloc);
+            bytes.resize(padded_len, b' ');
+            bytes.extend_from_slice(b"{}\n");
             scripted_input(bytes.as_slice())
         }?;
         let mut buf = [0; 8192];
@@ -486,12 +488,12 @@ mod tests {
             .map_err(|_| "empty input buffer")?;
         {
             let mut line = guarded::Scratch::new(alloc);
-            let Ok(frame) = read_bounded_line(&cx, &mut reader, &mut line, alloc) else {
+            let Ok(frame) = read_bounded_line(&cx, &mut reader, &mut line) else {
                 return Err("could not read padded header");
             };
             assert_eq!(frame, Frame::UnsupportedHeader);
             assert!(matches!(
-                read_bounded_line(&cx, &mut reader, &mut line, alloc),
+                read_bounded_line(&cx, &mut reader, &mut line),
                 Err(CliError::Text { what: "no MCP newline within 8 MiB" })
             ));
             assert!(line.len() <= MAX_MESSAGE_BYTES + 2);
@@ -522,13 +524,13 @@ mod tests {
             let notification = br#"{"jsonrpc":"2.0","method":"initialize"}"#;
             let silent = core.step(notification, alloc);
             assert!(matches!(&silent, Step::NoReply));
-            silent.free(alloc);
+            silent.free();
             assert!(!core.is_initialized());
             let frame = br#"{"jsonrpc":"2.0","id":"a\"b","method":"notifications/initialized"}"#;
             let step = core.step(frame, alloc);
             assert!(!core.is_initialized());
             assert!(matches!(&step, Step::Reply(s) if s.as_str().contains(r#""id":"a\"b""#)));
-            step.free(alloc);
+            step.free();
         }
     }
 
@@ -557,33 +559,33 @@ mod tests {
             let mut replies = guarded::Scratch::new(alloc);
             let mut core = McpCore::new();
             for index in 0..4 {
-                let Ok(frame) = read_bounded_line(&cx, &mut cursor, &mut line, alloc) else {
+                let Ok(frame) = read_bounded_line(&cx, &mut cursor, &mut line) else {
                     return Err("could not read request");
                 };
                 assert_eq!(frame, Frame::Complete);
                 match core.step(line.as_slice(), alloc) {
                     no @ Step::NoReply => {
-                        no.free(alloc);
+                        no.free();
                         assert_eq!(index, 1, "only the initialized notification is silent");
                     }
                     Step::Reply(r) => {
-                        replies.push(guarded::guard(r, alloc), alloc);
+                        replies.push(guarded::guard(r, alloc));
                         assert!(matches!(index, 0 | 2), "unexpected immediate reply");
                     }
                     Step::CallEval { id, code, .. } => {
                         assert_eq!(index, 3);
                         assert_eq!(code.as_str(), ":help");
-                        id.free(alloc);
-                        code.free(alloc);
+                        id.free();
+                        drop(code);
                     }
                     Step::CallRpc { id, request } => {
-                        id.free(alloc);
+                        id.free();
                         drop(request);
                         return Err("unexpected rpc step");
                     }
                 }
             }
-            let Ok(frame) = read_bounded_line(&cx, &mut cursor, &mut line, alloc) else {
+            let Ok(frame) = read_bounded_line(&cx, &mut cursor, &mut line) else {
                 return Err("could not read end of stream");
             };
             assert_eq!(frame, Frame::Eof);

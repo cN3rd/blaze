@@ -4,6 +4,7 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::hash::{Hash, Hasher};
 
@@ -332,8 +333,8 @@ impl AbiClass<'_> {
         }
         let alloc = layouts.alloc();
         let erased = Erased::new(alloc);
-        let mut parts = { let alloc = erased.handle();
-            scratch(Vec::from_slice(cx.ground.view().list(args).map_err(crate::BuildError::Erasure)?, alloc), erased.handle())
+        let mut parts = { 
+            scratch(<[_]>::to_vec(cx.ground.view().list(args).map_err(crate::BuildError::Erasure)?), erased.handle())
         };
         let mut pointers = 0;
         for part in parts.iter_mut() {
@@ -377,9 +378,9 @@ impl AbiClass<'_> {
         }
         let mut left = scratch(Vec::new(), erased.handle());
         let mut right = scratch(Vec::new(), erased.handle());
-        { let alloc = erased.handle();
-            layouts.field_types(ty, cx, &mut left, alloc).map_err(crate::shims::layout_error)?;
-            layouts.field_types(rep, cx, &mut right, alloc).map_err(crate::shims::layout_error)?;
+        { 
+            layouts.field_types(ty, cx, &mut left).map_err(crate::shims::layout_error)?;
+            layouts.field_types(rep, cx, &mut right).map_err(crate::shims::layout_error)?;
         }
         if left.len() != right.len() || left.len() > 64 {
             return Ok(None);
@@ -629,8 +630,8 @@ fn same_pointer_wrapper<A: Allocator + Copy>(
         }
         *slot = id;
         let before = fields.len();
-        { let alloc = erased.handle();
-            layouts.field_types(ty, cx, &mut fields, alloc).map_err(crate::shims::layout_error)?;
+        { 
+            layouts.field_types(ty, cx, &mut fields).map_err(crate::shims::layout_error)?;
         }
         if fields.len() != before + 1 {
             return Ok(false);
@@ -850,10 +851,10 @@ pub struct ShapeDeduper<'a, A: Allocator> {
 
 impl<A: Allocator> Drop for ShapeDeduper<'_, A> {
     fn drop(&mut self) {
-        { let alloc = self.alloc.handle();
-            self.aliases.clear_and_free(alloc);
-            self.keys.clear_and_free(alloc);
-            self.slots.clear_and_free(alloc);
+        { 
+            self.aliases.clear(); self.aliases.shrink_to_fit();
+            self.keys.clear(); self.keys.shrink_to_fit();
+            self.slots.clear(); self.slots.shrink_to_fit();
         }
     }
 }
@@ -960,8 +961,8 @@ impl<'a, A: Allocator + Copy> ShapeDeduper<'a, A> {
         }
         self.stats.nominal_instances += 1;
         self.stats.canonical_shapes += u64::from(id == nominal);
-        { let alloc = self.alloc.handle();
-            self.aliases.push(id, alloc);
+        { 
+            self.aliases.push(id);
         }
         id
     }
@@ -975,8 +976,8 @@ impl<'a, A: Allocator + Copy> ShapeDeduper<'a, A> {
         if self.keys.len() >= self.slots.len() / 2 {
             let len = self.slots.len().checked_mul(2)?.max(16);
             self.slots.clear();
-            { let alloc = self.alloc.handle();
-                self.slots.resize(len, 0, alloc);
+            { 
+                self.slots.resize(len, 0);
             }
             for (index, entry) in self.keys.iter_mut().enumerate() {
                 let head = self.slots.get_mut(entry.hash & (len - 1))?;
@@ -994,8 +995,8 @@ impl<'a, A: Allocator + Copy> ShapeDeduper<'a, A> {
         // adversarial inputs, leaving overflow instances nominal.
         for _ in 0..32 {
             if row == 0 {
-                { let alloc = self.alloc.handle();
-                    self.keys.push(Entry { key, representative: nominal, hash, next: *head }, alloc);
+                { 
+                    self.keys.push(Entry { key, representative: nominal, hash, next: *head });
                 }
                 *head = self.keys.len();
                 return Some(nominal);

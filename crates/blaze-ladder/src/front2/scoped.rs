@@ -23,6 +23,7 @@
 //! A `macro_rules!` or `macro` is lexed and compiled once per build, not at each call:
 //! [`Prepares`] holds each by the key of the item that defines it.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx as u32_idx;
 use blaze_expand::{DefAt, DefSite, Export, LocalInner, MacroDefinition, ProcKind};
 use blaze_id::ItemKey;
@@ -227,12 +228,12 @@ impl<'a> BodyBlocks<'a> {
         let wanted = u32_idx(e).checked_add(1).ok_or("an expansion index exceeds the address space")?;
         let additional = wanted.saturating_sub(read.made.0.len());
         if additional != 0 {
-            { let alloc = self.alloc;
-                read.made.0.reserve(additional, alloc);
+            { 
+                read.made.0.reserve(additional);
                 for _ in 0..additional {
-                    read.made.0.push(None, alloc);
+                    read.made.0.push(None);
                 }
-                read.at.0.resize(wanted, None, alloc);
+                read.at.0.resize(wanted, None);
             }
         }
         // The chain from `e` out to the body's text, innermost first.
@@ -242,8 +243,8 @@ impl<'a> BodyBlocks<'a> {
             if read.made.0.get(u32_idx(j)).is_some_and(|m| m.is_some()) {
                 break;
             }
-            { let alloc = self.alloc;
-                chain.0.push(j, alloc);
+            { 
+                chain.0.push(j);
             }
             match expansions.call_at(j).ok_or("an expansion's call is not in the body's text")? {
                 CallAt::Item { .. } => break,
@@ -305,7 +306,7 @@ impl<'d, 'n: 'd, S: NamesSource<'n>> ScopedBy<'d, 'n, S> {
         'd: 'a,
     {
         let mut segments = guard(Vec::new(), alloc);
-        segments.0.extend_from_iter(path.split(|c: char| c == ':' || c.is_whitespace()).filter(|s| !s.is_empty()), alloc);
+        segments.0.extend(path.split(|c: char| c == ':' || c.is_whitespace()).filter(|s| !s.is_empty()));
         let absolute = path.trim_start().starts_with(':');
         let Some(&first) = segments.0.first() else { return Err(NoMacro::NotAPath) };
         if segments.0.iter().skip(1).any(|s| matches!(*s, "$crate" | "crate")) {
@@ -475,9 +476,9 @@ mod tests {
 
     fn expansion_text<'a>(parts: &[&str], alloc: Alloc<'a>) -> Guarded<'a, String> {
         {
-            let mut text = guard(String::with_capacity(parts.iter().map(|part| part.len()).sum(), alloc), alloc);
+            let mut text = guard(String::with_capacity(parts.iter().map(|part| part.len()).sum()), alloc);
             for part in parts {
-                text.0.push_str(part, alloc);
+                text.0.push_str(part);
             }
             text
         }

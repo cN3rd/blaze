@@ -8,6 +8,8 @@
 //! [`Bump`](blaze_own::Bump) handle, and handed back as a slice of the arena, so they are the
 //! bytes the allocator-carrying builder wrote.
 
+use blaze_own::cap::VecInCompat;
+use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::hash::BuildHasher;
 use core::mem::size_of_val;
@@ -104,17 +106,17 @@ pub struct TokensBuilder<'b> {
 // All columns are arena-backed and Copy. Consume them just as DropWith<Arena> does.
 impl Drop for TokensBuilder<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.words, CompactVec::new()).drop_in_bump();
-        replace_linear(&mut self.lexeme_of, CompactVec::new()).drop_in_bump();
-        replace_linear(&mut self.ctxs, CompactVec::new()).drop_in_bump();
-        replace_linear(&mut self.origin_values, CompactVec::new()).drop_in_bump();
-        replace_linear(&mut self.origin_tags, CompactVec::new()).drop_in_bump();
-        replace_linear(&mut self.joined, CompactVec::new()).drop_in_bump();
-        replace_linear(&mut self.lexeme_ends, CompactVec::new()).drop_in_bump();
-        replace_linear(&mut self.lexeme_bytes, CompactVec::new()).drop_in_bump();
-        replace_linear(&mut self.chain, CompactVec::new()).drop_in_bump();
-        replace_linear(&mut self.nodes, CompactVec::new()).drop_in_bump();
-        replace_linear(&mut self.groups, CompactVec::new()).drop_in_bump();
+        drop(replace_linear(&mut self.words, CompactVec::new()));
+        drop(replace_linear(&mut self.lexeme_of, CompactVec::new()));
+        drop(replace_linear(&mut self.ctxs, CompactVec::new()));
+        drop(replace_linear(&mut self.origin_values, CompactVec::new()));
+        drop(replace_linear(&mut self.origin_tags, CompactVec::new()));
+        drop(replace_linear(&mut self.joined, CompactVec::new()));
+        drop(replace_linear(&mut self.lexeme_ends, CompactVec::new()));
+        drop(replace_linear(&mut self.lexeme_bytes, CompactVec::new()));
+        drop(replace_linear(&mut self.chain, CompactVec::new()));
+        drop(replace_linear(&mut self.nodes, CompactVec::new()));
+        drop(replace_linear(&mut self.groups, CompactVec::new()));
     }
 }
 
@@ -123,8 +125,7 @@ impl Drop for TokensBuilder<'_> {
 #[inline]
 fn append_column<T: Copy>(
     column: &mut CompactVec<T>,
-    values: &[T],
-    alloc: Alloc<'_>,
+    values: &[T]
 ) -> Result<(), BuildError> {
     let capacity = column.capacity();
     if capacity != 0 && values.len() > capacity - column.len() {
@@ -132,13 +133,13 @@ fn append_column<T: Copy>(
             .ok_or(BuildError::TooLarge { what: "token column length" })?;
         let doubled = capacity.saturating_mul(2).min(crate::form::at(u32::MAX));
         let mut next = LinearGuard::new(
-            CompactVec::with_capacity(required.max(doubled), alloc),
-            |v: CompactVec<T>| v.drop_in_bump(),
+            CompactVec::with_capacity(required.max(doubled)),
+            |v: CompactVec<T>| drop(v),
         );
-        next.extend_from_slice(column.as_slice(), alloc);
-        replace_linear(column, LinearGuard::dismiss(next)).drop_in_bump();
+        next.extend_from_slice(column.as_slice());
+        drop(replace_linear(column, LinearGuard::dismiss(next)));
     }
-    column.extend_from_slice(values, alloc);
+    column.extend_from_slice(values);
     Ok(())
 }
 
@@ -184,7 +185,7 @@ impl<'b> TokensBuilder<'b> {
             .ok()
             .filter(|&index| index < MAX_TOKENS)
             .ok_or(BuildError::TooLarge { what: "contexts" })?;
-        { let alloc = arena.alloc(); append_column(&mut self.nodes, &[NodeRow::of(node)], alloc)? };
+        {  append_column(&mut self.nodes, &[NodeRow::of(node)])? };
         let previous = self.node_indexes.insert(&arena, node, index);
         debug_assert!(previous.is_none());
         Ok(Ctx::of_node(index))
@@ -222,14 +223,14 @@ impl<'b> TokensBuilder<'b> {
         };
         let (tag, value) = token.origin.parts();
         let bit = self.len();
-        { let alloc = arena.alloc();
-            append_column(&mut self.words, &[token.word], alloc)?;
-            append_column(&mut self.lexeme_of, &[lexeme], alloc)?;
-            append_column(&mut self.ctxs, &[token.ctx.raw()], alloc)?;
-            append_column(&mut self.origin_values, &[value], alloc)?;
-            append_column(&mut self.origin_tags, &[tag], alloc)?;
+        { 
+            append_column(&mut self.words, &[token.word])?;
+            append_column(&mut self.lexeme_of, &[lexeme])?;
+            append_column(&mut self.ctxs, &[token.ctx.raw()])?;
+            append_column(&mut self.origin_values, &[value])?;
+            append_column(&mut self.origin_tags, &[tag])?;
             if bit % 64 == 0 {
-                append_column(&mut self.joined, &[u64::from(token.joined)], alloc)?;
+                append_column(&mut self.joined, &[u64::from(token.joined)])?;
             } else if token.joined {
                 let Some(word) = self.joined.last_mut() else {
                     unreachable!("the first token of every 64 starts a joined word");
@@ -243,7 +244,7 @@ impl<'b> TokensBuilder<'b> {
     /// An invisible group over `range`: a `macro_rules!` fragment the expansion passes on,
     /// which a nested call's matcher takes as one. Groups come sorted by start, a group before
     /// those inside it; their ends are checked against the tokens at [`TokensBuilder::finish`].
-    pub fn group(&mut self, arena: Arena<'b>, range: TokenRange) -> Result<(), BuildError> {
+    pub fn group(&mut self, range: TokenRange) -> Result<(), BuildError> {
         let row = u32::try_from(self.groups.len())
             .ok()
             .filter(|&row| row < u32::MAX)
@@ -257,7 +258,7 @@ impl<'b> TokensBuilder<'b> {
                 what: "a group before one it follows: groups are sorted by start, outer first",
             });
         }
-        { let alloc = arena.alloc(); append_column(&mut self.groups, &[range], alloc)? };
+        {  append_column(&mut self.groups, &[range])? };
         Ok(())
     }
 
@@ -279,8 +280,8 @@ impl<'b> TokensBuilder<'b> {
             .map_err(|(token, what)| BuildError::Word { token, what })?;
         crate::form::check_groups(&self.words, &self.groups)
             .map_err(|(row, what)| BuildError::Group { row, what })?;
-        { let alloc = arena.alloc();
-            append_column(&mut self.words, &[parser::Tokens::EOF_WORD; PAD], alloc)?;
+        { 
+            append_column(&mut self.words, &[parser::Tokens::EOF_WORD; PAD])?;
         };
         // The first root field must reach back over every column with an i32.
         // Reject impossible records before allocating a second copy in the arena.
@@ -385,12 +386,12 @@ impl<'b> TokensBuilder<'b> {
             // The first column always contains at least the parser pad.
             .filter(|&end| end < i32::MIN.unsigned_abs())
             .ok_or(BuildError::TooLarge { what: "lexeme bytes" })?;
-        { let alloc = arena.alloc();
-            append_column(&mut self.lexeme_bytes, text.as_bytes(), alloc)?;
-            append_column(&mut self.lexeme_ends, &[end], alloc)?;
+        { 
+            append_column(&mut self.lexeme_bytes, text.as_bytes())?;
+            append_column(&mut self.lexeme_ends, &[end])?;
         };
         let before = self.lexeme_heads.insert(&arena, hash, k);
-        { let alloc = arena.alloc(); append_column(&mut self.chain, &[before.unwrap_or(NO_LEXEME)], alloc)? };
+        {  append_column(&mut self.chain, &[before.unwrap_or(NO_LEXEME)])? };
         Ok(k)
     }
 }
@@ -402,7 +403,7 @@ impl Default for TokensBuilder<'_> {
 }
 
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(size_of::<TokensBuilder<'static>>() == 224);
+const _: () = assert!(size_of::<TokensBuilder<'static>>() == 312);
 
 /// Whether group `next` may follow group `last`: a later start, or the same start and an end
 /// no later (the outer group first).

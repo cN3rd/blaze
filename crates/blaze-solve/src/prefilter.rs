@@ -22,6 +22,7 @@
 
 #![blaze::host_glue]
 
+use blaze_own::cap::VecCompat;
 use core::simd::cmp::SimdPartialEq;
 use core::simd::Simd;
 
@@ -92,10 +93,10 @@ pub fn columns_of(fps: &[Fingerprint], out: &mut Vec<u8, Alloc<'_>>) -> u32 {
 }
 
 #[cfg(any(test, feature = "testing"))]
-pub(crate) fn columns_into(fps: &[Fingerprint], out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> u32 {
+pub(crate) fn columns_into(fps: &[Fingerprint], out: &mut cap::Vec<u8>) -> u32 {
     build_columns(fps, move |size| {
         out.clear();
-        out.resize(size, 0, alloc);
+        out.resize(size, 0);
         out.as_mut_slice()
     })
 }
@@ -429,7 +430,7 @@ pub fn header_may_match<T: Tys>(
         return Err(SolveError::Limit(Limit::Walk));
     }
     for i in 0..goal.len {
-        work.try_push((tys.list_get(goal, i), pget(header, i)?), alloc).map_err(|e| SolveError::Allocation(e.why))?;
+        work.push((tys.list_get(goal, i), pget(header, i)?));
     }
     // A shared tuple DAG can have exponentially many paths. The result of
     // comparing a resolved pair is independent of the path to that pair.
@@ -460,15 +461,15 @@ pub fn header_may_match<T: Tys>(
                 if remaining == 0 {
                     return Err(SolveError::Limit(Limit::Walk));
                 }
-                work.try_push((a, b), alloc).map_err(|e| SolveError::Allocation(e.why))?;
+                work.push((a, b));
             }
             Children::Two(b, y) => {
                 let Children::Two(a, x) = children(gk) else { return Ok(false) };
                 if remaining < 2 {
                     return Err(SolveError::Limit(Limit::Walk));
                 }
-                work.try_push((a, b), alloc).map_err(|e| SolveError::Allocation(e.why))?;
-                work.try_push((x, y), alloc).map_err(|e| SolveError::Allocation(e.why))?;
+                work.push((a, b));
+                work.push((x, y));
             }
             Children::List(b) => {
                 let Children::List(a) = children(gk) else { return Ok(false) };
@@ -477,7 +478,7 @@ pub fn header_may_match<T: Tys>(
                     return Err(SolveError::Limit(Limit::Walk));
                 }
                 for i in 0..len {
-                    work.try_push((tys.list_get(a, i), pget(b, i)?), alloc).map_err(|e| SolveError::Allocation(e.why))?;
+                    work.push((tys.list_get(a, i), pget(b, i)?));
                 }
             }
             Children::ListThen(b, y) => {
@@ -487,9 +488,9 @@ pub fn header_may_match<T: Tys>(
                     return Err(SolveError::Limit(Limit::Walk));
                 }
                 for i in 0..len {
-                    work.try_push((tys.list_get(a, i), pget(b, i)?), alloc).map_err(|e| SolveError::Allocation(e.why))?;
+                    work.push((tys.list_get(a, i), pget(b, i)?));
                 }
-                work.try_push((x, y), alloc).map_err(|e| SolveError::Allocation(e.why))?;
+                work.push((x, y));
             }
         }
     }
@@ -596,7 +597,8 @@ pub fn filter(g: &Fingerprint, cols: Columns<'_>, out: &mut Vec<u32, Alloc<'_>>)
 
 #[cfg(test)]
 mod head_byte_tests {
-    use super::{Portable, fingerprint_impl, impl_head_byte};
+    use blaze_own::cap::VecCompat;
+use super::{Portable, fingerprint_impl, impl_head_byte};
     use crate::term::{AliasKind, Def, FnPtrHeader, IntTy, List, Mutbl, Rigid, Ty, TyKind, UintTy, ValTy};
 
     #[test]
@@ -755,7 +757,7 @@ mod head_byte_tests {
         let fps: alloc::vec::Vec<Fingerprint> = impl_args.iter().map(|&l| fingerprint_impl(portable, l)).collect();
         let alloc = blaze_own::testing::heap().alloc();
         let mut cols = guard(cap::Vec::new(), alloc);
-        let stride = { columns_into(&fps, &mut cols.0, alloc) };
+        let stride = { columns_into(&fps, &mut cols.0) };
         let columns = Columns { bytes: &cols.0, stride, len: row(fps.len())? };
 
         // Construct goal `U512` in a solver TestTys arena.
@@ -772,7 +774,7 @@ mod head_byte_tests {
         let gfp = fingerprint_goal(&arena, goal_list);
 
         let mut keep = guard(cap::Vec::new(), alloc);
-        filter_n::<LANES, _>(&gfp, columns, |i| keep.0.try_push(i, alloc).map_err(|e| SolveError::Allocation(e.why)))?;
+        filter_n::<LANES, _>(&gfp, columns, |i| Ok(keep.0.push(i)))?;
         assert_eq!(keep.0.as_slice(), &[512, 650], "deep ground hash must keep only U512 and wildcard UInt<U, B>");
 
         // Causal control (Rule 23): without the deep ground bytes `16..20`, all 324 even UInts >= 2 collide.

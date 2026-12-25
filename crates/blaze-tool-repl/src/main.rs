@@ -5,6 +5,7 @@
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use blaze_tool_repl::{CliError, Phases, repl_command};
 use blaze_tool_rt::guarded::Scratch;
 use blaze_tool_rt::sibling::normalize_tool_argv;
@@ -40,7 +41,7 @@ fn run(cx: &Cx, io: Io, heap: bstd::mem::Heap) -> Result<Status, Error> {
     let erased = blaze_own::Erased::new(frame);
     let raw = { let alloc = erased.handle();
         let mut raw = Scratch::new(alloc);
-        raw.extend_from_iter(args.each(), alloc);
+        raw.extend(args.each());
         raw
     };
     let norm = normalize_tool_argv("repl", &["repl", "eval"], raw.as_slice(), erased.handle());

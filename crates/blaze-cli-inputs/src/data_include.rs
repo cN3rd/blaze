@@ -43,6 +43,7 @@
 //! off reads nothing and reports nothing, as rustc's. The same seam as a module found at both
 //! its places (work.rs `MODULE_AT_BOTH`): the file's situation is its record.
 
+use blaze_own::cap::VecCompat;
 use blaze_drive::record::DATA_FILE;
 use blaze_ids::ContentId;
 use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
@@ -99,8 +100,8 @@ pub fn data_includes<'t, 'f>(text: &'t str, frame: &'f Frame) -> Result<Scratch<
             }
             (At::Literal { place, close, literal }, TokenKind::Comma) => At::Comma { place, close, literal },
             (At::Literal { place, close, literal } | At::Comma { place, close, literal }, closing) if closing == close => {
-                { let alloc = frame.arena().alloc();
-                    found.try_push(DataInclude { literal, place }, alloc).map_err(|_| "cannot allocate the literal data include list")?;
+                { 
+                    found.push(DataInclude { literal, place });
                 }
                 At::Idle
             }

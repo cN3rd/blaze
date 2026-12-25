@@ -85,7 +85,7 @@ use crate::lower::{At, ClosureSigWhy, Facts, Form, Lower, LowerFacts, Lowered, M
 
 /// The body of closure `closure` (an `Expr::Closure` of `body`, not `async`) as its own flow:
 /// its captures, then its parameters, as the arguments (the module doc).
-pub fn lower_closure<A: Allocator + Copy, F: LowerFacts>(
+pub fn lower_closure<A: Allocator + Copy + core::alloc::AllocatorClone, F: LowerFacts>(
     body: &BodyView<'_>,
     ck: &Checked<'_>,
     closure: ExprId,
@@ -203,7 +203,7 @@ pub fn escapes_closure<A: Allocator>(
 /// [`lower_closure`], with what each placeholder of the flow stands for in the owner
 /// ([`ClosureFlow::externals`]), so the flow's outlives results among its captures become the
 /// owner's requirements ([`requirement`]).
-pub fn lower_closure_external<A: Allocator + Copy, F: LowerFacts>(
+pub fn lower_closure_external<A: Allocator + Copy + core::alloc::AllocatorClone, F: LowerFacts>(
     body: &BodyView<'_>,
     ck: &Checked<'_>,
     closure: ExprId,
@@ -216,7 +216,7 @@ pub fn lower_closure_external<A: Allocator + Copy, F: LowerFacts>(
 /// [`lower_closure_external`], overriding the closure's call kind to `kind` (for example,
 /// `ClosureKind::FnOnce` when the enclosing call consumes the closure strictly as `FnOnce` even
 /// though `blaze-typeck` inferred `FnMut` because captures are only reborrowed).
-pub fn lower_closure_with_kind<A: Allocator + Copy, F: LowerFacts>(
+pub fn lower_closure_with_kind<A: Allocator + Copy + core::alloc::AllocatorClone, F: LowerFacts>(
     body: &BodyView<'_>,
     ck: &Checked<'_>,
     closure: ExprId,
@@ -231,7 +231,7 @@ pub fn lower_closure_with_kind<A: Allocator + Copy, F: LowerFacts>(
 /// inferred kind: `ByValue` captures become owned argument locals (dropped at closure exit, so
 /// returning a reference to a capture local itself is still rejected as a dangling local borrow,
 /// while reborrowing `&mut *captured_ref` keeps its capture lifetime without `External::Env`).
-pub fn lower_closure_as_fn_once<A: Allocator + Copy, F: LowerFacts>(
+pub fn lower_closure_as_fn_once<A: Allocator + Copy + core::alloc::AllocatorClone, F: LowerFacts>(
     body: &BodyView<'_>,
     ck: &Checked<'_>,
     closure: ExprId,
@@ -241,7 +241,7 @@ pub fn lower_closure_as_fn_once<A: Allocator + Copy, F: LowerFacts>(
     lower_closure_with_kind(body, ck, closure, ClosureKind::FnOnce, facts, alloc)
 }
 
-fn lower_closure_with_override<A: Allocator + Copy, F: LowerFacts>(
+fn lower_closure_with_override<A: Allocator + Copy + core::alloc::AllocatorClone, F: LowerFacts>(
     body: &BodyView<'_>,
     ck: &Checked<'_>,
     closure: ExprId,
@@ -267,7 +267,7 @@ fn lower_closure_with_override<A: Allocator + Copy, F: LowerFacts>(
 /// Closure `closure`'s body lowered as [`lower_closure_external`] lowers it (its settled kind,
 /// production's call rule), with the linearity check's tables kept (linear.rs `check_linear`,
 /// as coroutine.rs `lower_async_linear` keeps an `async fn`'s): the lowering and its flow.
-pub(crate) fn lower_closure_linear<'b, 'c, A: Allocator + Copy, F: Facts>(
+pub(crate) fn lower_closure_linear<'b, 'c, A: Allocator + Copy + core::alloc::AllocatorClone, F: Facts>(
     body: &'b BodyView<'b>,
     ck: &'c Checked<'c>,
     closure: ExprId,
@@ -285,7 +285,7 @@ pub(crate) fn lower_closure_linear<'b, 'c, A: Allocator + Copy, F: Facts>(
 /// in the owner. `lin`: the linearity check's tables on (`Lower::lin`).
 #[expect(clippy::type_complexity, reason = "the kept lowering and its externals")]
 #[expect(clippy::too_many_arguments, reason = "closure walk parameters")]
-fn closure_walk<'b, 'c, A: Allocator + Copy, F: Facts>(
+fn closure_walk<'b, 'c, A: Allocator + Copy + core::alloc::AllocatorClone, F: Facts>(
     body: &'b BodyView<'b>,
     ck: &'c Checked<'c>,
     closure: ExprId,
@@ -350,7 +350,7 @@ fn closure_walk<'b, 'c, A: Allocator + Copy, F: Facts>(
 /// The body of an `async fn` (`BodyView::coroutine` is `Some`) as its own flow, its `.await`s
 /// suspensions (the module doc). A body that is not an `async fn`'s is refused as malformed:
 /// [`crate::lower::lower`] takes it.
-pub fn lower_async_fn<A: Allocator + Copy, F: LowerFacts>(
+pub fn lower_async_fn<A: Allocator + Copy + core::alloc::AllocatorClone, F: LowerFacts>(
     body: &BodyView<'_>,
     ck: &Checked<'_>,
     facts: &F,
@@ -379,7 +379,7 @@ pub fn lower_async_fn<A: Allocator + Copy, F: LowerFacts>(
     Ok(Lowered { flow, stats, params, coarse: l.coarse.get() })
 }
 
-impl<F: Facts, A: Allocator + Copy, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, A, R> {
+impl<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, A, R> {
     /// A parameter's column and its captured value must have the same pre-order slot layout.
     /// Compare the entire tree before publishing any equality. In particular a projection
     /// can normalize to a reference with the same slot count but unrelated lifetimes.
@@ -746,7 +746,7 @@ pub(crate) fn node_kind(n: PNode) -> &'static str {
     }
 }
 
-impl<'b, 'c, F: Facts, A: Allocator + Copy, R: crate::lower::one_call::CallRule> Lower<'b, 'c, F, A, R> {
+impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: crate::lower::one_call::CallRule> Lower<'b, 'c, F, A, R> {
     fn sig_counts(&self, inputs: &[PTy], output: PTy, e: ExprId) -> Result<(u32, u32, u32), Refusal> {
         let mut nin = 0u32;
         for &t in inputs {

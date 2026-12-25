@@ -12,6 +12,7 @@
 //!
 //! A new stage: it changes what no existing producer makes, so no key domain is bumped.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx as u32_idx;
 use blaze_expand::AttrLiteralError;
 use blaze_hash::cap::{Map, Set};
@@ -230,7 +231,7 @@ fn taken_inputs<'a>(c: &CrateNames<'a>, alloc: Alloc<'a>) -> Result<Covariant<'a
         let Some(place) = src.place.as_ref() else { continue };
         let Some(at) = place.text else { continue };
         if matches!(src.kind, CallShape::Attr) {
-            ({ out.try_push(spot(at, place.item), alloc) }).map_err(|_| LinksError::Alloc)?;
+            out.push(spot(at, place.item));
         }
     }
     out.sort_unstable();
@@ -332,7 +333,7 @@ where
         let at = At::File(u32::try_from(n).map_err(|_| gather.attr_err(ItemIndex(0), "file index exceeds u32"))?);
         gather.text(TextOf::File(file.shown), file.text, &file.outline, &|item| entry_of(c, &by_place, &inputs, at, &file.outline, item))?;
         gather.met.reverse();
-        ({ expand_met(c, &by_place, &inputs, &mut gather, &mut walked, alloc) })?;
+        ({ expand_met(c, &by_place, &inputs, &mut gather, &mut walked) })?;
     }
     // An extern block written by an item macro (ring's `prefixed_extern!`) declares roots too,
     // wherever the call is. Only the expansions no walked text holds as an entry start a walk
@@ -349,12 +350,12 @@ where
         if entry.is_some_and(|(at, item)| by_place(at, item) == Some(*call)) {
             continue;
         }
-        ({ rest.try_push((*call, m), alloc) }).map_err(|_| LinksError::Alloc)?;
+        rest.push((*call, m));
     }
     rest.sort_unstable_by_key(|it| it.0);
     for &(call, m) in rest.iter() {
         let Err(slot) = walked.binary_search(&call) else { continue };
-        ({ walked.try_insert_shift(slot, call, alloc) }).map_err(|_| LinksError::Alloc)?;
+        walked.insert(slot, call);
         let at = At::Expansion(call);
         gather.top_foreign = blaze_scope::items_record::call_foreign_abi(c, call)
             .ok()
@@ -364,7 +365,7 @@ where
         gather.top_foreign = false;
         walk?;
         gather.met.reverse();
-        ({ expand_met(c, &by_place, &inputs, &mut gather, &mut walked, alloc) })?;
+        ({ expand_met(c, &by_place, &inputs, &mut gather, &mut walked) })?;
     }
     gather.finish()
 }
@@ -375,7 +376,7 @@ where
 /// read as that block's entries (the Reference, items.extern: an extern block's items may be
 /// macro invocations; ring's `prefixed_extern!` writes `extern "C" { prefixed_item! { .. } }`,
 /// each `prefixed_item!` one `#[link_name = ..] fn`), never as the module's items.
-fn expand_met<'n, 'b>(c: &CrateNames<'n>, by_place: &dyn Fn(At, ItemIndex) -> Option<ItemKey>, inputs: &[Spot], gather: &mut Gather<'b, '_>, walked: &mut Vec<ItemKey>, alloc: Alloc<'_>) -> Result<(), LinksError<'b>>
+fn expand_met<'n, 'b>(c: &CrateNames<'n>, by_place: &dyn Fn(At, ItemIndex) -> Option<ItemKey>, inputs: &[Spot], gather: &mut Gather<'b, '_>, walked: &mut Vec<ItemKey>) -> Result<(), LinksError<'b>>
 where
     'n: 'b,
 {
@@ -386,7 +387,7 @@ where
         }
         let Some(m) = expansion.made else { continue };
         let Err(slot) = walked.binary_search(&call) else { continue };
-        walked.try_insert_shift(slot, call, alloc).map_err(|_| LinksError::Alloc)?;
+        walked.insert(slot, call);
         let base = gather.met.len();
         let at = At::Expansion(call);
         gather.top_foreign = foreign;
@@ -739,16 +740,16 @@ impl<'a, 'c> Gather<'a, 'c> {
             let block = self.body_of.is_none() && matches!(item.detail, ItemDetail::Mod { .. })
                 && matches!(self.place, TextOf::Expansion(call) if self.blocks.contains(&(call, i)));
             if let Some(name) = name.filter(|_| !block) {
-                ({ names.try_push(name, alloc) }).map_err(|_| LinksError::Alloc)?;
+                names.push(name);
             }
             next = item.parent.filter(|p| p.0 < i.0);
         }
         let mut path = Covariant::new(String::new(), alloc);
         for (n, name) in names.iter().rev().enumerate() {
             if n > 0 {
-                path.try_push_str("::", alloc).map_err(|_| LinksError::Alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(path.push_str("::")).map_err(|_| LinksError::Alloc)?;
             }
-            path.try_push_str(name, alloc).map_err(|_| LinksError::Alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(path.push_str(name)).map_err(|_| LinksError::Alloc)?;
         }
         Arena::of(self.bump).try_put_str(path.as_str()).map_err(|_| LinksError::Alloc)
     }
@@ -914,7 +915,7 @@ impl<'a, 'c> Gather<'a, 'c> {
             let body_erased = Erased::new(body_frame);
             let alloc = body_erased.handle();
             let mut work = Covariant::new(Vec::new(), alloc);
-            ({ work.try_push((item_text, true), alloc) }).map_err(|_| LinksError::Alloc)?;
+            work.push((item_text, true));
             while let Some((body, top)) = work.pop() {
                 let nested = { blaze_zir::nested::scan(body, alloc) };
                 if nested.end != NestedEnd::Whole {
@@ -954,7 +955,7 @@ impl<'a, 'c> Gather<'a, 'c> {
                     if walk_in {
                         // Its own `cfg` removes it with its body.
                         if !(t.contains("cfg") && self.is_cfg_out(t, at)?) {
-                            ({ work.try_push((t, false), alloc) }).map_err(|_| LinksError::Alloc)?;
+                            work.push((t, false));
                         }
                         continue;
                     }
@@ -1002,8 +1003,8 @@ impl<'a, 'c> Gather<'a, 'c> {
                         let erased = Erased::new(frame);
                         let alloc = erased.handle();
                         let mut item = Covariant::new(String::new(), alloc);
-                        item.try_push_str(attrs, alloc).map_err(|_| LinksError::Alloc)?;
-                        item.try_push_str("\nmod __blaze_block {}", alloc).map_err(|_| LinksError::Alloc)?;
+                        Ok::<_, blaze_own::AllocFailure>(item.push_str(attrs)).map_err(|_| LinksError::Alloc)?;
+                        Ok::<_, blaze_own::AllocFailure>(item.push_str("\nmod __blaze_block {}")).map_err(|_| LinksError::Alloc)?;
                         let low = blaze_zir::body::lower_signature(item.as_str(), self.edition, &mut { self.cfg }, alloc)
                             .map_err(|_| LinksError::Cfg { krate: self.krate, at: self.at(at) })?;
                         Ok(low.view().cfg_out())
@@ -1028,7 +1029,7 @@ impl<'a, 'c> Gather<'a, 'c> {
             let a = v.attr(n).map_err(|_| bad)?;
             let path = v.item_relative(a.path).and_then(|r| cut(item_text, r)).ok_or(bad)?;
             let args = v.item_relative(a.args).and_then(|r| cut(item_text, r)).ok_or(bad)?;
-            ({ out.try_push(Written { path: path.trim(), args: args.trim(), meta: a.meta }, alloc) }).map_err(|_| LinksError::Alloc)?;
+            out.push(Written { path: path.trim(), args: args.trim(), meta: a.meta });
         }
         Ok(out)
     }
@@ -1048,13 +1049,13 @@ impl<'a, 'c> Gather<'a, 'c> {
                     continue;
                 }
                 if let Some(decl) = self.link_attr(*w, at, alloc)? {
-                    ({ let alloc = out_alloc; decls.try_push(decl, alloc) }).map_err(|_| LinksError::Alloc)?;
+                    decls.push(decl);
                 }
             }
             Ok(false)
         })?;
         for decl in decls.iter() {
-            ({ let alloc = self.bump.alloc(); self.out.decls.try_push(*decl, alloc) }).map_err(|_| LinksError::Alloc)?;
+            self.out.decls.push(*decl);
         }
         Ok(off)
     }
@@ -1175,7 +1176,7 @@ impl<'a, 'c> Gather<'a, 'c> {
                     }
                     let entry = inner.get(start..i).ok_or(self.attr_err(at, "invalid byte range in `#[link(..)]`"))?.trim();
                     if !entry.is_empty() {
-                        ({ out.try_push(entry, alloc) }).map_err(|_| LinksError::Alloc)?;
+                        out.push(entry);
                     }
                     start = i + 1;
                 }
@@ -1242,7 +1243,7 @@ impl<'a, 'c> Gather<'a, 'c> {
     /// has no expansion to walk.
     fn call(&mut self, text: &'a str, outline: &Outline<'_>, item: &Item, at: ItemIndex, foreign: bool, entry: Entry) -> Result<bool, LinksError<'a>> {
         match entry {
-            Entry::Keyed(key) => { let alloc = self.bump.alloc(); self.met.try_push((key, foreign), alloc) }.map_err(|_| LinksError::Alloc)?,
+            Entry::Keyed(key) => self.met.push((key, foreign)),
             Entry::Unkeyed if foreign => {
                 let ItemDetail::MacroCall { path: Some(path), .. } = item.detail else {
                     return Err(self.attr_err(at, "a macro call with no path in its outline"));
@@ -1305,7 +1306,7 @@ impl<'a, 'c> Gather<'a, 'c> {
         let Some(symbol) = symbol else {
             return Ok(true);
         };
-        ({ let alloc = self.bump.alloc(); self.out.foreign.try_push(symbol, alloc) }).map_err(|_| LinksError::Alloc)?;
+        self.out.foreign.push(symbol);
         Ok(false)
     }
 
@@ -1373,11 +1374,11 @@ impl<'a, 'c> Gather<'a, 'c> {
         if let Some(symbol) = outcome.1 {
             let Some(key) = key else { return Err(self.unkeyed(text, outline, at, KeyFor::Export)) };
             let ident = self.identifier(item, item_text, at)?;
-            ({ let alloc = self.bump.alloc(); self.out.exports.try_push(CrateExport { name: symbol, item: key, ident }, alloc) }).map_err(|_| LinksError::Alloc)?;
+            self.out.exports.push(CrateExport { name: symbol, item: key, ident });
         }
         if let Some((section, priority)) = outcome.2 {
             let Some(key) = key else { return Err(self.unkeyed(text, outline, at, KeyFor::Init)) };
-            ({ let alloc = self.bump.alloc(); self.out.inits.try_push(CrateInit { section, item: key, priority }, alloc) }).map_err(|_| LinksError::Alloc)?;
+            self.out.inits.push(CrateInit { section, item: key, priority });
         }
         Ok(false)
     }

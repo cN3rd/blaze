@@ -264,18 +264,18 @@ fn deref_and_try_through_front2() {
     let cases = CLEAN.iter().map(|&(n, p)| (n, p, None)).chain(REFUSED.iter().map(|&(n, w)| (n, "must be refused", Some(w))));
     for (name, proves, want) in cases {
         if let Err(e) = store.ensure(&names, &mut front.keys, Want::Fn(lib(name))) {
-            { let alloc = test_alloc;
-                report.push(format!("{name}: no head: {e:?}"), alloc);
-                failed.push(name, alloc);
+            { 
+                report.push(format!("{name}: no head: {e:?}"));
+                failed.push(name);
             }
             continue;
         }
         let body = match lower_fn(&names, prepared, &mut front.keys, &mut store, lib(name)) {
             Ok(b) => b,
             Err(e) => {
-                { let alloc = test_alloc;
-                    report.push(format!("{name}: does not lower: {e}"), alloc);
-                    failed.push(name, alloc);
+                { 
+                    report.push(format!("{name}: does not lower: {e}"));
+                    failed.push(name);
                 }
                 continue;
             }
@@ -291,12 +291,12 @@ fn deref_and_try_through_front2() {
             (Err(CheckFail::Diags { diags, .. }), _) => Some(format!("{name}: diagnostics {diags:?} ({proves})")),
             (Err(other), _) => Some(format!("{name}: {other:?} ({proves})")),
         };
-        { let alloc = test_alloc;
+        { 
             if let Some(message) = error {
-                report.push(message, alloc);
-                failed.push(name, alloc);
+                report.push(message);
+                failed.push(name);
             } else {
-                report.push(format!("{name}: clean"), alloc);
+                report.push(format!("{name}: clean"));
             }
         }
     }

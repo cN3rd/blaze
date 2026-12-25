@@ -5,6 +5,8 @@
 //!   nested JSON/TOML/YAML/CBOR documents).
 //! - Deterministic order: map keys are visited in sorted byte order (`Map::sorted`).
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt::{self, Write as _};
 
@@ -113,7 +115,7 @@ struct DiffTask<'a, A: Allocator> {
 }
 
 /// Compute a deterministic RFC 6902 patch transforming `old` into `new` (iterative, zero recursion).
-pub fn diff_values<A: Allocator + Copy>(
+pub fn diff_values<A: Allocator + Copy + core::alloc::AllocatorClone>(
     old: &Value<A>,
     new: &Value<A>,
     alloc: A,
@@ -123,7 +125,7 @@ pub fn diff_values<A: Allocator + Copy>(
     let grant = scratch.handle();
     let mut stack = LinearGuard::new(cap::Vec::<DiffTask<'_, A>>::new(), move |v| v.drop_with(grant));
     let initial = DiffTask { path: String::new_in(alloc), old, new };
-    ({ stack.try_push(initial, grant) }).map_err(|r| r.why)?;
+    stack.push(initial);
 
     while let Some(task) = stack.pop() {
         if task.old == task.new {
@@ -153,7 +155,7 @@ pub fn diff_values<A: Allocator + Copy>(
                         }
                         Some(ov) if ov != nv => {
                             let child = DiffTask { path: child_path, old: ov, new: nv };
-                            ({ stack.try_push(child, grant) }).map_err(|r| r.why)?;
+                            stack.push(child);
                         }
                         Some(_) => {}
                     }
@@ -195,7 +197,7 @@ pub fn diff_values<A: Allocator + Copy>(
                         if ov != nv {
                             let child_path = append_pointer_index(task.path.as_str(), i, alloc)?;
                             let child = DiffTask { path: child_path, old: ov, new: nv };
-                            ({ stack.try_push(child, grant) }).map_err(|r| r.why)?;
+                            stack.push(child);
                         }
                     }
                 }
@@ -231,13 +233,13 @@ struct PatchSlot {
     nested: usize,
 }
 
-struct PatchEdits<A: Allocator> {
+struct PatchEdits<A: Allocator + core::alloc::AllocatorClone> {
     fields: blaze_own::BTreeMap<String<A>, usize, A>,
     slots: Vec<PatchSlot, A>,
     root: usize,
 }
 
-impl<A: Allocator + Copy> PatchEdits<A> {
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> PatchEdits<A> {
     fn new(alloc: A) -> Self {
         Self { fields: blaze_own::BTreeMap::new_in(alloc), slots: Vec::new_in(alloc), root: NO_SLOT }
     }
@@ -330,7 +332,7 @@ impl<A: Allocator + Copy> PatchEdits<A> {
 
     fn index_list(&mut self, len: usize) -> Result<(), ValuePatchError> {
         if self.slots.is_empty() {
-            self.slots.try_reserve(len).map_err(ValuePatchError::Alloc)?;
+            self.slots.try_reserve(len).map_err(blaze_own::AllocFailure::from).map_err(ValuePatchError::Alloc)?;
             for i in 0..len {
                 self.add_slot(i)?;
             }
@@ -340,21 +342,21 @@ impl<A: Allocator + Copy> PatchEdits<A> {
 }
 
 // Each visited container is materialized once, after all pointer lookups.
-fn finish_patch<A: Allocator + Copy>(
+fn finish_patch<A: Allocator + Copy + core::alloc::AllocatorClone>(
     root: &mut Value<A>,
     edits: &mut [PatchEdits<A>],
     storage: A,
     alloc: Alloc<'_>,
 ) -> Result<(), ValuePatchError> {
     let mut pending = LinearGuard::new(cap::Vec::<(&mut Value<A>, usize)>::new(), move |v| v.drop_with(alloc));
-    pending.try_push((root, 0usize), alloc).map_err(|r| ValuePatchError::Alloc(r.why))?;
+    pending.push((root, 0usize));
     while let Some((value, id)) = pending.pop() {
         let edit = &mut edits[id];
         match value {
             Value::Map(map) => {
                 for (name, child) in map.values_mut() {
                     if let Some(&nested) = edit.fields.get(name) {
-                        pending.try_push((child, nested), alloc).map_err(|r| ValuePatchError::Alloc(r.why))?;
+                        pending.push((child, nested));
                     }
                 }
             }
@@ -363,7 +365,7 @@ fn finish_patch<A: Allocator + Copy>(
                     continue;
                 }
                 let len = edit.count(edit.root);
-                let mut ordered = Vec::try_with_capacity_in(len, storage).map_err(ValuePatchError::Alloc)?;
+                let mut ordered = Vec::try_with_capacity_in(len, storage).map_err(blaze_own::AllocFailure::from).map_err(ValuePatchError::Alloc)?;
                 for rank in 0..len {
                     let at = edit.select(rank).expect("live list rank");
                     ordered.push(core::mem::replace(&mut list[at], Value::Null));
@@ -373,7 +375,7 @@ fn finish_patch<A: Allocator + Copy>(
                     let at = edit.select(rank).expect("live list rank");
                     let nested = edit.slots[at].nested;
                     if nested != NO_SLOT {
-                        pending.try_push((child, nested), alloc).map_err(|r| ValuePatchError::Alloc(r.why))?;
+                        pending.push((child, nested));
                     }
                 }
             }
@@ -384,7 +386,7 @@ fn finish_patch<A: Allocator + Copy>(
 }
 
 /// Apply a sequence of RFC 6902 [`ValuePatchOp`]s to a copy of `old`, returning the new [`Value`].
-pub fn apply_value_patch<A: Allocator + Copy>(
+pub fn apply_value_patch<A: Allocator + Copy + core::alloc::AllocatorClone>(
     old: &Value<A>,
     ops: &[ValuePatchOp<A>],
     alloc: A,
@@ -394,7 +396,7 @@ pub fn apply_value_patch<A: Allocator + Copy>(
     let grant = scratch.handle();
     let mut edits = LinearGuard::new(cap::Vec::<PatchEdits<A>>::new(), move |v| v.drop_with(grant));
     let entry = PatchEdits::new(alloc);
-    ({ edits.try_push(entry, grant) }).map_err(|r| ValuePatchError::Alloc(r.why))?;
+    edits.push(entry);
 
     for (op_index, op) in ops.iter().enumerate() {
         let path = match op {
@@ -409,7 +411,7 @@ pub fn apply_value_patch<A: Allocator + Copy>(
                     root = value.copy_in(alloc);
                     edits.clear();
                     let entry = PatchEdits::new(alloc);
-                    edits.push(entry, grant);
+                    edits.push(entry);
                 }
                 ValuePatchOp::Remove { .. } => {
                     return Err(ValuePatchError::TargetNotFound { op_index });
@@ -430,7 +432,7 @@ pub fn apply_value_patch<A: Allocator + Copy>(
             else {
                 return Err(ValuePatchError::InvalidPointer { op_index });
             };
-            ({ segments.try_push(unesc, grant) }).map_err(|r| ValuePatchError::Alloc(r.why))?;
+            segments.push(unesc);
         }
         let Some(leaf) = segments.pop() else {
             return Err(ValuePatchError::InvalidPointer { op_index });
@@ -471,7 +473,7 @@ pub fn apply_value_patch<A: Allocator + Copy>(
             };
             if nested == next {
                 let entry = PatchEdits::new(alloc);
-                ({ edits.try_push(entry, grant) }).map_err(|r| ValuePatchError::Alloc(r.why))?;
+                edits.push(entry);
             }
             cursor = child;
             id = nested;

@@ -83,12 +83,12 @@ fn string_at<'b>(table: &'b [u8], at: usize, remaining: &mut usize) -> Option<&'
 
 fn display_name<'a>(raw: &[u8], alloc: Alloc<'a>) -> Guarded<'a, String> {
     if let Ok(name) = core::str::from_utf8(raw) {
-        return guard(String::from_str(name, alloc), alloc);
+        return guard(String::from(name), alloc);
     }
     let mut name = guard(String::new(), alloc);
     for &byte in raw {
         for ch in core::ascii::escape_default(byte) {
-            name.0.push(char::from(ch), alloc);
+            name.0.push(char::from(ch));
         }
     }
     name
@@ -110,7 +110,7 @@ fn rows<'a>(
     });
     blaze_tool_rt::guarded::dedup_sorted_by_key(&mut symbols, |s| (s.section, s.address, s.name));
     let mut report = SizeReport::new(total, format, alloc);
-    report.0.symbols.reserve(symbols.len(), alloc);
+    report.0.symbols.reserve(symbols.len());
     for section_symbols in symbols.chunk_by(|a, b| a.section == b.section) {
         let section = sections.get(section_symbols.first()?.section)?;
         // Row owns its section name, so bound replication as well as input scans.
@@ -129,23 +129,21 @@ fn rows<'a>(
                 };
                 name_bytes = name_bytes.checked_sub(name.as_str().len())?;
                 report.0.symbols.push(Row {
-                    section: String::from_str(section.name.0.as_str(), alloc),
+                    section: String::from(section.name.0.as_str()),
                     name: name.dismiss().0,
                     bytes: symbol.size.unwrap_or_else(|| end.saturating_sub(symbol.address)),
-                },
-                alloc);
+                });
             }
         }
     }
-    report.0.sections.reserve(sections.len(), alloc);
+    report.0.sections.reserve(sections.len());
     sections.reverse();
     while let Some(section) = sections.pop() {
         report.0.sections.push(Row {
             name: section.name.dismiss().0,
             section: String::new(),
             bytes: section.size,
-        },
-        alloc);
+        });
     }
     Some(report)
 }
@@ -188,8 +186,8 @@ fn macho<'a>(bytes: &[u8], total: u64, alloc: Alloc<'a>) -> Option<Guarded<'a, S
                 }
                 for entry in entries.chunks_exact(80) {
                     let mut name = display_name(fixed_name(span(entry, 16, 16)?), alloc);
-                    name.0.push(',', alloc);
-                    name.0.push_str(display_name(fixed_name(span(entry, 0, 16)?), alloc).0.as_str(), alloc);
+                    name.0.push(',');
+                    name.0.push_str(display_name(fixed_name(span(entry, 0, 16)?), alloc).0.as_str());
                     let address = le64(entry, 32)?;
                     let size = le64(entry, 40)?;
                     address.checked_add(size)?;
@@ -199,7 +197,7 @@ fn macho<'a>(bytes: &[u8], total: u64, alloc: Alloc<'a>) -> Option<Guarded<'a, S
                         file_span(bytes, u64::from(le32(entry, 48)?), size)?;
                     }
                     materialized = materialized.checked_sub(name.as_str().len())?;
-                    sections.push(Section { name, address, size }, alloc);
+                    sections.push(Section { name, address, size });
                 }
             }
             LC_SYMTAB => {
@@ -239,7 +237,7 @@ fn macho<'a>(bytes: &[u8], total: u64, alloc: Alloc<'a>) -> Option<Guarded<'a, S
                 if symbols.len() >= MAX_REPORT_ROWS - sections.len() {
                     return None;
                 }
-                symbols.push(Symbol { name, section, address, size: None }, alloc);
+                symbols.push(Symbol { name, section, address, size: None });
             }
         }
     }
@@ -327,7 +325,7 @@ fn elf<'a>(bytes: &[u8], total: u64, alloc: Alloc<'a>) -> Option<Guarded<'a, Siz
     let mut materialized = name_bytes;
     let mut sections = Scratch::new(alloc);
     let mut extended = Scratch::new(alloc);
-    extended.resize(count, None, alloc);
+    extended.resize(count, None);
     for (number, header) in headers.chunks_exact(stride).enumerate().skip(1) {
         let kind = le32(header, 4)?;
         let size = le64(header, 32)?;
@@ -357,7 +355,7 @@ fn elf<'a>(bytes: &[u8], total: u64, alloc: Alloc<'a>) -> Option<Guarded<'a, Siz
             }
         }
         materialized = materialized.checked_sub(name.as_str().len())?;
-        sections.push(Section { name, address, size }, alloc);
+        sections.push(Section { name, address, size });
     }
     // Overlapping ELF symbol tables must not multiply work per file byte.
     let mut symbol_bytes = bytes.len();
@@ -408,7 +406,7 @@ fn elf<'a>(bytes: &[u8], total: u64, alloc: Alloc<'a>) -> Option<Guarded<'a, Siz
                 if symbols.len() >= MAX_REPORT_ROWS - sections.len() {
                     return None;
                 }
-                symbols.push(Symbol { name, section, address, size: Some(size) }, alloc);
+                symbols.push(Symbol { name, section, address, size: Some(size) });
             }
         }
     }
@@ -473,7 +471,7 @@ fn pe<'a>(bytes: &[u8], total: u64, alloc: Alloc<'a>) -> Option<Guarded<'a, Size
             format_into(&mut name.0, format_args!("section #{}", number + 1), alloc);
         }
         materialized = materialized.checked_sub(name.as_str().len())?;
-        sections.push(Section { name, address, size }, alloc);
+        sections.push(Section { name, address, size });
     }
     let mut symbols = Scratch::new(alloc);
     let mut entries = entries.chunks_exact(18);
@@ -519,7 +517,7 @@ fn pe<'a>(bytes: &[u8], total: u64, alloc: Alloc<'a>) -> Option<Guarded<'a, Size
         if symbols.len() >= MAX_REPORT_ROWS - sections.len() {
             return None;
         }
-        symbols.push(Symbol { name, section, address, size: explicit }, alloc);
+        symbols.push(Symbol { name, section, address, size: explicit });
     }
     rows(total, format, sections, symbols, materialized, alloc)
 }
@@ -570,8 +568,8 @@ mod tests {
         let erased = Erased::new(&frame);
         { let alloc = erased.handle();
             let mut table = Scratch::new(alloc);
-            table.resize(MAX_NAME_BYTES + 1, b'a', alloc);
-            table.push(0, alloc);
+            table.resize(MAX_NAME_BYTES + 1, b'a');
+            table.push(0);
             let mut remaining = table.len();
             assert!(string_at(table.as_slice(), 0, &mut remaining).is_none());
             assert_eq!(remaining, table.len());

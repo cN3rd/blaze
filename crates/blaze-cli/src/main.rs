@@ -23,7 +23,11 @@
 // extensions are checked at the construction and dispatch boundaries.
 #![deny(unsafe_code)]
 #![cfg_attr(all(target_os = "macos", not(test)), no_main)]
+#![feature(allocator_ext)]
+#![feature(box_into_inner)]
+#![feature(btreemap_alloc)]
 
+use blaze_own::cap::VecCompat;
 mod bin_shelf;
 mod body_types;
 mod boot_image;
@@ -1034,7 +1038,7 @@ pub(crate) fn parse_flags_in<'a>(
     }
     let argv = { let alloc = frame.arena().alloc();
         let mut argv = guarded::Scratch::with_capacity(args.len(), alloc);
-        argv.extend_from_iter(args.each().skip(1), alloc);
+        argv.extend(args.each().skip(1));
         argv
     };
     parse_command_words(argv.as_slice(), frame, package)
@@ -1782,7 +1786,7 @@ fn write_program_error(
     let erased = blaze_own::Erased::new(frame);
     let argv = { let alloc = frame.arena().alloc();
         let mut argv = guarded::Scratch::with_capacity(args.len(), alloc);
-        argv.extend_from_iter(args.each().skip(1).take_while(|word| *word != "--"), alloc);
+        argv.extend(args.each().skip(1).take_while(|word| *word != "--"));
         argv
     };
     let mut view = None;
@@ -1823,7 +1827,7 @@ fn write_run_diagnostic(
             let headline = lines.next().unwrap_or("");
             {
                 let mut details = guarded::Scratch::new(alloc);
-                details.extend_from_iter(lines, alloc);
+                details.extend(lines);
                 frame::message(&mut drawn.0, blaze_report::Severity::Error, headline, details.as_slice(), caps, alloc);
             }
         }
@@ -1845,7 +1849,7 @@ fn try_write_cli_parse_error(
     let argv = { let alloc = frame.arena().alloc();
         let mut argv = guarded::Scratch::with_capacity(args.len(), alloc);
         let guest = matches!(args.get(1), Some("run" | "test"));
-        argv.extend_from_iter(args.each().skip(1).take_while(|word| !guest || *word != "--"), alloc);
+        argv.extend(args.each().skip(1).take_while(|word| !guest || *word != "--"));
         argv
     };
     let tail = argv.as_slice();
@@ -1962,7 +1966,7 @@ fn command(
         let frame = cx.frame();
         let argv = { let alloc = frame.arena().alloc();
             let mut argv = guarded::Scratch::with_capacity(args.len(), alloc);
-            argv.extend_from_iter(args.each(), alloc);
+            argv.extend(args.each());
             argv
         };
         let erased = blaze_own::Erased::new(frame);
@@ -2200,7 +2204,7 @@ fn rpc_command(
     let alloc = erased.handle();
     let argv = { let alloc = frame.arena().alloc();
         let mut argv = guarded::Scratch::with_capacity(args.len(), alloc);
-        argv.extend_from_iter(args.each(), alloc);
+        argv.extend(args.each());
         argv
     };
     let parsed = match bstd::cli::parse_in(
@@ -2515,8 +2519,8 @@ fn check_coverage(names_held: bool, types_whole: bool, borrows_whole: bool, fram
                 && (types_whole || stage != work::TYPES_STAGE)
                 && ((types_whole && borrows_whole) || stage != work::BORROWS_STAGE)
             {
-                true => ran.push(stage, alloc),
-                false => not.push(stage, alloc),
+                true => ran.push(stage),
+                false => not.push(stage),
             }
         }
         (ran, not)
@@ -2525,7 +2529,8 @@ fn check_coverage(names_held: bool, types_whole: bool, borrows_whole: bool, fram
 
 #[cfg(test)]
 mod tests {
-    use std::fmt::Write as _;
+    use blaze_own::cap::VecInCompat;
+use std::fmt::Write as _;
 
     use bstd::fs::{Content, Durable};
     use bstd::io::{Io, Limits, SimWorld};

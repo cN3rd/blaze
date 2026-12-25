@@ -173,7 +173,7 @@ impl<'n, S: SourceTexts<'n>, T: StoredBodyScopes<'n>> Supplied<'n, S, T> {
                 BodyScopeView::read(bytes, alloc).map(|v| self.keep(v)).map_err(|_| NoBodyScope::Unreadable)
             }
             Err(refusal) => {
-                self.memo.borrow_mut().refusals.push(refusal, alloc);
+                self.memo.borrow_mut().refusals.push(refusal);
                 Err(NoBodyScope::Refused)
             }
         }

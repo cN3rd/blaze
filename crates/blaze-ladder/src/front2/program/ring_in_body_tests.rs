@@ -52,6 +52,7 @@
 //! ring in body: unreached exports: ["c_calls_this", "renamed_export"]
 //! ```
 
+use blaze_own::BoxCompat;
 use blaze_expand::seen::SeenRoot;
 use blaze_id::{ContentId, CrateItemKey};
 use blaze_own::Alloc;

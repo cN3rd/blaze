@@ -5,6 +5,7 @@
 //! - Cursor-anchored trackpad pinch-to-zoom mathematical invariance (`0.25x..=16.0x`)
 //! - `BlazeSite` single-pass `den` Slug + SDF instance emission & native WebGPU Cmd+F Find Bar
 
+use blaze_own::cap::VecCompat;
 use blaze_ecs::guarded::guard_in;
 use blaze_own::cap::Vec;
 use blaze_own::String as OwnString;
@@ -185,7 +186,7 @@ fn layout_find_matches_and_cursor_anchored_pinch_zoom_work() {
         let sx = 680.0;
         let sy = 120.0;
         let (before_px, before_py) = site.screen_to_page(sx, sy);
-        assert!(site.on_pinch(sx, sy, 3.0, a).expect("pinch 3x"));
+        assert!(site.on_pinch(sx, sy, 3.0).expect("pinch 3x"));
         assert!((site.zoom() - 3.0).abs() < 1e-4);
         let (after_px, after_py) = site.screen_to_page(sx, sy);
         assert!((before_px - after_px).abs() < 0.05);
@@ -214,7 +215,7 @@ fn layout_find_matches_and_cursor_anchored_pinch_zoom_work() {
         }
 
         // Reset zoom returns to 100% centered
-        assert!(site.reset_zoom(a).expect("reset"));
+        assert!(site.reset_zoom().expect("reset"));
         assert!((site.zoom() - 1.0).abs() < 1e-5);
         assert!((site.pan_x()).abs() < 1e-5);
 
@@ -310,13 +311,13 @@ fn typed_query_supports_fetches_filters_relations_dont_fragment_and_cascade() {
         let w = &mut owner.0;
         w.mark_tag_dont_fragment::<HoveredSparse>(a).expect("df");
 
-        let hero = w.spawn(a).expect("hero");
-        let enemy = w.spawn(a).expect("enemy");
-        let root = w.spawn(a).expect("root");
-        let child = w.spawn(a).expect("child");
-        let grandchild = w.spawn(a).expect("grandchild");
-        let frozen = w.spawn(a).expect("frozen");
-        let prefab = w.spawn(a).expect("prefab");
+        let hero = w.spawn().expect("hero");
+        let enemy = w.spawn().expect("enemy");
+        let root = w.spawn().expect("root");
+        let child = w.spawn().expect("child");
+        let grandchild = w.spawn().expect("grandchild");
+        let frozen = w.spawn().expect("frozen");
+        let prefab = w.spawn().expect("prefab");
 
         // Hierarchy: root (depth 0) -> child (depth 1) -> grandchild (depth 2)
         w.set_copy(root, Pos { x: 10, y: 0 }, a).expect("p");
@@ -350,7 +351,7 @@ fn typed_query_supports_fetches_filters_relations_dont_fragment_and_cascade() {
 
         // 1. Inline Flecs `each` query with `&mut`, `&`, `!Frozen`, `tag(Active)` (excludes prefab & frozen)
         w.query::<(&mut Pos, &Vel)>()
-            .without::<Frozen>(a).expect("not frozen")
+            .without::<Frozen>().expect("not frozen")
             .with_tag::<Active>(a).expect("active")
             .each(|(p, v)| p.x += v.dx, a)
             .expect("inline each");
@@ -363,21 +364,21 @@ fn typed_query_supports_fetches_filters_relations_dont_fragment_and_cascade() {
         // 2. Flecs `cascade(ChildOf)` visits strictly parent-before-child (`0 -> 1 -> 2`)!
         let mut visited_depths = guard_in(Vec::<u32>::new(), a);
         w.query::<&Depth>().cascade::<ChildOf>(a).expect("cascade filter")
-            .each(|d| visited_depths.0.try_push(d.0, a).expect("depth"), a)
+            .each(|d| visited_depths.0.push(d.0), a)
             .expect("cascade");
         assert_eq!(visited_depths.0.as_slice(), &[0, 1, 2]);
 
         // 3. Flecs 4.2 `DontFragment` sparse tag filtering (`tag(HoveredSparse)` & `!tag(HoveredSparse)`)!
         let mut hovered_ents = guard_in(Vec::<Entity>::new(), a);
         w.query::<&Pos>().with_tag::<HoveredSparse>(a).expect("hovered")
-            .each_with_entity(|ent, _p| hovered_ents.0.try_push(ent, a).expect("entity"), a)
+            .each_with_entity(|ent, _p| hovered_ents.0.push(ent), a)
             .expect("sparse tag query");
         assert_eq!(hovered_ents.0.as_slice(), &[child]);
 
         let not_hovered = w.query::<&Pos>()
             .with_tag::<Active>(a).expect("active")
-            .without::<Frozen>(a).expect("not frozen")
-            .without_tag::<HoveredSparse>(a)
+            .without::<Frozen>().expect("not frozen")
+            .without_tag::<HoveredSparse>()
             .expect("not hovered")
             .count(a)
             .expect("count");
@@ -388,7 +389,7 @@ fn typed_query_supports_fetches_filters_relations_dont_fragment_and_cascade() {
         assert_eq!(likes_any, 2);
         let likes_not_enemy = w.query::<&Pos>()
             .with_any_relation::<Likes>(a).expect("likes")
-            .without_relation::<Likes>(enemy, a)
+            .without_relation::<Likes>(enemy)
             .expect("q")
             .count(a)
             .expect("c");
@@ -409,12 +410,12 @@ fn typed_query_supports_fetches_filters_relations_dont_fragment_and_cascade() {
         let with_prefabs = w.query::<&Pos>().include_prefabs().count(a).expect("prefabs");
         assert_eq!(with_prefabs, 5);
 
-        let cached = w.query::<(&Pos, &Vel)>().without::<Frozen>(a)
+        let cached = w.query::<(&Pos, &Vel)>().without::<Frozen>()
             .expect("build")
             .build_cached(a)
             .expect("cached");
         let mut cached = guard_in(cached, a);
-        let matched_tables = w.query_tables(&mut cached.0, a).expect("sync");
+        let matched_tables = w.query_tables(&mut cached.0).expect("sync");
         assert!(!matched_tables.is_empty());
     }
 }
@@ -704,7 +705,7 @@ fn touch_pinch_to_zoom_focal_scaling_and_zoom_bounds() {
         // with focal point preserved on screen.
         let (anchor_px, anchor_py) = site.screen_to_page(200.0, 120.0);
         site.on_touch_pinch_start(150.0, 120.0, 250.0, 120.0);
-        assert!(site.on_touch_pinch_move(100.0, 120.0, 300.0, 120.0, a).expect("pinch_in"));
+        assert!(site.on_touch_pinch_move(100.0, 120.0, 300.0, 120.0).expect("pinch_in"));
         assert!((site.zoom() - 2.0).abs() < 0.02, "got zoom {}", site.zoom());
         let (after_sx, after_sy) = site.page_to_screen(anchor_px, anchor_py);
         assert!((after_sx - 200.0).abs() < 2.0, "expected focal x preserved, got {after_sx}");
@@ -713,14 +714,14 @@ fn touch_pinch_to_zoom_focal_scaling_and_zoom_bounds() {
         // Repeated extreme pinch-out clamps strictly at MAX_ZOOM
         for _ in 0..16 {
             site.on_touch_pinch_start(150.0, 120.0, 250.0, 120.0);
-            let _ = site.on_touch_pinch_move(50.0, 120.0, 350.0, 120.0, a).expect("max_zoom");
+            let _ = site.on_touch_pinch_move(50.0, 120.0, 350.0, 120.0).expect("max_zoom");
         }
         assert!((site.zoom() - crate::MAX_ZOOM).abs() < 1e-4, "expected MAX_ZOOM clamp");
 
         // Repeated extreme pinch-in clamps strictly at MIN_ZOOM
         for _ in 0..24 {
             site.on_touch_pinch_start(50.0, 120.0, 350.0, 120.0);
-            let _ = site.on_touch_pinch_move(150.0, 120.0, 250.0, 120.0, a).expect("min_zoom");
+            let _ = site.on_touch_pinch_move(150.0, 120.0, 250.0, 120.0).expect("min_zoom");
         }
         assert!((site.zoom() - crate::MIN_ZOOM).abs() < 1e-4, "expected MIN_ZOOM clamp");
         site.on_touch_pinch_end();

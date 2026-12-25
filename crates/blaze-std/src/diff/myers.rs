@@ -5,6 +5,7 @@
 //! divide step via an explicit worklist stack (zero recursion, zero stack overflow risk, zero
 //! panicking indexes).
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{Alloc, AllocFailure, DropWith, Erased, LinearGuard, Vec, cap};
@@ -48,11 +49,11 @@ pub(crate) fn diff_myers<T: Eq, A: Allocator + Copy>(
             let scratch = Erased::new(alloc);
             let grant = scratch.handle();
             let mut vf = LinearGuard::new(
-                { cap::Vec::try_from_elem(0isize, scratch_len, grant) }.map_err(DiffError::Alloc)?,
+                { blaze_own::cap::try_from_elem(0isize, scratch_len) }.map_err(DiffError::Alloc)?,
                 move |v| v.drop_with(grant),
             );
             let mut vb = LinearGuard::new(
-                { cap::Vec::try_from_elem(0isize, scratch_len, grant) }.map_err(DiffError::Alloc)?,
+                { blaze_own::cap::try_from_elem(0isize, scratch_len) }.map_err(DiffError::Alloc)?,
                 move |v| v.drop_with(grant),
             );
 
@@ -118,7 +119,7 @@ pub(crate) fn edit_distance_myers<T: Eq, A: Allocator + Copy>(
     let scratch = Erased::new(alloc);
     let grant = scratch.handle();
     let mut v = LinearGuard::new(
-        { cap::Vec::try_from_elem(0isize, v_len, grant) }.map_err(DiffError::Alloc)?,
+        { blaze_own::cap::try_from_elem(0isize, v_len) }.map_err(DiffError::Alloc)?,
         move |v| v.drop_with(grant),
     );
 
@@ -263,9 +264,7 @@ impl<T: Eq, A: Allocator + Copy> MyersCtx<'_, T, A> {
         alloc: Alloc<'_>,
     ) -> Result<(), DiffError> {
         let mut stack = LinearGuard::new(cap::Vec::<WorkItem>::new(), move |v| v.drop_with(alloc));
-        stack
-            .try_push(WorkItem::Range { old_start, old_end, new_start, new_end }, alloc)
-            .map_err(|r| DiffError::Alloc(r.why))?;
+        stack.push(WorkItem::Range { old_start, old_end, new_start, new_end });
 
         while let Some(item) = stack.pop() {
             match item {
@@ -288,14 +287,11 @@ impl<T: Eq, A: Allocator + Copy> MyersCtx<'_, T, A> {
                     new_end = suffix_new_start;
 
                     if suffix > 0 {
-                        stack
-                            .try_push(WorkItem::Emit(Op::Equal {
+                        stack.push(WorkItem::Emit(Op::Equal {
                                 old_start: suffix_old_start,
                                 new_start: suffix_new_start,
                                 len: suffix,
-                            }),
-                            alloc)
-                            .map_err(|r| DiffError::Alloc(r.why))?;
+                            }));
                     }
 
                     let n = old_end.saturating_sub(old_start);
@@ -316,34 +312,25 @@ impl<T: Eq, A: Allocator + Copy> MyersCtx<'_, T, A> {
                         let mid_new_1 = new_start + snake.y1;
 
                         // LIFO push order: right half, middle snake, left half (so left runs first).
-                        stack
-                            .try_push(WorkItem::Range {
+                        stack.push(WorkItem::Range {
                                 old_start: mid_old_1,
                                 old_end,
                                 new_start: mid_new_1,
                                 new_end,
-                            },
-                            alloc)
-                            .map_err(|r| DiffError::Alloc(r.why))?;
+                            });
                         if snake.x1 > snake.x0 {
-                            stack
-                                .try_push(WorkItem::Emit(Op::Equal {
+                            stack.push(WorkItem::Emit(Op::Equal {
                                     old_start: mid_old_0,
                                     new_start: mid_new_0,
                                     len: snake.x1 - snake.x0,
-                                }),
-                                alloc)
-                                .map_err(|r| DiffError::Alloc(r.why))?;
+                                }));
                         }
-                        stack
-                            .try_push(WorkItem::Range {
+                        stack.push(WorkItem::Range {
                                 old_start,
                                 old_end: mid_old_0,
                                 new_start,
                                 new_end: mid_new_0,
-                            },
-                            alloc)
-                            .map_err(|r| DiffError::Alloc(r.why))?;
+                            });
                     }
                 }
             }

@@ -1,3 +1,4 @@
+use blaze_own::cap::VecCompat;
 use blaze_ecs::{Event, EventKind, Id, ReflectComponent, ReflectError, World};
 use blaze_own::{Alloc, format_in, testing::heap};
 
@@ -576,7 +577,7 @@ fn explorer_http_1_1_wire_framing_round_trip() -> Result<(), TestError> {
                 .and_then(|v| v.as_f64()),
             Some(7.5)
         );
-        raw_resp.free(a);
+        drop(raw_resp);
         assert_eq!(
             w.get::<Transform2D>(e)?,
             Some(&Transform2D { x: 7.5, y: 2.0, active: false })
@@ -588,12 +589,12 @@ fn explorer_http_1_1_wire_framing_round_trip() -> Result<(), TestError> {
         assert!(html_str.starts_with("HTTP/1.1 200 OK\r\n"));
         assert!(html_str.contains("Content-Type: text/html; charset=utf-8\r\n"));
         assert!(html_str.contains("Blaze ECS Explorer"));
-        html_resp.free(a);
+        drop(html_resp);
 
         let bad_resp = handle_http_request(&mut w, b"NOT_HTTP", a)?;
         let bad_str = core::str::from_utf8(bad_resp.as_slice()).map_err(TestError::Utf8)?;
         assert!(bad_str.starts_with("HTTP/1.1 400 Bad Request\r\n"));
-        bad_resp.free(a);
+        drop(bad_resp);
         w.free(a);
     }
     Ok(())
@@ -674,7 +675,7 @@ fn explorer_inspects_sparse_query_rows_and_preserves_parent_storage() -> Result<
         assert_eq!(score.as_u64(), Some(17));
         let mut batch = blaze_ecs::guarded::guard(blaze_own::cap::Vec::new(), a);
         w.for_each_entity_value(&[parent, child, next], |row| {
-            batch.0.try_push(row, a).map_err(|r| ReflectError::Alloc(r.why))
+            Ok(batch.0.push(row))
         },
         a)?;
         assert_eq!(batch.0.as_slice().get(1), Some(&w.entity_to_value(child, a)?));
@@ -721,7 +722,7 @@ fn explorer_rejects_ambiguous_component_writes_and_escapes_schema_types() -> Res
         let first = w.register_reflected_named::<Score>("Score", a)?;
         let second = w.register_reflected_named::<u32>("Score", a)?;
         assert_eq!(w.component_ids_by_name("Score"), &[first, second]);
-        let e = w.spawn(a)?;
+        let e = w.spawn()?;
         w.set_reflected(e, Score(9), a)?;
         w.set_reflected(e, 11u32, a)?;
         let row = w.entity_to_value(e, a)?;

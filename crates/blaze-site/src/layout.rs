@@ -1,6 +1,7 @@
 //! Pure `#![no_std]`, zero-recursion, zero-unsafe port of the Blaze front page's typography &
 //! block layout engine (`site/client/lib/page/layout.ts`) + text selection & Cmd+F search helpers.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::cap::{BrandedVec, Vec};
@@ -256,10 +257,9 @@ fn measure_boxes<A: Allocator + Copy>(
     words: &[Word<A>],
     alloc: A,
 ) -> Result<LinearGuard<Vec<WordBox>, impl FnOnce(Vec<WordBox>)>, SiteError> {
-    let erased = Erased::new(alloc);
-    let mut out = LinearGuard::new(Vec::new(), move |v| v.drop_with_fn(alloc, core::mem::drop));
-    { let alloc = erased.handle();
-        out.try_reserve_exact(words.len().min(crate::MAX_INITIAL_CAPACITY), alloc)?;
+    let mut out = LinearGuard::new(Vec::new(), move |v| drop(v));
+    { 
+        out.try_reserve_exact(words.len().min(crate::MAX_INITIAL_CAPACITY)).map_err(blaze_own::AllocFailure::from)?;
         for (i, w) in words.iter().enumerate() {
             let size = ctx.size(w.role);
             let prev = if i > 0 { words.get(i - 1) } else { None };
@@ -274,8 +274,7 @@ fn measure_boxes<A: Allocator + Copy>(
             let lead = if w.chip.is_some() && !in_chip(prev) { CHIP_X * size } else { 0.0 };
             let trail = if w.chip.is_some() && !in_chip(next) { CHIP_X * size } else { 0.0 };
             let brk = gap > 0.0 && next.is_some() && !in_chip(next) && w.image.is_none();
-            out.try_push(WordBox { word_idx: i, size, lead, body: w.adv * size, trail, gap, brk, x: 0.0 }, alloc)
-                .map_err(|r| SiteError::Alloc(r.why))?;
+            out.push(WordBox { word_idx: i, size, lead, body: w.adv * size, trail, gap, brk, x: 0.0 });
         }
     }
     Ok(out)
@@ -396,14 +395,10 @@ struct LayoutOut<'a, A: Allocator + Copy> {
 impl<'a, A: Allocator + Copy> LayoutOut<'a, A> {
     fn new(ctx: LayoutCtx<'a, A>, link_count: usize, alloc: A) -> Result<Self, SiteError> {
         let mut page = PageLayout::empty_in(alloc);
-        let storage = Erased::new(alloc);
-        { let alloc = storage.handle();
-            page.links.try_reserve_exact(link_count.min(crate::MAX_INITIAL_CAPACITY), alloc)?;
+        { 
+            page.links.try_reserve_exact(link_count.min(crate::MAX_INITIAL_CAPACITY)).map_err(blaze_own::AllocFailure::from)?;
             for _ in 0..link_count {
-                if let Err(refused) = page.links.try_push(Vec::new(), alloc) {
-                    refused.value.drop_with(storage.handle());
-                    return Err(SiteError::Alloc(refused.why));
-                }
+                page.links.push(Vec::new());
             }
         }
         Ok(Self {
@@ -421,13 +416,9 @@ impl<'a, A: Allocator + Copy> LayoutOut<'a, A> {
     }
 
     fn push_char(&mut self, x0: f32, x1: f32, top: f32, bottom: f32, ch: char) -> Result<u32, SiteError> {
-        let storage = Erased::new(self.page.alloc);
         let before = if !self.page.chars.is_empty() { self.sep.take() } else { self.sep = None; None };
         let idx = u32::try_from(self.page.chars.len()).unwrap_or(0);
-        ({ let alloc = storage.handle();
-            self.page.chars.try_push(CharBox { x0, x1, top, bottom, ch, before, block: self.block, item: self.item }, alloc)
-        })
-        .map_err(|r| SiteError::Alloc(r.why))?;
+        self.page.chars.push(CharBox { x0, x1, top, bottom, ch, before, block: self.block, item: self.item });
         Ok(idx)
     }
 
@@ -441,7 +432,6 @@ impl<'a, A: Allocator + Copy> LayoutOut<'a, A> {
         below: f32,
         e: EmitOpts,
     ) -> Result<(), SiteError> {
-        let storage = Erased::new(self.page.alloc);
         let baseline = top + above;
         let bottom = baseline + below;
 
@@ -455,16 +445,12 @@ impl<'a, A: Allocator + Copy> LayoutOut<'a, A> {
                 } else {
                     None
                 };
-                ({ let alloc = storage.handle();
-                    self.page.pics.try_push(Pic {
+                self.page.pics.push(Pic {
                         rect: Rect::new(x, baseline - w.rise * b.size, b.body, (w.rise + w.drop) * b.size),
                         image: img,
                         ink,
                         link: w.link,
-                    },
-                    alloc)
-                })
-                .map_err(|r| SiteError::Alloc(r.why))?;
+                    });
             } else {
                 let y = baseline - w.raise * e.base_size;
                 for (k, ch) in w.text.as_str().chars().enumerate() {
@@ -481,8 +467,7 @@ impl<'a, A: Allocator + Copy> LayoutOut<'a, A> {
                     }
                     let ku = u32::try_from(k).unwrap_or(u32::MAX);
                     let is_scr = w.scramble.as_slice().iter().any(|&s| s == ku);
-                    ({ let alloc = storage.handle();
-                        self.page.glyphs.try_push(PlacedGlyph {
+                    self.page.glyphs.push(PlacedGlyph {
                             x: gx,
                             y,
                             size: b.size,
@@ -493,10 +478,7 @@ impl<'a, A: Allocator + Copy> LayoutOut<'a, A> {
                             char_idx,
                             button: e.button,
                             scramble: is_scr,
-                        },
-                        alloc)
-                    })
-                    .map_err(|r| SiteError::Alloc(r.why))?;
+                        });
                 }
             }
             let is_last = i + 1 == line.len();
@@ -570,10 +552,7 @@ impl<'a, A: Allocator + Copy> LayoutOut<'a, A> {
                     part: None,
                 }
             };
-            ({ let alloc = storage.handle();
-                self.page.shapes.try_push(shape, alloc)
-            })
-            .map_err(|r| SiteError::Alloc(r.why))?;
+            self.page.shapes.push(shape);
             i = j + 1;
         }
 
@@ -594,10 +573,7 @@ impl<'a, A: Allocator + Copy> LayoutOut<'a, A> {
                 self.page.links.get_mut(usize::try_from(lid).unwrap_or(usize::MAX)),
             ) {
                 let r = Rect::new(left + bi.x, top, bj.x + bj.span() - bi.x, bottom - top);
-                ({ let alloc = storage.handle();
-                    list.try_push(r, alloc)
-                })
-                .map_err(|r| SiteError::Alloc(r.why))?;
+                list.push(r);
             }
             i = j + 1;
         }
@@ -622,8 +598,7 @@ impl<'a, A: Allocator + Copy> LayoutOut<'a, A> {
             if let (Some(&bi), Some(&bj)) = (line.get(i), line.get(j)) {
                 let x0 = left + bi.x + bi.lead;
                 let x1 = left + bj.x + bj.lead + bj.body;
-                ({ let alloc = storage.handle();
-                    self.page.shapes.try_push(Shape {
+                self.page.shapes.push(Shape {
                         rect: Rect::new(x0, baseline + UNDERLINE_AT, x1 - x0, 1.0),
                         r: 0.0,
                         fill: Token::Line2,
@@ -633,10 +608,7 @@ impl<'a, A: Allocator + Copy> LayoutOut<'a, A> {
                         kind: ShapeKind::Underline,
                         link: Some(lid),
                         part: None,
-                    },
-                    alloc)
-                })
-                .map_err(|r| SiteError::Alloc(r.why))?;
+                    });
             }
             i = j + 1;
         }
@@ -659,8 +631,7 @@ impl<'a, A: Allocator + Copy> LayoutOut<'a, A> {
                     let (ma, md, _) = self.ctx.metrics(w0.role, bi.size);
                     let x0 = left + bi.x + bi.lead;
                     let x1 = left + bj.x + bj.lead + bj.body;
-                    ({ let alloc = storage.handle();
-                        self.page.shapes.try_push(Shape {
+                    self.page.shapes.push(Shape {
                             rect: Rect::new(x0 - 2.0, baseline - ma - 2.0, x1 - x0 + 4.0, ma + md + 4.0),
                             r: 4.0,
                             fill: Token::STint,
@@ -670,10 +641,7 @@ impl<'a, A: Allocator + Copy> LayoutOut<'a, A> {
                             kind: ShapeKind::LinkPlate,
                             link: Some(lid),
                             part: None,
-                        },
-                        alloc)
-                    })
-                    .map_err(|r| SiteError::Alloc(r.why))?;
+                        });
                 }
             }
             i = j + 1;
@@ -701,16 +669,12 @@ impl<'a, A: Allocator + Copy> LayoutOut<'a, A> {
                         return Err(SiteError::InvalidModel);
                     }
                     while self.page.parts.len() <= pid_u {
-                        ({ let alloc = storage.handle();
-                            self.page.parts.try_push(None, alloc)
-                        })
-                        .map_err(|r| SiteError::Alloc(r.why))?;
+                        self.page.parts.push(None);
                     }
                     if let Some(slot) = self.page.parts.get_mut(pid_u) {
                         *slot = Some(pbox);
                     }
-                    ({ let alloc = storage.handle();
-                        self.page.shapes.try_push(Shape {
+                    self.page.shapes.push(Shape {
                             rect: Rect::new(pbox.x - 3.0, pbox.y - 3.0, pbox.w + 6.0, pbox.h + 6.0),
                             r: 7.0,
                             fill: Token::STint,
@@ -720,10 +684,7 @@ impl<'a, A: Allocator + Copy> LayoutOut<'a, A> {
                             kind: ShapeKind::PartPlate,
                             link: None,
                             part: Some(pid),
-                        },
-                        alloc)
-                    })
-                    .map_err(|r| SiteError::Alloc(r.why))?;
+                        });
                 }
             }
             i = j + 1;
@@ -890,7 +851,6 @@ pub fn layout_page<A: Allocator + Copy>(
     model.validate_items(alloc)?;
     let ctx = LayoutCtx::new(win, table);
     let mut out = LayoutOut::new(ctx, model.links.len(), alloc)?;
-    let storage = Erased::new(alloc);
     let cw = (width - 2.0 * PAD).max(160.0);
     let right = PAD + cw;
     let mut y = 0.0f32;
@@ -945,8 +905,7 @@ pub fn layout_page<A: Allocator + Copy>(
                     let mut bbs = measure_boxes(ctx, backed.as_slice(), alloc)?;
                     place_line(bbs.as_mut_slice());
                     let (ba, bb) = vertical_metrics(ctx, backed.as_slice(), bbs.as_slice(), RoleName::Backed, None);
-                    ({ let alloc = storage.handle();
-                        out.page.shapes.try_push(Shape {
+                    out.page.shapes.push(Shape {
                             rect: Rect::new(88.0, y + 29.0, 1.0, 14.0),
                             r: 0.0,
                             fill: Token::Line2,
@@ -956,10 +915,7 @@ pub fn layout_page<A: Allocator + Copy>(
                             kind: ShapeKind::Divider,
                             link: None,
                             part: None,
-                        },
-                        alloc)
-                    })
-                    .map_err(|r| SiteError::Alloc(r.why))?;
+                        });
                     out.emit_line(
                         backed.as_slice(),
                         bbs.as_slice(),
@@ -994,8 +950,7 @@ pub fn layout_page<A: Allocator + Copy>(
                 let h = if ctx.narrow { 52.0 } else { 60.0 };
                 let cmd_r = Rect::new(PAD, y, cw, h);
                 command = Some(cmd_r);
-                ({ let alloc = storage.handle();
-                    out.page.shapes.try_push(Shape {
+                out.page.shapes.push(Shape {
                         rect: cmd_r,
                         r: 14.0,
                         fill: Token::Bg2,
@@ -1005,10 +960,7 @@ pub fn layout_page<A: Allocator + Copy>(
                         kind: ShapeKind::Box,
                         link: None,
                         part: None,
-                    },
-                    alloc)
-                })
-                .map_err(|r| SiteError::Alloc(r.why))?;
+                    });
 
                 let pad = if ctx.narrow { 10.0 } else { 14.0 };
                 let mut l0 = measure_boxes(ctx, btn_words.as_slice(), alloc)?;
@@ -1019,8 +971,7 @@ pub fn layout_page<A: Allocator + Copy>(
                 let bh = if ctx.narrow { 34.0 } else { 36.0 };
                 let btn_r = Rect::new(right - if ctx.narrow { 7.0 } else { 10.0 } - bw, y + (h - bh) * 0.5, bw, bh);
                 button = Some(btn_r);
-                ({ let alloc = storage.handle();
-                    out.page.shapes.try_push(Shape {
+                out.page.shapes.push(Shape {
                         rect: btn_r,
                         r: 9.0,
                         fill: Token::STint,
@@ -1030,10 +981,7 @@ pub fn layout_page<A: Allocator + Copy>(
                         kind: ShapeKind::Button,
                         link: None,
                         part: None,
-                    },
-                    alloc)
-                })
-                .map_err(|r| SiteError::Alloc(r.why))?;
+                    });
 
                 let (a0, b0) = vertical_metrics(ctx, btn_words.as_slice(), l0.as_slice(), RoleName::Button, None);
                 out.emit_line(
@@ -1099,10 +1047,7 @@ pub fn layout_page<A: Allocator + Copy>(
                 pend = 0.0;
                 let w = 202.0f32.min(cw);
                 let h = w / image.aspect();
-                ({ let alloc = storage.handle();
-                    out.page.pics.try_push(Pic { rect: Rect::new(PAD - 2.0, y, w, h), image: *image, ink: Some(Token::Ink1), link: None }, alloc)
-                })
-                .map_err(|r| SiteError::Alloc(r.why))?;
+                out.page.pics.push(Pic { rect: Rect::new(PAD - 2.0, y, w, h), image: *image, ink: Some(Token::Ink1), link: None });
                 y += h + 4.0;
                 out.row('\n');
                 y = out.para(words.as_slice(), RoleName::Sign, PAD, cw, y, false)?;
@@ -1114,8 +1059,7 @@ pub fn layout_page<A: Allocator + Copy>(
             Block::Notes { notes: block_notes } => {
                 y += pend.max(64.0);
                 pend = 0.0;
-                ({ let alloc = storage.handle();
-                    out.page.shapes.try_push(Shape {
+                out.page.shapes.push(Shape {
                         rect: Rect::new(PAD, y, NOTE_RULE, 1.0),
                         r: 0.0,
                         fill: Token::Line2,
@@ -1125,10 +1069,7 @@ pub fn layout_page<A: Allocator + Copy>(
                         kind: ShapeKind::Rule,
                         link: None,
                         part: None,
-                    },
-                    alloc)
-                })
-                .map_err(|r| SiteError::Alloc(r.why))?;
+                    });
                 y += 15.0;
                 for (ni, n) in block_notes.as_slice().iter().enumerate() {
                     if ni > 0 {
@@ -1140,10 +1081,7 @@ pub fn layout_page<A: Allocator + Copy>(
                     y = out.para(n.words.as_slice(), RoleName::Note, PAD, cw, y, false)?;
                     let mut id_copy = OwnString::new_in(alloc);
                     id_copy.try_push_str(n.id.as_str())?;
-                    ({ let alloc = storage.handle();
-                        out.page.notes.try_push(NoteRect { id: id_copy, rect: Rect::new(PAD, ny0, cw, y - ny0) }, alloc)
-                    })
-                    .map_err(|r| SiteError::Alloc(r.why))?;
+                    out.page.notes.push(NoteRect { id: id_copy, rect: Rect::new(PAD, ny0, cw, y - ny0) });
                 }
                 out.item = None;
             }
@@ -1183,7 +1121,6 @@ fn layout_item_list<A: Allocator + Copy>(
         Enter { idx: usize, level: u8, x: f32, ring: bool },
         Exit { level: u8 },
     }
-    let storage = Erased::new(alloc);
     BrandedAlloc::scope(alloc, |cx| {
         let mut stack = LinearGuard::new(BrandedVec::new(), |v| v.free(cx));
         let mut ri = roots.len();
@@ -1269,10 +1206,7 @@ fn layout_item_list<A: Allocator + Copy>(
                             part: None,
                         }
                     };
-                    ({ let alloc = storage.handle();
-                        out.page.shapes.try_push(dot, alloc)
-                    })
-                    .map_err(|r| SiteError::Alloc(r.why))?;
+                    out.page.shapes.push(dot);
 
                     *y = out.para(it.words.as_slice(), base, tx, (right - tx).max(40.0), *y, false)?;
 
@@ -1315,10 +1249,8 @@ pub fn layout_tip<A: Allocator + Copy + 'static>(
     };
     let ctx = LayoutCtx::new(Viewport { width: 10_000.0, height: 0.0 }, table);
     let mut out = LayoutOut::new(ctx, model.links.len(), alloc)?;
-    let storage = Erased::new(alloc);
     // Card background plate at shapes[0]
-    ({ let alloc = storage.handle();
-        out.page.shapes.try_push(Shape {
+    out.page.shapes.push(Shape {
             rect: Rect::ZERO,
             r: 11.0,
             fill: Token::Bg3,
@@ -1328,10 +1260,7 @@ pub fn layout_tip<A: Allocator + Copy + 'static>(
             kind: ShapeKind::Box,
             link: None,
             part: None,
-        },
-        alloc)
-    })
-    .map_err(|r| SiteError::Alloc(r.why))?;
+        });
 
     let max_inner = (288.0f32.min(column - 16.0) - 26.0).max(80.0);
     let inner: f32;
@@ -1439,10 +1368,7 @@ pub fn layout_tip<A: Allocator + Copy + 'static>(
     };
     for (lid, list) in out.page.links.as_slice().iter().enumerate() {
         for &r in list.as_slice() {
-            ({ let alloc = storage.handle();
-                tip.link_rects.try_push((u32::try_from(lid).unwrap_or(0), r), alloc)
-            })
-            .map_err(|r| SiteError::Alloc(r.why))?;
+            tip.link_rects.push((u32::try_from(lid).unwrap_or(0), r));
         }
     }
     Ok(Some(tip))
@@ -1458,10 +1384,9 @@ pub fn find_matches<A: Allocator + Copy>(
     query: &str,
     alloc: A,
 ) -> Result<LinearGuard<Vec<CharRange>, impl FnOnce(Vec<CharRange>)>, SiteError> {
-    let storage = Erased::new(alloc);
     let mut out = LinearGuard::new(Vec::new(), move |v: Vec<CharRange>| v.drop_with(Erased::new(alloc).handle()));
     visit_matches(layout, query, alloc, |range| {
-        ({ let alloc = storage.handle(); out.try_push(range, alloc) }).map_err(|r| SiteError::Alloc(r.why))
+        Ok(out.push(range))
     })?;
     Ok(out)
 }

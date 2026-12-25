@@ -25,6 +25,8 @@
 #![deny(blaze::implicit_allocator)]
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
+#![feature(btreemap_alloc)]
+#![feature(allocator_ext)]
 
 pub mod graph;
 pub mod model;

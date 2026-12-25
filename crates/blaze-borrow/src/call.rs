@@ -51,7 +51,7 @@ impl<A: Allocator + Copy> CallScratch<A> {
 }
 
 /// [`call`], reusing `scratch`'s allocations across calls.
-pub fn call_in<'c, 'k: 'c, A: Allocator + Copy>(
+pub fn call_in<'c, 'k: 'c, A: Allocator + Copy + core::alloc::AllocatorClone>(
     cx: &mut Cx<'k, '_>,
     callee: Callee<'c>,
     generics: GenericArgs<'_>,
@@ -101,7 +101,7 @@ pub fn call_in<'c, 'k: 'c, A: Allocator + Copy>(
 /// The call of `callee` with `generics`, the values `args` (in input order: a method's
 /// receiver first) and the destination `dest`; its constraints go to `cx.out`. The caller has
 /// pushed the call's statement to the flow first (the constraints hold at its Mid).
-pub fn call<'c, 'k: 'c, A: Allocator + Copy>(
+pub fn call<'c, 'k: 'c, A: Allocator + Copy + core::alloc::AllocatorClone>(
     cx: &mut Cx<'k, '_>,
     callee: Callee<'c>,
     generics: GenericArgs<'_>,

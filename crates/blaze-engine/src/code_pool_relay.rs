@@ -38,6 +38,9 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::BTreeSetCompat;
+use blaze_own::cap::VecCompat;
 use blaze_id::ContentId;
 use blaze_own::LinearGuard;
 use blaze_own::{SharedAlloc, VecDeque, cap::Vec as CapVec};
@@ -230,10 +233,10 @@ pub struct Relay<'a, J, E, M = SVec<'a, u8>> {
 
 impl<J, E, M> Drop for Relay<'_, J, E, M> {
     fn drop(&mut self) {
-        { let alloc = self.opts.alloc.local();
-            self.askers.clear_and_free(alloc);
-            self.building.clear_and_free(alloc);
-            self.actions.clear_and_free(alloc);
+        { 
+            self.askers.clear(); self.askers.shrink_to_fit();
+            self.building.clear(); self.building.shrink_to_fit();
+            self.actions.clear(); self.actions.shrink_to_fit();
         }
     }
 }
@@ -255,18 +258,18 @@ impl<'a, J, E, M: KeptEntry> Relay<'a, J, E, M> {
         // Each worker owns at most one job. One feed emits either Lookup +
         // Build or up to one answer per child. Free is a separate feed.
         relay.jobs.try_reserve(opts.workers)
-            .map_err(|cause| RelayError::Pool(PoolError::Allocation { column: "jobs", cause }))?;
-        { let alloc = a.local();
-            relay.actions.try_reserve_exact(opts.children.min(opts.asks).max(2), alloc)
-                .map_err(|cause| RelayError::Pool(PoolError::Allocation { column: "actions", cause }))?;
-            relay.askers.try_reserve_exact(opts.children, alloc)
-                .map_err(|cause| RelayError::Pool(PoolError::Allocation { column: "askers", cause }))?;
+            .map_err(|cause| RelayError::Pool(PoolError::Allocation { column: "jobs", cause: blaze_own::AllocFailure::from(cause) }))?;
+        { 
+            relay.actions.try_reserve_exact(opts.children.min(opts.asks).max(2))
+                .map_err(|cause| RelayError::Pool(PoolError::Allocation { column: "actions", cause: cause.into() }))?;
+            relay.askers.try_reserve_exact(opts.children)
+                .map_err(|cause| RelayError::Pool(PoolError::Allocation { column: "askers", cause: cause.into() }))?;
             for _ in 0..opts.children {
-                relay.askers.push(Asker { end: End::Live, asked: None, got: None }, alloc);
+                relay.askers.push(Asker { end: End::Live, asked: None, got: None });
             }
-            relay.building.try_reserve_exact(opts.workers, alloc)
-                .map_err(|cause| RelayError::Pool(PoolError::Allocation { column: "building", cause }))?;
-            relay.building.resize(opts.workers, None, alloc);
+            relay.building.try_reserve_exact(opts.workers)
+                .map_err(|cause| RelayError::Pool(PoolError::Allocation { column: "building", cause: cause.into() }))?;
+            relay.building.resize(opts.workers, None);
         };
         for worker in 0..opts.workers {
             relay.feed(now, Event::Free(Worker(worker)))?;
@@ -369,7 +372,7 @@ impl<'a, J, E, M: KeptEntry> Relay<'a, J, E, M> {
             let len = made.held_bytes();
             if !unkeyed {
                 self.kept_order.try_reserve(1)
-                    .map_err(|cause| RelayError::Pool(PoolError::Allocation { column: "kept order", cause }))?;
+                    .map_err(|cause| RelayError::Pool(PoolError::Allocation { column: "kept order", cause: blaze_own::AllocFailure::from(cause) }))?;
             }
             self.entries.try_insert(key, Entry {
                 made: Some(made), charge: len, refusal: None, unkeyed,
@@ -641,8 +644,8 @@ impl<'a, J, E, M: KeptEntry> Relay<'a, J, E, M> {
     }
 
     fn append_actions(&mut self, now: Time, event: Event<'_>) -> Result<(), RelayError> {
-        { let alloc = self.opts.alloc.local();
-            self.pool.step(now, event, &mut self.actions, alloc).map_err(RelayError::Pool)
+        { 
+            self.pool.step(now, event, &mut self.actions).map_err(RelayError::Pool)
         }
     }
 

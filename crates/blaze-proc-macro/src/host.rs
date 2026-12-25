@@ -23,6 +23,7 @@
 //! module's slot with a deadline ([`LOAD_DEADLINE`]) and a tracing span naming the module; past
 //! it the wait is [`RuntimeError::Wait`].
 
+use blaze_own::cap::VecCompat;
 #[cfg(unix)]
 use std::os::unix::{ffi::OsStrExt as _, fs::MetadataExt as _};
 #[cfg(windows)]
@@ -723,8 +724,8 @@ impl Runtime {
             loop {
                 let at = next.fetch_add(1, Ordering::Relaxed);
                 let Some(module) = modules.get(at) else { return done };
-                { let alloc = shared.local();
-                    done.0.push((at, self.load(module)), alloc);
+                { 
+                    done.0.push((at, self.load(module)));
                 }
             }
         };
@@ -1076,7 +1077,7 @@ pub(crate) fn output_from_host(ctx: &mut CallContext, slice: &[u8]) {
     }
     { let alloc = ctx.comptime_reply.1;
         let mut output = Scratch::new(alloc);
-        match output.try_extend_from_slice(slice, alloc) {
+        match output.try_extend_from_slice(slice) {
             Ok(()) => ctx.output = Some(output),
             Err(error) => ctx.stop = Some(Stop(format!("copying {} bytes of macro output: {error:?}", slice.len()))),
         }
@@ -1244,8 +1245,8 @@ unsafe extern "C" fn host_current_dir(ctx_ptr: *mut u8, into: *mut u8, capacity:
 /// Encodes `answer` into `ctx.comptime_reply` as a length-prefixed `blaze-comptime` wire frame.
 fn write_comptime_answer(ctx: &mut CallContext, answer: &blaze_comptime::Answer<'_>) -> Result<(), ()> {
     ctx.comptime_reply.0.clear();
-    let encoded = { let alloc = ctx.comptime_reply.1;
-        blaze_comptime::wire::write_answer(answer, &mut ctx.comptime_reply.0, blaze_comptime::WireLimits::SHIPPED, alloc)
+    let encoded = { 
+        blaze_comptime::wire::write_answer(answer, &mut ctx.comptime_reply.0, blaze_comptime::WireLimits::SHIPPED)
     };
     if let Err(err) = encoded {
         ctx.stop.get_or_insert_with(|| Stop(format!("failed to encode comptime reply frame: {err:?}")));
@@ -1334,14 +1335,14 @@ pub(crate) fn handle_comptime_frame(ctx: &mut CallContext, req: &[u8]) -> core::
                             return -1;
                         };
                         {
-                            if let Err(error) = words.try_reserve(additional, alloc) {
+                            if let Err(error) = words.try_reserve(additional) {
                                 ctx.stop = Some(Stop(format!("allocating the environment list: {error:?}")));
                                 return -1;
                             }
-                            words.extend_from_slice(name.as_bytes(), alloc);
-                            words.push(b'=', alloc);
-                            words.extend_from_slice(val.as_bytes(), alloc);
-                            words.push(0, alloc);
+                            words.extend_from_slice(name.as_bytes());
+                            words.push(b'=');
+                            words.extend_from_slice(val.as_bytes());
+                            words.push(0);
                         }
                     }
                     Ok(None) => {}
@@ -1410,7 +1411,7 @@ pub(crate) fn handle_comptime_frame(ctx: &mut CallContext, req: &[u8]) -> core::
             } else {
                 let alloc = ctx.comptime_reply.1;
                 let mut zeros = { Scratch::new(alloc) };
-                if let Err(error) = { zeros.try_resize(crate::wide(len), 0u8, alloc) } {
+                if let Err(error) = { zeros.try_resize(crate::wide(len), 0u8) } {
                     ctx.stop = Some(Stop(format!("allocating {len} bytes of deterministic entropy: {error:?}")));
                     return -1;
                 }

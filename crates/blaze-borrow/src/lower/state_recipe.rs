@@ -73,7 +73,7 @@ pub struct StateRecipe<A: Allocator> {
 /// A refusal keeps the saved plan's bound (`LowerCause::SavedPlan`), identifies a missing
 /// type or identity row (`Form::Malformed`), or reports two saved locals with the same
 /// identity at the expression that produced them (`Form::IdentityTwice`).
-pub fn state_recipe<A: Allocator + Copy, B: Allocator + Clone>(body: &BodyView<'_>, lowered: &LoweredAsync<A>, alloc: B) -> Result<StateRecipe<B>, Refusal> {
+pub fn state_recipe<A: Allocator + Copy, B: core::alloc::AllocatorClone>(body: &BodyView<'_>, lowered: &LoweredAsync<A>, alloc: B) -> Result<StateRecipe<B>, Refusal> {
     let range = lowered.range;
     let flow = lowered.flow_for_suspension()?;
     let malformed = Refusal { form: Form::Malformed, range };

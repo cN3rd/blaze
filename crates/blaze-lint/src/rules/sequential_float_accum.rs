@@ -12,6 +12,7 @@
 //! - test code (`TestBits::ANY`) and `#[allow(blaze::sequential_float_accum)]` /
 //!   `#[expect(blaze::sequential_float_accum)]` / `#![allow(blaze::sequential_float_accum)]`.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, DropWith, cap::Vec};
 
 use crate::engine::K;
@@ -130,8 +131,8 @@ impl<'u> Stream<'u> {
             }
         }
         if entry.len > 0 {
-            { let alloc = sink.alloc;
-                let _recorded = sink.record(self.loops.try_push(entry, alloc));
+            { 
+                self.loops.push(entry);
             }
         }
     }

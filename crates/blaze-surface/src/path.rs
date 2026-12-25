@@ -3,6 +3,7 @@
 //! and what an `extern crate` names ([`ExternTarget`]); and the columns a record keeps its
 //! paths in, read back as a [`PathView`].
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_format::FormatError;
@@ -166,7 +167,7 @@ pub struct NameList<'alloc, N> {
 impl<'alloc, N> NameList<'alloc, N> {
     pub fn from_iter_in(names: impl IntoIterator<Item = N>, alloc: Alloc<'alloc>) -> Self {
         let mut list = Self { names: Vec::new(), alloc };
-        list.names.extend_from_iter(names, alloc);
+        list.names.extend(names);
         list
     }
 
@@ -175,13 +176,13 @@ impl<'alloc, N> NameList<'alloc, N> {
     }
 
     pub fn push(&mut self, name: N) {
-        { let alloc = self.alloc; self.names.push(name, alloc); }
+        {  self.names.push(name); }
     }
 }
 
 impl<N> Drop for NameList<'_, N> {
     fn drop(&mut self) {
-        { let alloc = self.alloc; self.names.clear_and_free(alloc); }
+        {  self.names.clear(); self.names.shrink_to_fit(); }
     }
 }
 

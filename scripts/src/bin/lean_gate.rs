@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecInCompat;
 const DOC: &str = r#"lean_gate: blaze's Lean proofs, held by the gate (rule verified-compiler;
 docs/plan/design/formal-verification.md). A proof nothing rebuilds is a claim: this builds both
 Lake packages with the pinned Lean, asks Lean which axioms each named theorem rests on, and holds

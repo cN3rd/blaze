@@ -11,6 +11,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::cell::Cell;
 use core::cmp::Ordering;
@@ -44,12 +45,12 @@ type Entries = Vec<(Vec<u8>, Vec<u8>)>;
 
 // Reserve before moving any linear element. Both vectors belong to nodes in
 // this traversal, so either owner can tear down its portion after an error.
-fn move_suffix<T>(from: &mut Vec<T>, at: usize, to: &mut Vec<T>, alloc: Alloc<'_>) -> Result<(), DbError> {
+fn move_suffix<T>(from: &mut Vec<T>, at: usize, to: &mut Vec<T>) -> Result<(), DbError> {
     let len = from.len().checked_sub(at).ok_or(DbError::IntegerOverflow)?;
     let start = to.len();
-    to.try_reserve_exact(len, alloc)?;
+    to.try_reserve_exact(len).map_err(blaze_own::AllocFailure::from)?;
     while from.len() > at {
-        to.push(from.pop().ok_or(DbError::IntegerOverflow)?, alloc);
+        to.push(from.pop().ok_or(DbError::IntegerOverflow)?);
     }
     to.as_mut_slice().get_mut(start..).ok_or(DbError::IntegerOverflow)?.reverse();
     Ok(())
@@ -191,18 +192,18 @@ const _: () = assert!(core::mem::size_of::<DeleteStep>() == 32);
 
 impl<'a> LeafNode<'a> {
     fn insert(&mut self, pos: usize, key: &[u8], value: &[u8]) -> Result<(), DbError> {
-        { let alloc = self.alloc;
-            self.entries.try_reserve(1, alloc)?;
-            let key = LinearGuard::new(Vec::try_from_slice(key, alloc)?, |k: Vec<u8>| k.drop_with(self.alloc));
-            let value = Vec::try_from_slice(value, alloc)?;
-            self.entries.insert_shift(pos, (LinearGuard::dismiss(key), value), alloc);
+        { 
+            self.entries.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+            let key = LinearGuard::new(blaze_own::cap::try_to_vec(key)?, |k: Vec<u8>| k.drop_with(self.alloc));
+            let value = blaze_own::cap::try_to_vec(value)?;
+            self.entries.insert(pos, (LinearGuard::dismiss(key), value));
         }
         Ok(())
     }
 
     fn split(&mut self, at: usize) -> Result<Self, DbError> {
         let mut right = Self { alloc: self.alloc, entries: Vec::new() };
-        { let alloc = self.alloc; move_suffix(&mut self.entries, at, &mut right.entries, alloc)?; }
+        {  move_suffix(&mut self.entries, at, &mut right.entries)?; }
         Ok(right)
     }
 
@@ -218,8 +219,8 @@ impl<'a> LeafNode<'a> {
 impl<'a> InternalNode<'a> {
     fn new(count: usize, alloc: Alloc<'a>) -> Result<Self, DbError> {
         let mut node = Self { alloc, keys: Vec::new(), children: Vec::new() };
-        node.keys.try_reserve_exact(count, alloc)?;
-        node.children.try_reserve_exact(count + 1, alloc)?;
+        node.keys.try_reserve_exact(count).map_err(blaze_own::AllocFailure::from)?;
+        node.children.try_reserve_exact(count + 1).map_err(blaze_own::AllocFailure::from)?;
         Ok(node)
     }
 
@@ -234,13 +235,13 @@ impl<'a> InternalNode<'a> {
     ) -> Result<(), DbError> {
         let sep_key = LinearGuard::new(sep_key, |k: Vec<u8>| k.drop_with(alloc));
         let added = if middle.is_some() { 2 } else { 1 };
-        self.keys.try_reserve(added, alloc)?;
-        self.children.try_reserve(added, alloc)?;
-        self.keys.insert_shift(index, LinearGuard::dismiss(sep_key), alloc);
-        self.children.insert_shift(index + 1, right, alloc);
+        self.keys.try_reserve(added).map_err(blaze_own::AllocFailure::from)?;
+        self.children.try_reserve(added).map_err(blaze_own::AllocFailure::from)?;
+        self.keys.insert(index, LinearGuard::dismiss(sep_key));
+        self.children.insert(index + 1, right);
         if let Some(mid) = middle {
-            self.keys.insert_shift(index, Vec::try_from_slice(key, alloc)?, alloc);
-            self.children.insert_shift(index + 1, mid, alloc);
+            self.keys.insert(index, blaze_own::cap::try_to_vec(key)?);
+            self.children.insert(index + 1, mid);
         }
         Ok(())
     }
@@ -368,7 +369,7 @@ fn insert_active<D: BlockDriver, A: Allocator + Copy>(
                 return Err(DbError::CorruptPage { page: root_pba.pba, reason: "excessive B+Tree depth" });
             }
             let mut root = InternalNode::new(if middle.is_some() { 2 } else { 1 }, alloc)?;
-            root.children.push(left_pba, alloc);
+            root.children.push(left_pba);
             root.insert_split(0, key, middle, LinearGuard::dismiss(sep_key), right_pba, alloc)?;
             let new_root = write_internal_node(pager, &root)?;
             Ok(InsertOutcome { root_pba: new_root, replaced })
@@ -393,7 +394,7 @@ fn insert_recursive<D: BlockDriver, A: Allocator + Copy>(
             {
                 Ok(pos) => {
                     if let Some((_, existing_val)) = leaf.entries.get_mut(pos) {
-                        replace_linear(existing_val, Vec::try_from_slice(value, alloc)?).drop_with(alloc);
+                        replace_linear(existing_val, blaze_own::cap::try_to_vec(value)?).drop_with(alloc);
                     }
                     (pos, true)
                 }
@@ -467,8 +468,8 @@ fn insert_recursive<D: BlockDriver, A: Allocator + Copy>(
                     let mid = internal.split_index();
                     let right_len = internal.keys.len().checked_sub(mid + 1).ok_or(DbError::IntegerOverflow)?;
                     let mut right_internal = InternalNode::new(right_len, alloc)?;
-                    move_suffix(&mut internal.keys, mid + 1, &mut right_internal.keys, alloc)?;
-                    move_suffix(&mut internal.children, mid + 1, &mut right_internal.children, alloc)?;
+                    move_suffix(&mut internal.keys, mid + 1, &mut right_internal.keys)?;
+                    move_suffix(&mut internal.children, mid + 1, &mut right_internal.children)?;
                     let promoted_key = internal.keys.pop().ok_or(DbError::CorruptPage {
                         page: node_pba.pba,
                         reason: "missing promoted separator",
@@ -554,7 +555,7 @@ fn delete_recursive<D: BlockDriver, A: Allocator + Copy>(
             else {
                 return Ok(DeleteStep::NotFound);
             };
-            leaf.entries.remove_shift(pos).drop_with(alloc);
+            leaf.entries.remove(pos).drop_with(alloc);
             if leaf.entries.is_empty() {
                 pager.retire_page(node_pba.pba)?;
                 return Ok(DeleteStep::Empty);
@@ -594,12 +595,12 @@ fn delete_recursive<D: BlockDriver, A: Allocator + Copy>(
                             });
                         }
                     }
-                    internal.children.remove_shift(child_idx);
+                    internal.children.remove(child_idx);
                     if internal.children.is_empty() {
                         pager.retire_page(node_pba.pba)?;
                         return Ok(DeleteStep::Empty);
                     }
-                    internal.keys.remove_shift(child_idx.saturating_sub(1)).drop_with(alloc);
+                    internal.keys.remove(child_idx.saturating_sub(1)).drop_with(alloc);
                 }
                 DeleteStep::Deleted { new_pba, underfull } => {
                     if let Some(slot) = internal.children.get_mut(child_idx) {
@@ -650,15 +651,15 @@ fn rebalance_child<D: BlockDriver, A: Allocator + Copy>(
             let combined = left_bytes.saturating_add(right_bytes);
             if combined <= NODE_BODY_LEN {
                 // Coalesce right leaf into left leaf and remove separator key.
-                move_suffix(&mut right.entries, 0, &mut left.entries, alloc)?;
+                move_suffix(&mut right.entries, 0, &mut left.entries)?;
                 let merged_pba = write_leaf_node(pager, &left)?;
                 pager.retire_page(left_pba.pba)?;
                 pager.retire_page(right_pba.pba)?;
                 if let Some(slot) = internal.children.get_mut(left_idx) {
                     *slot = merged_pba;
                 }
-                internal.children.remove_shift(right_idx);
-                internal.keys.remove_shift(left_idx).drop_with(alloc);
+                internal.children.remove(right_idx);
+                internal.keys.remove(left_idx).drop_with(alloc);
                 return Ok(());
             }
 
@@ -677,10 +678,10 @@ fn rebalance_child<D: BlockDriver, A: Allocator + Copy>(
                 if left_bytes + 4 + rk.len() + rv.len() > NODE_BODY_LEN || new_sep.len() > available {
                     return Ok(());
                 }
-                left.entries.try_reserve(1, alloc)?;
-                replace_linear(sep, Vec::try_from_slice(new_sep.as_slice(), alloc)?).drop_with(alloc);
-                let borrowed = right.entries.remove_shift(0);
-                left.entries.push(borrowed, alloc);
+                left.entries.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+                replace_linear(sep, blaze_own::cap::try_to_vec(new_sep.as_slice())?).drop_with(alloc);
+                let borrowed = right.entries.remove(0);
+                left.entries.push(borrowed);
             } else if right_bytes < UNDERFLOW_BYTES && left.entries.len() > 1 {
                 let Some((lk, lv)) = left.entries.last() else {
                     return Ok(());
@@ -688,13 +689,13 @@ fn rebalance_child<D: BlockDriver, A: Allocator + Copy>(
                 if right_bytes + 4 + lk.len() + lv.len() > NODE_BODY_LEN || lk.len() > available {
                     return Ok(());
                 }
-                right.entries.try_reserve(1, alloc)?;
-                replace_linear(sep, Vec::try_from_slice(lk.as_slice(), alloc)?).drop_with(alloc);
+                right.entries.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+                replace_linear(sep, blaze_own::cap::try_to_vec(lk.as_slice())?).drop_with(alloc);
                 let borrowed = left.entries.pop().ok_or(DbError::CorruptPage {
                     page: left_pba.pba,
                     reason: "missing left sibling entry",
                 })?;
-                right.entries.insert_shift(0, borrowed, alloc);
+                right.entries.insert(0, borrowed);
             } else {
                 return Ok(());
             }
@@ -719,17 +720,17 @@ fn rebalance_child<D: BlockDriver, A: Allocator + Copy>(
                 .saturating_add(right.encoded_body_len().saturating_sub(PageRef::LEN))
                 .saturating_add(sep_cost);
             if combined <= NODE_BODY_LEN {
-                left.keys.try_reserve(right.keys.len() + 1, alloc)?;
-                left.keys.push(internal.keys.remove_shift(left_idx), alloc);
-                move_suffix(&mut right.keys, 0, &mut left.keys, alloc)?;
-                move_suffix(&mut right.children, 0, &mut left.children, alloc)?;
+                left.keys.try_reserve(right.keys.len() + 1).map_err(blaze_own::AllocFailure::from)?;
+                left.keys.push(internal.keys.remove(left_idx));
+                move_suffix(&mut right.keys, 0, &mut left.keys)?;
+                move_suffix(&mut right.children, 0, &mut left.children)?;
                 pager.retire_page(left_pba.pba)?;
                 pager.retire_page(right_pba.pba)?;
                 let merged_pba = write_internal_node(pager, &left)?;
                 if let Some(slot) = internal.children.get_mut(left_idx) {
                     *slot = merged_pba;
                 }
-                internal.children.remove_shift(right_idx);
+                internal.children.remove(right_idx);
             }
         }
         (VerifiedPage::Leaf(VerifiedLeafPage(_)), VerifiedPage::Internal(VerifiedInteriorPage(_)))
@@ -841,8 +842,8 @@ fn scan_range_recursive<D: BlockDriver, A: Allocator + Copy>(
                     break;
                 }
                 // Move decoded buffers into the guarded scan only after reserving.
-                out.try_reserve(1, alloc)?;
-                out.push(replace_linear(entry, (Vec::new(), Vec::new())), alloc);
+                out.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+                out.push(replace_linear(entry, (Vec::new(), Vec::new())));
             }
             Ok(())
         }
@@ -903,7 +904,7 @@ fn collect_pages_recursive<D: BlockDriver, A: Allocator + Copy>(
     mut path: Path<'_>,
     alloc: Alloc<'_>,
 ) -> Result<(), DbError> {
-    out.try_push(node_pba.pba, alloc)?;
+    out.push(node_pba.pba);
     if let VerifiedPage::Internal(VerifiedInteriorPage(internal)) = read_node(pager, node_pba, &mut path, alloc)? {
         for (index, &child) in internal.children.as_slice().iter().enumerate() {
             let child_path = path.child(internal.keys.as_slice(), index);
@@ -1171,7 +1172,7 @@ fn read_node<'a, D: BlockDriver, A: Allocator + Copy>(
                 return Err(DbError::CorruptPage { page: expected_pba, reason: "excess leaf entries" });
             }
             let mut previous: Option<&[u8]> = None;
-            let mut leaf = LeafNode { alloc, entries: Vec::try_with_capacity(entry_count, alloc)? };
+            let mut leaf = LeafNode { alloc, entries: <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(entry_count).map_err(blaze_own::AllocFailure::from)? };
             for _ in 0..entry_count {
                 if cursor + 4 > body_end {
                     return Err(DbError::CorruptPage {
@@ -1250,7 +1251,7 @@ fn read_node<'a, D: BlockDriver, A: Allocator + Copy>(
             require_child(leftmost)?;
             cursor += PageRef::LEN;
             let mut node = InternalNode::new(entry_count, alloc)?;
-            node.children.push(leftmost, alloc);
+            node.children.push(leftmost);
             for _ in 0..entry_count {
                 if cursor + SEPARATOR_HEADER_LEN > body_end {
                     return Err(DbError::CorruptPage {
@@ -1294,8 +1295,8 @@ fn read_node<'a, D: BlockDriver, A: Allocator + Copy>(
                 if node.children.iter().any(|child| child.pba == child_pba.pba) {
                     return Err(DbError::CorruptPage { page: expected_pba, reason: "duplicate internal child" });
                 }
-                node.keys.push(Vec::try_from_slice(k_slice, alloc)?, alloc);
-                node.children.push(child_pba, alloc);
+                node.keys.push(blaze_own::cap::try_to_vec(k_slice)?);
+                node.children.push(child_pba);
                 cursor = k_end;
             }
             finish(cursor)?;
@@ -1355,9 +1356,9 @@ mod tests {
             let erased = Erased::new(TestHeap);
             let root = { let alloc = erased.handle();
                 let mut node = must_ok(InternalNode::new(1, alloc), "create internal node");
-                node.children.push(left, alloc);
-                node.children.push(right, alloc);
-                node.keys.push(must_ok(Vec::try_from_slice(b"b", alloc), "copy separator"), alloc);
+                node.children.push(left);
+                node.children.push(right);
+                node.keys.push(must_ok(blaze_own::cap::try_to_vec(b"b"), "copy separator"));
                 must_ok(write_internal_node(&mut pager, &node), "write internal node")
             };
             let hidden = if key == b"a" { right } else { left };
@@ -1378,12 +1379,12 @@ mod tests {
         let erased = Erased::new(TestHeap);
         let (root, extra) = { let alloc = erased.handle();
             let mut child = must_ok(InternalNode::new(0, alloc), "create internal node");
-            child.children.push(right, alloc);
+            child.children.push(right);
             let extra = must_ok(write_internal_node(&mut pager, &child), "write internal node");
             let mut node = must_ok(InternalNode::new(1, alloc), "create internal node");
-            node.children.push(left, alloc);
-            node.children.push(extra, alloc);
-            node.keys.push(must_ok(Vec::try_from_slice(b"b", alloc), "copy separator"), alloc);
+            node.children.push(left);
+            node.children.push(extra);
+            node.keys.push(must_ok(blaze_own::cap::try_to_vec(b"b"), "copy separator"));
             (must_ok(write_internal_node(&mut pager, &node), "write internal node"), extra)
         };
         let expected = DbError::CorruptPage { page: extra.pba, reason: "unequal B+Tree leaf depths" };

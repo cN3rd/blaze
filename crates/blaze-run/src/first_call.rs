@@ -337,7 +337,7 @@ impl<'a> FirstCall<'a> {
             }
             State::Stub => {
                 self.row_mut(slot)?.state = State::Asked { since: now };
-                { let alloc = self.deadlines.1; self.deadlines.0.insert((now.after(self.config.ask_bound), slot), alloc); }
+                { let alloc = self.deadlines.1; self.deadlines.0.insert((now.after(self.config.ask_bound), slot)); }
                 out.extend([Do::Ask { slot, symbol: row.symbol }]);
             }
             State::Known(code) => self.publish(slot, code, out)?,
@@ -405,7 +405,7 @@ impl<'a> FirstCall<'a> {
         if let Some(row) = self.rows.get_mut(slot.index()) {
             if let State::Asked { since } = row.state {
                 row.state = State::Failed(why);
-                { let alloc = self.deadlines.1; self.deadlines.0.remove(&(since.after(self.config.ask_bound), slot), alloc); }
+                { let alloc = self.deadlines.1; self.deadlines.0.remove(&(since.after(self.config.ask_bound), slot)); }
                 self.wake(slot, Woken::Fail(why), out);
             }
         }
@@ -413,7 +413,7 @@ impl<'a> FirstCall<'a> {
 
     fn publish(&mut self, slot: SlotId, code: CodeRef, out: &mut impl Extend<Do>) -> Result<(), Error> {
         if let State::Asked { since } = self.row(slot)?.state {
-            { let alloc = self.deadlines.1; self.deadlines.0.remove(&(since.after(self.config.ask_bound), slot), alloc); }
+            { let alloc = self.deadlines.1; self.deadlines.0.remove(&(since.after(self.config.ask_bound), slot)); }
         }
         self.row_mut(slot)?.state = State::Publishing(code);
         out.extend([Do::Publish { slot, code }]);

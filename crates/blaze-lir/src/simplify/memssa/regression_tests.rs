@@ -1,5 +1,6 @@
 //! MemorySSA regression tests for load motion, forwarding, scalarization, and bulk copies.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::testing::TestHeap;
 
 use super::{
@@ -580,11 +581,9 @@ fn scalarize_slot_memcpy_12b_seqop_eliminates_slot_via_sroa() {
     assert!(after_sroa.slots.is_empty(), "12B SeqOp local slot must be eliminated by SROA");
 
     let view = after_sroa.view();
-    let wave_allocator_stores = blaze_own::Erased::new(alloc);
-    let wave_alloc_stores = wave_allocator_stores.handle();
     let mut stores = blaze_own::LinearGuard::new(
         { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<(u32, u32, i32)>| { let alloc = wave_alloc_stores; v.free(alloc) },
+        move |v: blaze_own::cap::Vec<(u32, u32, i32)>| {  drop(v) },
     );
     for inst in 0..view.len() {
         let op = view.op(inst);
@@ -596,7 +595,7 @@ fn scalarize_slot_memcpy_12b_seqop_eliminates_slot_via_sroa() {
             let val = at_u32(view.extra, at);
             let ptr = at_u32(view.extra, at.saturating_add(1));
             let off = i32::from_ne_bytes(at_u32(view.extra, at.saturating_add(2)).to_ne_bytes());
-            { let alloc = wave_alloc_stores; stores.push((val, ptr, off), alloc) };
+            {  stores.push((val, ptr, off)) };
         }
     }
     assert_eq!(

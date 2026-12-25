@@ -41,6 +41,7 @@
 //! `SeqCst`, which is what makes "the reader saw `current == side` after counting itself" mean
 //! "the writer's drain will see the count".
 
+use blaze_own::cap::VecCompat;
 use core::cell::UnsafeCell;
 use core::fmt;
 use core::marker::PhantomData;
@@ -168,12 +169,12 @@ pub fn find(spans: &[Span], pc: u64) -> Option<Span> {
 
 /// Puts `span` in `spans` at its place: refused when it is empty, overlaps a neighbour, or the
 /// array is at its capacity (it never grows: the reader's side must not move).
-pub fn insert(spans: &mut cap::Vec<Span>, span: Span, alloc: Alloc<'_>) -> Result<(), RegError> {
+pub fn insert(spans: &mut cap::Vec<Span>, span: Span) -> Result<(), RegError> {
     let at = insertion_at(spans.as_slice(), spans.capacity(), span)?;
     if at == spans.len() {
-        spans.push(span, alloc);
+        spans.push(span);
     } else {
-        spans.insert_shift(at, span, alloc);
+        spans.insert(at, span);
     }
     Ok(())
 }
@@ -205,7 +206,7 @@ fn insertion_at(spans: &[Span], capacity: usize, span: Span) -> Result<usize, Re
 /// Takes the span starting at `code_lo` out of `spans`.
 pub fn remove(spans: &mut cap::Vec<Span>, code_lo: u64) -> Result<Span, RegError> {
     match spans.binary_search_by_key(&code_lo, |span| span.code_lo) {
-        Ok(at) => Ok(spans.remove_shift(at)),
+        Ok(at) => Ok(spans.remove(at)),
         Err(_) => Err(RegError::NotRegistered { code_lo }),
     }
 }
@@ -282,8 +283,8 @@ impl Registry {
         let shared = alloc;
         let local = alloc.local();
         {
-        let first = guard(cap::Vec::try_with_capacity(cap, local).map_err(|_| RegError::Alloc { cap })?, local);
-        let second = guard(cap::Vec::try_with_capacity(cap, local).map_err(|_| RegError::Alloc { cap })?, local);
+        let first = guard(<cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(cap).map_err(|_| RegError::Alloc { cap })?, local);
+        let second = guard(<cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(cap).map_err(|_| RegError::Alloc { cap })?, local);
         let (first, _) = first.dismiss();
         let (second, _) = second.dismiss();
         Ok(Registry {
@@ -429,7 +430,7 @@ impl<'r> Writer<'r> {
         change: impl FnOnce(&mut cap::Vec<Span>, Alloc<'static>) -> Result<T, RegError>,
     ) -> Result<T, RegError> {
         let registry = self.owner.registry();
-        { let alloc = registry.alloc.local();
+        { 
         let live = registry.current.load(Ordering::SeqCst) & 1;
         let spare = live ^ 1;
         for spin in 0..DRAIN_SPINS {
@@ -454,7 +455,7 @@ impl<'r> Writer<'r> {
             // last edit, and that edit succeeded on `live`, so replaying it here cannot be
             // refused; a refusal means the two sides drifted apart, a registry bug.
             SpareState::Behind(PendingEdit::Add(span)) => {
-                insert(next, span, alloc)?;
+                insert(next, span)?;
             }
             SpareState::Behind(PendingEdit::Remove(prev_lo)) => {
                 remove(next, prev_lo)?;
@@ -474,7 +475,7 @@ impl<'r> Writer<'r> {
 
     /// Internal table-only add (without calling OS unwinder registration).
     fn add_table(&mut self, span: Span) -> Result<(), RegError> {
-        self.run_edit(span.code_lo, SpareState::Behind(PendingEdit::Add(span)), |spans, alloc| { insert(spans, span, alloc) })
+        self.run_edit(span.code_lo, SpareState::Behind(PendingEdit::Add(span)), |spans, alloc| { insert(spans, span) })
     }
 
     /// Internal table-only remove (without calling OS unwinder deregistration).

@@ -7,6 +7,8 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecInCompat;
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::{cell::RefCell, fmt, fmt::Write as _};
 
@@ -194,21 +196,20 @@ enum FieldPolicy {
 }
 
 /// Membership for decoding, with first-request order retained for diagnostics.
-pub(crate) struct Asked<A: Allocator> {
+pub(crate) struct Asked<A: Allocator + core::alloc::AllocatorClone> {
     names: cap::Vec<&'static str>,
     index: BTreeSet<&'static str, A>,
 }
 
-impl<A: Allocator> Asked<A> {
+impl<A: Allocator + core::alloc::AllocatorClone> Asked<A> {
     pub(crate) fn new(alloc: A) -> Self {
         Self { names: cap::Vec::new(), index: BTreeSet::new_in(alloc) }
     }
 
     pub(crate) fn ask(&mut self, key: &'static str) {
         if self.index.insert(key) {
-            let storage = Erased::new(self.index.allocator());
-            { let alloc = storage.handle();
-                self.names.push(key, alloc);
+            { 
+                self.names.push(key);
             }
         }
     }
@@ -218,14 +219,14 @@ impl<A: Allocator> Asked<A> {
     }
 }
 
-impl<A: Allocator> Drop for Asked<A> {
+impl<A: Allocator + core::alloc::AllocatorClone> Drop for Asked<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.names, cap::Vec::new()).drop_with_fn(self.index.allocator(), drop);
+        drop(replace_linear(&mut self.names, cap::Vec::new()));
     }
 }
 
 /// A value, the path to it, and the allocator errors and read values are made in.
-pub struct Cursor<'v, 'p, A: Allocator + Clone> {
+pub struct Cursor<'v, 'p, A: core::alloc::AllocatorClone> {
     value: &'v Value<A>,
     at: At<'p>,
     alloc: A,
@@ -237,7 +238,7 @@ pub struct Cursor<'v, 'p, A: Allocator + Clone> {
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
 const _: () = assert!(core::mem::size_of::<Cursor<'static, 'static, blaze_own::Alloc<'static>>>() == 56);
 
-impl<'v, 'p, A: Allocator + Clone> Cursor<'v, 'p, A> {
+impl<'v, 'p, A: core::alloc::AllocatorClone> Cursor<'v, 'p, A> {
     /// The root of `value`.
     pub fn root(value: &'v Value<A>, alloc: A) -> Cursor<'v, 'static, A> {
         Cursor { value, at: At::ROOT, alloc, policy: FieldPolicy::ReaderChoice, depth: 0 }
@@ -269,12 +270,11 @@ impl<'v, 'p, A: Allocator + Clone> Cursor<'v, 'p, A> {
     }
 
     fn reject_extra(&self, map: &'v Map<A>, asked: &Asked<A>) -> Result<(), ShapeError<A>> {
-        let storage = Erased::new(&self.alloc);
-        { let alloc = storage.handle();
+        { 
             let mut extra = cap::Vec::new();
             for (key, _) in map.iter() {
                 if !asked.contains(key) {
-                    extra.push(key, alloc);
+                    extra.push(key);
                 }
             }
             let result = if extra.is_empty() {
@@ -284,7 +284,7 @@ impl<'v, 'p, A: Allocator + Clone> Cursor<'v, 'p, A> {
                 note_unknown(&mut error.note, "field", extra.as_slice(), asked.names.iter().copied());
                 Err(error)
             };
-            extra.free(alloc);
+            drop(extra);
             result
         }
     }
@@ -465,7 +465,7 @@ impl<'v, 'p, A: Allocator + Clone> Cursor<'v, 'p, A> {
 }
 
 /// The path and the value: `Cursor(a.b[3]: true)`.
-impl<A: Allocator + Clone> fmt::Debug for Cursor<'_, '_, A> {
+impl<A: core::alloc::AllocatorClone> fmt::Debug for Cursor<'_, '_, A> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Cursor(")?;
         self.at.write_into(f)?;
@@ -476,14 +476,14 @@ impl<A: Allocator + Clone> fmt::Debug for Cursor<'_, '_, A> {
 /// A map being read as a struct, inside [`Cursor::fields`]: each field is taken by name, and
 /// what is not taken is refused when the read ends. The names are `'static`, as a struct's
 /// field names are.
-pub struct Fields<'c, 'v, 'p, A: Allocator + Clone> {
+pub struct Fields<'c, 'v, 'p, A: core::alloc::AllocatorClone> {
     cursor: &'c Cursor<'v, 'p, A>,
     map: &'v Map<A>,
     /// The names asked for, taken or not, in the order asked: the known names an error lists.
     asked: RefCell<Asked<A>>,
 }
 
-impl<'c, 'v, 'p, A: Allocator + Clone> Fields<'c, 'v, 'p, A> {
+impl<'c, 'v, 'p, A: core::alloc::AllocatorClone> Fields<'c, 'v, 'p, A> {
     fn new(cursor: &'c Cursor<'v, 'p, A>) -> Result<Fields<'c, 'v, 'p, A>, ShapeError<A>> {
         Ok(Fields { map: cursor.map()?, asked: RefCell::new(Asked::new(cursor.alloc.clone())), cursor })
     }

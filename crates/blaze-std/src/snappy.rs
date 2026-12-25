@@ -14,6 +14,8 @@
 //! - Zero `unsafe`, zero integer `as` casts, zero `.clone()`, zero panicking slice indexes, and
 //!   zero recursion.
 
+use blaze_own::cap::VecBytesCompat;
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -456,7 +458,7 @@ pub fn compress_in<A: Allocator + Copy>(
 
     if input.len() < 4 {
         let cap = 6 + input.len() + 32;
-        let mut out = Vec::try_with_capacity_in(cap, alloc)?;
+        let mut out = Vec::try_with_capacity_in(cap, alloc).map_err(blaze_own::AllocFailure::from)?;
         let mut cur = out.byte_cursor();
         write_varint_u32(&mut cur, len_u32)?;
         write_literal(&mut cur, input, 0, input.len())?;
@@ -465,7 +467,7 @@ pub fn compress_in<A: Allocator + Copy>(
     }
 
     let init_size = input.len().saturating_add(input.len() / 6).saturating_add(64);
-    let mut out = Vec::try_with_capacity_in(init_size, alloc)?;
+    let mut out = Vec::try_with_capacity_in(init_size, alloc).map_err(blaze_own::AllocFailure::from)?;
 
     let scratch = Erased::new(alloc);
     let mut table_vec = alloc_hash_table(scratch.handle())?;
@@ -652,7 +654,7 @@ pub fn decompress_in<A: Allocator + Copy>(
     let mut out = if declared_len > 0 {
         let max_possible = input.len().saturating_sub(start_pos).saturating_mul(22);
         let prealloc = declared_len.min(MAX_EXACT_PREALLOC).min(max_possible.max(64));
-        Vec::try_with_capacity_in(prealloc.saturating_add(32), alloc)?
+        Vec::try_with_capacity_in(prealloc.saturating_add(32), alloc).map_err(blaze_own::AllocFailure::from)?
     } else {
         Vec::new_in(alloc)
     };
@@ -674,7 +676,7 @@ pub fn compress_framed_in<A: Allocator + Copy>(
     alloc: A,
 ) -> Result<Vec<u8, A>, SnappyError> {
     if input.is_empty() {
-        let mut out = Vec::try_with_capacity_in(STREAM_IDENTIFIER_CHUNK.len(), alloc)?;
+        let mut out = Vec::try_with_capacity_in(STREAM_IDENTIFIER_CHUNK.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
         out.try_extend_from_slice(&STREAM_IDENTIFIER_CHUNK)?;
         return Ok(out);
     }
@@ -685,7 +687,7 @@ pub fn compress_framed_in<A: Allocator + Copy>(
         .saturating_add(input.len())
         .saturating_add(num_chunks.saturating_mul(8))
         .saturating_add(64);
-    let mut out = Vec::try_with_capacity_in(max_framed_len, alloc)?;
+    let mut out = Vec::try_with_capacity_in(max_framed_len, alloc).map_err(blaze_own::AllocFailure::from)?;
     out.try_extend_from_slice(&STREAM_IDENTIFIER_CHUNK)?;
 
     let scratch = Erased::new(alloc);
@@ -775,7 +777,7 @@ fn decompress_framed_in_planted<A: Allocator + Copy>(
 
     let est = input.len().min(limits.most_output_bytes).min(MAX_EXACT_PREALLOC);
     let mut out = if est > 0 {
-        Vec::try_with_capacity_in(est.saturating_add(32), alloc)?
+        Vec::try_with_capacity_in(est.saturating_add(32), alloc).map_err(blaze_own::AllocFailure::from)?
     } else {
         Vec::new_in(alloc)
     };

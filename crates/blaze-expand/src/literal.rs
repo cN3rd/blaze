@@ -26,14 +26,14 @@ impl<'a> Buf<'a> {
     }
 
     pub(crate) fn push_str(&mut self, text: &str) {
-        { let alloc = self.0.1;
-            self.0.0.push_str(text, alloc);
+        { 
+            self.0.0.push_str(text);
         }
     }
 
     pub(crate) fn push_char(&mut self, char: char) {
-        { let alloc = self.0.1;
-            self.0.0.push(char, alloc);
+        { 
+            self.0.0.push(char);
         }
     }
 
@@ -48,8 +48,8 @@ impl<'a> Buf<'a> {
     /// Reserve the full write before appending characters or repeated fragments.
     pub(crate) fn check_output(&mut self, additional: usize) -> Result<(), StreamError> {
         crate::limit::check_table::<u8>(self.len(), additional, Table::Text)?;
-        { let alloc = self.0.1;
-            self.0.0.try_reserve(additional, alloc).map_err(|_| StreamError::TooLarge { table: Table::Text })
+        { 
+            self.0.0.try_reserve(additional).map_err(|_| StreamError::TooLarge { table: Table::Text })
         }
     }
 

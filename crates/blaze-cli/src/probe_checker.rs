@@ -15,6 +15,7 @@
 //!    `#[stable]`/`#[unstable]` stability gating on resolved sysroot items.
 //! 5. Body type & borrow checking (`ProjectWorld::each_body` + `check_borrows`).
 
+use blaze_own::cap::VecInCompat;
 use core::cell::RefCell;
 use core::time::Duration;
 use std::collections::BTreeMap;
@@ -232,9 +233,9 @@ impl BlazeProbeChecker {
             }
             let atoms = {
                 let mut atoms = crate::guarded::Scratch::with_capacity(u.cfg.len() + u.features.len(), alloc);
-                atoms.extend_from_slice(u.cfg, alloc);
+                atoms.extend_from_slice(u.cfg);
                 for &f in u.features {
-                    atoms.push(("feature", Some(f)), alloc);
+                    atoms.push(("feature", Some(f)));
                 }
                 atoms
             };
@@ -948,7 +949,7 @@ fn checked<'a>(
     let sorted = {
         let mut names = crate::guarded::Scratch::with_capacity(reads.len(), alloc);
         for name in reads {
-            names.push(name.as_str(), alloc);
+            names.push(name.as_str());
         }
         names.sort_unstable();
         crate::guarded::dedup_sorted(&mut names);

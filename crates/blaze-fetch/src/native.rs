@@ -253,7 +253,7 @@ pub fn record_in<'a, S: Sink>(
     let tar_limits = unpack::tar_limits(pack, pack.most_bytes, most_unpacked);
     let builder = Builder::with_sink(pack::Kind::Tree, verified.sha256, pack, archive.size, out, alloc)
         .map_err(|e| NativeError::Unpack(UnpackError::Pack(e)))?;
-    let mut into = unpack::TarInto::new(Reader::new_in(tar_limits, alloc), builder, archive.top.as_ref().map(|top| top.as_str()));
+    let mut into = unpack::TarInto::new(Reader::new(tar_limits), builder, archive.top.as_ref().map(|top| top.as_str()));
     match format {
         Format::Tar if archive.size > most_unpacked => {
             return Err(NativeError::TooBig { pinned: archive.size, most: most_unpacked });
@@ -283,7 +283,7 @@ pub fn record_in<'a, S: Sink>(
             let limits = blaze_bzip2::Limits { most_level: 9, most_out: most_unpacked };
             let mut bzip2 = blaze_bzip2::Decoder::new(blaze_bzip2::DecoderOpts { alloc, limits });
             let mut piece = LinearGuard::new(
-                { Vec::try_from_elem(0u8, PIECE, alloc) }.map_err(NativeError::Alloc)?,
+                { blaze_own::cap::try_from_elem(0u8, PIECE) }.map_err(NativeError::Alloc)?,
                 move |v| v.drop_with(alloc),
             );
             let mut fed_at = 0usize;
@@ -326,7 +326,7 @@ pub fn record_in<'a, S: Sink>(
                 most_window_bytes: 128 << 20,
                 most_frames: 1_024,
             };
-            let tar = blaze_zstd::decompress_in(bytes, zstd, alloc).map_err(NativeError::Zstd)?;
+            let tar = blaze_zstd::decompress(bytes, zstd).map_err(NativeError::Zstd)?;
             into.take(&tar).map_err(NativeError::Unpack)?;
         }
     }

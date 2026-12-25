@@ -8,6 +8,7 @@
 //! to the bytes left, a varint to ten bytes, a nesting to [`DEPTH`], so a hostile footer is a
 //! typed refusal, never a large allocation or a deep recursion.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_int::Int;
@@ -54,7 +55,7 @@ impl ByteSink for (&mut cap::Vec<u8>, Alloc<'_>) {
     fn byte_len(&self) -> usize { self.0.len() }
 
     fn append_bytes(&mut self, bytes: &[u8]) -> Result<(), AllocFailure> {
-        { let alloc = self.1; self.0.try_extend_from_slice(bytes, alloc) }
+        {  self.0.try_extend_from_slice(bytes) }
     }
 }
 

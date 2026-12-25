@@ -18,6 +18,9 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use blaze_deflate::{GzipDecoder, Limits as Inflate};
 use blaze_git_fetch::{
     CacheStats, Found, Index, Kind as GitKind, Mode as GitMode, Oid, PackError, PackLimits, PackWhy, PktWhy, TreeError,
@@ -142,7 +145,7 @@ impl UnpackError {
             | UnpackError::Pack(PackRefused::Alloc(_))
             | UnpackError::GitAnswer(PktWhy::Alloc(_)) => true,
             UnpackError::Gzip(e) => matches!(e.why, blaze_deflate::Why::Alloc(_)),
-            UnpackError::Tar(e) => matches!(e.why, blaze_tar::Why::Alloc(_)),
+            UnpackError::Tar(e) => matches!(e.why, blaze_tar::Why::Reserve { .. }),
             UnpackError::GitPack(e) => is_pack_alloc(&e.why),
             UnpackError::GitStore(StoreWhy::Entry(why)) => is_pack_alloc(why),
             UnpackError::GitStore(StoreWhy::Loose(e)) => matches!(e.why, blaze_deflate::Why::Alloc(_)),
@@ -347,7 +350,7 @@ pub(crate) fn verified_record_in<'a, S: Sink>(
     let builder =
         Builder::with_sink_planted(pack::Kind::Crate, sha256, limits.pack, room, out, alloc, planted_size)
             .map_err(UnpackError::Pack)?;
-    let reader = Reader::new_in(tar_limits, alloc);
+    let reader = Reader::new(tar_limits);
     // The folder every entry is under: `name-version/`.
     let capacity = [name.len(), version.len()].into_iter().try_fold(1usize, |len, additional| {
         len.checked_add(additional).ok_or(UnpackError::Alloc(AllocFailure::CapacityOverflow {
@@ -358,12 +361,12 @@ pub(crate) fn verified_record_in<'a, S: Sink>(
         return Err(UnpackError::Outside { path: Cut::of(name.as_bytes()) });
     }
     let mut top = LinearGuard::new(
-        { CapString::try_with_capacity(capacity, alloc) }.map_err(UnpackError::Alloc)?,
+        { <CapString as blaze_own::cap::TryAlloc>::try_reserved(capacity) }.map_err(blaze_own::AllocFailure::from).map_err(UnpackError::Alloc)?,
         move |s: CapString| s.drop_with(alloc),
     );
-    top.try_push_str(name, alloc).map_err(UnpackError::Alloc)?;
-    top.try_push('-', alloc).map_err(UnpackError::Alloc)?;
-    top.try_push_str(version, alloc).map_err(UnpackError::Alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(top.push_str(name)).map_err(UnpackError::Alloc)?;
+    top.push('-');
+    Ok::<_, blaze_own::AllocFailure>(top.push_str(version)).map_err(UnpackError::Alloc)?;
     let mut into = TarInto::new(reader, builder, Some(top.as_str()));
     gzip_member(archive, inflate, alloc, |piece| into.take(piece), |why| why)?;
     into.finish()
@@ -417,7 +420,7 @@ pub(crate) fn gzip_member<E>(
 
 /// The tar of a crate or native input, read into a builder piece by piece.
 pub(crate) struct TarInto<'a, 't, S: Sink> {
-    reader: Reader<Alloc<'a>>,
+    reader: Reader,
     builder: Builder<'a, S>,
     top: Option<&'t str>,
     keeping: bool,
@@ -425,7 +428,7 @@ pub(crate) struct TarInto<'a, 't, S: Sink> {
 }
 
 impl<'a, 't, S: Sink> TarInto<'a, 't, S> {
-    pub(crate) fn new(reader: Reader<Alloc<'a>>, builder: Builder<'a, S>, top: Option<&'t str>) -> Self {
+    pub(crate) fn new(reader: Reader, builder: Builder<'a, S>, top: Option<&'t str>) -> Self {
         Self { reader, builder, top, keeping: false, ended: false }
     }
 
@@ -525,13 +528,13 @@ struct TarNameSuffix<'a> {
 }
 
 impl TarNameSuffix<'_> {
-    fn take(&mut self, mut bytes: &[u8], alloc: Alloc<'_>) -> Result<(), UnpackError> {
+    fn take(&mut self, mut bytes: &[u8]) -> Result<(), UnpackError> {
         let bad_frame = || UnpackError::Pack(PackRefused::Form { why: "tar framing offset out of bounds" });
         while !bytes.is_empty() {
             if self.remaining != 0 {
                 let n = self.remaining.min(bytes.len());
                 let part = bytes.get(..n).ok_or_else(bad_frame)?;
-                self.meta.try_extend_from_slice(part, alloc).map_err(UnpackError::Alloc)?;
+                self.meta.try_extend_from_slice(part).map_err(UnpackError::Alloc)?;
                 self.remaining -= n;
                 bytes = bytes.get(n..).ok_or_else(bad_frame)?;
                 if self.remaining == 0 {
@@ -632,7 +635,7 @@ where
     let limits = &limits.bounded();
     let inflate = Inflate { most_out: limits.most_inflated, most_ratio: limits.most_ratio, most_header: 4096 };
     let tar_limits = tar_limits(limits.pack, limits.pack.most_bytes, limits.pack.most_bytes);
-    let mut reader = Reader::new_in(tar_limits, alloc);
+    let mut reader = Reader::new(tar_limits);
     let mut top_folder = LinearGuard::new(CapVec::new(), move |v: CapVec<u8>| v.drop_with(alloc));
     let mut meta = LinearGuard::new(CapVec::new(), move |v: CapVec<u8>| v.drop_with(alloc));
     let mut suffix = TarNameSuffix {
@@ -659,7 +662,7 @@ where
             }));
             let consumed = remaining.get(..step.consumed).ok_or_else(bad_length)?;
             remaining = remaining.get(step.consumed..).ok_or_else(bad_length)?;
-            ({ suffix.take(consumed, alloc) }).map_err(TarGzError::Unpack)?;
+            ({ suffix.take(consumed) }).map_err(TarGzError::Unpack)?;
             match step.event {
                 None => break,
                 Some(Event::End) => {
@@ -695,7 +698,7 @@ where
                     }
                     // The first component was checked nonempty above.
                     if top_folder.is_empty() {
-                        ({ top_folder.try_extend_from_slice(first.as_bytes(), alloc) })
+                        ({ top_folder.try_extend_from_slice(first.as_bytes()) })
                             .map_err(|e| TarGzError::Unpack(UnpackError::Alloc(e)))?;
                     } else if top_folder.as_slice() != first.as_bytes() {
                         return Err(outside());
@@ -724,7 +727,7 @@ where
                             }
                             parent = components.len() + 1;
                             let start = spellings.len();
-                            ({ spellings.try_extend_from_slice(part.as_bytes(), alloc) })
+                            ({ spellings.try_extend_from_slice(part.as_bytes()) })
                                 .map_err(|e| TarGzError::Unpack(UnpackError::Alloc(e)))?;
                             components.try_insert(key, (parent, start..spellings.len()))
                                 .map_err(|e| TarGzError::Unpack(UnpackError::Alloc(e.why)))?;
@@ -943,7 +946,7 @@ pub fn git_db_record_in<'a, D: ObjectSource<Alloc<'a>>, S: Sink>(
                     ));
                 }
             };
-            let appended = { names.try_extend_from_slice(path.as_bytes(), alloc) };
+            let appended = { names.try_extend_from_slice(path.as_bytes()) };
             if let Err(why) = appended {
                 alloc_err = Some(why);
                 return Err(blaze_git_fetch::TreeError::new_for_store(
@@ -951,14 +954,7 @@ pub fn git_db_record_in<'a, D: ObjectSource<Alloc<'a>>, S: Sink>(
                     blaze_git_fetch::TreeWhy::Alloc(why),
                 ));
             }
-            let pushed = { listed.try_push(row, alloc) };
-            if let Err(refused) = pushed {
-                alloc_err = Some(refused.why);
-                return Err(blaze_git_fetch::TreeError::new_for_store(
-                    path.as_bytes(),
-                    blaze_git_fetch::TreeWhy::Alloc(refused.why),
-                ));
-            }
+            listed.push(row);
             Ok(())
         },
     );
@@ -1086,11 +1082,9 @@ pub fn git_pack_record_in<'a, S: Sink>(
             return;
         }
         {
-            if let Err(why) = names.try_extend_from_slice(file.path.as_bytes(), alloc) {
+            if let Err(why) = names.try_extend_from_slice(file.path.as_bytes()) {
                 failed = Some(UnpackError::Alloc(why));
-            } else if let Err(refused) = listed.try_push(row, alloc) {
-                failed = Some(UnpackError::Alloc(refused.why));
-            }
+            } else { listed.push(row); }
         }
     })
     .map_err(UnpackError::GitTree)?;

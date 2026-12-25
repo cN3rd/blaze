@@ -153,13 +153,6 @@ impl<T: Show, A: Allocator> Show for Vec<T, A> {
     }
 }
 
-impl<T: Show> Show for blaze_own::cap::Vec<T> {
-    #[inline]
-    fn show<P: Put + ?Sized>(&self, out: &mut P) {
-        self.as_slice().show(out);
-    }
-}
-
 impl<T: Show, A: Allocator> Show for VecDeque<T, A> {
     fn show<P: Put + ?Sized>(&self, out: &mut P) {
         out.byte(b'[').join(self.iter(), ", ").byte(b']');
@@ -201,14 +194,14 @@ fn map<'a, K: Show + 'a, V: Show + 'a, P: Put + ?Sized>(entries: impl Iterator<I
     out.byte(b'}');
 }
 
-impl<K: Show, V: Show, A: Allocator> Show for BTreeMap<K, V, A> {
+impl<K: Show, V: Show, A: Allocator + core::alloc::AllocatorClone> Show for BTreeMap<K, V, A> {
     fn show<P: Put + ?Sized>(&self, out: &mut P) {
         map(self.iter(), out);
     }
 }
 
 /// `{a, b}`, in the set's order.
-impl<T: Show, A: Allocator> Show for BTreeSet<T, A> {
+impl<T: Show, A: Allocator + core::alloc::AllocatorClone> Show for BTreeSet<T, A> {
     fn show<P: Put + ?Sized>(&self, out: &mut P) {
         out.byte(b'{').join(self.iter(), ", ").byte(b'}');
     }

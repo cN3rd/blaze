@@ -633,6 +633,7 @@ dependencies = [
  "blaze-own",
  "blaze-reclaim",
  "blaze-swiss",
+ "hashbrown",
 ]
 
 [[package]]
@@ -647,9 +648,6 @@ dependencies = [
 [[package]]
 name = "blaze-hex"
 version = "0.0.0"
-dependencies = [
- "blaze-own",
-]
 
 [[package]]
 name = "blaze-html"
@@ -662,9 +660,6 @@ dependencies = [
 [[package]]
 name = "blaze-hw-probe"
 version = "0.0.0"
-dependencies = [
- "blaze-own",
-]
 
 [[package]]
 name = "blaze-ids"
@@ -713,7 +708,7 @@ dependencies = [
 name = "blaze-leb128"
 version = "0.0.0"
 dependencies = [
- "blaze-own",
+ "blaze-int",
 ]
 
 [[package]]

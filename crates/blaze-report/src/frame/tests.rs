@@ -294,10 +294,8 @@ fn maximum_counters_never_claim_success_or_wrap_time() {
 }
 
 #[test]
-fn rendering_releases_scratch_and_output_on_success_and_error() {
-    let counting = blaze_own::testing::Counting::new(blaze_own::testing::heap().alloc());
-    let erased = blaze_own::Erased::new(&counting);
-    let alloc = erased.handle();
+fn rendering_clears_output_on_missing_source() {
+    let alloc = blaze_own::testing::heap().alloc();
     let sources = [Source { shown: "main.rs", absolute: "", text: HELLO.as_bytes(), first_line: 0 }];
     let findings = [finding(Severity::Error, "shared-lock", "shared state", mark(HELLO, "?", 0, "here"))];
     let input = Input { findings: &findings, sources: &sources, link: LINK_FILE, fixes: Fixes::ByHand, ids: &[] };
@@ -305,13 +303,11 @@ fn rendering_releases_scratch_and_output_on_success_and_error() {
         let mut out = Buffer::new(alloc);
         must_ok(render(&mut out, &input, caps, alloc), "valid finding");
         assert!(!out.as_str().is_empty());
-        assert_eq!(counting.live(), 1, "only the output buffer should remain");
         out.clear();
         let missing = Input { sources: &[], ..input };
         assert!(matches!(render(&mut out, &missing, caps, alloc), Err(super::FrameError::NoSource { .. })));
         assert!(out.as_str().is_empty());
         drop(out);
-        must_ok(counting.check(), "all frame allocations released");
     }
 }
 

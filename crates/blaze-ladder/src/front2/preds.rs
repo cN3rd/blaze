@@ -10,6 +10,7 @@
 //! keeps what it was written as ([`Src`]: its `Self`, its bound's path, its `for<..>`
 //! binders), which heads_regions.rs lays the clause's region column from.
 
+use blaze_own::cap::VecCompat;
 use crate::guarded::OwnedVec;
 use std::format;
 use std::vec::Vec;
@@ -114,8 +115,8 @@ impl Preds {
     /// [`On::Nested::of`]) down by one. A link to the removed clause itself cannot be: only an
     /// implied sizedness clause ([`Src::Derived`]) is removed, and no clause links to one.
     pub fn remove_clause(&mut self, at: usize) {
-        self.clauses.remove_shift(at);
-        self.sources.remove_shift(at);
+        self.clauses.remove(at);
+        self.sources.remove(at);
         let at = u32::try_from(at).unwrap_or(u32::MAX);
         let down = |of: &mut u32| {
             if *of > at {

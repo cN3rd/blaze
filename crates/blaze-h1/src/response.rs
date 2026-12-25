@@ -17,13 +17,9 @@
 
 #![blaze::sans_io]
 
-use core::alloc::Allocator;
+use alloc::vec::Vec;
 
-use blaze_own::{
-    Alloc, DropWith, Erased, cap::Vec,
-    planted::{NoPlant, Planted},
-    replace_linear,
-};
+use blaze_own::planted::{NoPlant, Planted};
 
 use crate::{
     error::{Error, Why},
@@ -68,13 +64,11 @@ pub enum Method {
 /// A call's named arguments: write it as a literal in the call that takes it (rule 83).
 #[blaze::args]
 #[derive(Clone, Copy, Debug)]
-pub struct ResponseOpts<A> {
+pub struct ResponseOpts {
     /// The caps the response is held to.
     pub limits: Limits,
     /// The method of the request it answers.
     pub method: Method,
-    /// The allocator for the head, header index and chunk metadata line.
-    pub alloc: A,
 }
 
 /// What one [`Response::feed`] did: the codec's progress.
@@ -191,11 +185,9 @@ enum State {
 }
 
 /// The response parser: see the module.
-pub struct Response<A: Allocator> {
+pub struct Response {
     limits: Limits,
     method: Method,
-    /// One allocator for all three buffers, borrowed only during growth and teardown.
-    alloc: Erased<A>,
     head: Vec<u8>,
     interim_bytes: usize,
     /// One size or trailer line, reused across chunks. Never contains body data.
@@ -207,24 +199,13 @@ pub struct Response<A: Allocator> {
     taken: u64,
 }
 
-impl<A: Allocator> Drop for Response<A> {
-    fn drop(&mut self) {
-        // Pair teardown guards the remaining buffers even if a release unwinds.
-        let head = replace_linear(&mut self.head, Vec::new());
-        let line = replace_linear(&mut self.line, Vec::new());
-        let fields = replace_linear(&mut self.fields, Vec::new());
-        (head, (line, fields)).drop_with(self.alloc.handle());
-    }
-}
-
-impl<A: Allocator + Clone> Response<A> {
+impl Response {
     /// The parser `opts` describe: held to `opts.limits`, for the answer to a request of
-    /// `opts.method`, its head kept in `opts.alloc`.
-    pub fn new(opts: ResponseOpts<A>) -> Response<A> {
+    /// `opts.method`.
+    pub fn new(opts: ResponseOpts) -> Response {
         Response {
             limits: opts.limits,
             method: opts.method,
-            alloc: Erased::new(opts.alloc),
             head: Vec::new(),
             interim_bytes: 0,
             line: Vec::new(),
@@ -236,17 +217,6 @@ impl<A: Allocator + Clone> Response<A> {
         }
     }
 
-    /// A parser held to `limits`, for the answer to a request whose method was HEAD or not.
-    ///
-    /// Deprecated (C2: a bool parameter is an enum): write
-    /// `Response::new(ResponseOpts { limits, method: Method::Head or Method::Other, alloc })`.
-    pub fn new_in(limits: Limits, head_request: bool, alloc: A) -> Response<A> {
-        let method = if head_request { Method::Head } else { Method::Other };
-        Response::new(ResponseOpts { limits, method, alloc })
-    }
-}
-
-impl<A: Allocator> Response<A> {
     /// Takes what it can of `input`, appending the body's bytes to `out`.
     pub fn feed<O: Out + ?Sized>(&mut self, input: &[u8], out: &mut O) -> Result<Fed, Error> {
         self.feed_planted(input, out, NoPlant)
@@ -439,8 +409,8 @@ impl<A: Allocator> Response<A> {
         let malformed = if line_start == 0 { Why::StatusLine } else { Why::HeaderLine };
         let limit = usize::try_from(most).map_err(Why::Size)?
             .checked_sub(self.interim_bytes).ok_or(Why::HeadOver { most })?;
-        let complete = { let alloc = self.alloc.handle();
-            read_line(&mut self.head, input, at, limit, Why::HeadOver { most }, malformed, alloc)
+        let complete = {
+            read_line(&mut self.head, input, at, limit, Why::HeadOver { most }, malformed)
         }?;
         if !complete {
             return Ok(false);
@@ -527,7 +497,7 @@ impl<A: Allocator> Response<A> {
     fn emit<O: Out + ?Sized>(&mut self, bytes: &[u8], out: &mut O) -> Result<(), Why> {
         let amount = u64::try_from(bytes.len()).map_err(Why::Size)?;
         let body = self.body_after(amount)?;
-        out.try_put(bytes).map_err(Why::Alloc)?;
+        out.try_put(bytes)?;
         self.body = body;
         Ok(())
     }
@@ -557,8 +527,8 @@ impl<A: Allocator> Response<A> {
                 }
                 let most = self.limits.most_chunk_line;
                 let over = Why::ChunkLineOver { most };
-                let complete = { let alloc = self.alloc.handle();
-                    read_line(&mut self.line, input, at, usize::from(most), over, Why::ChunkSize, alloc)
+                let complete = {
+                    read_line(&mut self.line, input, at, usize::from(most), over, Why::ChunkSize)
                 }?;
                 if !complete {
                     return Ok(());
@@ -588,8 +558,8 @@ impl<A: Allocator> Response<A> {
                 let most = self.limits.most_head;
                 let room = most.checked_sub(bytes).ok_or(Why::HeadOver { most })?;
                 let limit = usize::try_from(room).map_err(Why::Size)?;
-                let complete = { let alloc = self.alloc.handle();
-                    read_line(&mut self.line, input, at, limit, Why::HeadOver { most }, Why::HeaderLine, alloc)
+                let complete = {
+                    read_line(&mut self.line, input, at, limit, Why::HeadOver { most }, Why::HeaderLine)
                 }?;
                 if !complete {
                     return Ok(());
@@ -656,9 +626,8 @@ impl<A: Allocator> Response<A> {
                 name: (field_offset(start)?, field_offset(colon)?),
                 value: (field_offset(v0)?, field_offset(v1)?),
             };
-            { let alloc = self.alloc.handle();
-                self.fields.try_push(field, alloc).map_err(|refused| Why::Alloc(refused.why))?;
-            }
+            self.fields.try_reserve(1).map_err(|_| Why::Reserve { bytes: core::mem::size_of::<Field>() })?;
+            self.fields.push(field);
         }
         if status == 101 {
             return Err(Why::Switching);
@@ -754,7 +723,6 @@ fn read_line(
     limit: usize,
     over: Why,
     malformed: Why,
-    alloc: Alloc<'_>,
 ) -> Result<bool, Why> {
     let input = input.get(*at..).ok_or(malformed)?;
     let room = limit.checked_sub(buf.len()).ok_or(over)?;
@@ -767,7 +735,8 @@ fn read_line(
         if cr {
             let line = input.get(..=i).ok_or(malformed)?;
             let end = at.checked_add(line.len()).ok_or(over)?;
-            buf.try_extend_from_slice(line, alloc).map_err(Why::Alloc)?;
+            buf.try_reserve(line.len()).map_err(|_| Why::Reserve { bytes: line.len() })?;
+            buf.extend_from_slice(line);
             *at = end;
             return Ok(true);
         }
@@ -782,7 +751,8 @@ fn read_line(
         return Err(over);
     }
     let end = at.checked_add(input.len()).ok_or(over)?;
-    buf.try_extend_from_slice(input, alloc).map_err(Why::Alloc)?;
+    buf.try_reserve(input.len()).map_err(|_| Why::Reserve { bytes: input.len() })?;
+    buf.extend_from_slice(input);
     *at = end;
     Ok(false)
 }

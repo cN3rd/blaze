@@ -3,6 +3,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -478,7 +479,7 @@ pub struct Filing<'a, A: Allocator> {
 
 impl<A: Allocator> Drop for Filing<'_, A> {
     fn drop(&mut self) {
-        { let alloc = self.alloc.handle(); self.placed.clear_and_free(alloc); }
+        {  self.placed.clear(); self.placed.shrink_to_fit(); }
     }
 }
 
@@ -497,8 +498,8 @@ impl<'a, A: Allocator> Filing<'a, A> {
 
     fn remember<E>(&mut self, at: Slot, list: &'a [u8]) -> Result<(), Error<E>> {
         if !self.forgetful {
-            { let alloc = self.alloc.handle();
-                self.placed.try_push((at, list), alloc).map_err(|error| Error::Placement { at, why: error.why })?;
+            { 
+                self.placed.push((at, list));
             }
         }
         Ok(())
@@ -586,8 +587,8 @@ impl<'a, A: Allocator> Filing<'a, A> {
             ListRef::open(list, &self.base).map_err(|why| Error::List { at, why })?;
             // A successful put cannot be undone. Reserve its placement before publishing.
             if !self.forgetful {
-                { let alloc = self.alloc.handle();
-                    self.placed.try_reserve(1, alloc).map_err(|why| Error::Placement { at, why })?;
+                { 
+                    self.placed.try_reserve(1).map_err(|why| Error::Placement { at, why: why.into() })?;
                 }
             }
             match store.put(Kind::List, key, list) {

@@ -1,5 +1,6 @@
 //! Borrowed item outlines over BZZIR01's directory and token spans.
 
+use blaze_own::cap::VecCompat;
 use blaze_ids::ContentId;
 use blaze_own::{Alloc, cap::Vec};
 use crate::scratch::{Guarded, vector};
@@ -128,18 +129,18 @@ impl<'a> Outline<'a> {
             if raw.iter().any(|&word| !crate::body::valid_word(word)
                 || parser::word_kind(word).is_trivia())
             {
-                errors.push(Range::new(start, start), ErrorOrigin::Parser, "invalid deferred body tokens", alloc);
+                errors.push(Range::new(start, start), ErrorOrigin::Parser, "invalid deferred body tokens");
                 break;
             }
             while existing.peek().is_some_and(|error| error.origin == ErrorOrigin::Parser && error.range.start <= start) {
                 let Some(error) = existing.next() else { break };
                 if let Some(file) = self.file_items {
-                    errors.push(error.range, error.origin, file.message(&error), alloc);
+                    errors.push(error.range, error.origin, file.message(&error));
                 }
             }
             words.clear();
-            words.extend_from_slice(raw, alloc);
-            words.extend_from_slice(&[Tokens::EOF_WORD; Tokens::PAD], alloc);
+            words.extend_from_slice(raw);
+            words.extend_from_slice(&[Tokens::EOF_WORD; Tokens::PAD]);
             let input = Tokens::new(&words, true).with_extensions(self.extensions())
                 .with_verification(self.verification());
             let output = TopEntryPoint::Expr.parse(input);
@@ -151,7 +152,7 @@ impl<'a> Outline<'a> {
                         let byte = if at == range.start { start } else {
                             self.view.token_ranges.get(wide(at.saturating_sub(1))).map_or(start, |row| row.end)
                         };
-                        errors.push(Range::new(byte, byte), ErrorOrigin::Parser, msg, alloc);
+                        errors.push(Range::new(byte, byte), ErrorOrigin::Parser, msg);
                     }
                     OutlineStep::Step(Step::Token { n_input_tokens, .. }) => at = at.saturating_add(u32::from(n_input_tokens)).min(range.end),
                     OutlineStep::Step(Step::FloatSplit { .. }) => at = at.saturating_add(1).min(range.end),
@@ -161,7 +162,7 @@ impl<'a> Outline<'a> {
         }
         for error in existing {
             if let Some(file) = self.file_items {
-                errors.push(error.range, error.origin, file.message(&error), alloc);
+                errors.push(error.range, error.origin, file.message(&error));
             }
         }
         errors
@@ -255,16 +256,16 @@ pub struct OutlineErrors<'a> {
 }
 
 impl OutlineErrors<'_> {
-    fn push(&mut self, range: Range, origin: ErrorOrigin, message: &str, alloc: Alloc<'_>) {
+    fn push(&mut self, range: Range, origin: ErrorOrigin, message: &str) {
         let Ok(start) = u32::try_from(self.messages.len()) else { return };
         // Retain the diagnostic location even when its message cannot fit.
         let end = if let Ok(len) = u32::try_from(message.len()) {
             if let Some(end) = start.checked_add(len) {
-                self.messages.extend_from_slice(message.as_bytes(), alloc);
+                self.messages.extend_from_slice(message.as_bytes());
                 end
             } else { start }
         } else { start };
-        self.rows.push(SyntaxError { range, origin, message: Range::new(start, end) }, alloc);
+        self.rows.push(SyntaxError { range, origin, message: Range::new(start, end) });
     }
 
     pub fn errors(&self) -> &[SyntaxError] { &self.rows }
@@ -705,9 +706,9 @@ impl OutlineScratch<'_> {
         let verification = detect_verification_enabled(text);
         let file = crate::lower::fill_file(ZirFile::empty(edition, extensions, verification), |file| {
             file.source_len = source_len;
-            file.strings.try_extend_from_slice(text.as_bytes(), alloc).map_err(ParseError::allocation)?;
-            file.raw_tokens.try_extend_from_slice(words, alloc).map_err(ParseError::allocation)?;
-            file.token_ranges.try_extend_from_slice(ranges, alloc).map_err(ParseError::allocation)
+            file.strings.try_extend_from_slice(text.as_bytes()).map_err(ParseError::allocation)?;
+            file.raw_tokens.try_extend_from_slice(words).map_err(ParseError::allocation)?;
+            file.token_ranges.try_extend_from_slice(ranges).map_err(ParseError::allocation)
         },
         alloc).map_err(TokensRefused::Parse)?;
         crate::lower::lower_tokens_in::<SideBySide, ByTokens>(

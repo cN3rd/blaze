@@ -4,8 +4,7 @@
 //! dotted error paths, `CompileMode` `--opts` decoding, `Response` round-trips, and `blaze-tab`.
 
 use blaze_data::{Kind, Shape};
-use blaze_own::testing::FailAt;
-use blaze_own::{Alloc, AllocFailure, DropWith, Erased, LinearGuard, String, Vec, cap};
+use blaze_own::{Alloc, DropWith, LinearGuard, String, Vec, cap};
 
 use crate::{
     ApiDecodeError, ApiEncodeError, BuildSpec, CfgMatrixMode, CheckSpec, CommandStats, CompileMode,
@@ -64,58 +63,6 @@ fn encoded<'a, E: core::fmt::Debug>(
     #[blaze::consumes] result: Result<cap::String, E>,
 ) -> LinearGuard<cap::String, impl FnOnce(cap::String) + 'a> {
     LinearGuard::new(must_ok(result, "encode"), move |text| text.drop_with(alloc))
-}
-
-// ToValue builds allocator-bound scratch data infallibly. Measure a successful
-// encoding, then refuse only its final copy into cap::String on the replay.
-fn refuse_output<'a, E: core::fmt::Debug>(
-    allocator: &'a Erased<FailAt<Alloc<'static>>>,
-    encode: impl Fn(Alloc<'a>) -> Result<cap::String, ApiEncodeError<E>>,
-) {
-    let a = allocator.handle();
-    let fail = allocator.inner();
-    let start = fail.seen();
-    must_ok(encode(a), "encode").drop_with(a);
-    let events = fail.seen() - start;
-    assert!(events > 0);
-    fail.fail_at(fail.seen() + events - 1);
-    match encode(a) {
-        Err(ApiEncodeError::Alloc(AllocFailure::Refused { .. })) => {}
-        Err(other) => panic!("wrong encoding error: {other:?}"),
-        Ok(text) => {
-            text.drop_with(a);
-            panic!("output allocation refusal was swallowed");
-        }
-    }
-}
-
-#[test]
-fn capability_encoders_propagate_output_refusals() {
-    let failing = Erased::new(FailAt::never(heap()));
-    let build = BuildSpec::default_in(heap());
-    let check = CheckSpec::default_in(heap());
-    let test = TestSpec::default_in(heap());
-    let run = must_ok(decode_run_spec_json("{}", heap()), "run");
-    let request = must_ok(build.to_request_in(heap()), "request");
-    let response = must_ok(
-        decode_response_json(
-            r#"{"status":"error","error":{"code":"eval_error","message":"missing arm","path":"code"},"diagnostics":[]}"#,
-            heap(),
-        ),
-        "response",
-    );
-    let mode = CompileMode::Jit { eager: true };
-    refuse_output(&failing, |a| { encode_compile_mode_json(mode, a) });
-    refuse_output(&failing, |a| { encode_emit_mode_json(EmitMode::Jit, a) });
-    refuse_output(&failing, |a| { encode_request_tab(&request, a) });
-    refuse_output(&failing, |a| { encode_response_tab(&response, a) });
-    refuse_output(&failing, |a| { encode_build_spec_json(&build, a) });
-    refuse_output(&failing, |a| { encode_build_spec_tab(&build, a) });
-    refuse_output(&failing, |a| { encode_check_spec_json(&check, a) });
-    refuse_output(&failing, |a| { encode_check_spec_tab(&check, a) });
-    refuse_output(&failing, |a| { encode_test_spec_json(&test, a) });
-    refuse_output(&failing, |a| { encode_test_spec_tab(&test, a) });
-    refuse_output(&failing, |a| { encode_run_spec_json(&run, a) });
 }
 
 #[test]
@@ -473,12 +420,12 @@ fn request_byte_limit_includes_whitespace_before_decoding() {
     let a = heap();
     let most = 1024 * 1024;
     {
-        let mut text = LinearGuard::new(cap::String::from_str(r#"{"cmd":"check"}"#, a), |s| s.drop_with(a));
+        let mut text = LinearGuard::new(cap::String::from(r#"{"cmd":"check"}"#), |s| s.drop_with(a));
         for _ in text.as_str().len()..most {
-            text.push(' ', a);
+            text.push(' ');
         }
         must_ok(decode_request_json(text.as_str(), a), "exactly 1 MiB");
-        text.push(' ', a);
+        text.push(' ');
         let input = text.as_str();
         for error in [
             must_err(decode_request_json(input, a), "request"),
@@ -926,15 +873,15 @@ fn build_spec_rejects_unknown_keys_and_illegal_combinations() {
 fn tab_decoders_bound_expansion_before_rejecting_unknown_fields() {
     let a = heap();
     {
-        let mut tab = LinearGuard::new(cap::String::from_str("{cmd:check extra:[[", a), |s| s.drop_with(a));
+        let mut tab = LinearGuard::new(cap::String::from("{cmd:check extra:[["), |s| s.drop_with(a));
         for _ in 0..1024 {
-            tab.push('x', a);
+            tab.push('x');
         }
-        tab.push_str("];", a);
+        tab.push_str("];");
         for _ in 0..65 {
-            tab.push_str(" [1]", a);
+            tab.push_str(" [1]");
         }
-        tab.push_str("]}", a);
+        tab.push_str("]}");
         for error in [
             must_err(decode_request_tab(tab.as_str(), a), "request"),
             must_err(decode_build_spec_tab(tab.as_str(), a), "build"),

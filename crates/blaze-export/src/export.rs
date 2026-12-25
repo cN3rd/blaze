@@ -2,6 +2,7 @@
 //! what the command prints about it. Nothing is kept; the same input gives the same bytes on
 //! every machine.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_code::record::{PositionPart, PositionRow, Space, Symbol, Target};
@@ -206,16 +207,14 @@ fn sealed_positions_reuse_storage_and_resolve_each_adjacent_site_once() {
 
     let alloc = blaze_own::testing::heap().alloc();
     let mut record = Emitted::new_in(alloc);
-    record.code.extend_from_slice(&[0x90, 0x90, 0x90, 0xb8, 0, 0, 0, 0, 0xc3], alloc);
-    record.relro.resize(8, 0, alloc);
+    record.code.extend_from_slice(&[0x90, 0x90, 0x90, 0xb8, 0, 0, 0, 0, 0xc3]);
+    record.relro.resize(8, 0);
     record.position_slots.push(PositionRow {
         part: PositionPart::Code, at: 4, item: 17, site: 3, field: PositionField::Line,
-    },
-    alloc);
+    });
     record.position_slots.push(PositionRow {
         part: PositionPart::Relro, at: 0, item: 17, site: 3, field: PositionField::Col,
-    },
-    alloc);
+    });
     let Ok(sealed) = seal_x86_64(record) else {
         panic!("failed to seal x86-64 test record");
     };
@@ -306,15 +305,15 @@ fn count_macho_custom_sections(
         }
     }
     let mut parsed = LinearGuard::new(
-        Vec::<(&str, &str, bool)>::try_with_capacity(sections.len(), alloc)
-            .map_err(|cause| ExportError::Allocation { what: "Mach-O custom sections", cause })?,
+        <Vec::<(&str, &str, bool)> as blaze_own::cap::TryAlloc>::try_reserved(sections.len())
+            .map_err(|cause| ExportError::Allocation { what: "Mach-O custom sections", cause: cause.into() })?,
         move |v| v.drop_with(alloc),
     );
     for sec in sections {
         let (seg, name) = parse_link_section(Platform::MacosArm64, sec.section)
             .map_err(|why| ExportError::SectionBadDatum { symbol: sec.symbol, why })?;
         let writable = seg == "__DATA" || writable_by_symbol.get(&sec.symbol) == Some(&true);
-        parsed.push((seg, name, writable), alloc);
+        parsed.push((seg, name, writable));
     }
     // Sort writable entries first within a section so its first row decides placement.
     parsed.sort_unstable_by(|a, b| (a.0, a.1, !a.2).cmp(&(b.0, b.1, !b.2)));
@@ -751,18 +750,18 @@ fn export_records_par_inner<'a, R: ExportRunner, S: EmitSink>(
         s.free(alloc)
     });
     let pinned_exports = LinearGuard::new(
-        sorted_export_symbols(program.exports, &[], alloc)?, move |v| v.drop_with(alloc),
+        sorted_export_symbols(program.exports, &[])?, move |v| v.drop_with(alloc),
     );
     let init_plan = InitPlan::for_export(program, start.tls_init, platform, sections, pinned_exports.as_slice())?;
     let mut members = LinearGuard::new(
-        combined_vec::<Member<'_>>(program.functions.len(), start.records.len(), "export members", alloc)?,
+        combined_vec::<Member<'_>>(program.functions.len(), start.records.len(), "export members")?,
         move |v| v.drop_with(alloc));
     for f in program.functions {
-        members.push(Member { symbol: f.symbol, record: f.record, tier: Some(f.tier) }, alloc);
+        members.push(Member { symbol: f.symbol, record: f.record, tier: Some(f.tier) });
     }
     for result in start.try_views() {
         let (symbol, record) = result?;
-        members.push(Member { symbol, record, tier: None }, alloc);
+        members.push(Member { symbol, record, tier: None });
     }
     // The native image (native_merge.rs): its libraries first, as header / `.dynamic` room depends on them.
     #[cfg(feature = "native")]
@@ -829,7 +828,7 @@ fn export_records_par_inner<'a, R: ExportRunner, S: EmitSink>(
     };
     let tls_plan = program.tls.map(|t| TlsPlan { descriptor: t.descriptor, initial_root });
     let t_eh_room = runner.now_ns();
-    let room = eh_room_with_par(&members, program.personality, platform, program.natives, runner, alloc)?;
+    let room = eh_room_with_par(&members, program.personality, platform, program.natives, runner)?;
     times.eh_room_ns = runner.now_ns().saturating_sub(t_eh_room);
     BrandedAlloc::scope(alloc, |balloc| {
     let (laid, text_plan) = lay_out_plan_par(
@@ -848,8 +847,8 @@ fn export_records_par_inner<'a, R: ExportRunner, S: EmitSink>(
         &mut times,
         alloc,
     )?;
-    let laid = LinearGuard::new(laid, move |laid| { laid.free(alloc) });
-    let text_plan = LinearGuard::new(text_plan, move |p| { p.free(alloc) });
+    let laid = LinearGuard::new(laid, move |laid| { laid.free() });
+    let text_plan = LinearGuard::new(text_plan, move |p| { p.free() });
     let debug_bytes = if let Some(info) = debug_lines {
         let image_base = match platform {
             Platform::MacosArm64 => macho::BASE,
@@ -869,7 +868,7 @@ fn export_records_par_inner<'a, R: ExportRunner, S: EmitSink>(
     if capture_slots {
         for datum in program.data {
             if datum.target.space == Space::Tls {
-                tls_symbols.push(datum.target.symbol, alloc);
+                tls_symbols.push(datum.target.symbol);
             }
         }
         tls_symbols.sort_unstable();
@@ -921,8 +920,8 @@ fn export_records_par_inner<'a, R: ExportRunner, S: EmitSink>(
             let merged = None;
             let t_eh = runner.now_ns();
             let eh = LinearGuard::new(
-                eh_sections_with_par(&laid, &members, program.personality, platform, outside.as_ref(), runner, alloc)?,
-                move |eh| { eh.free(alloc) },
+                eh_sections_with_par(&laid, &members, program.personality, platform, outside.as_ref(), runner)?,
+                move |eh| { eh.free() },
             );
             times.eh_sections_ns = runner.now_ns().saturating_sub(t_eh);
             let bound = count_bound_imports(
@@ -939,7 +938,7 @@ fn export_records_par_inner<'a, R: ExportRunner, S: EmitSink>(
                 0,
             )?;
             let aux_digest = if capture_slots {
-                macho::macho_aux_digest(&eh, program.symbol_names, program.name, alloc)
+                macho::macho_aux_digest(&eh, program.symbol_names, program.name)
             } else {
                 [0; 32]
             };
@@ -991,8 +990,8 @@ fn export_records_par_inner<'a, R: ExportRunner, S: EmitSink>(
             let merged = None;
             let t_eh = runner.now_ns();
             let eh = LinearGuard::new(
-                eh_sections_with_par(&laid, &members, program.personality, platform, outside.as_ref(), runner, alloc)?,
-                move |eh| { eh.free(alloc) },
+                eh_sections_with_par(&laid, &members, program.personality, platform, outside.as_ref(), runner)?,
+                move |eh| { eh.free() },
             );
             times.eh_sections_ns = runner.now_ns().saturating_sub(t_eh);
             let bound = count_bound_imports(
@@ -1137,7 +1136,7 @@ pub(crate) fn export_records_dylib_inner<'a, R: ExportRunner>(
     );
     let tls_init_sym = tls_init_rec.as_ref().map(|(sym, _)| *sym);
     let pinned_exports = LinearGuard::new(
-        sorted_export_symbols(program.exports, exported_symbols, alloc)?, move |v| v.drop_with(alloc),
+        sorted_export_symbols(program.exports, exported_symbols)?, move |v| v.drop_with(alloc),
     );
     let init_plan = InitPlan::for_export(program, tls_init_sym, platform, sections, pinned_exports.as_slice())?;
     let layout_entry = exported_symbols
@@ -1152,14 +1151,14 @@ pub(crate) fn export_records_dylib_inner<'a, R: ExportRunner>(
         .ok_or(ExportError::NoEntry { symbol: main_of(program.entry) })?;
 
     let mut members = LinearGuard::new(
-        combined_vec::<Member<'_>>(program.functions.len(), usize::from(tls_init_rec.is_some()), "export members", alloc)?,
+        combined_vec::<Member<'_>>(program.functions.len(), usize::from(tls_init_rec.is_some()), "export members")?,
         move |v| v.drop_with(alloc));
     for f in program.functions {
-        members.push(Member { symbol: f.symbol, record: f.record, tier: Some(f.tier) }, alloc);
+        members.push(Member { symbol: f.symbol, record: f.record, tier: Some(f.tier) });
     }
     if let Some((sym, bytes)) = tls_init_rec.as_ref() {
         let view = read_record(bytes.as_slice()).map_err(|error| ExportError::Record { symbol: *sym, error })?;
-        members.push(Member { symbol: *sym, record: view, tier: None }, alloc);
+        members.push(Member { symbol: *sym, record: view, tier: None });
     }
 
     #[cfg(feature = "native")]
@@ -1224,7 +1223,7 @@ pub(crate) fn export_records_dylib_inner<'a, R: ExportRunner>(
     };
     let tls_plan = program.tls.map(|t| TlsPlan { descriptor: t.descriptor, initial_root });
     let t_eh_room = runner.now_ns();
-    let room = eh_room_with_par(&members, program.personality, platform, program.natives, runner, alloc)?;
+    let room = eh_room_with_par(&members, program.personality, platform, program.natives, runner)?;
     times.eh_room_ns = runner.now_ns().saturating_sub(t_eh_room);
     BrandedAlloc::scope(alloc, |balloc| {
     let (laid, text_plan) = lay_out_plan_par(
@@ -1243,8 +1242,8 @@ pub(crate) fn export_records_dylib_inner<'a, R: ExportRunner>(
         &mut times,
         alloc,
     )?;
-    let laid = LinearGuard::new(laid, move |laid| { laid.free(alloc) });
-    let text_plan = LinearGuard::new(text_plan, move |p| { p.free(alloc) });
+    let laid = LinearGuard::new(laid, move |laid| { laid.free() });
+    let text_plan = LinearGuard::new(text_plan, move |p| { p.free() });
 
     // Resolve every requested `(c_name, Symbol)` to its placed function or static/vtable address.
     let mut fn_homes = LinearGuard::new(
@@ -1263,18 +1262,18 @@ pub(crate) fn export_records_dylib_inner<'a, R: ExportRunner>(
         }
     }
     let mut resolved = LinearGuard::new(
-        Vec::<(&str, u64, bool)>::try_with_capacity(exported_symbols.len(), alloc)
-            .map_err(|cause| ExportError::Allocation { what: "resolved exports", cause })?,
+        <Vec::<(&str, u64, bool)> as blaze_own::cap::TryAlloc>::try_reserved(exported_symbols.len())
+            .map_err(|cause| ExportError::Allocation { what: "resolved exports", cause: cause.into() })?,
         move |v| v.drop_with(alloc),
     );
     for &(c_name, sym) in exported_symbols {
         if let Some(Some(at)) = fn_homes.get(&sym).copied() {
-            resolved.push((c_name, at, true), alloc);
+            resolved.push((c_name, at, true));
         } else if let Some(at) = laid
             .data_home(Target { space: Space::Static, symbol: sym })
             .or_else(|| laid.data_home(Target { space: Space::Vtable, symbol: sym }))
         {
-            resolved.push((c_name, at, false), alloc);
+            resolved.push((c_name, at, false));
         } else {
             return Err(ExportError::ExportNotPlaced { symbol: sym });
         }
@@ -1312,32 +1311,32 @@ pub(crate) fn export_records_dylib_inner<'a, R: ExportRunner>(
             let merged = None;
             let t_eh = runner.now_ns();
             let eh = LinearGuard::new(
-                eh_sections_with_par(&laid, &members, program.personality, platform, outside.as_ref(), runner, alloc)?,
-                move |eh| { eh.free(alloc) },
+                eh_sections_with_par(&laid, &members, program.personality, platform, outside.as_ref(), runner)?,
+                move |eh| { eh.free() },
             );
             times.eh_sections_ns = runner.now_ns().saturating_sub(t_eh);
             // macOS C ABI: Apple's `dlsym(handle, c_name)` always prepends `_` when searching
             // `LC_DYLD_EXPORTS_TRIE`, so every exported C symbol name gets a single leading `_`.
             let mut prefixed_names = LinearGuard::new(
-                Vec::<String>::try_with_capacity(resolved.len(), alloc)
-                    .map_err(|cause| ExportError::Allocation { what: "export names", cause })?,
+                <Vec::<String> as blaze_own::cap::TryAlloc>::try_reserved(resolved.len())
+                    .map_err(|cause| ExportError::Allocation { what: "export names", cause: cause.into() })?,
                 move |v| v.drop_with_alloc_elems(alloc));
             for &(c_name, _, _) in resolved.iter() {
                 let len = c_name.len().checked_add(1).ok_or(ExportError::TooLarge {
                     what: "prefixed export name", len: u64::MAX,
                 })?;
-                let mut s = String::try_with_capacity(len, alloc)
-                    .map_err(|cause| ExportError::Allocation { what: "prefixed export name", cause })?;
-                s.push('_', alloc);
-                s.push_str(c_name, alloc);
-                prefixed_names.push(s, alloc);
+                let mut s = <String as blaze_own::cap::TryAlloc>::try_reserved(len)
+                    .map_err(|cause| ExportError::Allocation { what: "prefixed export name", cause: cause.into() })?;
+                s.push('_');
+                s.push_str(c_name);
+                prefixed_names.push(s);
             }
             let mut macho_exports = LinearGuard::new(
-                Vec::<macho::DylibExport<'_>>::try_with_capacity(resolved.len(), alloc)
-                    .map_err(|cause| ExportError::Allocation { what: "Mach-O exports", cause })?,
+                <Vec::<macho::DylibExport<'_>> as blaze_own::cap::TryAlloc>::try_reserved(resolved.len())
+                    .map_err(|cause| ExportError::Allocation { what: "Mach-O exports", cause: cause.into() })?,
                 move |v| v.drop_with(alloc));
             for (name, &(_, at, _)) in prefixed_names.iter().zip(resolved.iter()) {
-                macho_exports.push(macho::DylibExport { name: name.as_bytes(), at }, alloc);
+                macho_exports.push(macho::DylibExport { name: name.as_bytes(), at });
             }
             let identity = macho::write_dylib_direct_par(
                 &laid,
@@ -1396,17 +1395,17 @@ pub(crate) fn export_records_dylib_inner<'a, R: ExportRunner>(
             let merged = None;
             let t_eh = runner.now_ns();
             let eh = LinearGuard::new(
-                eh_sections_with_par(&laid, &members, program.personality, platform, outside.as_ref(), runner, alloc)?,
-                move |eh| { eh.free(alloc) },
+                eh_sections_with_par(&laid, &members, program.personality, platform, outside.as_ref(), runner)?,
+                move |eh| { eh.free() },
             );
             times.eh_sections_ns = runner.now_ns().saturating_sub(t_eh);
             let mut elf_exports = LinearGuard::new(
-                Vec::<elf::ElfExport<'_>>::try_with_capacity(resolved.len(), alloc)
-                    .map_err(|cause| ExportError::Allocation { what: "ELF exports", cause })?,
+                <Vec::<elf::ElfExport<'_>> as blaze_own::cap::TryAlloc>::try_reserved(resolved.len())
+                    .map_err(|cause| ExportError::Allocation { what: "ELF exports", cause: cause.into() })?,
                 move |v| v.drop_with(alloc),
             );
             for &(name, at, is_func) in resolved.iter() {
-                elf_exports.push(elf::ElfExport { name, at, is_func }, alloc);
+                elf_exports.push(elf::ElfExport { name, at, is_func });
             }
             let identity = elf::write_dylib_for_direct_par(
                 arch,
@@ -1447,12 +1446,12 @@ pub(crate) fn export_records_dylib_inner<'a, R: ExportRunner>(
             drop(natives);
             let arch = pe::PeArch::of_platform(platform).ok_or(ExportError::UnsupportedPlatform)?;
             let mut pe_exports = LinearGuard::new(
-                Vec::<(&str, u64)>::try_with_capacity(resolved.len(), alloc)
-                    .map_err(|cause| ExportError::Allocation { what: "PE exports", cause })?,
+                <Vec::<(&str, u64)> as blaze_own::cap::TryAlloc>::try_reserved(resolved.len())
+                    .map_err(|cause| ExportError::Allocation { what: "PE exports", cause: cause.into() })?,
                 move |v| v.drop_with(alloc),
             );
             for &(name, at, _) in resolved.iter() {
-                pe_exports.push((name, at), alloc);
+                pe_exports.push((name, at));
             }
             let (unwind_fns, identity) = pe::write_dylib_laid_par(
                 arch,
@@ -1476,9 +1475,9 @@ pub(crate) fn export_records_dylib_inner<'a, R: ExportRunner>(
     })
 }
 
-fn combined_vec<T>(a: usize, b: usize, what: &'static str, alloc: Alloc<'_>) -> Result<Vec<T>, ExportError> {
+fn combined_vec<T>(a: usize, b: usize, what: &'static str) -> Result<Vec<T>, ExportError> {
     let count = a.checked_add(b).ok_or(ExportError::TooLarge { what, len: u64::MAX })?;
-    Vec::try_with_capacity(count, alloc).map_err(|cause| ExportError::Allocation { what, cause })
+    <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(|cause| ExportError::Allocation { what, cause: cause.into() })
 }
 
 #[cfg(test)]
@@ -1486,13 +1485,13 @@ fn combined_vec<T>(a: usize, b: usize, what: &'static str, alloc: Alloc<'_>) -> 
 fn combined_vec_rejects_count_and_allocation_overflow() {
     let alloc = blaze_own::testing::heap().alloc();
     {
-        let count = combined_vec::<u8>(usize::MAX, 1, "count", alloc).map(move |v| v.drop_with(alloc));
+        let count = combined_vec::<u8>(usize::MAX, 1, "count").map(move |v| v.drop_with(alloc));
         assert!(matches!(count, Err(ExportError::TooLarge { .. })));
-        let layout = combined_vec::<Symbol>(usize::MAX / 2, 0, "layout", alloc).map(move |v| v.drop_with(alloc));
+        let layout = combined_vec::<Symbol>(usize::MAX / 2, 0, "layout").map(move |v| v.drop_with(alloc));
         assert!(matches!(layout, Err(ExportError::Allocation {
             cause: blaze_own::AllocFailure::CapacityOverflow { .. }, ..
         })));
-        let Ok(storage) = combined_vec::<Symbol>(1, 2, "layout", alloc) else {
+        let Ok(storage) = combined_vec::<Symbol>(1, 2, "layout") else {
             panic!("failed to allocate space for three symbols");
         };
         let symbols = LinearGuard::new(storage, move |v| v.drop_with(alloc));
@@ -1502,15 +1501,14 @@ fn combined_vec_rejects_count_and_allocation_overflow() {
 
 fn sorted_export_symbols(
     exports: &[CExport<'_>],
-    exported_symbols: &[(&str, Symbol)],
-    alloc: Alloc<'_>,
+    exported_symbols: &[(&str, Symbol)]
 ) -> Result<Vec<Symbol>, ExportError> {
-    let mut symbols = combined_vec::<Symbol>(exports.len(), exported_symbols.len(), "export symbols", alloc)?;
+    let mut symbols = combined_vec::<Symbol>(exports.len(), exported_symbols.len(), "export symbols")?;
     for export in exports {
-        symbols.push(export.symbol, alloc);
+        symbols.push(export.symbol);
     }
     for &(_, symbol) in exported_symbols {
-        symbols.push(symbol, alloc);
+        symbols.push(symbol);
     }
     symbols.sort_unstable();
     dedup_by(&mut symbols, |a, b| a == b);
@@ -1735,12 +1733,12 @@ pub fn count_shared_stencils(functions: &[RecordFunction<'_>], alloc: Alloc<'_>)
         if functions.len() < 2 {
             return 0;
         }
-        let mut members = Vec::with_capacity(functions.len(), alloc);
+        let mut members = Vec::with_capacity(functions.len());
         for f in functions {
-            members.push(Member { symbol: f.symbol, record: f.record, tier: Some(f.tier) }, alloc);
+            members.push(Member { symbol: f.symbol, record: f.record, tier: Some(f.tier) });
         }
         let duplicates = layout_count_shared_stencils(members.as_slice(), alloc);
-        members.free(alloc);
+        drop(members);
         duplicates
     }
 }
@@ -1939,9 +1937,9 @@ fn records_delta_inputs_digest_using(program: &RecordsProgramIn<'_>, alloc: Allo
         }
     }
 
-    let mut exports_sorted = LinearGuard::new(Vec::<(&[u8], Symbol)>::with_capacity(program.exports.len(), alloc), move |v| v.drop_with(alloc));
+    let mut exports_sorted = LinearGuard::new(Vec::<(&[u8], Symbol)>::with_capacity(program.exports.len()), move |v| v.drop_with(alloc));
     for e in program.exports {
-        exports_sorted.push((e.name, e.symbol), alloc);
+        exports_sorted.push((e.name, e.symbol));
     }
     exports_sorted.sort_unstable_by(|a, b| a.0.cmp(b.0).then_with(|| a.1.cmp(&b.1)));
     h.update(&u64::try_from(exports_sorted.len()).unwrap_or(u64::MAX).to_le_bytes());
@@ -1959,8 +1957,8 @@ fn records_delta_inputs_digest_using(program: &RecordsProgramIn<'_>, alloc: Allo
             h.update(&symbol.0);
         }
     }
-    let mut inits_sorted = LinearGuard::new(Vec::<InitStatic>::with_capacity(program.inits.len(), alloc), move |v| v.drop_with(alloc));
-    inits_sorted.extend_from_slice(program.inits, alloc);
+    let mut inits_sorted = LinearGuard::new(Vec::<InitStatic>::with_capacity(program.inits.len()), move |v| v.drop_with(alloc));
+    inits_sorted.extend_from_slice(program.inits);
     inits_sorted.sort_unstable_by(|a, b| {
         a.priority
             .unwrap_or(u32::MAX)
@@ -1980,10 +1978,10 @@ fn records_delta_inputs_digest_using(program: &RecordsProgramIn<'_>, alloc: Allo
         }
     }
 
-    let mut sym_names = LinearGuard::new(Vec::<(Symbol, &str)>::with_capacity(program.symbol_names.len(), alloc), move |v| v.drop_with(alloc));
+    let mut sym_names = LinearGuard::new(Vec::<(Symbol, &str)>::with_capacity(program.symbol_names.len()), move |v| v.drop_with(alloc));
     for &(sym, name) in program.symbol_names {
         if !name.is_empty() {
-            sym_names.push((sym, name), alloc);
+            sym_names.push((sym, name));
         }
     }
     sym_names.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(b.1)));
@@ -1995,9 +1993,9 @@ fn records_delta_inputs_digest_using(program: &RecordsProgramIn<'_>, alloc: Allo
         h.update(name.as_bytes());
     }
 
-    let mut data_order = LinearGuard::new(Vec::<usize>::with_capacity(program.data.len(), alloc), move |v| v.drop_with(alloc));
+    let mut data_order = LinearGuard::new(Vec::<usize>::with_capacity(program.data.len()), move |v| v.drop_with(alloc));
     for idx in 0..program.data.len() {
-        data_order.push(idx, alloc);
+        data_order.push(idx);
     }
     data_order.sort_unstable_by(|&a, &b| {
         let da = program.data.get(a).map(|d| d.target);
@@ -2240,12 +2238,12 @@ pub fn export_records_par_macho_delta<'a, R: ExportRunner>(
 
     // Sort `changed` deterministically by symbol and refuse duplicates.
     let mut order = LinearGuard::new(
-        Vec::<usize>::try_with_capacity(changed.len(), alloc)
-            .map_err(|cause| ExportError::Allocation { what: "delta order", cause })?,
+        <Vec::<usize> as blaze_own::cap::TryAlloc>::try_reserved(changed.len())
+            .map_err(|cause| ExportError::Allocation { what: "delta order", cause: cause.into() })?,
         move |v| v.drop_with(alloc),
     );
     for idx in 0..changed.len() {
-        order.push(idx, alloc);
+        order.push(idx);
     }
     order.sort_unstable_by(|&a, &b| {
         let sa = changed.get(a).map(|&(s, _)| s);
@@ -2265,16 +2263,16 @@ pub fn export_records_par_macho_delta<'a, R: ExportRunner>(
     // Pre-validate every changed function's slot fit, unwind compatibility, and alignment, and
     // lay out disjoint byte slices for parallel ARM64 relocation.
     let mut prepared = LinearGuard::new(
-        Vec::<PreparedDelta<'_>>::try_with_capacity(order.len(), alloc)
-            .map_err(|cause| ExportError::Allocation { what: "delta slots", cause })?,
+        <Vec::<PreparedDelta<'_>> as blaze_own::cap::TryAlloc>::try_reserved(order.len())
+            .map_err(|cause| ExportError::Allocation { what: "delta slots", cause: cause.into() })?,
         move |v| v.drop_with(alloc),
     );
     let mut splits = LinearGuard::new(
-        Vec::<usize>::try_with_capacity(order.len().saturating_add(1), alloc)
-            .map_err(|cause| ExportError::Allocation { what: "delta splits", cause })?,
+        <Vec::<usize> as blaze_own::cap::TryAlloc>::try_reserved(order.len().saturating_add(1))
+            .map_err(|cause| ExportError::Allocation { what: "delta splits", cause: cause.into() })?,
         move |v| v.drop_with(alloc),
     );
-    splits.push(0, alloc);
+    splits.push(0);
     let mut total_staging = 0usize;
 
     for &idx in order.iter() {
@@ -2363,7 +2361,7 @@ pub fn export_records_par_macho_delta<'a, R: ExportRunner>(
             return Ok(DeltaResult::RequiresFullLink(DeltaRefusal::ImageMismatch));
         }
         total_staging = next_total;
-        splits.push(total_staging, alloc);
+        splits.push(total_staging);
         let raw_digest = hash_raw_record(record.bytes());
         prepared.push(PreparedDelta {
             symbol,
@@ -2376,24 +2374,23 @@ pub fn export_records_par_macho_delta<'a, R: ExportRunner>(
             slot_cap: prev_slot.slot_cap,
             new_len,
             write_len,
-        },
-        alloc);
+        });
     }
 
     // Relocate all changed functions over disjoint staging slices (parallelized via `runner` when
     // multiple functions changed; 100% deterministic error selection and output bytes).
     let mut staging = LinearGuard::new(
-        Vec::<u8>::try_from_elem(0u8, total_staging, alloc)
+        blaze_own::cap::try_from_elem(0u8, total_staging)
             .map_err(|cause| ExportError::Allocation { what: "delta staging", cause })?,
         move |v| v.drop_with(alloc),
     );
     let mut reloc_results = LinearGuard::new(
-        Vec::<Option<Result<[u8; 32], DeltaSlotRelocError>>>::try_with_capacity(prepared.len(), alloc)
-            .map_err(|cause| ExportError::Allocation { what: "delta relocation results", cause })?,
+        <Vec::<Option<Result<[u8; 32], DeltaSlotRelocError>>> as blaze_own::cap::TryAlloc>::try_reserved(prepared.len())
+            .map_err(|cause| ExportError::Allocation { what: "delta relocation results", cause: cause.into() })?,
         move |v| v.drop_with(alloc),
     );
     for _ in 0..prepared.len() {
-        reloc_results.push(None, alloc);
+        reloc_results.push(None);
     }
     let slots_view = prev_slots.view();
     let prepared_slice = prepared.as_slice();
@@ -2413,13 +2410,13 @@ pub fn export_records_par_macho_delta<'a, R: ExportRunner>(
 
     // Collect every actually-changed slot in deterministic file-offset order for `DeltaPlan`.
     let mut patches = LinearGuard::new(
-        Vec::<PatchedSlot>::try_with_capacity(prepared.len(), alloc)
-            .map_err(|cause| ExportError::Allocation { what: "delta patches", cause })?,
+        <Vec::<PatchedSlot> as blaze_own::cap::TryAlloc>::try_reserved(prepared.len())
+            .map_err(|cause| ExportError::Allocation { what: "delta patches", cause: cause.into() })?,
         move |v| v.drop_with(alloc),
     );
     let mut patch_bytes = LinearGuard::new(
-        Vec::<u8>::try_with_capacity(total_staging, alloc)
-            .map_err(|cause| ExportError::Allocation { what: "delta patch bytes", cause })?,
+        <Vec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(total_staging)
+            .map_err(|cause| ExportError::Allocation { what: "delta patch bytes", cause: cause.into() })?,
         move |v| v.drop_with(alloc),
     );
 
@@ -2455,7 +2452,7 @@ pub fn export_records_par_macho_delta<'a, R: ExportRunner>(
                 what: "patch byte length", error,
             })),
         };
-        patch_bytes.extend_from_slice(relocated, alloc);
+        patch_bytes.extend_from_slice(relocated);
         patches.push(PatchedSlot::new(
             item.symbol,
             item.file_offset,
@@ -2463,8 +2460,7 @@ pub fn export_records_par_macho_delta<'a, R: ExportRunner>(
             item.slot_cap,
             bytes_offset,
             bytes_len,
-        ),
-        alloc);
+        ));
     }
 
     patches.sort_unstable_by_key(|p| (p.file_offset, p.symbol));
@@ -2485,10 +2481,10 @@ pub fn export_records_par_macho_delta<'a, R: ExportRunner>(
             LinearGuard::dismiss(patches),
             LinearGuard::dismiss(patch_bytes),
         ),
-        move |plan| { plan.free(alloc) },
+        move |plan| { plan.free() },
     );
     // Patch the caller's final buffer directly. A successful delta needs only the baseline copy.
-    let mut bytes = LinearGuard::new(Vec::from_slice(prev_binary, alloc), move |v| v.drop_with(alloc));
+    let mut bytes = LinearGuard::new(<[_]>::to_vec(prev_binary), move |v| v.drop_with(alloc));
 
     let uuid_seed = prev_slots.uuid_seed();
     match macho::try_patch_macho_in_place(bytes.as_mut_slice(), &plan, Some(&uuid_seed), alloc)? {

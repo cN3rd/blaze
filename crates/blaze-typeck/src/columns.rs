@@ -3,6 +3,7 @@
 //! Per-node facts are one `Vec` per node kind; sparse facts (adjustments, callees, fields,
 //! captures) are `Soa` tables sorted by expression, so a lookup scans only the expression column.
 
+use blaze_own::cap::VecInCompat;
 use blaze_own::{Alloc, Soa, Vec};
 
 use crate::diag::Diag;

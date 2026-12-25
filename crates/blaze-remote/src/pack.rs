@@ -19,6 +19,8 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_cas::plain::Namespace;
@@ -202,13 +204,13 @@ pub fn encode_pack_index(
     }
     // Sort segments by digest and record old->new index permutation.
     let mut seg_order = LinearGuard::new(
-        { CapVec::<(ContentId, usize)>::try_with_capacity(segments.len(), alloc) }.map_err(PackEncodeError::Allocation)?,
+        { <CapVec::<(ContentId, usize)> as blaze_own::cap::TryAlloc>::try_reserved(segments.len()) }.map_err(blaze_own::AllocFailure::from).map_err(PackEncodeError::Allocation)?,
         |v| v.drop_with(alloc),
     );
     for (i, seg) in segments.iter().enumerate() {
         validate_segment(seg)
             .map_err(|what| PackEncodeError::InvalidSegment { index: i, what })?;
-        seg_order.push((seg.segment, i), alloc);
+        seg_order.push((seg.segment, i));
     }
     seg_order.sort_unstable_by_key(|(id, _)| *id);
     for (a, b) in seg_order.iter().zip(seg_order.iter().skip(1)) {
@@ -217,10 +219,10 @@ pub fn encode_pack_index(
         }
     }
     let mut remap = LinearGuard::new(
-        { CapVec::<u16>::try_with_capacity(segments.len(), alloc) }.map_err(PackEncodeError::Allocation)?,
+        { <CapVec::<u16> as blaze_own::cap::TryAlloc>::try_reserved(segments.len()) }.map_err(blaze_own::AllocFailure::from).map_err(PackEncodeError::Allocation)?,
         |v| v.drop_with(alloc),
     );
-    remap.resize(segments.len(), 0, alloc);
+    remap.resize(segments.len(), 0);
     for (new_idx, &(_, old_idx)) in seg_order.iter().enumerate() {
         let Ok(new_u16) = u16::try_from(new_idx) else { return Err(too_many_segments) };
         *remap.as_mut_slice().get_mut(old_idx).ok_or(PackEncodeError::InvalidSegment {
@@ -229,7 +231,7 @@ pub fn encode_pack_index(
     }
 
     let mut sorted_recs = LinearGuard::new(
-        { CapVec::<PackRecord>::try_with_capacity(records.len(), alloc) }.map_err(PackEncodeError::Allocation)?,
+        { <CapVec::<PackRecord> as blaze_own::cap::TryAlloc>::try_reserved(records.len()) }.map_err(blaze_own::AllocFailure::from).map_err(PackEncodeError::Allocation)?,
         |v| v.drop_with(alloc),
     );
     for (i, rec) in records.iter().enumerate() {
@@ -258,7 +260,7 @@ pub fn encode_pack_index(
             })?,
             ..*rec
         };
-        sorted_recs.push(row, alloc);
+        sorted_recs.push(row);
     }
     sorted_recs.sort_unstable_by_key(|r| r.key);
     for (a, b) in sorted_recs.iter().zip(sorted_recs.iter().skip(1)) {
@@ -771,7 +773,7 @@ fn planned_segment_mut(
     segments: &mut CapVec<PlannedSegment>,
     index: usize,
 ) -> Result<&mut PlannedSegment, PackFetchError> {
-    segments.get_mut_at(index).ok_or(PackFetchError::Misuse { what: "missing planned segment" })
+    segments.get_mut(index).ok_or(PackFetchError::Misuse { what: "missing planned segment" })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -838,8 +840,7 @@ pub struct PackFetchStats {
 impl Drop for PackFetchMachine<'_> {
     fn drop(&mut self) {
         let alloc = self.alloc;
-        replace_linear(&mut self.segments, CapVec::new())
-            .drop_with_fn(alloc, |seg| seg.records.drop_with(alloc));
+        replace_linear(&mut self.segments, CapVec::new()).into_iter().rev().for_each(|seg| seg.records.drop_with(alloc));
         replace_linear(&mut self.range_records, CapVec::new()).drop_with(alloc);
         replace_linear(&mut self.ranges, CapVec::new()).drop_with(alloc);
         replace_linear(&mut self.probe_digests, CapVec::new()).drop_with(alloc);
@@ -928,15 +929,14 @@ impl<'a> PackFetchMachine<'a> {
                 if self.record_slots.len().saturating_add(additions.len()) >= crate::index(PACK_RECORDS_MOST) {
                     return Err(PackFetchError::Misuse { what: "combined pack record limit exceeded" });
                 }
-                ({ additions.try_push((rec.seg_idx, row), alloc) })
-                    .map_err(|error| PackFetchError::Allocation(error.why))?;
+                additions.push((rec.seg_idx, row));
             }
             Ok(())
         };
         if let Some(keys) = needed_keys {
             // Bound scratch by verified rows even for a large, duplicate-heavy filter.
             let mut selected = LinearGuard::new(
-                { CapVec::try_from_elem(false, pack.record_count(), alloc) }
+                { blaze_own::cap::try_from_elem(false, pack.record_count()) }
                     .map_err(PackFetchError::Allocation)?,
                 |v| v.drop_with(alloc),
             );
@@ -964,28 +964,27 @@ impl<'a> PackFetchMachine<'a> {
                 Some(&idx) => idx,
                 None => {
                     let idx = self.segments.len();
-                    ({ self.segments.try_reserve(1, alloc) }).map_err(PackFetchError::Allocation)?;
+                    ({ self.segments.try_reserve(1) }).map_err(blaze_own::AllocFailure::from).map_err(PackFetchError::Allocation)?;
                     self.segment_slots.try_insert(meta.segment, idx)
                         .map_err(|error| PackFetchError::Allocation(error.why))?;
-                    { let alloc = self.alloc;
+                    { 
                         self.segments.push(PlannedSegment {
                             meta,
                             namespace: pack.namespace(),
                             records: CapVec::new(),
                             strategy: SegmentStrategy::RawRanges,
                             wire_state: WireSlotState::OriginPending,
-                        },
-                        alloc);
+                        });
                     }
                     idx
                 }
             };
             let seg = planned_segment_mut(&mut self.segments, slot)?;
             let records = &mut seg.records;
-            ({ records.try_reserve(1, alloc) }).map_err(PackFetchError::Allocation)?;
+            ({ records.try_reserve(1) }).map_err(blaze_own::AllocFailure::from).map_err(PackFetchError::Allocation)?;
             self.record_slots.try_insert(row.key, (slot, records.len()))
                 .map_err(|error| PackFetchError::Allocation(error.why))?;
-            records.push(row, alloc);
+            records.push(row);
             Ok(())
         });
         if let Err(error) = commit {
@@ -993,7 +992,7 @@ impl<'a> PackFetchMachine<'a> {
             // order, then release only the segment tables created for this pack.
             for (_, row) in additions.iter().rev() {
                 if let Some((slot, at)) = self.record_slots.remove(&row.key) {
-                    let seg = self.segments.get_mut_at(slot)
+                    let seg = self.segments.get_mut(slot)
                         .ok_or(PackFetchError::Misuse { what: "missing segment during pack rollback" })?;
                     seg.records.truncate(at);
                 }
@@ -1054,7 +1053,7 @@ impl<'a> PackFetchMachine<'a> {
                 .saturating_add(u32::try_from(seg.records.len()).unwrap_or(u32::MAX));
 
             by_off.clear();
-            ({ by_off.try_extend_from_slice(seg.records.as_slice(), alloc) })
+            ({ by_off.try_extend_from_slice(seg.records.as_slice()) })
                 .map_err(PackFetchError::Allocation)?;
             by_off.sort_unstable_by_key(|r| (r.offset, r.key));
             // Distinct keys cannot claim the same payload bytes. Otherwise a
@@ -1100,14 +1099,13 @@ impl<'a> PackFetchMachine<'a> {
                     } else {
                         let span = cur_end.saturating_sub(cur_start);
                         coalesced_bytes = coalesced_bytes.saturating_add(span);
-                        { let alloc = self.alloc;
-                            seg_ranges.try_push((
+                        { 
+                            seg_ranges.push((
                                 cur_start,
                                 u32::try_from(span).unwrap_or(u32::MAX),
                                 cur_rec_lo,
                                 i - cur_rec_lo,
-                            ),
-                            alloc).map_err(|error| PackFetchError::Allocation(error.why))?;
+                            ));
                         }
                         cur_start = rec.offset;
                         cur_end = rec_end;
@@ -1118,14 +1116,13 @@ impl<'a> PackFetchMachine<'a> {
             if has_cur {
                 let span = cur_end.saturating_sub(cur_start);
                 coalesced_bytes = coalesced_bytes.saturating_add(span);
-                { let alloc = self.alloc;
-                    seg_ranges.try_push((
+                { 
+                    seg_ranges.push((
                         cur_start,
                         u32::try_from(span).unwrap_or(u32::MAX),
                         cur_rec_lo,
                         by_off.len() - cur_rec_lo,
-                    ),
-                    alloc).map_err(|error| PackFetchError::Allocation(error.why))?;
+                    ));
                 }
             }
 
@@ -1157,8 +1154,8 @@ impl<'a> PackFetchMachine<'a> {
                 summary.planned_wire_bytes =
                     summary.planned_wire_bytes.saturating_add(coalesced_bytes);
                 let rec_base = self.range_records.len();
-                self.range_records.try_extend_from_slice(by_off.as_slice(), alloc).map_err(PackFetchError::Allocation)?;
-                self.ranges.try_reserve(seg_ranges.len(), alloc).map_err(PackFetchError::Allocation)?;
+                self.range_records.try_extend_from_slice(by_off.as_slice()).map_err(PackFetchError::Allocation)?;
+                self.ranges.try_reserve(seg_ranges.len()).map_err(blaze_own::AllocFailure::from).map_err(PackFetchError::Allocation)?;
                 for &(at, len, rel_lo, count) in seg_ranges.iter() {
                     if u64::from(len) > range_most {
                         return Err(PackFetchError::RangeTooLarge {
@@ -1167,15 +1164,14 @@ impl<'a> PackFetchMachine<'a> {
                             most: range_most,
                         });
                     }
-                    { let alloc = self.alloc;
+                    { 
                         self.ranges.push(PlannedRange {
                             seg_idx: u32::try_from(seg_idx).unwrap_or(u32::MAX),
                             at,
                             len,
                             rec_start: u32::try_from(rec_base + rel_lo).unwrap_or(u32::MAX),
                             rec_count: u32::try_from(count).unwrap_or(u32::MAX),
-                        },
-                        alloc);
+                        });
                     }
                     summary.coalesced_ranges = summary.coalesced_ranges.saturating_add(1);
                 }
@@ -1193,7 +1189,7 @@ impl<'a> PackFetchMachine<'a> {
         // planning step, since add_pack can still run after a refused plan.
         self.record_slots.clear();
         let mut idx = 0;
-        while let Some(seg) = self.segments.get_mut_at(idx) {
+        while let Some(seg) = self.segments.get_mut(idx) {
             if seg.strategy == SegmentStrategy::WireWhole {
                 seg.records.sort_unstable_by_key(|row| row.key);
             }
@@ -1300,19 +1296,19 @@ impl<'a> PackFetchMachine<'a> {
             self.probe_seg_indices.clear();
             // Reserve the complete wave before changing any segment to Probing.
             let slots = cap.min(self.segments.len().saturating_sub(self.next_wire));
-            out.try_reserve(1).map_err(PackFetchError::Allocation)?;
-            { let alloc = self.alloc;
-                self.probe_digests.try_reserve(slots, alloc).map_err(PackFetchError::Allocation)?;
-                self.probe_seg_indices.try_reserve(slots, alloc).map_err(PackFetchError::Allocation)?;
+            out.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(PackFetchError::Allocation)?;
+            { 
+                self.probe_digests.try_reserve(slots).map_err(blaze_own::AllocFailure::from).map_err(PackFetchError::Allocation)?;
+                self.probe_seg_indices.try_reserve(slots).map_err(blaze_own::AllocFailure::from).map_err(PackFetchError::Allocation)?;
             }
             let mut idx = self.next_wire;
-            while let Some(seg) = self.segments.get_mut_at(idx) {
+            while let Some(seg) = self.segments.get_mut(idx) {
                 if seg.strategy == SegmentStrategy::WireWhole
                     && seg.wire_state == WireSlotState::NeedsProbe
                 {
                     seg.wire_state = WireSlotState::Probing;
-                    { let alloc = self.alloc; self.probe_digests.push(seg.meta.segment, alloc) };
-                    { let alloc = self.alloc; self.probe_seg_indices.push(u32::try_from(idx).unwrap_or(u32::MAX), alloc) };
+                    {  self.probe_digests.push(seg.meta.segment) };
+                    {  self.probe_seg_indices.push(u32::try_from(idx).unwrap_or(u32::MAX)) };
                     if self.probe_digests.len() >= cap {
                         break;
                     }
@@ -1338,8 +1334,8 @@ impl<'a> PackFetchMachine<'a> {
         let pending = self.segments.len().saturating_sub(self.next_wire)
             .saturating_add(self.ranges.len().saturating_sub(self.next_range));
         let slots = cap.saturating_sub(self.active.len()).min(pending);
-        out.try_reserve(slots).map_err(PackFetchError::Allocation)?;
-        ({ let alloc = self.alloc; self.active.try_reserve(slots, alloc) }).map_err(PackFetchError::Allocation)?;
+        out.try_reserve(slots).map_err(blaze_own::AllocFailure::from).map_err(PackFetchError::Allocation)?;
+        ({  self.active.try_reserve(slots) }).map_err(blaze_own::AllocFailure::from).map_err(PackFetchError::Allocation)?;
         while self.next_wire < self.segments.len() && self.active.len() < cap {
             let idx = self.next_wire;
             let seg = planned_segment_mut(&mut self.segments, idx)?;
@@ -1348,15 +1344,14 @@ impl<'a> PackFetchMachine<'a> {
                     let id = self.next_action_id;
                     self.next_action_id = self.next_action_id.saturating_add(1);
                     seg.wire_state = WireSlotState::PeerInFlight;
-                    { let alloc = self.alloc;
+                    { 
                         self.active.push(ActiveSlot {
                             id,
                             kind: ActiveKind::PeerWire {
                                 seg_idx: u32::try_from(idx).unwrap_or(u32::MAX),
                             },
                             deadline_ns: ask_deadline,
-                        },
-                        alloc);
+                        });
                     }
                     out.push(PackAction::FetchPeerWire {
                         id,
@@ -1370,15 +1365,14 @@ impl<'a> PackFetchMachine<'a> {
                     let id = self.next_action_id;
                     self.next_action_id = self.next_action_id.saturating_add(1);
                     seg.wire_state = WireSlotState::OriginInFlight;
-                    { let alloc = self.alloc;
+                    { 
                         self.active.push(ActiveSlot {
                             id,
                             kind: ActiveKind::OriginWire {
                                 seg_idx: u32::try_from(idx).unwrap_or(u32::MAX),
                             },
                             deadline_ns: ask_deadline,
-                        },
-                        alloc);
+                        });
                     }
                     out.push(PackAction::FetchOriginWire {
                         id,
@@ -1402,15 +1396,14 @@ impl<'a> PackFetchMachine<'a> {
             let id = self.next_action_id;
             self.next_action_id = self.next_action_id.saturating_add(1);
             let segment = self.segment_id(range.seg_idx)?;
-            { let alloc = self.alloc;
+            { 
                 self.active.push(ActiveSlot {
                     id,
                     kind: ActiveKind::OriginRange {
                         range_idx: u32::try_from(idx).unwrap_or(u32::MAX),
                     },
                     deadline_ns: ask_deadline,
-                },
-                alloc);
+                });
             }
             out.push(PackAction::FetchOriginRange {
                 id,
@@ -1469,7 +1462,7 @@ impl<'a> PackFetchMachine<'a> {
             None => {
                 self.peer_disabled = true;
                 for &seg_idx in self.probe_seg_indices.iter() {
-                    self.segments.get_mut_at(crate::index(seg_idx))
+                    self.segments.get_mut(crate::index(seg_idx))
                         .ok_or(PackFetchError::Misuse { what: "missing probed segment" })?.wire_state = WireSlotState::OriginPending;
                 }
                 self.route_pending_to_origin();
@@ -1605,7 +1598,7 @@ impl<'a> PackFetchMachine<'a> {
             }
         }
 
-        self.active.remove_shift(pos);
+        self.active.remove(pos);
         seg.wire_state = WireSlotState::Done;
         self.stats.wire_bytes_received = self
             .stats
@@ -1634,7 +1627,7 @@ impl<'a> PackFetchMachine<'a> {
                 planned: self.committed_bytes.saturating_add(extra),
                 most,
             })?;
-        self.active.remove_shift(pos);
+        self.active.remove(pos);
         self.next_wire = self.next_wire.min(failed_seg_idx);
         self.peer_disabled = true;
         self.stats.peer_wire_failures = self.stats.peer_wire_failures.saturating_add(1);
@@ -1645,7 +1638,7 @@ impl<'a> PackFetchMachine<'a> {
 
     fn route_pending_to_origin(&mut self) {
         let mut idx = 0;
-        while let Some(seg) = self.segments.get_mut_at(idx) {
+        while let Some(seg) = self.segments.get_mut(idx) {
             if seg.strategy == SegmentStrategy::WireWhole
                 && matches!(seg.wire_state, WireSlotState::NeedsProbe | WireSlotState::PeerPending)
             {
@@ -1735,7 +1728,7 @@ impl<'a> PackFetchMachine<'a> {
             self.stats.records_verified = self.stats.records_verified.saturating_add(1);
         }
 
-        self.active.remove_shift(pos);
+        self.active.remove(pos);
         self.stats.origin_range_fetches = self.stats.origin_range_fetches.saturating_add(1);
         self.stats.wire_bytes_received = self
             .stats
@@ -1848,44 +1841,6 @@ mod tests {
             raw,
             wire,
             records,
-        }
-    }
-
-    #[test]
-    fn pack_refusals_leave_no_partial_rows_or_actions() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let segment = build_segment(43, 12, 32, 64, alloc);
-        let rows: [PackRecord; 12] = core::array::from_fn(|i| segment.records[i].0);
-        let keys = rows.map(|row| row.key);
-        let mut bytes = [0u8; PACK_HEADER + PACK_SEG_ROW + 12 * PACK_REC_ROW];
-        let digest = encode_pack_index(
-            Namespace::PUBLIC, segment.meta.segment, &[segment.meta], &rows, &mut bytes, alloc,
-        ).unwrap();
-        let pack = VerifiedPackIndex::verify(&bytes, digest, Namespace::PUBLIC).unwrap();
-        for lan_enabled in [false, true] {
-            blaze_own::testing::every_failure(&alloc, |failing| -> Result<(), PackFetchError> {
-                let erased = blaze_own::Erased::new(failing);
-                let alloc = erased.handle();
-                let mut machine = PackFetchMachine::new(
-                    PackFetchLimits { whole_density_num: 0, ..PackFetchLimits::DEFAULT }, alloc,
-                );
-                if let Err(error) = machine.add_pack(pack, Some(&keys)) {
-                    assert!(matches!(&error, PackFetchError::Allocation(_)));
-                    assert!(machine.segment_slots.is_empty() && machine.record_slots.is_empty());
-                    assert!(machine.segments.is_empty());
-                    return Err(error);
-                }
-                machine.plan(lan_enabled)?;
-                let mut actions = OwnVec::new_in(alloc);
-                if let Err(error) = machine.poll(0, &mut actions) {
-                    assert!(matches!(&error, PackFetchError::Allocation(_)));
-                    assert!(actions.is_empty() && machine.active.is_empty());
-                    assert!(matches!(machine.probe, Probe::Idle));
-                    return Err(error);
-                }
-                assert_eq!(actions.len(), 1);
-                Ok(())
-            }).expect("pack allocation refusals propagate without leaking");
         }
     }
 

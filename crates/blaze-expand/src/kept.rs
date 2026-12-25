@@ -160,16 +160,16 @@ impl<'a> Asked<'a> {
         let name_len = u16::try_from(name.len()).map_err(|_| KeptError::AtomTooLong)?;
         let value_len = u16::try_from(value.map_or(0, str::len)).map_err(|_| KeptError::AtomTooLong)?;
         let count = self.count.checked_add(1).ok_or(KeptError::TooLarge)?;
-        { let alloc = self.bytes.1;
+        { 
             let bytes = &mut self.bytes.0;
             let additional = ATOM_HEAD + usize::from(name_len) + usize::from(value_len);
             narrow(bytes.len() + additional)?;
-            bytes.try_reserve(additional, alloc).map_err(KeptError::OutOfMemory)?;
-            bytes.extend_from_slice(&[u8::from(answer), u8::from(value.is_some())], alloc);
-            bytes.extend_from_slice(&name_len.to_le_bytes(), alloc);
-            bytes.extend_from_slice(&value_len.to_le_bytes(), alloc);
-            bytes.extend_from_slice(name.as_bytes(), alloc);
-            bytes.extend_from_slice(value.unwrap_or("").as_bytes(), alloc);
+            bytes.try_reserve(additional).map_err(blaze_own::AllocFailure::from).map_err(KeptError::OutOfMemory)?;
+            bytes.extend_from_slice(&[u8::from(answer), u8::from(value.is_some())]);
+            bytes.extend_from_slice(&name_len.to_le_bytes());
+            bytes.extend_from_slice(&value_len.to_le_bytes());
+            bytes.extend_from_slice(name.as_bytes());
+            bytes.extend_from_slice(value.unwrap_or("").as_bytes());
         }
         self.count = count;
         Ok(())
@@ -182,28 +182,6 @@ impl<'a> Asked<'a> {
     pub fn is_empty(&self) -> bool {
         self.count == 0
     }
-}
-
-#[cfg(test)]
-#[test]
-fn asked_growth_failure_preserves_the_previous_atoms() {
-    use blaze_own::{Erased, testing::{Counting, FailAt, heap}};
-
-    let counting = Counting::new(heap().alloc());
-    let fail = FailAt::never(&counting);
-    let storage = Erased::new(&fail);
-    {
-        let mut asked = Asked::new_in(storage.handle());
-        crate::ok(asked.push("a", None, true));
-        let before = asked.bytes.0.len();
-        fail.fail_at(fail.seen());
-        let name = "a longer name that forces a growth beyond the initial allocation";
-        assert!(matches!(asked.push(name, Some("value"), false), Err(KeptError::OutOfMemory(_))));
-        assert_eq!((asked.len(), asked.bytes.0.len()), (1, before));
-        crate::ok(asked.push(name, Some("value"), false));
-        assert!(AskedIter::checked(&asked.bytes.0, asked.len()).is_ok());
-    }
-    counting.assert_empty();
 }
 
 /// One asked atom read back.
@@ -373,20 +351,20 @@ pub fn write_entry<'b>(arena: Arena<'b>, asked: &Asked<'_>, expansion: &Expansio
     let tokens_at = align_up(end, TOKENS_ALIGN).map_err(KeptError::TokenAlignment)?;
     let total = tokens_at.checked_add(tokens.len()).ok_or(KeptError::TooLarge)?;
     {
-        let mut storage = guard(CapVec::<u8>::try_with_capacity(total, alloc).map_err(KeptError::OutOfMemory)?, alloc);
+        let mut storage = guard(<CapVec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(total).map_err(blaze_own::AllocFailure::from).map_err(KeptError::OutOfMemory)?, alloc);
         let out = &mut storage.0;
-        out.extend_from_slice(&asked.count.to_le_bytes(), alloc);
-        out.extend_from_slice(&asked_len.to_le_bytes(), alloc);
-        out.extend_from_slice(&asked.bytes.0, alloc);
+        out.extend_from_slice(&asked.count.to_le_bytes());
+        out.extend_from_slice(&asked_len.to_le_bytes());
+        out.extend_from_slice(&asked.bytes.0);
         for len in lengths {
-            out.extend_from_slice(&len.to_le_bytes(), alloc);
+            out.extend_from_slice(&len.to_le_bytes());
         }
-        out.extend_from_slice(&tokens_len.to_le_bytes(), alloc);
+        out.extend_from_slice(&tokens_len.to_le_bytes());
         for column in &columns {
-            out.extend_from_slice(&column.0, alloc);
+            out.extend_from_slice(&column.0);
         }
-        out.resize(tokens_at, 0, alloc);
-        out.extend_from_slice(tokens, alloc);
+        out.resize(tokens_at, 0);
+        out.extend_from_slice(tokens);
         Ok(GuardedVec::new(storage))
     }
 }

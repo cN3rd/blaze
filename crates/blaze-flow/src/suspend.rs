@@ -33,6 +33,7 @@
 //! last adds at least one bit to some block's row, and there are `blocks * locals` bits.
 #![blaze::sans_io]
 
+use blaze_own::cap::VecInCompat;
 use blaze_own::Vec;
 use core::alloc::Allocator;
 

@@ -8,6 +8,7 @@
 #![feature(macro_attr, register_tool)]
 #![register_tool(blaze)]
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::fmt::Write as _;
 
@@ -114,7 +115,7 @@ fn copy_tree<'a>(
                 }
                 EntryKind::File => {
                     let path = entries.path(i)?;
-                    rel_files.try_push(path, alloc).map_err(|r| SiteGenError::Alloc(r.why))?;
+                    rel_files.push(path);
                 }
                 EntryKind::Link
                 | EntryKind::Other

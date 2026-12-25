@@ -33,6 +33,7 @@
 //! against 21,955 at 4,194,304. A second run (2026-11-15, one run, this machine): 275 against
 //! 682, and 4,233 against 17,908.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::{AllocatorClone, Layout};
 use core::{
     any::type_name,
@@ -268,8 +269,7 @@ impl<I: Id, A: AllocatorClone> ChunkedBitSet<I, A> {
     fn try_filled(domain: u32, alloc: A, word: *mut Block<A>) -> Result<ChunkedBitSet<I, A>, AllocFailure> {
         let domain = blaze_int::idx(domain);
         let n = domain / CHUNK_BITS + usize::from(domain % CHUNK_BITS != 0);
-        let erased = Erased::new(&alloc);
-        let chunks = { let alloc = erased.handle(); Vec::try_from_elem(word, n, alloc) }?;
+        let chunks = {  blaze_own::cap::try_from_elem(word, n) }?;
         Ok(ChunkedBitSet { chunks, alloc, domain, _id: PhantomData })
     }
 
@@ -658,14 +658,13 @@ impl<I: Id, A: AllocatorClone> ChunkedBitSet<I, A> {
             domain: self.domain,
             _id: PhantomData,
         };
-        let erased = Erased::new(&copy.alloc);
-        ({ let alloc = erased.handle(); copy.chunks.try_reserve_exact(self.chunks.len(), alloc) })?;
+        ({  copy.chunks.try_reserve_exact(self.chunks.len()) })?;
         for &word in self.chunks.iter() {
             if let Chunk::Mixed(block) = chunk(word) {
                 // SAFETY: `block` is live; the copy's chunk word takes a reference.
                 unsafe { share(block) }?;
             }
-            { let alloc = erased.handle(); copy.chunks.push(word, alloc) }
+            {  copy.chunks.push(word) }
         }
         Ok(copy)
     }
@@ -700,7 +699,7 @@ impl<I: Id, A: AllocatorClone> Drop for ChunkedBitSet<I, A> {
     fn drop(&mut self) {
         // The drain resumes on unwind and frees the pointer array after its last slot.
         let chunks = replace_linear(&mut self.chunks, Vec::new());
-        chunks.drop_with_fn(&self.alloc, |word| {
+        chunks.into_iter().rev().for_each(|word| {
             if let Chunk::Mixed(block) = chunk(word) {
                 // SAFETY: consuming this slot gives up its one live block reference.
                 unsafe { release(block) };

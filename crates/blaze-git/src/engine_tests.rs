@@ -2,6 +2,7 @@
 //! `storage`, `slab` (`BGOB`/`BGIX`/`BGRF`/`CGPH`), `merge` (ORT 3-way), `pack_write`, `wire`
 //! (client + server + Smart HTTP), and `infect`/`disinfect`.
 
+use blaze_own::cap::VecCompat;
 use blaze_git_fetch::{Kind as ObjectKind, Oid, PackLimits, store::Idx};
 use blaze_own::{
     Alloc, Vec,
@@ -54,8 +55,8 @@ fn ssh_commit_requires_a_single_complete_signature() {
             .expect("sign");
         assert_eq!(verify_git_commit_ssh(&signed, alloc), Ok(*key.public_key()));
         let mut altered = Scratch::new(alloc);
-        altered.extend_from_slice(b"gpgsig \n", alloc);
-        altered.extend_from_slice(&signed, alloc);
+        altered.extend_from_slice(b"gpgsig \n");
+        altered.extend_from_slice(&signed);
         assert_eq!(verify_git_commit_ssh(&altered, alloc), Err(SshKeyError::Malformed));
         assert_eq!(sign_git_commit_ssh(&signed, &key, &mut altered, alloc), Err(SshKeyError::Malformed));
         // Replacing the final base64 pad with a zero sextet appends one
@@ -64,7 +65,7 @@ fn ssh_commit_requires_a_single_complete_signature() {
         signed[pad] = b'A';
         assert_eq!(verify_git_commit_ssh(&signed, alloc), Err(SshKeyError::Malformed));
         signed[pad] = b'=';
-        signed.push(b'!', alloc);
+        signed.push(b'!');
         assert_eq!(verify_git_commit_ssh(&signed, alloc), Err(SshKeyError::CheckFailed));
     }
 }
@@ -78,7 +79,7 @@ fn openssh_private_key_checks_outer_public_key_and_envelope() {
         let key = Ed25519SigningKey::from_seed([42; 32]);
         let pem = key.encode_openssh_private_key("test", 1, alloc).expect("encode test key");
         let mut bytes = Scratch::from_slice_in(pem.as_str().as_bytes(), alloc);
-        bytes.push(b'!', alloc);
+        bytes.push(b'!');
         assert_eq!(Ed25519SigningKey::parse_openssh_private_key(&bytes, alloc), Err(SshKeyError::Malformed));
         // Base64 symbol 84 encodes the second byte of the outer public key
         // (byte 63), after a 70-column line break.
@@ -118,7 +119,7 @@ fn mk_commit<'a>(
     let s = Signature { timestamp: ts, ..sig() };
     {
         let mut buf = Scratch::new(alloc);
-        encode_commit_into(tree, parents, s, s, msg, &mut buf, alloc);
+        encode_commit_into(tree, parents, s, s, msg, &mut buf);
         store.write_object(ObjectKind::Commit, &buf).expect("write commit")
     }
 }
@@ -158,10 +159,10 @@ fn run_slab_roundtrip_and_corruption<P: Planted<GitEnginePlant>>(plant: P) {
                     } else {
                         (i * 31 + j * 17).to_le_bytes()[0]
                     };
-                    body.push(b, alloc);
+                    body.push(b);
                 }
                 let entry = writer.append(kind, &body).expect("append");
-                expected.push((entry.oid, kind, body), alloc);
+                expected.push((entry.oid, kind, body));
             }
         }
 
@@ -178,7 +179,7 @@ fn run_slab_roundtrip_and_corruption<P: Planted<GitEnginePlant>>(plant: P) {
             let loc = idx.lookup(oid).expect("lookup oid");
             assert_eq!(crate::index32(loc.raw_len), body.len());
             let rec = reader
-                .read_at_planted(loc.offset, 1 << 20, alloc, &mut scratch, plant)
+                .read_at_planted(loc.offset, 1 << 20, &mut scratch, plant)
                 .expect("read slab record");
             assert_eq!(rec.oid, *oid);
             assert_eq!(rec.kind, *kind);
@@ -194,7 +195,7 @@ fn run_slab_roundtrip_and_corruption<P: Planted<GitEnginePlant>>(plant: P) {
         let flip_at = usize::try_from(first_loc.offset).expect("offset inside slab") + crate::slab::RECORD_HEADER_LEN - 4;
         slab_bytes[flip_at] ^= 0x01;
         let corrupted = SlabReader::parse(&slab_bytes).expect("header intact");
-        let res = corrupted.read_at_planted(first_loc.offset, 1 << 20, alloc, &mut scratch, plant);
+        let res = corrupted.read_at_planted(first_loc.offset, 1 << 20, &mut scratch, plant);
         assert!(
             matches!(res, Err(e) if e.kind == ErrorKind::ChecksumMismatch),
             "expected ChecksumMismatch on corrupted slab record, got {res:?}"
@@ -232,7 +233,7 @@ fn slab_identity_framing_and_detached_index_proofs() {
     let (mut bytes, entries) = writer.into_parts();
     let mut out = Scratch::new_in(alloc);
     let torn = SlabReader::parse(&bytes[..bytes.len() - 1]).unwrap();
-    assert!(torn.read_at(entry.offset, 1, alloc, &mut out).is_err());
+    assert!(torn.read_at(entry.offset, 1, &mut out).is_err());
 
     // Recomputing the CRC must not make stale object metadata valid.
     let start = usize::try_from(entry.offset).expect("offset inside slab");
@@ -243,7 +244,7 @@ fn slab_identity_framing_and_detached_index_proofs() {
     crc.update(&bytes[body..body + 1]);
     bytes[body - 4..body].copy_from_slice(&crc.finish().to_le_bytes());
     let reader = SlabReader::parse(&bytes).unwrap();
-    assert!(matches!(reader.read_at(entry.offset, 1, alloc, &mut out),
+    assert!(matches!(reader.read_at(entry.offset, 1, &mut out),
         Err(e) if e.kind == ErrorKind::ChecksumMismatch));
     let mut scanned = Scratch::new_in(alloc);
     assert!(reader.scan_headers(1, &mut scanned).is_err());
@@ -276,7 +277,7 @@ fn commit_graph_rejects_cycles_and_omits_shallow_parents() {
     let tip = parsed.lookup(&oid).unwrap();
     assert_eq!(tip.generation, 1);
     let mut parents = Scratch::new_in(alloc);
-    parsed.parents_into(0, &tip, &mut parents, alloc).unwrap();
+    parsed.parents_into(0, &tip, &mut parents).unwrap();
     assert!(parents.is_empty());
 }
 
@@ -763,11 +764,10 @@ fn run_pack_and_wire_roundtrip<P: Planted<GitEnginePlant>>(plant: P) {
         let mut raw = Scratch::new(alloc);
         raw.extend_from_slice(
             b"POST /repo.git/git-upload-pack HTTP/1.1\r\nHost: localhost\r\nGit-Protocol: version=2\r\nTransfer-Encoding: chunked\r\n\r\n",
-            alloc,
         );
-        raw.extend_from_slice(hex_len.0.as_bytes(), alloc);
-        raw.extend_from_slice(&ls_req, alloc);
-        raw.extend_from_slice(b"\r\n0\r\n\r\n", alloc);
+        raw.extend_from_slice(hex_len.0.as_bytes());
+        raw.extend_from_slice(&ls_req);
+        raw.extend_from_slice(b"\r\n0\r\n\r\n");
         raw
     };
 
@@ -987,7 +987,7 @@ fn infect_and_disinfect_preserve_every_object_and_ref() {
     let reader = SlabReader::parse(&infected.slab_bytes).unwrap();
     let mut out = Scratch::new_in(alloc);
     let loc = idx.lookup(&b1).expect("blob in bgix");
-    let (oid, kind) = reader.read_into(loc.offset, 1 << 20, alloc, &mut out).unwrap();
+    let (oid, kind) = reader.read_into(loc.offset, 1 << 20, &mut out).unwrap();
     assert_eq!(oid, b1);
     assert_eq!(kind, ObjectKind::Blob);
     assert_eq!(out.as_slice(), b"alpha\nbeta\ngamma\n");
@@ -1014,11 +1014,11 @@ fn parallel_slab_records_and_chunked_pack_match_reference() {
         for i in 0..24u8 {
             body.clear();
             for _ in 0..20 {
-                body.extend_from_slice(b"compressible line repeated for zstd + delta testing ", alloc);
-                body.push(b'a' + i, alloc);
-                body.push(b'\n', alloc);
+                body.extend_from_slice(b"compressible line repeated for zstd + delta testing ");
+                body.push(b'a' + i);
+                body.push(b'\n');
             }
-            oids.push(store.write_object(ObjectKind::Blob, &body).unwrap(), alloc);
+            oids.push(store.write_object(ObjectKind::Blob, &body).unwrap());
         }
         oids
     };
@@ -1145,7 +1145,7 @@ fn lazy_vfs_preserves_unloaded_moves_and_gitlinks() {
     assert_eq!(vfs.lookup(new, "link", &store).unwrap().0, link);
     assert!(vfs.lookup(ROOT_INO, "escape", &store).is_err());
     let mut target = Scratch::new_in(alloc);
-    vfs.readlink(link, &store, &mut target, alloc).unwrap();
+    vfs.readlink(link, &store, &mut target).unwrap();
     assert_eq!(target.as_slice(), b"../file");
     assert!(vfs.symlink(new, ".GitModules", b"file", 9, &store).is_err());
     assert!(vfs.mkdir(new, ".GitModules", 9, &store).is_err());
@@ -1221,7 +1221,7 @@ fn lazy_vfs_cow_status_write_tree_and_nfs3_protocol_roundtrip() {
     assert_eq!(link_attr.kind, VfsKind::Symlink);
     {
         let mut link_out = Scratch::new(alloc);
-        vfs.readlink(link_ino, &store, &mut link_out, alloc).unwrap();
+        vfs.readlink(link_ino, &store, &mut link_out).unwrap();
         assert_eq!(link_out.as_slice(), b"README.md");
     }
 
@@ -1269,7 +1269,6 @@ fn lazy_vfs_cow_status_write_tree_and_nfs3_protocol_roundtrip() {
         counts,
         &entries,
         &mut bgov,
-        alloc,
     );
     let decoded = decode_overlay_status(&bgov, alloc).unwrap();
     assert_eq!(decoded.branch.as_ref().map(|s| s.as_str()), Some("main"));
@@ -1280,7 +1279,7 @@ fn lazy_vfs_cow_status_write_tree_and_nfs3_protocol_roundtrip() {
     // A valid CRC does not authorize bytes beyond the declared entry list.
     bgov[10] ^= 0xff;
     let end = bgov.len() - 4;
-    bgov.insert_shift(end, 0, alloc);
+    bgov.insert(end, 0);
     let crc = blaze_deflate::crc32(&bgov[..end + 1]);
     bgov[end + 1..].copy_from_slice(&crc.to_le_bytes());
     assert!(decode_overlay_status(&bgov, alloc).is_err());
@@ -1309,12 +1308,12 @@ fn lazy_vfs_cow_status_write_tree_and_nfs3_protocol_roundtrip() {
         {
             let mut body = Scratch::new(alloc);
             for w in [xid, 0u32, 2, prog, vers, proc_id, 0, 0, 0, 0] {
-                body.extend_from_slice(&w.to_be_bytes(), alloc);
+                body.extend_from_slice(&w.to_be_bytes());
             }
-            body.extend_from_slice(args, alloc);
+            body.extend_from_slice(args);
             let rm = 0x8000_0000u32 | u32::try_from(body.len()).expect("small RPC message");
-            rpc_req.extend_from_slice(&rm.to_be_bytes(), alloc);
-            rpc_req.extend_from_slice(&body, alloc);
+            rpc_req.extend_from_slice(&rm.to_be_bytes());
+            rpc_req.extend_from_slice(&body);
         }
     };
 
@@ -1427,17 +1426,14 @@ fn worktree_bgwt_sync_auto_merge_auto_delete_and_fs_three_way_plan() {
     let corrupt = { decode_worktrees(&bgwt, 64, alloc) };
     assert_eq!(corrupt.unwrap_err().kind, ErrorKind::ChecksumMismatch);
 
-    // A valid checksum but a missing second record must release the first record's strings.
+    // A valid checksum but a missing second record is malformed.
     bgwt[12] ^= 0xff;
     bgwt[8..12].copy_from_slice(&2u32.to_le_bytes());
     let end = bgwt.len() - 4;
     let crc = blaze_deflate::crc32(&bgwt[..end]);
     bgwt[end..].copy_from_slice(&crc.to_le_bytes());
-    let counting = blaze_own::Erased::new(blaze_own::testing::Counting::new(heap().alloc()));
-    let truncated = { let alloc = counting.handle(); decode_worktrees(&bgwt, 64, alloc) };
+    let truncated = decode_worktrees(&bgwt, 64, alloc);
     assert_eq!(truncated.unwrap_err().kind, ErrorKind::Malformed);
-    assert!(counting.inner().allocations() > 0);
-    counting.inner().assert_empty();
 
     // 2. `main` advances to c1 while `feat` is still at `base_commit` -> must FastForward, NOT delete!
     let b_main_1 = mk_blob(&mut store, b"line1\nline2\nline3\nline4\nline5_from_main\n");

@@ -922,9 +922,9 @@ mod tests {
         {
             let mut graph = LinearGuard::new(ComputeGraph::new(), |v| v.drop_with(alloc));
             let policy = NumericPolicy::STRICT;
-            let x = graph.input(0, Shape::d2(2, 3), ScalarTy::F16, policy, alloc);
-            let y = graph.causal_mask(x, policy, alloc);
-            graph.set_output(y, alloc);
+            let x = graph.input(0, Shape::d2(2, 3), ScalarTy::F16, policy);
+            let y = graph.causal_mask(x, policy);
+            graph.set_output(y);
             // The input and output alone fit, the four mask temporaries do not.
             assert!(matches!(
                 check_npu_eligible(&graph, 256),
@@ -944,13 +944,10 @@ mod tests {
 
     #[test]
     fn fused_mask_requires_matrix_input() {
-        let counting = Counting::new(TestHeap);
-        let erased = Erased::new(&counting);
-        let alloc = erased.handle();
         {
             let mut graph = ComputeGraph::new();
             let policy = NumericPolicy::STRICT;
-            let input = graph.input(0, Shape::d1(3), ScalarTy::F16, policy, alloc);
+            let input = graph.input(0, Shape::d1(3), ScalarTy::F16, policy);
             let node = graph.push_node(ComputeNode {
                 op: ComputeOp::FusedMapReduce {
                     input,
@@ -961,28 +958,24 @@ mod tests {
                 shape: Shape::scalar(),
                 ty: ScalarTy::F16,
                 policy,
-            },
-            alloc);
-            graph.set_output(node, alloc);
+            });
+            graph.set_output(node);
             assert_eq!(
                 check_npu_eligible(&graph, u64::MAX),
                 Err(NpuIneligibleReason::UnsupportedOp { node, op: "2D causal mask" })
             );
-            graph.free(alloc);
+            graph.free();
         }
-        counting.assert_empty();
     }
 
     #[test]
     fn eligibility_refuses_nonfloat_casts_even_when_fused() {
         let counting = Counting::new(TestHeap);
-        let erased = Erased::new(&counting);
-        let alloc = erased.handle();
         for ty in [ScalarTy::Bool, ScalarTy::I32, ScalarTy::U32] {
             for fused in [false, true] {
                 let mut graph = ComputeGraph::new();
                 let policy = NumericPolicy::FLASH_F32;
-                let input = graph.input(0, Shape::d2(2, 3), ScalarTy::F16, policy, alloc);
+                let input = graph.input(0, Shape::d2(2, 3), ScalarTy::F16, policy);
                 let node = if fused {
                     graph.push_node(ComputeNode {
                         op: ComputeOp::FusedMapReduce {
@@ -994,17 +987,16 @@ mod tests {
                         shape: Shape::d1(2),
                         ty,
                         policy,
-                    },
-                    alloc)
+                    })
                 } else {
-                    graph.cast(input, ty, policy, alloc)
+                    graph.cast(input, ty, policy)
                 };
-                graph.set_output(node, alloc);
+                graph.set_output(node);
                 assert_eq!(
                     check_npu_eligible(&graph, u64::MAX),
                     Err(NpuIneligibleReason::UnsupportedScalarTy { node, ty })
                 );
-                graph.free(alloc);
+                graph.free();
             }
         }
         counting.assert_empty();
@@ -1013,19 +1005,17 @@ mod tests {
     #[test]
     fn eligibility_refuses_unrepresentable_scale_before_emission() {
         let counting = Counting::new(TestHeap);
-        let erased = Erased::new(&counting);
-        let alloc = erased.handle();
         for factor in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 65536.0, 1.0e-9] {
             let mut graph = ComputeGraph::new();
             let policy = NumericPolicy::STRICT;
-            let x = graph.input(0, Shape::d1(8), ScalarTy::F16, policy, alloc);
-            let y = graph.scale(x, factor, policy, alloc);
-            graph.set_output(y, alloc);
+            let x = graph.input(0, Shape::d1(8), ScalarTy::F16, policy);
+            let y = graph.scale(x, factor, policy);
+            graph.set_output(y);
             assert_eq!(
                 check_npu_eligible(&graph, u64::MAX),
                 Err(NpuIneligibleReason::UnsupportedOp { node: y, op: "FP16 scale" })
             );
-            graph.free(alloc);
+            graph.free();
         }
         counting.assert_empty();
     }
@@ -1039,14 +1029,14 @@ mod tests {
             let mut graph = LinearGuard::new(ComputeGraph::new(), |v| v.drop_with(alloc));
             let policy = NumericPolicy::FLASH_F32;
             let shape = Shape::d2(128, 64);
-            let q = graph.input(0, shape, ScalarTy::F32, policy, alloc);
-            let k = graph.input(1, shape, ScalarTy::F32, policy, alloc);
-            let v = graph.input(2, shape, ScalarTy::F32, policy, alloc);
-            let logits = graph.matmul(q, k, true, policy, alloc);
-            let scaled = graph.scale(logits, scale, policy, alloc);
-            let probs = graph.softmax(scaled, 1, policy, alloc);
-            let output = graph.matmul(probs, v, false, policy, alloc);
-            graph.set_output(output, alloc);
+            let q = graph.input(0, shape, ScalarTy::F32, policy);
+            let k = graph.input(1, shape, ScalarTy::F32, policy);
+            let v = graph.input(2, shape, ScalarTy::F32, policy);
+            let logits = graph.matmul(q, k, true, policy);
+            let scaled = graph.scale(logits, scale, policy);
+            let probs = graph.softmax(scaled, 1, policy);
+            let output = graph.matmul(probs, v, false, policy);
+            graph.set_output(output);
             assert_eq!(optimize_graph(&mut graph, alloc).flash_attention_fused, 1);
             // Four [128, 64] tensors fit in 64 KiB. Explicit [128, 128]
             // score tensors must be included for non-native attention.

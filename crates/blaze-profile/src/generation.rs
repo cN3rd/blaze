@@ -17,6 +17,8 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::cmp::Ordering;
 use core::hash::{Hash, Hasher as CoreHasher};
@@ -447,17 +449,17 @@ pub fn canonicalize_dir_path(raw: &str, alloc: Alloc<'_>) -> Result<String, Prof
     };
 
     let mut out = LinearGuard::new(
-        String::try_with_capacity(raw.len(), alloc)?,
+        <String as blaze_own::cap::TryAlloc>::try_reserved(raw.len()).map_err(blaze_own::AllocFailure::from)?,
         |s| s.drop_with(alloc),
     );
 
     let is_windows_drive = drive.is_some();
     if let Some(upper) = drive {
-        out.try_push(char::from(upper), alloc)?;
-        out.try_push(':', alloc)?;
-        out.try_push('/', alloc)?;
+        out.push(char::from(upper));
+        out.push(':');
+        out.push('/');
     } else {
-        out.try_push('/', alloc)?;
+        out.push('/');
     }
 
     let rest = raw.get(prefix_len..).ok_or(ProfileError::InvalidPath)?;
@@ -495,10 +497,10 @@ pub fn canonicalize_dir_path(raw: &str, alloc: Alloc<'_>) -> Result<String, Prof
             return Err(ProfileError::InvalidPath);
         }
         if !first {
-            out.try_push('/', alloc)?;
+            out.push('/');
         }
         first = false;
-        out.try_push_str(segment, alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(segment))?;
     }
 
     Ok(LinearGuard::dismiss(out))
@@ -646,7 +648,7 @@ impl<'id> GenerationLog<'id> {
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
         let mut seen = LinearGuard::new(
-            { let alloc = handle; BitCol::try_from_elem(false, self.nodes.len(), alloc)? },
+            {  BitCol::try_from_elem(false, self.nodes.len())? },
             |bits| bits.drop_with(handle),
         );
         let mut stack = Frontier::new(None);
@@ -781,14 +783,14 @@ impl<'id> GenerationLog<'id> {
         expected: Option<GenerationHash>,
         alloc: Alloc<'_>,
     ) -> Result<(), ProfileError> {
-        self.generations.try_reserve(1, alloc)?;
+        self.generations.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
         self.gen_index.try_reserve(brand, 1)?;
         let start = self.nodes.len();
         let leaf_start = self.leaves.len();
         let result = (|| {
             let mut root = self.parent_root(parent);
             for (name, value) in updates {
-                let (next, changed) = self.edit(brand.brand(), start, root, name, value, alloc)?;
+                let (next, changed) = self.edit(brand.brand(), start, root, name, value)?;
                 if !changed && expected.is_some() {
                     return Err(ProfileError::WireUnsortedBindings);
                 }
@@ -805,7 +807,7 @@ impl<'id> GenerationLog<'id> {
                 }
             }
             let index = self.generations.len();
-            self.generations.try_push(Snapshot { id, parent, pinned, root }, alloc)?;
+            self.generations.push(Snapshot { id, parent, pinned, root });
             if let Err(refused) = self.gen_index.try_insert(brand, id, index) {
                 let _ = self.generations.pop();
                 return Err(ProfileError::AllocFailed(refused.why));
@@ -834,15 +836,14 @@ impl<'id> GenerationLog<'id> {
     fn write_node(
         &mut self,
         reuse: Option<usize>,
-        node: Node,
-        alloc: Alloc<'_>,
+        node: Node
     ) -> Result<usize, ProfileError> {
         if let Some(i) = reuse {
             *self.nodes.as_mut_slice().get_mut(i).ok_or(ProfileError::WireUnsortedBindings)? = node;
             Ok(i)
         } else {
             let i = self.nodes.len();
-            self.nodes.try_push(node, alloc)?;
+            self.nodes.push(node);
             Ok(i)
         }
     }
@@ -850,8 +851,7 @@ impl<'id> GenerationLog<'id> {
     fn branch(
         &mut self,
         reuse: Option<usize>,
-        branch: Branch,
-        alloc: Alloc<'_>,
+        branch: Branch
     ) -> Result<usize, ProfileError> {
         let [left, right] = branch.children;
         let nodes = self.nodes.as_slice();
@@ -866,8 +866,7 @@ impl<'id> GenerationLog<'id> {
             first: left.first,
             len: left.len.checked_add(right.len).ok_or(ProfileError::SlabOverflow)?,
             branch: Some(branch),
-        },
-        alloc)
+        })
     }
 
     // Patricia insertion splits at the first differing bit. With no unary
@@ -878,8 +877,7 @@ impl<'id> GenerationLog<'id> {
         start: usize,
         root: Option<usize>,
         name: &str,
-        value: Option<AppHash>,
-        alloc: Alloc<'_>,
+        value: Option<AppHash>
     ) -> Result<(Option<usize>, bool), ProfileError> {
         let candidate = self.bindings(root).candidate(name);
         let existing = candidate.filter(|b| b.command_name() == name);
@@ -915,29 +913,25 @@ impl<'id> GenerationLog<'id> {
                 first
             } else {
                 let first = self.leaves.len();
-                self.leaves.try_reserve(1, alloc)?;
+                self.leaves.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
                 let binding = CommandBinding {
                     _brand: brand,
-                    command_name: String::try_from_str(name, alloc)?,
+                    command_name: blaze_own::cap::try_to_owned(name)?,
                     app_hash,
                 };
-                if let Err(refused) = self.leaves.try_push(binding, alloc) {
-                    refused.value.drop_with(alloc);
-                    return Err(ProfileError::AllocFailed(refused.why));
-                }
+                self.leaves.push(binding);
                 first
             };
             let leaf = self.write_node(reuse, Node {
                 hash: generation_hash(b"BZEX01.radix.leaf", &[name.as_bytes(), app_hash.as_bytes()]),
                 first, len: 1, branch: None,
-            },
-            alloc)?;
+            })?;
             if split == KEY_BITS {
                 leaf
             } else {
                 let peer = current.ok_or(ProfileError::WireUnsortedBindings)?;
                 let children = if side(name, split) == 0 { [leaf, peer] } else { [peer, leaf] };
-                self.branch(None, Branch { bit: split, children }, alloc)?
+                self.branch(None, Branch { bit: split, children })?
             }
         } else {
             let Some((&parent_index, rest)) = ancestors.split_last() else {
@@ -954,7 +948,7 @@ impl<'id> GenerationLog<'id> {
                 .and_then(|node| node.branch).ok_or(ProfileError::WireUnsortedBindings)?;
             *branch.children.get_mut(side(name, branch.bit))
                 .ok_or(ProfileError::WireUnsortedBindings)? = child;
-            child = self.branch((i >= start).then_some(i), branch, alloc)?;
+            child = self.branch((i >= start).then_some(i), branch)?;
         }
         Ok((Some(child), true))
     }
@@ -1032,25 +1026,22 @@ impl<'id> GenerationLog<'id> {
 
         match pos {
             Ok(idx) => {
-                self.dir_pins.get_mut_at(idx)
+                self.dir_pins.get_mut(idx)
                     .ok_or(ProfileError::WireUnsortedDirectoryPins)?.app_hash = app_hash;
                 Ok(())
             }
             Err(insert_at) => {
                 let pin_brand = alloc.brand();
-                { let alloc = handle;
-                    self.dir_pins.try_reserve(1, alloc)?;
-                    let cmd = String::try_from_str(command_name, alloc)?;
+                { 
+                    self.dir_pins.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+                    let cmd = blaze_own::cap::try_to_owned(command_name)?;
                     let pin = DirectoryPin {
                         _brand: pin_brand,
                         dir: LinearGuard::dismiss(canonical),
                         command_name: cmd,
                         app_hash,
                     };
-                    if let Err(refused) = self.dir_pins.try_insert_shift(insert_at, pin, alloc) {
-                        refused.value.drop_with(handle);
-                        return Err(ProfileError::AllocFailed(refused.why));
-                    }
+                    self.dir_pins.insert(insert_at, pin);
                 }
                 Ok(())
             }
@@ -1080,7 +1071,7 @@ impl<'id> GenerationLog<'id> {
         });
         match pos {
             Ok(idx) => {
-                let removed = self.dir_pins.remove_shift(idx);
+                let removed = self.dir_pins.remove(idx);
                 removed.free(alloc);
                 Ok(true)
             }
@@ -1222,7 +1213,7 @@ impl<'id> GenerationLog<'id> {
 
         // Stage all fallible work before changing any published root.
         let mut survivors = LinearGuard::new(
-            CompactVec::try_with_capacity(self.generations.len(), alloc)?,
+            <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.generations.len()).map_err(blaze_own::AllocFailure::from)?,
             |v| v.drop_with(alloc),
         );
         let mut index = LinearGuard::new(
@@ -1232,18 +1223,18 @@ impl<'id> GenerationLog<'id> {
             |m| m.free(brand),
         );
         let mut nodes = LinearGuard::new(
-            CompactVec::try_with_capacity(self.nodes.len(), alloc)?,
+            <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.nodes.len()).map_err(blaze_own::AllocFailure::from)?,
             |v| v.drop_with(alloc),
         );
         let mut leaves = LinearGuard::new(
-            CompactVec::try_with_capacity(self.leaves.len(), alloc)?,
+            <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.leaves.len()).map_err(blaze_own::AllocFailure::from)?,
             |v| v.drop_with(alloc),
         );
         for _ in self.nodes.as_slice() {
-            nodes.try_push(None::<usize>, alloc)?;
+            nodes.push(None::<usize>);
         }
         for _ in self.leaves.as_slice() {
-            leaves.try_push(None::<usize>, alloc)?;
+            leaves.push(None::<usize>);
         }
         let mut removed = 0;
         let mut stack = Frontier::new(None);
@@ -1253,7 +1244,7 @@ impl<'id> GenerationLog<'id> {
                 continue;
             }
             index.try_insert(brand, g.id, survivors.len())?;
-            survivors.try_push(g, alloc)?;
+            survivors.push(g);
             stack.visit_leaves(
                 g.root,
                 self.nodes.as_slice(),
@@ -1383,18 +1374,15 @@ impl<'id> GenerationLog<'id> {
                 return Err(ProfileError::WireUnsortedDirectoryPins);
             }
         }
-        self.dir_pins.try_reserve(1, alloc)?;
-        let cmd = String::try_from_str(command_name, alloc)?;
+        self.dir_pins.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+        let cmd = blaze_own::cap::try_to_owned(command_name)?;
         let pin = DirectoryPin {
             _brand: brand,
             dir: LinearGuard::dismiss(canonical),
             command_name: cmd,
             app_hash,
         };
-        if let Err(refused) = self.dir_pins.try_push(pin, alloc) {
-            refused.value.drop_with(alloc);
-            return Err(ProfileError::AllocFailed(refused.why));
-        }
+        self.dir_pins.push(pin);
         Ok(())
     }
 

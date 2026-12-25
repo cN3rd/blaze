@@ -20,6 +20,7 @@
 //!
 //! Zero `as` casts, zero `stored_alloc_adts`, zero `unsafe`.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_cap::{
@@ -354,7 +355,7 @@ fn build_capability_policy<'id, A: Allocator>(
                     error,
                 }
             })?;
-            policy.allow_fs(rule, alloc).map_err(CapSandboxError::Cap)?;
+            policy.allow_fs(rule).map_err(CapSandboxError::Cap)?;
         }
     }
 
@@ -374,7 +375,7 @@ fn build_capability_policy<'id, A: Allocator>(
                     error,
                 }
             })?;
-            policy.allow_fs(rule, alloc).map_err(CapSandboxError::Cap)?;
+            policy.allow_fs(rule).map_err(CapSandboxError::Cap)?;
         }
     }
 
@@ -385,7 +386,7 @@ fn build_capability_policy<'id, A: Allocator>(
                 value: crate::grant_spec::trunc_fixed(raw_item),
                 error,
             })?;
-            policy.allow_net(rule, alloc).map_err(CapSandboxError::Cap)?;
+            policy.allow_net(rule).map_err(CapSandboxError::Cap)?;
         }
     }
 
@@ -397,7 +398,7 @@ fn build_capability_policy<'id, A: Allocator>(
                 value: crate::grant_spec::trunc_fixed(raw_item),
                 error,
             })?;
-            policy.allow_env(rule, alloc).map_err(CapSandboxError::Cap)?;
+            policy.allow_env(rule).map_err(CapSandboxError::Cap)?;
         }
     }
 
@@ -409,7 +410,7 @@ fn build_capability_policy<'id, A: Allocator>(
                 value: crate::grant_spec::trunc_fixed(raw_item),
                 error,
             })?;
-            policy.allow_proc(rule, alloc).map_err(CapSandboxError::Cap)?;
+            policy.allow_proc(rule).map_err(CapSandboxError::Cap)?;
         }
     }
 
@@ -434,7 +435,7 @@ impl Put for BytePut<'_, '_> {
         if self.failed {
             return;
         }
-        let appended = { let alloc = self.alloc; self.buf.try_extend_from_slice(text.as_bytes(), alloc) };
+        let appended = {  self.buf.try_extend_from_slice(text.as_bytes()) };
         if appended.is_err() {
             self.failed = true;
         }

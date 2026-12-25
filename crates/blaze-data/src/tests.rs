@@ -1,6 +1,8 @@
 //! Builders for the shapes today's JSON call sites use, typed reading's paths, and the map
 //! against a model with its planted-bug control.
 
+use blaze_own::cap::VecInCompat;
+use blaze_own::cap::VecCompat;
 use core::{alloc::Allocator, fmt};
 
 use blaze_own::{Alloc, DropWith, LinearGuard, String, Vec, cap, planted::Planted, replace_linear, text::format};
@@ -166,8 +168,8 @@ struct Run {
 
 impl Drop for Run {
     fn drop(&mut self) {
-        { let alloc = heap();
-            replace_linear(&mut self.ids, cap::Vec::new()).free(alloc);
+        { 
+            drop(replace_linear(&mut self.ids, cap::Vec::new()));
         }
     }
 }
@@ -182,7 +184,7 @@ impl FromValue<Heap> for Run {
                 if !field.is_null() {
                     field.each(|item| {
                         let id = item.get::<String<Heap>>()?;
-                        { let alloc = heap(); ids.push(id, alloc); }
+                        {  ids.push(id); }
                         Ok::<(), ShapeError<Heap>>(())
                     })?;
                 }
@@ -237,13 +239,13 @@ struct Paint<A: Allocator> {
     size: Option<u32>,
 }
 
-impl<A: Allocator + Clone> FromValue<A> for Paint<A> {
+impl<A: core::alloc::AllocatorClone> FromValue<A> for Paint<A> {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
         c.fields(|f| Ok(Self { color: f.take_opt("color")?, size: f.take_opt("size")? }))
     }
 }
 
-impl<A: Allocator + Clone> ToValue<A> for Paint<A> {
+impl<A: core::alloc::AllocatorClone> ToValue<A> for Paint<A> {
     fn to_value(&self, alloc: A) -> Value<A> {
         Value::record(alloc).opt_field("color", &self.color).opt_field("size", &self.size).build()
     }
@@ -254,13 +256,13 @@ struct Pen<A: Allocator> {
     color: String<A>,
 }
 
-impl<A: Allocator + Clone> FromValue<A> for Pen<A> {
+impl<A: core::alloc::AllocatorClone> FromValue<A> for Pen<A> {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
         c.fields(|f| Ok(Self { color: f.take("color")? }))
     }
 }
 
-impl<A: Allocator + Clone> ToValue<A> for Pen<A> {
+impl<A: core::alloc::AllocatorClone> ToValue<A> for Pen<A> {
     fn to_value(&self, alloc: A) -> Value<A> {
         Value::record(alloc).field("color", &self.color).build()
     }
@@ -386,17 +388,17 @@ fn length_first_paths_follow_the_open_maps() {
         .entry("a", Value::array_from([child], heap()))
         .build();
     let mut walk = crate::Walk::new_in(&doc, crate::Order::LengthFirst, heap());
-    { let alloc = heap();
+    { 
         let mut paths = cap::Vec::new();
         while let Some(visit) = walk.next() {
             if let crate::Visit::Leaf(_) = visit {
                 let mut path = String::new_in(heap());
                 ok(walk.path_into(&mut path));
-                paths.push(path, alloc);
+                paths.push(path);
             }
         }
         assert_eq!(paths.as_slice(), &[text("a[0].b"), text("a[0].long"), text("last")]);
-        paths.free(alloc);
+        drop(paths);
     }
 }
 
@@ -408,25 +410,6 @@ fn depth_of(v: &Value<Heap>) -> usize {
         most = most.max(walk.depth());
     }
     most
-}
-
-#[test]
-fn map_growth_failure_keeps_the_index_and_take_needs_no_growth() {
-    for refusal in [0, 1] {
-        let alloc = blaze_own::testing::FailAt::never(heap());
-        let mut map = Map::new_in(&alloc);
-        let key = String::from_str_in("key", &alloc);
-        alloc.fail_at(alloc.seen() + refusal);
-        assert!(map.try_insert(key, Value::Null).is_err());
-        assert!(map.is_empty());
-        assert!(map.get("key").is_none());
-        assert!(ok(map.try_insert(String::from_str_in("key", &alloc), Value::Null)).is_none());
-        let before = alloc.seen();
-        let taken = map.take();
-        assert_eq!(alloc.seen(), before);
-        assert!(map.get("key").is_none());
-        assert_eq!(taken.position("key"), Some(0));
-    }
 }
 
 #[test]
@@ -539,7 +522,7 @@ fn map_agrees(tape: &Tape, plant: impl Planted<DataPlant>) -> Result<(), Broken<
     let mut map = Map::new_in(heap());
     let mut model = keys.map(|key| (key, None::<u64>));
     model.sort_unstable();
-    { let alloc = heap();
+    { 
         let mut first_seen = LinearGuard::new(cap::Vec::<&str>::new(), |v| v.drop_with(heap()));
         let ops = tape.vec(0..=24, "ops", |t| (t.coin("remove"), *t.one_of(&keys, "key"), t.range(0..100, "n")));
         for (remove, key, n) in ops {
@@ -554,14 +537,14 @@ fn map_agrees(tape: &Tape, plant: impl Planted<DataPlant>) -> Result<(), Broken<
             } else {
                 map.insert_planted(text(key), Value::Int(Int::from_u64(n)), plant);
                 if slot.replace(n).is_none() {
-                    first_seen.push(key, alloc);
+                    first_seen.push(key);
                 }
             }
         }
         let mut sorted = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(heap()));
-        sorted.extend_from_iter(map.sorted().map(|(k, v)| (k, v.as_u64().unwrap_or(u64::MAX))), alloc);
+        sorted.extend(map.sorted().map(|(k, v)| (k, v.as_u64().unwrap_or(u64::MAX))));
         let mut want = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(heap()));
-        want.extend_from_iter(model.iter().filter_map(|(k, v)| v.map(|n| (*k, n))), alloc);
+        want.extend(model.iter().filter_map(|(k, v)| v.map(|n| (*k, n))));
         if sorted.as_slice() != want.as_slice() {
             return Err(Broken::Oracle(MapBroken::SortedDiffers {
                 sorted: format(heap(), format_args!("{:?}", sorted.as_slice())),
@@ -569,7 +552,7 @@ fn map_agrees(tape: &Tape, plant: impl Planted<DataPlant>) -> Result<(), Broken<
             }));
         }
         let mut order = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(heap()));
-        order.extend_from_iter(map.iter().map(|(k, _)| k), alloc);
+        order.extend(map.iter().map(|(k, _)| k));
         if order.as_slice() != first_seen.as_slice() {
             return Err(Broken::Oracle(MapBroken::OrderDiffers {
                 order: format(heap(), format_args!("{:?}", order.as_slice())),

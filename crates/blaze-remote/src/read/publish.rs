@@ -5,6 +5,9 @@
 //! workers, write a shared origin). Every object but the head is named by a digest, so an
 //! origin is filled by adding objects and then replacing the head.
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::BTreeSetCompat;
+use blaze_own::cap::VecCompat;
 use blaze_cas::plain::{Entry, Namespace, check_segment};
 use blaze_hex::Hex;
 use blaze_ids::ContentId;
@@ -145,8 +148,8 @@ pub fn publish_bound<'a>(
             return Err(PublishError::Entry { segment: described.digest, index: described.count, what: "index too large for this platform" });
         }
         let mut remaining = described.index_at - crate::wide(blaze_keyed::store::HEADER);
-        let mut index: Vec<u8, Alloc<'_>> = Vec::try_with_capacity_in(count * REMOTE_ENTRY, alloc)?;
-        let mut keys = LinearGuard::new({ cap::Vec::<ContentId>::try_with_capacity(count, alloc)? }, |v| v.drop_with(alloc));
+        let mut index: Vec<u8, Alloc<'_>> = Vec::try_with_capacity_in(count * REMOTE_ENTRY, alloc).map_err(blaze_own::AllocFailure::from)?;
+        let mut keys = LinearGuard::new({ <cap::Vec::<ContentId> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(blaze_own::AllocFailure::from)? }, |v| v.drop_with(alloc));
         for (i, raw) in (0..described.count).zip(run) {
             let entry = Entry::decode(raw).map_err(|what| PublishError::Entry { segment: described.digest, index: i, what })?;
             let payload = payload(bytes, &entry, described.digest, i)?;
@@ -155,12 +158,12 @@ pub fn publish_bound<'a>(
             })?;
             index.extend_from_slice(raw);
             index.extend_from_slice(&crate::segment::value_digest(entry.tag, payload).0);
-            keys.push(entry.key, alloc);
+            keys.push(entry.key);
         }
         let page_size = crate::index(page_entries);
         let chunks = index.chunks(page_size * REMOTE_ENTRY);
-        let mut digests = LinearGuard::new({ cap::Vec::<ContentId>::try_with_capacity(chunks.len(), alloc)? }, |v| v.drop_with(alloc));
-        digests.extend_from_iter(chunks.map(form::page_digest), alloc);
+        let mut digests = LinearGuard::new({ <cap::Vec::<ContentId> as blaze_own::cap::TryAlloc>::try_reserved(chunks.len()).map_err(blaze_own::AllocFailure::from)? }, |v| v.drop_with(alloc));
+        digests.extend(chunks.map(form::page_digest));
         let summary = form::encode_summary(described.digest, keys.as_slice(), page_entries, digests.as_slice(), alloc)
             .map_err(|error| match error {
                 form::EncodeError::Invalid(what) => PublishError::Entry { segment: described.digest, index: described.count, what },
@@ -183,8 +186,8 @@ pub fn publish_bound<'a>(
             summary_len: crate::wide(summary.bytes.len()),
             wire_len: crate::wide(wire.len()),
         };
-        rows.try_push(item, alloc).map_err(|error| error.why)?;
-        let mut whole = Vec::try_with_capacity_in(bytes.len(), alloc)?;
+        rows.push(item);
+        let mut whole = Vec::try_with_capacity_in(bytes.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
         whole.extend_from_slice(bytes);
         emit(Sealed { object: Object::Segment(described.digest), bytes: whole })?;
         emit(Sealed { object: Object::SegmentWire(described.digest), bytes: wire })?;
@@ -215,7 +218,7 @@ pub fn publish_bound<'a>(
     let Ok(capacity) = usize::try_from(prefix_len) else {
         return Err(PublishError::PrefixTooLarge { len: prefix_len });
     };
-    let mut prefix = Vec::try_with_capacity_in(capacity, alloc)?;
+    let mut prefix = Vec::try_with_capacity_in(capacity, alloc).map_err(blaze_own::AllocFailure::from)?;
     prefix.extend_from_slice(&head);
     prefix.extend_from_slice(&manifest);
     for row in rows.iter() {
@@ -225,7 +228,7 @@ pub fn publish_bound<'a>(
         emit(summary)?;
     }
     emit(Sealed { object: Object::Manifest(digest), bytes: manifest })?;
-    let mut bytes = Vec::try_with_capacity_in(head.len(), alloc)?;
+    let mut bytes = Vec::try_with_capacity_in(head.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
     bytes.extend_from_slice(&head);
     emit(Sealed { object: Object::Head, bytes })?;
     emit(Sealed { object: Object::Prefix, bytes: prefix })?;
@@ -296,7 +299,7 @@ pub fn seal_pack_index<'a>(
             index_at: described.index_at,
             count: described.count,
         };
-        pack_segs.try_push(item, alloc).map_err(|error| error.why)?;
+        pack_segs.push(item);
         let run = records(bytes, described.index_at, described.count)?;
         for (i, raw) in (0..described.count).zip(run) {
             let entry = Entry::decode(raw).map_err(|what| PublishError::Entry {
@@ -313,11 +316,11 @@ pub fn seal_pack_index<'a>(
                 seg_idx,
                 tag: entry.tag,
             };
-            pack_recs.try_push(item, alloc).map_err(|error| error.why)?;
+            pack_recs.push(item);
         }
     }
     let size = crate::pack::pack_index_len(pack_segs.len(), pack_recs.len()).map_err(PublishError::Pack)?;
-    let mut out_bytes = Vec::try_with_capacity_in(size, alloc)?;
+    let mut out_bytes = Vec::try_with_capacity_in(size, alloc).map_err(blaze_own::AllocFailure::from)?;
     out_bytes.resize(size, 0);
     let digest = encode_pack_index(
         namespace,

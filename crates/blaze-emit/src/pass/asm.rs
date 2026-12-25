@@ -33,6 +33,7 @@
 //! and the prologue saved the incoming link register. A literal `bl name` still needs the
 //! function reference place to which the call site will be bound.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use blaze_own::blaze_int::idx;
 
@@ -208,9 +209,8 @@ impl<A: Allocator> Pass<'_, '_, A> {
 
         // 1. Registers and `sym` operands: explicit registers and symbols first, then classes.
         let mut placed: [Option<Placed>; OPERANDS_MOST] = [None; OPERANDS_MOST];
-        let scratch = self.scratch;
         let mut syms = blaze_own::LinearGuard::new(blaze_own::cap::Vec::<SymTarget>::new(), |v| {
-            { let alloc = scratch; v.free(alloc); }
+            {  drop(v); }
         });
         let (mut x_used, mut v_used) = (0u32, 0u32);
         let (mut next_input, mut next_member) = (0usize, 0u32);
@@ -229,7 +229,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
                     let Ok(sym) = u32::try_from(syms.len()) else {
                         return Err(unsupported(inst, op, "the inline assembly symbol index exceeds u32"));
                     };
-                    { let alloc = scratch; syms.push(target, alloc); }
+                    {  syms.push(target); }
                     *slot = Some(Placed { bank: Bank::X, reg: 0, class: false, sym, input: None, member: None });
                     continue;
                 }
@@ -360,8 +360,8 @@ impl<A: Allocator> Pass<'_, '_, A> {
                         return Err(EmitError::TooLarge { what: "the inline assembly patch index (u32)" });
                     };
                     let to = Label::Literal(index);
-                    { let alloc = self.scratch;
-                        self.patches.push(Patch { at: s.at, field: Field::Imm19, to }, alloc);
+                    { 
+                        self.patches.push(Patch { at: s.at, field: Field::Imm19, to });
                     }
                     self.note_pending(patch, Field::Imm19, to);
                 }

@@ -350,7 +350,7 @@ impl ArenaView {
             [slab] => ArenaViewSlabs::One(SlabView::of(slab)),
             [_, _, ..] => {
                 let mut views = Vec::try_with_capacity_in(slabs.len(), alloc).map_err(|failure| LentError::ArenaReserve {
-                    what: "snapshot slab views", wanted: slabs.len(), why: Some(ArenaMemError::Allocation(failure)),
+                    what: "snapshot slab views", wanted: slabs.len(), why: Some(ArenaMemError::Allocation(blaze_own::AllocFailure::from(failure))),
                 })?;
                 views.extend(slabs.iter().map(SlabView::of));
                 ArenaViewSlabs::Many(views)

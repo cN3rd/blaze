@@ -13,6 +13,7 @@
 //! - Zero `unsafe`, zero integer `as` casts, zero `.clone()`, zero panicking slice indexes, and
 //!   zero recursion.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -299,7 +300,7 @@ impl<'a, A: Allocator> ZipReader<'a, A> {
             return Err(ZipError::Truncated);
         }
 
-        let mut entries = Vec::try_with_capacity_in(entry_count, alloc).map_err(ZipError::Alloc)?;
+        let mut entries = Vec::try_with_capacity_in(entry_count, alloc).map_err(blaze_own::AllocFailure::from).map_err(ZipError::Alloc)?;
         let mut cursor = cd_offset;
         let mut total_uncompressed: usize = 0;
 
@@ -530,13 +531,13 @@ impl<'a, A: Allocator> ZipReader<'a, A> {
                     });
                 }
                 let mut out =
-                    Vec::try_with_capacity_in(expected_uncomp, alloc).map_err(ZipError::Alloc)?;
+                    Vec::try_with_capacity_in(expected_uncomp, alloc).map_err(blaze_own::AllocFailure::from).map_err(ZipError::Alloc)?;
                 out.try_extend_from_slice(payload).map_err(ZipError::Alloc)?;
                 out
             }
             Compression::Deflate => {
                 let mut out =
-                    Vec::try_with_capacity_in(expected_uncomp, alloc).map_err(ZipError::Alloc)?;
+                    Vec::try_with_capacity_in(expected_uncomp, alloc).map_err(blaze_own::AllocFailure::from).map_err(ZipError::Alloc)?;
                 let inflate_limits = InflateLimits {
                     most_out: u64::try_from(self.limits.most_entry_bytes).unwrap_or(u64::MAX),
                     most_ratio: MAX_RATIO,
@@ -719,9 +720,9 @@ impl<A: Allocator + Copy> ZipWriter<A> {
             .ok_or(ZipError::UnsupportedZip64)?;
 
         // Reserve all three buffers up front so an allocation refusal leaves writer state clean.
-        self.buf.try_reserve(needed).map_err(ZipError::Alloc)?;
-        self.names.try_reserve(full_name_len).map_err(ZipError::Alloc)?;
-        self.entries.try_reserve(1).map_err(ZipError::Alloc)?;
+        self.buf.try_reserve(needed).map_err(blaze_own::AllocFailure::from).map_err(ZipError::Alloc)?;
+        self.names.try_reserve(full_name_len).map_err(blaze_own::AllocFailure::from).map_err(ZipError::Alloc)?;
+        self.entries.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(ZipError::Alloc)?;
 
         let name_offset = self.names.len();
 

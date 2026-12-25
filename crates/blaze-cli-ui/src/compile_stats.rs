@@ -3,6 +3,7 @@
 //! One home shared by `engine_export.rs` (`blaze build`), `run_parent.rs` (`blaze run`), and
 //! `phases.rs` (`.blaze/start.txt` and `--stats`).
 
+use blaze_own::cap::VecCompat;
 use core::fmt::{self, Write as _};
 use core::time::Duration;
 

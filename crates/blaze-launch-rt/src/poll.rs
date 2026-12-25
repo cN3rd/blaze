@@ -876,12 +876,12 @@ mod osr_registry_tests {
         ] {
             let mut e = Emitted::new_in(alloc);
             e.is_x86_64 = x64;
-            e.code.extend_from_slice(&[0u8; 32], alloc);
+            e.code.extend_from_slice(&[0u8; 32]);
             e.frame = 32;
             e.unwind_frame = Some(Frame { x_pairs: 1, d_pairs: 0 });
-            e.live.push(Live { value: 1, place }, alloc);
-            e.loops.push(LoopHeader { at: 0, first: 0, count: 1 }, alloc);
-            e.polls.push(Poll { at: 8, header: 0 }, alloc);
+            e.live.push(Live { value: 1, place });
+            e.loops.push(LoopHeader { at: 0, first: 0, count: 1 });
+            e.polls.push(Poll { at: 8, header: 0 });
             let sealed = seal(e).expect("structurally valid record");
             let bytes = encoded(&sealed, alloc);
             assert!(registry.register_fast_record(base, 32, Box::leak(Box::<[u8]>::from(bytes.as_slice()))));
@@ -905,12 +905,12 @@ mod osr_registry_tests {
             (0x1200, Reg(9), 0, false),
         ] {
             let mut e = Emitted::new_in(alloc);
-            e.code.extend_from_slice(&[0u8; 32], alloc);
+            e.code.extend_from_slice(&[0u8; 32]);
             e.frame = 32;
             e.unwind_frame = Some(Frame { x_pairs: 0, d_pairs });
-            e.live.push(Live { value: 1, place: Place::Reg(live) }, alloc);
-            e.loops.push(LoopHeader { at: 0, first: 0, count: 1 }, alloc);
-            e.polls.push(Poll { at: 8, header: 0 }, alloc);
+            e.live.push(Live { value: 1, place: Place::Reg(live) });
+            e.loops.push(LoopHeader { at: 0, first: 0, count: 1 });
+            e.polls.push(Poll { at: 8, header: 0 });
             let sealed = seal(e).expect("seal fast record");
             let bytes = encoded(&sealed, alloc);
             assert!(registry.register_fast_record(base, 32, Box::leak(Box::<[u8]>::from(bytes.as_slice()))));
@@ -938,14 +938,14 @@ mod osr_registry_tests {
         const FRAME: u32 = 256;
         let alloc = blaze_own::testing::heap().alloc();
         let mut e = Emitted::new_in(alloc);
-        e.code.extend_from_slice(&[0u8; 32], alloc);
+        e.code.extend_from_slice(&[0u8; 32]);
         e.frame = FRAME;
         e.unwind_frame = Some(Frame { x_pairs: 1, d_pairs: 0 });
-        e.live.push(Live { value: 1, place: Place::Reg(Reg(19)) }, alloc);
-        e.live.push(Live { value: 2, place: Place::Cell { sp_offset: 16 } }, alloc);
-        e.live.push(Live { value: 10, place: Place::Slot { sp_offset: 32 } }, alloc);
-        e.loops.push(LoopHeader { at: 0, first: 0, count: 3 }, alloc);
-        e.polls.push(Poll { at: 8, header: 0 }, alloc);
+        e.live.push(Live { value: 1, place: Place::Reg(Reg(19)) });
+        e.live.push(Live { value: 2, place: Place::Cell { sp_offset: 16 } });
+        e.live.push(Live { value: 10, place: Place::Slot { sp_offset: 32 } });
+        e.loops.push(LoopHeader { at: 0, first: 0, count: 3 });
+        e.polls.push(Poll { at: 8, header: 0 });
         let sealed = seal(e).expect("seal fast record");
         let buf = encoded(&sealed, alloc);
         let static_bytes: &'static [u8] = Box::leak(Box::<[u8]>::from(buf.as_slice()));

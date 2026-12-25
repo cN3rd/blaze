@@ -6,6 +6,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::testing::{Counting, every_failure, heap};
 use blaze_own::{
     Alloc, BrandedAlloc, DropWith, Erased, FixedVec, LinearGuard, cap::CompactVec,
@@ -325,7 +326,7 @@ fn egglog_seminaive_fixpoint_provenance_fuel_and_tampering_rejection() {
         for i in 0u32..10 {
             let f = Fact::new2(edge, i, i + 1);
             let _ = engine.add_base_fact(f, alloc).expect("base fact");
-            base.try_push(f, alloc).expect("push base");
+            base.push(f);
         }
 
         let stats = engine.saturate(FuelBudget::DEFAULT, alloc).expect("saturate");
@@ -356,9 +357,7 @@ fn egglog_seminaive_fixpoint_provenance_fuel_and_tampering_rejection() {
         let forged_goal = Fact::new2(reach, 0, 999);
         let mut forged_steps =
             LinearGuard::new(CompactVec::<ProofStep>::new(), |v| v.drop_with(handle));
-        forged_steps
-            .try_push(ProofStep { fact: forged_goal, derivation: StepDerivation::Base }, alloc)
-            .expect("push");
+        forged_steps.push(ProofStep { fact: forged_goal, derivation: StepDerivation::Base });
         let forged_digest = compute_proof_tree_digest(forged_goal, forged_steps.as_slice());
         let forged_tree = LinearGuard::new(
             ProofTree {
@@ -457,7 +456,7 @@ fn egglog_congruence_closure_and_forged_equality_rejection() {
         assert!(!engine.egraph().are_equal(pair_proj, pair_u32));
 
         let _ax = engine
-            .add_eq_axiom(assoc_proj, u32_ty, RuleId(77), alloc)
+            .add_eq_axiom(assoc_proj, u32_ty, RuleId(77))
             .expect("axiom");
         let merges = engine.egraph_mut().rebuild(64, alloc).expect("rebuild");
         assert!(merges >= 2);
@@ -477,9 +476,9 @@ fn egglog_congruence_closure_and_forged_equality_rejection() {
         let d = engine.egraph_mut().add_term(TermOp(101), &[], alloc).expect("d");
         let e = engine.egraph_mut().add_term(TermOp(102), &[], alloc).expect("e");
         let f = engine.egraph_mut().add_term(TermOp(103), &[], alloc).expect("f");
-        let _ = engine.add_eq_axiom(c, d, RuleId(100), alloc).expect("c==d");
-        let _ = engine.add_eq_axiom(e, f, RuleId(101), alloc).expect("e==f");
-        let _ = engine.add_eq_axiom(d, f, RuleId(102), alloc).expect("d==f");
+        let _ = engine.add_eq_axiom(c, d, RuleId(100)).expect("c==d");
+        let _ = engine.add_eq_axiom(e, f, RuleId(101)).expect("e==f");
+        let _ = engine.add_eq_axiom(d, f, RuleId(102)).expect("d==f");
         let reroot_eq = LinearGuard::new(
             engine.egraph().explain_eq(c, e, alloc).expect("explain").expect("eq"),
             |p| p.drop_with(handle),
@@ -490,13 +489,11 @@ fn egglog_congruence_closure_and_forged_equality_rejection() {
         // Adversarial falsification: forged axiom without declaring it must be rejected.
         let mut forged_terms =
             LinearGuard::new(CompactVec::<EqTermNode>::new(), |v| v.drop_with(handle));
-        forged_terms.try_push(EqTermNode::leaf(op_vec_u32), alloc).expect("t0");
-        forged_terms.try_push(EqTermNode::leaf(op_u32), alloc).expect("t1");
+        forged_terms.push(EqTermNode::leaf(op_vec_u32));
+        forged_terms.push(EqTermNode::leaf(op_u32));
         let mut forged_steps =
             LinearGuard::new(CompactVec::<EqStep>::new(), |v| v.drop_with(handle));
-        forged_steps
-            .try_push(EqStep::Axiom { rule_id: RuleId(999), lhs: 0, rhs: 1 }, alloc)
-            .expect("s0");
+        forged_steps.push(EqStep::Axiom { rule_id: RuleId(999), lhs: 0, rhs: 1 });
         let digest = compute_eq_proof_digest(0, 1, forged_terms.as_slice(), forged_steps.as_slice());
         let forged = LinearGuard::new(
             EqualityProof {
@@ -657,7 +654,7 @@ fn resource_solver_non_monotonic_transitions_and_rejection() {
     let counting = Counting::new(heap().alloc());
     let erased = Erased::new(&counting);
     let handle = erased.handle();
-    { let alloc = handle;
+    { 
         let mut solver = LinearGuard::new(ResourceSolver::new(), |s| s.drop_with(handle));
 
         let outer = ScopeId(1);
@@ -671,19 +668,18 @@ fn resource_solver_non_monotonic_transitions_and_rejection() {
                 DisjointClass(1),
                 0,
                 128,
-                alloc,
             )
             .expect("alloc");
 
         // A single live linear frame cannot back two exported obligations.
         let mut duplicate = solver.current_boundary().expect("live frame");
-        let live = LinearGuard::new(solver.emit_proof(&duplicate, alloc).expect("emit"), |p| {
+        let live = LinearGuard::new(solver.emit_proof(&duplicate).expect("emit"), |p| {
             p.drop_with(handle)
         });
         let slot = duplicate.slots.as_slice()[0];
         duplicate.slots.push(slot).expect("duplicate slot");
         assert!(ProofKernel::verify_resource(&live, &duplicate).is_err());
-        match solver.emit_proof(&duplicate, alloc) {
+        match solver.emit_proof(&duplicate) {
             Err(error) => assert_eq!(error, ResourceError::BoundaryMismatch(slot.res)),
             Ok(proof) => {
                 proof.drop_with(handle);
@@ -692,23 +688,23 @@ fn resource_solver_non_monotonic_transitions_and_rejection() {
         }
 
         // Non-monotonic borrow & release cycle: `&mut` -> release -> two `&` -> release!
-        solver.borrow_mut(ResourceId(10), LoanId(1), inner, alloc).expect("mut loan");
+        solver.borrow_mut(ResourceId(10), LoanId(1), inner).expect("mut loan");
         // Simultaneous `&` while `&mut` active MUST fail.
         assert_eq!(
-            solver.borrow_shared(ResourceId(10), LoanId(2), inner, alloc),
+            solver.borrow_shared(ResourceId(10), LoanId(2), inner),
             Err(ResourceError::AliasConflict { res: ResourceId(10) })
         );
-        solver.release_loan(LoanId(1), alloc).expect("release mut");
+        solver.release_loan(LoanId(1)).expect("release mut");
 
-        solver.borrow_shared(ResourceId(10), LoanId(2), inner, alloc).expect("shared 1");
-        solver.borrow_shared(ResourceId(10), LoanId(3), inner, alloc).expect("shared 2");
+        solver.borrow_shared(ResourceId(10), LoanId(2), inner).expect("shared 1");
+        solver.borrow_shared(ResourceId(10), LoanId(3), inner).expect("shared 2");
         // Simultaneous `&mut` while `&` active MUST fail.
         assert_eq!(
-            solver.borrow_mut(ResourceId(10), LoanId(4), inner, alloc),
+            solver.borrow_mut(ResourceId(10), LoanId(4), inner),
             Err(ResourceError::AliasConflict { res: ResourceId(10) })
         );
-        solver.release_loan(LoanId(2), alloc).expect("release s1");
-        solver.release_loan(LoanId(3), alloc).expect("release s2");
+        solver.release_loan(LoanId(2)).expect("release s1");
+        solver.release_loan(LoanId(3)).expect("release s2");
 
         // Separating conjunction `SplitFrame` -> `JoinFrame` -> `Consume`.
         solver
@@ -719,31 +715,29 @@ fn resource_solver_non_monotonic_transitions_and_rejection() {
                 DisjointClass(11),
                 DisjointClass(12),
                 64,
-                alloc,
             )
             .expect("split");
         solver
-            .join_frame(ResourceId(11), ResourceId(12), ResourceId(13), DisjointClass(13), alloc)
+            .join_frame(ResourceId(11), ResourceId(12), ResourceId(13), DisjointClass(13))
             .expect("join");
-        solver.consume(ResourceId(13), alloc).expect("consume");
+        solver.consume(ResourceId(13)).expect("consume");
         // Double-consume MUST fail.
         assert_eq!(
-            solver.consume(ResourceId(13), alloc),
+            solver.consume(ResourceId(13)),
             Err(ResourceError::UnknownResource(ResourceId(13)))
         );
-        solver.end_scope(inner, alloc).expect("end inner");
+        solver.end_scope(inner).expect("end inner");
 
         let boundary = BoundaryContract::new();
         let res_proof =
-            LinearGuard::new(solver.emit_proof(&boundary, alloc).expect("emit"), |p| p.drop_with(handle));
+            LinearGuard::new(solver.emit_proof(&boundary).expect("emit"), |p| p.drop_with(handle));
         let verified = ProofKernel::verify_resource(&res_proof, &boundary).expect("kernel ok");
         assert_eq!(verified.ops_checked, 11);
 
         // Forged raw ResourceProof with overlapping exclusive allocations MUST be rejected by kernel.
         let mut forged_ops =
             LinearGuard::new(CompactVec::<ResourceOp>::new(), |v| v.drop_with(handle));
-        forged_ops
-            .try_push(
+        forged_ops.push(
                 ResourceOp::Alloc {
                     res: ResourceId(1),
                     mode: AccessMode::ExclusiveWrite,
@@ -753,11 +747,8 @@ fn resource_solver_non_monotonic_transitions_and_rejection() {
                     byte_lo: 0,
                     byte_hi: 64,
                 },
-                alloc,
-            )
-            .expect("op0");
-        forged_ops
-            .try_push(
+            );
+        forged_ops.push(
                 ResourceOp::Alloc {
                     res: ResourceId(2),
                     mode: AccessMode::ExclusiveWrite,
@@ -767,9 +758,7 @@ fn resource_solver_non_monotonic_transitions_and_rejection() {
                     byte_lo: 32,
                     byte_hi: 96,
                 },
-                alloc,
-            )
-            .expect("op1");
+            );
         let forged_digest = compute_resource_proof_digest(forged_ops.as_slice());
         let forged = LinearGuard::new(
             ResourceProof { ops: LinearGuard::dismiss(forged_ops), digest: forged_digest },
@@ -1392,9 +1381,7 @@ fn cross_game_composition_and_adversarial_falsification() {
         let dummy_goal = Fact::new1(RelationId(999), 1);
         let mut dummy_steps =
             LinearGuard::new(CompactVec::<ProofStep>::new(), |v| v.drop_with(handle));
-        dummy_steps
-            .try_push(ProofStep { fact: dummy_goal, derivation: StepDerivation::Base }, alloc)
-            .expect("step");
+        dummy_steps.push(ProofStep { fact: dummy_goal, derivation: StepDerivation::Base });
         let dummy_tree_digest = compute_proof_tree_digest(dummy_goal, dummy_steps.as_slice());
         let dummy_tree = LinearGuard::new(
             ProofTree {
@@ -1534,7 +1521,7 @@ fn proof_producer_polymorphic_dispatch_across_all_three_solvers() {
         let mut egg = LinearGuard::new(EgglogEngine::new(), |e| e.drop_with(handle));
         let a = egg.egraph_mut().add_term(TermOp(1), &[], alloc).expect("a");
         let b = egg.egraph_mut().add_term(TermOp(2), &[], alloc).expect("b");
-        let _ = egg.add_eq_axiom(a, b, RuleId(5), alloc).expect("ax");
+        let _ = egg.add_eq_axiom(a, b, RuleId(5)).expect("ax");
         let eq_kp = invoke_producer(&mut *egg, &EgglogQuery::Equality { lhs: a, rhs: b }, alloc)
             .expect("produce eq");
         match eq_kp {
@@ -1563,10 +1550,9 @@ fn proof_producer_polymorphic_dispatch_across_all_three_solvers() {
             DisjointClass(1),
             0,
             64,
-            alloc,
         )
         .expect("alloc");
-        res.consume(ResourceId(1), alloc).expect("consume");
+        res.consume(ResourceId(1)).expect("consume");
         let boundary = BoundaryContract::new();
         let res_kp = invoke_producer(&mut *res, &ResourceQuery { boundary: boundary.clone() }, alloc)
             .expect("produce resource");
@@ -1670,7 +1656,7 @@ fn deterministic_property_fuzz_reachability_and_kernel_verification() {
                 adj[ui][vi] = true;
                 let f = Fact::new2(edge, u, v);
                 if engine.add_base_fact(f, alloc).expect("base") {
-                    base.try_push(f, alloc).expect("push");
+                    base.push(f);
                 }
             }
             let _ = engine.saturate(FuelBudget::DEFAULT, alloc).expect("saturate");

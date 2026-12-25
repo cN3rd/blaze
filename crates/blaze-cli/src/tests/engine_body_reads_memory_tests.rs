@@ -430,7 +430,7 @@ fn a_changed_archive_checksum_enters_the_body_through_the_graph() {
 fn crate_archive(name: &str, source: &str) -> ([u8; 32], blaze_own::Vec<u8, blaze_own::Alloc<'static>>) {
     use blaze_tar::{Make, Writer};
     let alloc = blaze_own::testing::heap().alloc();
-    let mut tar = blaze_own::Vec::new_in(alloc);
+    let mut tar = std::vec::Vec::new();
     let mut writer = Writer::new();
     let manifest = format!("[package]\nname = \"{name}\"\nversion = \"1.0.0\"\nedition = \"2024\"\n");
     writer.entry(&format!("{name}-1.0.0/Cargo.toml"), Make::File { exec: false }, manifest.as_bytes(), &mut tar).expect("manifest");

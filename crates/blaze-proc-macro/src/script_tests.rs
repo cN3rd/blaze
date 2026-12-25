@@ -140,7 +140,7 @@ fn streaming_git_answer_matches_the_record_encoding() {
             stderr: "failure\n",
         };
         let mut bytes = crate::guarded::Scratch::new(alloc);
-        answer.digest_bytes(&mut bytes, alloc);
+        answer.digest_bytes(&mut bytes);
         assert_eq!(crate::script_sandbox::answer_digest(&answer), crate::script_sandbox::file_answer(&bytes));
     }
 }

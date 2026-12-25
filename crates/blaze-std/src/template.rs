@@ -12,6 +12,7 @@
 //! - Zero `unsafe`, zero integer `as` casts, zero `.clone()`, zero recursion, zero panicking
 //!   slice indexing.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -280,7 +281,7 @@ impl<'a, A: Allocator + Copy> Template<'a, A> {
                         limits.most_nodes,
                     )?;
                     let section = OpenSection { key, start_idx, offset: tag_start };
-                    ({ let alloc = grant; open_sections.try_push(section, alloc) }).map_err(|r| TemplateError::Alloc(r.why))?;
+                    open_sections.push(section);
                 }
                 b'/' => {
                     let key = trimmed.get(1..).unwrap_or("").trim();
@@ -348,7 +349,7 @@ impl<'a, A: Allocator + Copy> Template<'a, A> {
         alloc: Alloc<'_>,
     ) -> Result<(), TemplateError> {
         let mut contexts = LinearGuard::new(cap::Vec::<&Value<A>>::new(), move |v| v.drop_with(alloc));
-        contexts.try_push(data, alloc).map_err(|r| TemplateError::Alloc(r.why))?;
+        contexts.push(data);
         let mut frames = LinearGuard::new(cap::Vec::<Frame<'_, A>>::new(), move |v| v.drop_with(alloc));
 
         let mut bw = BoundedWriter {
@@ -394,9 +395,7 @@ impl<'a, A: Allocator + Copy> Template<'a, A> {
                             if frames.len() >= limits.most_depth {
                                 return Err(TemplateError::TooDeep { limit: limits.most_depth });
                             }
-                            frames
-                                .try_push(Frame::Inverted, alloc)
-                                .map_err(|r| TemplateError::Alloc(r.why))?;
+                            frames.push(Frame::Inverted);
                             pc += 1;
                         }
                     } else {
@@ -416,17 +415,12 @@ impl<'a, A: Allocator + Copy> Template<'a, A> {
                                             limit: limits.most_depth,
                                         });
                                     }
-                                    contexts
-                                        .try_push(first, alloc)
-                                        .map_err(|r| TemplateError::Alloc(r.why))?;
-                                    frames
-                                        .try_push(Frame::List {
+                                    contexts.push(first);
+                                    frames.push(Frame::List {
                                             items: items.as_slice(),
                                             next_index: 1,
                                             body_start_pc: pc + 1,
-                                        },
-                                        alloc)
-                                        .map_err(|r| TemplateError::Alloc(r.why))?;
+                                        });
                                     pc += 1;
                                 } else {
                                     pc = end_idx + 1;
@@ -444,12 +438,8 @@ impl<'a, A: Allocator + Copy> Template<'a, A> {
                                         limit: limits.most_depth,
                                     });
                                 }
-                                contexts
-                                    .try_push(val, alloc)
-                                    .map_err(|r| TemplateError::Alloc(r.why))?;
-                                frames
-                                    .try_push(Frame::Single, alloc)
-                                    .map_err(|r| TemplateError::Alloc(r.why))?;
+                                contexts.push(val);
+                                frames.push(Frame::Single);
                                 pc += 1;
                             }
                         }

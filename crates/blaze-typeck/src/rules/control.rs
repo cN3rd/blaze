@@ -17,6 +17,7 @@
 //! with the site's expected type as a hint, push it (or a forced `()`) into the site, and are
 //! `!`.
 
+use blaze_own::cap::VecCompat;
 use blaze_air::const_eval_seam::ConstTryDischarge;
 use blaze_own::Alloc;
 use blaze_own::blaze_int::idx;
@@ -102,7 +103,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let mut flat = crate::scratch_vec(self.alloc);
         let mut seen = blaze_hash::HashSet::new_in(self.alloc);
         let mut fuel = crate::machine::MAX_TYPE_STEPS;
-        ({ let alloc = self.alloc; stack.try_push((members, 0u32), alloc) }).map_err(|r| table_alloc(r.why))?;
+        stack.push((members, 0u32));
         while let Some((list, index)) = stack.last_mut() {
             if *index == self.ty.list_len(*list) {
                 stack.pop();
@@ -118,9 +119,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             }
             seen.try_get_or_insert_with(&ty, |&key| key).map_err(table_alloc)?;
             if let TyView::Union(nested) = self.view(ty) {
-                ({ let alloc = self.alloc; stack.try_push((nested, 0), alloc) }).map_err(|r| table_alloc(r.why))?;
+                stack.push((nested, 0));
             } else {
-                ({ let alloc = self.alloc; flat.try_push(ty, alloc) }).map_err(|r| table_alloc(r.why))?;
+                flat.push(ty);
             }
         }
         match flat.as_slice() {
@@ -213,13 +214,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     self.ty.register(crate::ty::Obligation { goal: Goal::WellFormed(w), cause })?;
                 }
                 let mut inputs = crate::scratch_vec::<Ty>(self.alloc);
-                ({ let alloc = self.alloc; inputs.try_reserve(n_inputs.min(MAX_INITIAL_CAPACITY), alloc) }).map_err(table_alloc)?;
+                ({  inputs.try_reserve(n_inputs.min(MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
                 // The signature's projections are rows at the body's root while it is lowered
                 // (machine.rs `sig_rows`); an early return stops the whole check.
                 self.sig_rows = true;
                 for (k, &t) in sig.inputs.iter().enumerate() {
                     let cause = self.sig_place(k, n_inputs);
-                    ({ let alloc = self.alloc; inputs.try_push(self.lower_sig_ty(sig.types, t, cause)?, alloc) }).map_err(|r| table_alloc(r.why))?;
+                    inputs.push(self.lower_sig_ty(sig.types, t, cause)?);
                 }
                 let has_output_infer = Self::ptys_has_infer(sig.types, sig.output, self.alloc)?;
                 let output_kind = sig.types.node(sig.output)?;
@@ -285,7 +286,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         }
                         None => self.common.err,
                     };
-                    ({ let alloc = self.alloc; inputs.try_push(va_ty, alloc) }).map_err(|r| table_alloc(r.why))?;
+                    inputs.push(va_ty);
                 }
                 (inputs, output, sig.header.abi == crate::ids::Abi::RustCall)
             }
@@ -786,7 +787,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
     fn collect_inferred_err_members(&mut self, root: Ty, out: &mut blaze_own::cap::Vec<Ty>) -> Result<(), Stop> {
         let mut stack = crate::scratch_vec::<Ty>(self.alloc);
-        ({ let alloc = self.alloc; stack.try_push(root, alloc) }).map_err(|r| table_alloc(r.why))?;
+        stack.push(root);
         let mut steps = 0u32;
         while let Some(cur) = stack.pop() {
             steps += 1;
@@ -810,7 +811,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         return Err(CheckError::Limit(Limit::Steps).into());
                     }
                     for i in (0..n).rev() {
-                        ({ let alloc = self.alloc; stack.try_push(self.ty.list_get(list, i), alloc) }).map_err(|r| table_alloc(r.why))?;
+                        stack.push(self.ty.list_get(list, i));
                     }
                 }
                 TyView::Bool | TyView::Char | TyView::Int(..) | TyView::Uint(..) | TyView::Float(..) | TyView::Str
@@ -828,7 +829,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         }
                     }
                     if !dup {
-                        ({ let alloc = self.alloc; out.try_push(resolved, alloc) }).map_err(|r| table_alloc(r.why))?;
+                        out.push(resolved);
                     }
                 }
             }
@@ -839,9 +840,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     fn lower_body_list(&mut self, types: crate::portable::PTys<'_>, l: List) -> Result<crate::ty::TyList, Stop> {
         let src = types.list(l)?;
         let mut v = crate::scratch_vec::<Ty>(self.alloc);
-        ({ let alloc = self.alloc; v.try_reserve(src.len().min(MAX_INITIAL_CAPACITY), alloc) }).map_err(table_alloc)?;
+        ({  v.try_reserve(src.len().min(MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for &t in src {
-            ({ let alloc = self.alloc; v.try_push(self.lower(types, t, Lower::Assumed, Cause::Body)?, alloc) }).map_err(|r| table_alloc(r.why))?;
+            v.push(self.lower(types, t, Lower::Assumed, Cause::Body)?);
         }
         self.mk_list(&v)
     }
@@ -1197,9 +1198,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         Some(UnionPat::Variant(tag)) => self.ty.list_get(orig_members, tag),
                         Some(UnionPat::Residual) => {
                             let mut rem_tys = crate::scratch_vec::<Ty>(self.alloc);
-                            ({ let alloc = self.alloc; rem_tys.try_reserve(rem_len.min(MAX_INITIAL_CAPACITY), alloc) }).map_err(table_alloc)?;
+                            ({  rem_tys.try_reserve(rem_len.min(MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
                             for tag in narrow.remaining.tags() {
-                                ({ let alloc = self.alloc; rem_tys.try_push(self.ty.list_get(orig_members, tag), alloc) }).map_err(|r| table_alloc(r.why))?;
+                                rem_tys.push(self.ty.list_get(orig_members, tag));
                             }
                             let list = self.mk_list(&rem_tys)?;
                             self.mk(TyView::Union(list))?

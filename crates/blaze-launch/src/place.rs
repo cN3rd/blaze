@@ -19,6 +19,7 @@
 
 // The output buffers are the caller's ([`crate::sink::Bytes`]); the pool's own table is
 // blaze-own's.
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -96,9 +97,9 @@ pub struct Pool<A: Allocator> {
 
 impl<A: Allocator> Drop for Pool<A> {
     fn drop(&mut self) {
-        { let alloc = self.alloc.handle();
-            self.entries.clear_and_free(alloc);
-            self.indices.clear_and_free(alloc);
+        { 
+            self.entries.clear(); self.entries.shrink_to_fit();
+            self.indices.clear(); self.indices.shrink_to_fit();
         }
     }
 }
@@ -162,8 +163,7 @@ fn intern(
             return Ok(i);
         }
         if next < TINY {
-            ({ entries.try_push(entry, handle) })
-                .map_err(|failure| pool_allocation(failure.why))?;
+            entries.push(entry);
             return Ok(next);
         }
     }
@@ -173,9 +173,9 @@ fn intern(
             what: "pool hash table size overflow",
             value: crate::wide(next),
         })?;
-        slots.try_reserve_exact(capacity - slots.len(), handle).map_err(pool_allocation)?;
+        slots.try_reserve_exact(capacity - slots.len()).map_err(blaze_own::AllocFailure::from).map_err(pool_allocation)?;
         slots.clear();
-        slots.resize(capacity, NO_ENTRY, handle);
+        slots.resize(capacity, NO_ENTRY);
         for (i, e) in entries.iter().enumerate() {
             let slot = bucket(entries, slots, e.through, e.to);
             *slots.get_mut(slot).ok_or(invalid_slot)? = i;
@@ -184,8 +184,7 @@ fn intern(
     let slot = bucket(entries, slots, entry.through, entry.to);
     let index = slots.get_mut(slot).ok_or(invalid_slot)?;
     if *index == NO_ENTRY {
-        ({ entries.try_push(entry, handle) })
-            .map_err(|failure| pool_allocation(failure.why))?;
+        entries.push(entry);
         *index = next;
     }
     Ok(*index)
@@ -234,10 +233,10 @@ pub fn pool<A: Allocator + Clone>(record: &Record<'_>, alloc: A) -> Result<Pool<
     {
         // Read each place once. The temporary tables expire before the pool moves.
         let mut functions = LinearGuard::new(
-            CapVec::try_with_capacity(record.places.len(), handle).map_err(pool_allocation)?,
+            <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(record.places.len()).map_err(blaze_own::AllocFailure::from).map_err(pool_allocation)?,
             |table| table.drop_with(handle),
         );
-        functions.extend_from_iter(record.places.iter().map(|it| it == Place::Function), handle);
+        functions.extend(record.places.iter().map(|it| it == Place::Function));
         let mut slots = LinearGuard::new(CapVec::new(), |table| table.drop_with(handle));
         for (ordinal, fixup) in record.fixups.iter().enumerate() {
             let through = fixup.kind.through();
@@ -262,9 +261,9 @@ pub fn pool<A: Allocator + Clone>(record: &Record<'_>, alloc: A) -> Result<Pool<
                     refuse(&fixup, "pool extends past the address space", pool.len)
                 })?;
             }
-            pool.indices.try_reserve(ordinal + 1 - pool.indices.len(), handle).map_err(pool_allocation)?;
-            pool.indices.resize(ordinal, NO_ENTRY, handle);
-            pool.indices.push(index, handle);
+            pool.indices.try_reserve(ordinal + 1 - pool.indices.len()).map_err(blaze_own::AllocFailure::from).map_err(pool_allocation)?;
+            pool.indices.resize(ordinal, NO_ENTRY);
+            pool.indices.push(index);
         }
     }
     Ok(pool)

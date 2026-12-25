@@ -30,6 +30,7 @@
 
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_own::{Alloc, AllocFailure, Vec, cap};
@@ -88,8 +89,8 @@ fn uleb128(value: u64, buf: &mut [u8; 10]) -> Result<&[u8], AllocFailure> {
 }
 
 /// Appends `value` as LEB128; refused with nothing written.
-pub fn write_uleb128(value: u64, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
-    out.try_extend_from_slice(uleb128(value, &mut [0; 10])?, alloc)
+pub fn write_uleb128(value: u64, out: &mut cap::Vec<u8>) -> Result<(), AllocFailure> {
+    out.try_extend_from_slice(uleb128(value, &mut [0; 10])?)
 }
 
 /// The LEB128 value at `*at` in `bytes`, moving `*at` past it; `index` names the value in an
@@ -113,7 +114,7 @@ pub fn delta_encode<A: core::alloc::Allocator>(values: &[i64], out: &mut Vec<u8,
         size = size.checked_add(width).ok_or_else(|| overflow("blaze_kit::codec delta", size, width))?;
         last = value;
     }
-    out.try_reserve(size)?;
+    out.try_reserve(size).map_err(blaze_own::AllocFailure::from)?;
     let start = out.len();
     let mut last = 0i64;
     for &value in values {

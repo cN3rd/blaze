@@ -19,6 +19,8 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::BTreeSetCompat;
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_deflate::ZlibDecoder;
@@ -312,7 +314,7 @@ pub fn inflate_entry<B: Allocator>(window: &[u8], head: &EntryHead, most: u64, o
     let input = entry_input(window, head, most)?;
     out.clear();
     let size = pack::inflated_len(input, head.size).map_err(StoreWhy::Entry)?;
-    out.try_reserve(size).map_err(|e| StoreWhy::Entry(PackWhy::Alloc(e)))?;
+    out.try_reserve(size).map_err(|e| StoreWhy::Entry(PackWhy::Alloc(blaze_own::AllocFailure::from(e))))?;
     out.resize(size, 0);
     let result = pack::inflate_into(input, out.as_mut_slice())
         .map_err(StoreWhy::Entry)
@@ -514,10 +516,10 @@ impl PackTable<'_> {
         if self.sorted_offsets.is_none() {
             let count = idx(self.idx.len());
             let mut offsets = crate::scratch::<(u64, u32)>(storage);
-            { let alloc = storage;
-                offsets.try_reserve(count, alloc).map_err(|e| (0, StoreWhy::Entry(PackWhy::Alloc(e))))?;
+            { 
+                offsets.try_reserve(count).map_err(|e| (0, StoreWhy::Entry(PackWhy::Alloc(e.into()))))?;
                 for at in 0..self.idx.len() {
-                    offsets.push((self.idx.offset(at, self.pack_end)?, at), alloc);
+                    offsets.push((self.idx.offset(at, self.pack_end)?, at));
                 }
             }
             offsets.as_mut_slice().sort_unstable();
@@ -545,7 +547,7 @@ impl PackTable<'_> {
 /// never scans or inflates unreachable history. Resolves both `OFS_DELTA` (within one pack) and
 /// `REF_DELTA` (across any pack or loose object) iteratively within [`crate::PackLimits`], and
 /// verifies every resolved object's SHA-1 against its requested [`Oid`].
-pub struct ObjectDb<'i, A: Allocator> {
+pub struct ObjectDb<'i, A: Allocator + core::alloc::AllocatorClone> {
     packs: cap::Vec<PackTable<'i>>,
     /// Sorted coordinates into borrowed id tables, omitted for a single pack.
     locations: cap::Vec<(usize, u32)>,
@@ -559,16 +561,16 @@ pub struct ObjectDb<'i, A: Allocator> {
     alloc: A,
 }
 
-impl<A: Allocator> Drop for ObjectDb<'_, A> {
+impl<A: Allocator + core::alloc::AllocatorClone> Drop for ObjectDb<'_, A> {
     fn drop(&mut self) {
         let storage = Erased::new(&self.alloc);
         let handle = storage.handle();
         replace_linear(&mut self.locations, cap::Vec::new()).drop_with(handle);
-        replace_linear(&mut self.packs, cap::Vec::new()).drop_with_each(handle, handle);
+        replace_linear(&mut self.packs, cap::Vec::new()).drop_with_each(handle);
     }
 }
 
-impl<'i, A: Allocator + Copy> ObjectDb<'i, A> {
+impl<'i, A: Allocator + Copy + core::alloc::AllocatorClone> ObjectDb<'i, A> {
     /// Creates an object DB over `packs` (each `(raw .idx bytes, .pack byte length)`).
     /// `most_objects` bounds the total index rows, including duplicate IDs across packs.
     /// Reads independently charge each distinct resolved ID once.
@@ -579,8 +581,8 @@ impl<'i, A: Allocator + Copy> ObjectDb<'i, A> {
     ) -> Result<ObjectDb<'i, A>, (u64, StoreWhy)> {
         let storage = Erased::new(alloc);
         let mut parsed = crate::scratch::<PackTable<'i>>(storage.handle());
-        ({ let alloc = storage.handle(); parsed.try_reserve(packs.len(), alloc) })
-            .map_err(|e| (0, StoreWhy::Entry(PackWhy::Alloc(e))))?;
+        ({  parsed.try_reserve(packs.len()) })
+            .map_err(|e| (0, StoreWhy::Entry(PackWhy::Alloc(e.into()))))?;
         let mut remaining = limits.most_objects;
         for &(idx_bytes, pack_len) in packs {
             if pack_len < 32 {
@@ -592,19 +594,19 @@ impl<'i, A: Allocator + Copy> ObjectDb<'i, A> {
             idx.verify_checksum()?;
             idx.verify_ordering()?;
             // No nested offsets are allocated until locate runs on a completed database.
-            { let alloc = storage.handle();
-                parsed.push(PackTable { idx, pack_end: pack_len - 20, sorted_offsets: None }, alloc);
+            { 
+                parsed.push(PackTable { idx, pack_end: pack_len - 20, sorted_offsets: None });
             }
         }
         let mut locations = crate::scratch::<(usize, u32)>(storage.handle());
         if parsed.len() > 1 {
             let count = idx(limits.most_objects - remaining);
             let tables = parsed.as_slice();
-            { let alloc = storage.handle();
-                locations.try_reserve(count, alloc).map_err(|e| (0, StoreWhy::Entry(PackWhy::Alloc(e))))?;
+            { 
+                locations.try_reserve(count).map_err(|e| (0, StoreWhy::Entry(PackWhy::Alloc(e.into()))))?;
                 for (pack, table) in tables.iter().enumerate() {
                     for row in 0..table.idx.len() {
-                        locations.push((pack, row), alloc);
+                        locations.push((pack, row));
                     }
                 }
             }
@@ -728,8 +730,7 @@ impl<'i, A: Allocator + Copy> ObjectDb<'i, A> {
                     if chain.len() >= usize::from(self.limits.most_depth) {
                         return Err((cur_at, StoreWhy::Entry(PackWhy::DepthOver { most: self.limits.most_depth })));
                     }
-                    ({ let alloc = storage.handle(); chain.try_push((cur_pack, cur_at, head), alloc) })
-                        .map_err(|r| (cur_at, StoreWhy::Entry(PackWhy::Alloc(r.why))))?;
+                    chain.push((cur_pack, cur_at, head));
                     cur_at = match cur_at.checked_sub(back) {
                         Some(base) if base >= 12 => base,
                         Some(_) | None => return Err((cur_at, StoreWhy::Entry(PackWhy::BaseOffset { back }))),
@@ -739,8 +740,7 @@ impl<'i, A: Allocator + Copy> ObjectDb<'i, A> {
                     if chain.len() >= usize::from(self.limits.most_depth) {
                         return Err((cur_at, StoreWhy::Entry(PackWhy::DepthOver { most: self.limits.most_depth })));
                     }
-                    ({ let alloc = storage.handle(); chain.try_push((cur_pack, cur_at, head), alloc) })
-                        .map_err(|r| (cur_at, StoreWhy::Entry(PackWhy::Alloc(r.why))))?;
+                    chain.push((cur_pack, cur_at, head));
                     // Cross-pack or loose base lookup across the entire object DB.
                     let mut loose_raw = Vec::new_in(self.alloc);
                     if source.read_loose(&base, &mut loose_raw).map_err(|why| (cur_at, why))? {
@@ -774,7 +774,7 @@ impl<'i, A: Allocator + Copy> ObjectDb<'i, A> {
                 return Err((delta_at, StoreWhy::Entry(PackWhy::Header)));
             }
             let input = entry_input(&window, &head, self.limits.most_object).map_err(|why| (delta_at, why))?;
-            let used = { let alloc = storage.handle(); pack::inflate(input, 0, head.size, &mut delta, alloc) }
+            let used = {  pack::inflate(input, 0, head.size, &mut delta) }
                 .map_err(|why| (delta_at, StoreWhy::Entry(why)))?;
             check_consumed(input, used).map_err(|why| (delta_at, why))?;
             apply_delta(out, &delta, self.limits.most_object, &mut next).map_err(|why| (delta_at, why))?;
@@ -801,7 +801,7 @@ impl<'i, A: Allocator + Copy> ObjectDb<'i, A> {
     ) -> Result<(EntryHead, Oid), (u64, StoreWhy)> {
         let storage = Erased::new(self.alloc);
         let (end, want) = {
-            let table = self.packs.get_mut_at(pack_idx).ok_or((at, StoreWhy::IdxShort))?;
+            let table = self.packs.get_mut(pack_idx).ok_or((at, StoreWhy::IdxShort))?;
             table.locate(at, storage.handle())?
         };
         let len = end.saturating_sub(at);

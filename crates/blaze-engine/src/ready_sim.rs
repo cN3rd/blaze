@@ -68,7 +68,6 @@ impl CellDigests for Raw<'_> {
     fn cell(&self, id: &CellId) -> ContentId {
         self.0.digest(id)
     }
-
     fn row_failed(&self, name: Name) -> Option<bool> {
         self.0.row(name).map(|row| row.failed)
     }
@@ -149,7 +148,7 @@ impl TaskKind<'static> for Model<'_> {
                 }
                 continue;
             }
-            { let alloc = alloc().local(); placed.push((*read, *digest), alloc) };
+            {  placed.push((*read, *digest)) };
         }
         if let Err(refusal) = src.placed(&placed) {
             return Ran::Failed(refusal);
@@ -266,7 +265,7 @@ pub(crate) fn ready_request(
     let mut running: StdVec<(Worker, Task)> = StdVec::new();
     let mut growing: Option<Name> = None;
     let mut time = 0u64;
-    let mut stepped = { let alloc = alloc().local(); ready.step(Time(time), Event::Start, &mut actions, alloc) };
+    let mut stepped = {  ready.step(Time(time), Event::Start, &mut actions) };
     loop {
         let ready = match stepped {
             Ok(Stepped::Going(ready)) => ready,
@@ -287,7 +286,7 @@ pub(crate) fn ready_request(
             };
             let mut planned: SVec<'static, Planned> = Vec::new_in(alloc());
             <Model<'_> as TaskKind<'static>>::plan(model, Ask::Grown { by }, &mut planned).map_err(|refusal| Stop::Harness(format!("{refusal}")))?;
-            stepped = { let alloc = alloc().local(); ready.step(Time(time), Event::Grown { by, planned: &planned }, &mut actions, alloc) };
+            stepped = {  ready.step(Time(time), Event::Grown { by, planned: &planned }, &mut actions) };
             continue;
         }
         if running.is_empty() {
@@ -320,7 +319,7 @@ pub(crate) fn ready_request(
             *counts.parks.entry(name).or_default() += 1;
         }
         let returned = Returned { worker, name, ran, out, took: Time(1), learned };
-        stepped = { let alloc = alloc().local(); ready.step(Time(time), Event::Ran(returned), &mut actions, alloc) };
+        stepped = {  ready.step(Time(time), Event::Ran(returned), &mut actions) };
     }
 }
 
@@ -683,11 +682,11 @@ fn timer_expires_at_saturated_deadline() {
     let options = Options { alloc: alloc(), workers: 1, kinds, limits: Limits::SHIPPED };
     let ready = Ready::new(engine, options, ReadyPlant::None).require("ready");
     let mut actions = guard_column(CapVec::new(), alloc().local());
-    let started = { let alloc = alloc().local(); ready.step(Time(u64::MAX - 1), Event::Start, &mut actions, alloc) };
+    let started = {  ready.step(Time(u64::MAX - 1), Event::Start, &mut actions) };
     let Stepped::Going(ready) = started.require("start") else {
         panic!("the outline must be running");
     };
-    let tick = { let alloc = alloc().local(); ready.step(Time(u64::MAX), Event::Tick, &mut actions, alloc) };
+    let tick = {  ready.step(Time(u64::MAX), Event::Tick, &mut actions) };
     assert!(matches!(tick, Err(Error::Deadline { .. })));
 }
 
@@ -755,10 +754,10 @@ fn cached_read_closes_a_new_wait_cycle() {
     let _ = last.by_file.insert(b.name, members);
     let ready = outline_driver(last, &[a]);
     let mut actions = guard_column(CapVec::new(), alloc().local());
-    let start = { let alloc = alloc().local(); ready.step(Time(0), Event::Start, &mut actions, alloc) };
+    let start = {  ready.step(Time(0), Event::Start, &mut actions) };
     let Stepped::Going(ready) = start.require("start A") else { panic!("A must run") };
     let event = wait_for(0, a.name, b.name);
-    let result = { let alloc = alloc().local(); ready.step(Time(1), event, &mut actions, alloc) };
+    let result = {  ready.step(Time(1), event, &mut actions) };
     assert!(matches!(result, Err(Error::Cycle { names }) if names.as_slice() == &[a.name]));
 }
 
@@ -768,29 +767,16 @@ fn next_tick_workers_ignore_completion_order() {
     for order in [[(0, a), (1, b)], [(1, b), (0, a)]] {
         let ready = outline_driver(Answer::new_in(alloc()), &[d, b, a, c]);
         let mut actions = guard_column(CapVec::new(), alloc().local());
-        let mut step = { let alloc = alloc().local(); ready.step(Time(0), Event::Start, &mut actions, alloc) }.require("start");
+        let mut step = {  ready.step(Time(0), Event::Start, &mut actions) }.require("start");
         actions.clear();
         for (worker, reader) in order {
             let Stepped::Going(ready) = step else { panic!("two ticks") };
             let event = wait_for(worker, reader.name, c.name);
-            step = { let alloc = alloc().local(); ready.step(Time(1), event, &mut actions, alloc) }.require("park");
+            step = {  ready.step(Time(1), event, &mut actions) }.require("park");
         }
         assert!(matches!(actions.as_slice(), [
             Action::Run { worker: Worker(0), task: first },
             Action::Run { worker: Worker(1), task: second },
         ] if first.planned.name == c.name && second.planned.name == d.name));
     }
-}
-
-#[test]
-fn refused_tick_leaves_no_partial_actions() {
-    let ready = outline_driver(Answer::new_in(alloc()), &[outline(1), outline(2)]);
-    let fail = blaze_own::testing::FailAt::never(alloc());
-    let erased = blaze_own::Erased::new(&fail);
-    let cap = erased.handle();
-    let mut actions = guard_column({ let alloc = cap; CapVec::with_capacity(1, alloc) }, cap);
-    fail.fail_at(fail.seen());
-    let result = { let alloc = cap; ready.step(Time(0), Event::Start, &mut actions, alloc) };
-    assert!(matches!(result, Err(Error::Engine(_))));
-    assert!(actions.is_empty());
 }

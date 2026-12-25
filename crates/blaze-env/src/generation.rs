@@ -166,10 +166,9 @@ impl<'a> SwitchPlan<'a> {
 // Public callers may pass specs before canonicalization. Index a private
 // copy in that case, preserving the caller's order for emitted actions.
 fn sorted_rows<'a, T: Copy + Ord>(
-    rows: &[T],
-    alloc: Alloc<'a>,
+    rows: &[T]
 ) -> Result<ArenaGuard<'a, T>, EnvError> {
-    let mut sorted = ArenaGuard::try_from_slice(rows, alloc)?;
+    let mut sorted = ArenaGuard::try_from_slice(rows)?;
     sorted.as_mut_slice().sort_unstable();
     Ok(sorted)
 }
@@ -177,11 +176,10 @@ fn sorted_rows<'a, T: Copy + Ord>(
 fn diff_dotfiles<'a>(
     prev: &[DotfileSpec<'a>],
     next: &[DotfileSpec<'a>],
-    out: &mut ArenaGuard<'a, DotfileChange<'a>>,
-    alloc: Alloc<'a>,
+    out: &mut ArenaGuard<'a, DotfileChange<'a>>
 ) -> Result<(), EnvError> {
-    let before = sorted_rows(prev, alloc)?;
-    let after = sorted_rows(next, alloc)?;
+    let before = sorted_rows(prev)?;
+    let after = sorted_rows(next)?;
     for &dot in next {
         let same = before.as_slice().binary_search(&dot).is_ok();
         if !same {
@@ -189,14 +187,13 @@ fn diff_dotfiles<'a>(
                 rel_path: dot.rel_path,
                 content_blake3: dot.content_blake3,
                 mode: dot.mode,
-            },
-            alloc)?;
+            })?;
         }
     }
     for &old in prev {
         let kept = after.as_slice().binary_search_by_key(&old.rel_path, |dot| dot.rel_path).is_ok();
         if !kept {
-            out.append(DotfileChange::Remove { rel_path: old.rel_path }, alloc)?;
+            out.append(DotfileChange::Remove { rel_path: old.rel_path })?;
         }
     }
     Ok(())
@@ -205,11 +202,10 @@ fn diff_dotfiles<'a>(
 fn diff_services<'a>(
     prev: &[ServiceSpec<'a>],
     next: &[ServiceSpec<'a>],
-    out: &mut ArenaGuard<'a, ServiceChange<'a>>,
-    alloc: Alloc<'a>,
+    out: &mut ArenaGuard<'a, ServiceChange<'a>>
 ) -> Result<(), EnvError> {
-    let before = sorted_rows(prev, alloc)?;
-    let after = sorted_rows(next, alloc)?;
+    let before = sorted_rows(prev)?;
+    let after = sorted_rows(next)?;
     for &svc in next.iter().filter(|svc| svc.auto_start) {
         let old = before.as_slice();
         let prior = match old.binary_search_by_key(&svc.name, |s| s.name) {
@@ -219,10 +215,10 @@ fn diff_services<'a>(
         match prior {
             Some(previous) if *previous == svc => {}
             Some(previous) if previous.auto_start => {
-                out.append(ServiceChange::Reload { name: svc.name, exec_path: svc.exec_path }, alloc)?;
+                out.append(ServiceChange::Reload { name: svc.name, exec_path: svc.exec_path })?;
             }
             Some(_) | None => {
-                out.append(ServiceChange::Start { name: svc.name, exec_path: svc.exec_path }, alloc)?;
+                out.append(ServiceChange::Start { name: svc.name, exec_path: svc.exec_path })?;
             }
         }
     }
@@ -231,7 +227,7 @@ fn diff_services<'a>(
         let kept = new.binary_search_by_key(&old.name, |s| s.name)
             .map_or(false, |i| new.get(i).map_or(false, |svc| svc.auto_start));
         if !kept {
-            out.append(ServiceChange::Stop { name: old.name }, alloc)?;
+            out.append(ServiceChange::Stop { name: old.name })?;
         }
     }
     Ok(())
@@ -239,10 +235,9 @@ fn diff_services<'a>(
 
 // Each layer must request at most one row per lock key, even before composition.
 fn layer_packages<'a>(
-    rows: &[PkgSpec<'a>],
-    alloc: Alloc<'a>,
+    rows: &[PkgSpec<'a>]
 ) -> Result<ArenaGuard<'a, PkgSpec<'a>>, EnvError> {
-    let mut packages = ArenaGuard::try_from_slice(rows, alloc)?;
+    let mut packages = ArenaGuard::try_from_slice(rows)?;
     packages.as_mut_slice().sort_unstable_by_key(|pkg| (pkg.name, pkg.target));
     if packages.as_slice().windows(2).any(|pair| {
         matches!(pair, [a, b] if a.name == b.name && a.target == b.target)
@@ -259,7 +254,7 @@ pub fn diff_home_specs<'a>(
     next: &HomeSpec<'a>,
     arena: Arena<'a>,
 ) -> Result<SwitchPlan<'a>, EnvError> {
-    let packages = { let alloc = arena.alloc(); layer_packages(next.packages.as_slice(), alloc) }?;
+    let packages = {  layer_packages(next.packages.as_slice()) }?;
     let mut plan = SwitchPlan::new(SwitchIdentity {
         layer: LayerKind::Home,
         platform,
@@ -272,8 +267,8 @@ pub fn diff_home_specs<'a>(
     });
     let prev_dots = prev.map(|h| h.dotfiles.as_slice()).unwrap_or(&[]);
     let prev_svcs = prev.map(|h| h.services.as_slice()).unwrap_or(&[]);
-    ({ let alloc = arena.alloc(); diff_dotfiles(prev_dots, next.dotfiles.as_slice(), &mut plan.dotfiles, alloc) })?;
-    ({ let alloc = arena.alloc(); diff_services(prev_svcs, next.services.as_slice(), &mut plan.services, alloc) })?;
+    ({  diff_dotfiles(prev_dots, next.dotfiles.as_slice(), &mut plan.dotfiles) })?;
+    ({  diff_services(prev_svcs, next.services.as_slice(), &mut plan.services) })?;
 
     plan.action_seal = plan.seal_actions();
     Ok(plan)
@@ -292,7 +287,7 @@ pub fn diff_system_specs<'a>(
     }
     // Host settings cannot be transferred or undone across different targets.
     let prev = prev.filter(|prior| prior.platform == next.platform);
-    let mut packages = { let alloc = arena.alloc(); layer_packages(next.packages.as_slice(), alloc) }?;
+    let mut packages = {  layer_packages(next.packages.as_slice()) }?;
     let mut blaze_version = next.blaze_version;
     let mut vars: &[EnvVar<'a>] = &[];
     if let Some(home) = &next.embedded_home {
@@ -302,7 +297,7 @@ pub fn diff_system_specs<'a>(
             }
             blaze_version = home.blaze_version;
         }
-        let home_packages = { let alloc = arena.alloc(); layer_packages(home.packages.as_slice(), alloc) }?;
+        let home_packages = {  layer_packages(home.packages.as_slice()) }?;
         // A shared package has one lock row. Conflicting requirements for
         // the same name and target remain distinct and fail validation.
         let system_len = packages.len();
@@ -312,7 +307,7 @@ pub fn diff_system_specs<'a>(
             let shared = system.binary_search_by_key(&(pkg.name, pkg.target), |p| (p.name, p.target))
                 .map_or(false, |i| system.get(i) == Some(&pkg));
             if !shared {
-                ({ let alloc = arena.alloc(); packages.append(pkg, alloc) })?;
+                ({  packages.append(pkg) })?;
             }
         }
         vars = arena.try_put_slice(home.vars.as_slice())?;
@@ -330,7 +325,7 @@ pub fn diff_system_specs<'a>(
 
     // 1. System services.
     let prev_svcs = prev.map(|s| s.services.as_slice()).unwrap_or(&[]);
-    ({ let alloc = arena.alloc(); diff_services(prev_svcs, next.services.as_slice(), &mut plan.services, alloc) })?;
+    ({  diff_services(prev_svcs, next.services.as_slice(), &mut plan.services) })?;
 
     // 2. Composable embedded `HomeSpec` dotfiles + user services.
     let prev_home_dots = prev
@@ -342,7 +337,7 @@ pub fn diff_system_specs<'a>(
         .as_ref()
         .map(|h| h.dotfiles.as_slice())
         .unwrap_or(&[]);
-    ({ let alloc = arena.alloc(); diff_dotfiles(prev_home_dots, next_home_dots, &mut plan.dotfiles, alloc) })?;
+    ({  diff_dotfiles(prev_home_dots, next_home_dots, &mut plan.dotfiles) })?;
 
     let prev_home_svcs = prev
         .and_then(|s| s.embedded_home.as_ref())
@@ -353,22 +348,21 @@ pub fn diff_system_specs<'a>(
         .as_ref()
         .map(|h| h.services.as_slice())
         .unwrap_or(&[]);
-    ({ let alloc = arena.alloc(); diff_services(prev_home_svcs, next_home_svcs, &mut plan.services, alloc) })?;
+    ({  diff_services(prev_home_svcs, next_home_svcs, &mut plan.services) })?;
 
     // 3. macOS `defaults` (DarwinAarch64).
     let prev_defaults = prev.map(|s| s.darwin_defaults.as_slice()).unwrap_or(&[]);
-    let old_defaults = { let alloc = arena.alloc(); sorted_rows(prev_defaults, alloc) }?;
-    let new_defaults = { let alloc = arena.alloc(); sorted_rows(next.darwin_defaults.as_slice(), alloc) }?;
+    let old_defaults = {  sorted_rows(prev_defaults) }?;
+    let new_defaults = {  sorted_rows(next.darwin_defaults.as_slice()) }?;
     for &entry in next.darwin_defaults.as_slice() {
         let same = old_defaults.as_slice().binary_search(&entry).is_ok();
         if !same {
-            ({ let alloc = arena.alloc();
+            ({ 
                 plan.darwin_defaults.append(DefaultChange::Set {
                     domain: entry.domain,
                     key: entry.key,
                     value: entry.value,
-                },
-                alloc)
+                })
             })?;
         }
     }
@@ -376,16 +370,16 @@ pub fn diff_system_specs<'a>(
         let kept = new_defaults.as_slice()
             .binary_search_by_key(&(old.domain, old.key), |e| (e.domain, e.key)).is_ok();
         if !kept {
-            ({ let alloc = arena.alloc();
-                plan.darwin_defaults.append(DefaultChange::Delete { domain: old.domain, key: old.key }, alloc)
+            ({ 
+                plan.darwin_defaults.append(DefaultChange::Delete { domain: old.domain, key: old.key })
             })?;
         }
     }
 
     // 4. Linux kernel `sysctl` (LinuxAarch64).
     let prev_sysctls = prev.map(|s| s.linux_sysctls.as_slice()).unwrap_or(&[]);
-    let old_sysctls = { let alloc = arena.alloc(); sorted_rows(prev_sysctls, alloc) }?;
-    let new_sysctls = { let alloc = arena.alloc(); sorted_rows(next.linux_sysctls.as_slice(), alloc) }?;
+    let old_sysctls = {  sorted_rows(prev_sysctls) }?;
+    let new_sysctls = {  sorted_rows(next.linux_sysctls.as_slice()) }?;
     for old in prev_sysctls {
         if new_sysctls.as_slice().binary_search_by_key(&old.key, |e| e.key).is_err() {
             return Err(EnvError::InvalidLedger {
@@ -396,27 +390,27 @@ pub fn diff_system_specs<'a>(
     for &entry in next.linux_sysctls.as_slice() {
         let same = old_sysctls.as_slice().binary_search(&entry).is_ok();
         if !same {
-            ({ let alloc = arena.alloc();
-                plan.linux_sysctls.append(SysctlChange::Set { key: entry.key, value: entry.value }, alloc)
+            ({ 
+                plan.linux_sysctls.append(SysctlChange::Set { key: entry.key, value: entry.value })
             })?;
         }
     }
 
     // 5. Firewall / `IXTP01` port rules.
     let prev_fw = prev.map(|s| s.firewall_ports.as_slice()).unwrap_or(&[]);
-    let old_fw = { let alloc = arena.alloc(); sorted_rows(prev_fw, alloc) }?;
-    let new_fw = { let alloc = arena.alloc(); sorted_rows(next.firewall_ports.as_slice(), alloc) }?;
+    let old_fw = {  sorted_rows(prev_fw) }?;
+    let new_fw = {  sorted_rows(next.firewall_ports.as_slice()) }?;
     for &entry in next.firewall_ports.as_slice() {
         if old_fw.as_slice().binary_search(&entry).is_err() {
-            ({ let alloc = arena.alloc();
-                plan.firewall.append(FirewallChange::Allow(entry), alloc)
+            ({ 
+                plan.firewall.append(FirewallChange::Allow(entry))
             })?;
         }
     }
     for &old in prev_fw {
         if new_fw.as_slice().binary_search(&old).is_err() {
-            ({ let alloc = arena.alloc();
-                plan.firewall.append(FirewallChange::Revoke(old), alloc)
+            ({ 
+                plan.firewall.append(FirewallChange::Revoke(old))
             })?;
         }
     }
@@ -531,7 +525,6 @@ impl<'a> GenerationLedger<'a> {
     /// after Rule-74 [`VerifiedSwitch`] proof verification succeeds.
     pub fn commit_switch(
         &mut self,
-        arena: Arena<'a>,
         verified: &VerifiedSwitch<'_>,
     ) -> Result<GenerationRecord, EnvError> {
         if self.records.len() >= MAX_GENERATIONS {
@@ -552,14 +545,14 @@ impl<'a> GenerationLedger<'a> {
             services_hash: plan.target_services_hash,
             dotfiles_hash: plan.target_dotfiles_hash,
         };
-        self.append_record(record, arena)?;
+        self.append_record(record)?;
         // Atomic single pointer flip AFTER record is durable in the ledger!
         self.current = Some(gen_id);
         Ok(record)
     }
 
     // Apply the same ancestry and identity rules to new and restored records.
-    fn append_record(&mut self, rec: GenerationRecord, arena: Arena<'a>) -> Result<(), EnvError> {
+    fn append_record(&mut self, rec: GenerationRecord) -> Result<(), EnvError> {
         if rec.gen_id != next_generation_id(self.records.len())?
             || rec.parent_gen.is_none() != self.records.is_empty()
             || rec.parent_gen.map_or(false, |parent| parent >= rec.gen_id)
@@ -573,7 +566,7 @@ impl<'a> GenerationLedger<'a> {
         {
             return Err(EnvError::GenerationUnverified { id: rec.gen_id });
         }
-        { let alloc = arena.alloc(); self.records.append(rec, alloc) }
+        {  self.records.append(rec) }
     }
 
     /// Instant O(1) rollback: flips `self.current` back to `target` (or `current.parent_gen`
@@ -661,8 +654,7 @@ pub fn encode_ledger<'a>(
 
 /// Decodes and verifies a sealed `BLZGEN01` generation ledger (Rule 74).
 pub fn decode_ledger<'a>(
-    text: &str,
-    arena: Arena<'a>,
+    text: &str
 ) -> Result<GenerationLedger<'a>, EnvError> {
     let Some((prefix, tail)) = text.rsplit_once("\nledger_digest=") else {
         return Err(EnvError::InvalidLedger { what: "missing `ledger_digest=` seal" });
@@ -697,7 +689,7 @@ pub fn decode_ledger<'a>(
                     limit: MAX_GENERATIONS,
                 });
             }
-            ledger.append_record(parse_gen_row(row)?, arena)?;
+            ledger.append_record(parse_gen_row(row)?)?;
         } else {
             return Err(EnvError::InvalidLedger { what: "unrecognized `BLZGEN01` record line" });
         }

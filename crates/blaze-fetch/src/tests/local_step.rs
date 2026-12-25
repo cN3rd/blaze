@@ -44,7 +44,7 @@ struct Drawn {
 
 /// A `.crate`: a gzip of a tar whose every entry is under `folder/`.
 fn archive_of(folder: &str, files: &[(std::string::String, std::vec::Vec<u8>)]) -> std::vec::Vec<u8> {
-    let mut tar = OwnVec::new_in(blaze_own::testing::heap().alloc());
+    let mut tar = std::vec::Vec::new();
     let mut w = Writer::new();
     w.entry(folder, Make::Dir, &[], &mut tar).expect("a folder entry");
     for (path, bytes) in files {
@@ -165,12 +165,12 @@ impl FetchIo for CargoIo<'_> {
         }
     }
 
-    fn local_archive(&mut self, name: &str, version: &str, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> LocalArchive
+    fn local_archive(&mut self, name: &str, version: &str, out: &mut CapVec<u8>) -> LocalArchive
 {
         self.local.push(name.to_owned());
         match self.cache.get(&(name.to_owned(), version.to_owned())) {
             Some(bytes) => {
-                out.extend_from_slice(bytes, alloc);
+                out.extend_from_slice(bytes);
                 LocalArchive::Found
             }
             None => LocalArchive::Absent,

@@ -19,6 +19,7 @@
 #![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
+#![feature(btreemap_alloc)]
 
 #[cfg(feature = "runner")]
 pub mod c_request;

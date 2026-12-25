@@ -422,7 +422,7 @@ pub fn encode_pkg_index_in<A: Allocator + Copy>(
     }
 
     let mut out = OwnVec::new_in(alloc);
-    out.try_reserve_exact(total_bytes).map_err(PkgIndexError::Alloc)?;
+    out.try_reserve_exact(total_bytes).map_err(blaze_own::AllocFailure::from).map_err(PkgIndexError::Alloc)?;
 
     // Header (16 bytes).
     out.extend_from_slice(MAGIC);

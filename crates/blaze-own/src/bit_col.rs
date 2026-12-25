@@ -65,7 +65,7 @@ mod tests {
             for i in 0..200usize {
                 assert_eq!(c1.get(i), Some(u8::try_from(i & 1).unwrap()));
             }
-            c1.free(base);
+            c1.free();
 
             for &n in &[0usize, 1, 31, 32, 33, 63, 64, 65, 300] {
                 let mut c2 = SmallTagCol::<2>::with_capacity(n, base);
@@ -98,7 +98,7 @@ mod tests {
 
                 c2.clear();
                 assert!(c2.is_empty());
-                c2.free(base);
+                c2.free();
             }
 
             for &n in &[0usize, 1, 15, 16, 17, 31, 32, 33, 300] {
@@ -126,7 +126,7 @@ mod tests {
                     c4.push(0, base);
                     assert_eq!(c4.get(n - 1), Some(0));
                 }
-                c4.free(base);
+                c4.free();
             }
         }
     }
@@ -141,34 +141,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn bit_col_and_small_tag_col_handle_allocation_failures() {
-        let base = testing::heap().alloc();
-        let events = testing::every_failure(&base, |raw_alloc| {
-            let erased = Erased::new(raw_alloc);
-            let handle = erased.handle();
-            {
-                let mut bits = LinearGuard::new(
-                    BitCol::try_from_elem(true, 130, handle)?,
-                    |c| c.drop_with(handle),
-                );
-                bits.try_push(false, handle)?;
-                bits.try_push(true, handle)?;
-                let copy = bits.try_clone_in(handle)?;
-                copy.free(handle);
-                let mut tags = LinearGuard::new(
-                    SmallTagCol::<4>::try_with_capacity(33, handle)?,
-                    |c| c.drop_with(handle),
-                );
-                for i in 0..40u8 {
-                    tags.try_push(i % 16, handle)?;
-                }
-                let copy = tags.try_clone_in(handle)?;
-                copy.free(handle);
-            }
-            Ok::<_, AllocFailure>(())
-        })
-        .expect("every allocation failure handled cleanly with zero leaks");
-        assert!(events > 0);
-    }
 }

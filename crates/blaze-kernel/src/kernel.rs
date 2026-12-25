@@ -20,6 +20,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_blake3::{Engine, Hasher as Blake3Hasher, Mode};
 use blaze_own::{Alloc, AllocFailure, DropWith, FixedVec, cap::CompactVec};
 pub use blaze_qtt::Qty;
@@ -293,8 +294,8 @@ pub struct ProofTree {
 impl ProofTree {
     /// Frees the step buffer back to `alloc`.
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
-        self.steps.free(alloc);
+    pub fn free(self) {
+        drop(self.steps);
     }
 }
 
@@ -302,7 +303,7 @@ impl<'a> DropWith<Alloc<'a>> for ProofTree {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
+        {  self.free() }
     }
 }
 
@@ -438,9 +439,9 @@ pub struct EqualityProof {
 impl EqualityProof {
     /// Frees the term and step buffers back to `alloc`.
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
-        self.steps.free(alloc);
-        self.terms.free(alloc);
+    pub fn free(self) {
+        drop(self.steps);
+        drop(self.terms);
     }
 }
 
@@ -448,7 +449,7 @@ impl<'a> DropWith<Alloc<'a>> for EqualityProof {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
+        {  self.free() }
     }
 }
 
@@ -818,8 +819,8 @@ pub struct ResourceProof {
 impl ResourceProof {
     /// Frees the operation buffer back to `alloc`.
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
-        self.ops.free(alloc);
+    pub fn free(self) {
+        drop(self.ops);
     }
 }
 
@@ -827,7 +828,7 @@ impl<'a> DropWith<Alloc<'a>> for ResourceProof {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
+        {  self.free() }
     }
 }
 
@@ -1013,12 +1014,12 @@ pub enum KernelProof {
 impl KernelProof {
     /// Frees any owned certificate buffers back to `alloc`.
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
+    pub fn free(self) {
         match self {
-            Self::Derivation(t) => t.free(alloc),
-            Self::Equality(e) => e.free(alloc),
+            Self::Derivation(t) => t.free(),
+            Self::Equality(e) => e.free(),
             Self::Arithmetic(_) => {}
-            Self::Resource(r) => r.free(alloc),
+            Self::Resource(r) => r.free(),
         }
     }
 }
@@ -1027,7 +1028,7 @@ impl<'a> DropWith<Alloc<'a>> for KernelProof {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
+        {  self.free() }
     }
 }
 
@@ -1403,7 +1404,7 @@ impl ProofKernel {
         }
 
         // Single linear pass to validate term DAG acyclicity and compute canonical hashes.
-        let term_hashes = CompactVec::<DefHash>::try_with_capacity(term_count, alloc)?;
+        let term_hashes = <CompactVec::<DefHash> as blaze_own::cap::TryAlloc>::try_reserved(term_count).map_err(blaze_own::AllocFailure::from)?;
         let mut guard_hashes = blaze_own::LinearGuard::new(term_hashes, |v| v.drop_with(alloc));
         for (i, node) in terms.iter().enumerate() {
             let i_u32 = u32::try_from(i)?;
@@ -1417,9 +1418,7 @@ impl ProofKernel {
                 *dst = *guard_hashes.as_slice().get(index).ok_or(invalid)?;
             }
             let h = hash_eq_term(node.op, children);
-            if guard_hashes.try_push(h, alloc).is_err() {
-                return Err(KernelError::AllocFailed);
-            }
+            guard_hashes.push(h);
         }
 
         // Index complete directed pairs once. A rule can have multiple instances.
@@ -1431,7 +1430,7 @@ impl ProofKernel {
         }
 
         // Single linear pass over steps recording each step's proven `(lhs, rhs)` pair.
-        let proven = CompactVec::<(u32, u32)>::try_with_capacity(steps.len(), alloc)?;
+        let proven = <CompactVec::<(u32, u32)> as blaze_own::cap::TryAlloc>::try_reserved(steps.len()).map_err(blaze_own::AllocFailure::from)?;
         let mut guard_proven = blaze_own::LinearGuard::new(proven, |v| v.drop_with(alloc));
         let term_hash = |term: u32| {
             let invalid = KernelError::InvalidEqTerm { term };
@@ -1491,9 +1490,7 @@ impl ProofKernel {
                     (lhs, rhs)
                 }
             };
-            if guard_proven.try_push(pair, alloc).is_err() {
-                return Err(KernelError::AllocFailed);
-            }
+            guard_proven.push(pair);
         }
 
         let &(final_l, final_r) = guard_proven.as_slice().last().ok_or(KernelError::EmptyProof)?;

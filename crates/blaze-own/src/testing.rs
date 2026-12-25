@@ -44,7 +44,26 @@ use core::{
 /// as an ambient allocator, as it counts `Alloc::global()`; non-test code takes `&Heap` or an
 /// `Alloc<'_>` from its caller, up to the program's entry ([`Heap::process`](crate::Heap::process)).
 pub fn heap() -> &'static crate::Heap {
+    unwind_refusals();
     crate::Heap::for_tests()
+}
+
+/// A refused allocation in a std collection unwinds instead of aborting the test process,
+/// as blaze's collections panicked (and as `blaze-cli`'s `work::unwind_refusals` does for a
+/// task): std's `handle_alloc_error` aborts by default. Idempotent.
+pub fn unwind_refusals() {
+    extern crate std;
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        std::alloc::set_alloc_error_hook(|layout| {
+            // A true global allocation failure must not recurse: returning to
+            // `handle_alloc_error` keeps its fatal path.
+            // `panic!` (not `resume_unwind`) so the test names the refusal it died of.
+            if std::boxed::Box::try_new(layout).is_ok() {
+                panic!("a std collection's allocation of {} bytes (align {}) was refused", layout.size(), layout.align());
+            }
+        });
+    });
 }
 
 /// The test heap as an allocator TYPE that is `Default`: for a test that must name an
@@ -103,6 +122,8 @@ unsafe impl Allocator for TestHeap {
     }
 }
 
+impl core::alloc::AllocatorNightly for TestHeap {}
+
 // SAFETY: every `TestHeap` is the one process heap (above), so a copy frees what another made.
 unsafe impl core::alloc::AllocatorClone for TestHeap {}
 
@@ -131,6 +152,8 @@ unsafe impl Allocator for TestBump {
     #[inline]
     unsafe fn deallocate(&self, _ptr: NonNull<u8>, _layout: Layout) {}
 }
+
+impl core::alloc::AllocatorNightly for TestBump {}
 
 // SAFETY: `deallocate` is a no-op and `TEST_BUMP` lives for `'static`, so dropping a
 // container allocated from `TestBump` without running `deallocate` leaves its bytes valid for
@@ -209,6 +232,8 @@ unsafe impl Allocator for TestArena {
         unsafe { self.inner.deallocate(ptr, layout) }
     }
 }
+
+impl core::alloc::AllocatorNightly for TestArena {}
 
 // SAFETY: the first field of this repr(C) type is its own header, initialized in new.
 unsafe impl crate::Headed for TestArena {}
@@ -350,6 +375,8 @@ unsafe impl<A: Allocator> Allocator for CountingBump<A> {
         unsafe { self.moved(ptr, new.size(), new) }
     }
 }
+
+impl<A: Allocator> core::alloc::AllocatorNightly for CountingBump<A> {}
 
 // SAFETY: nothing is given back to the inner arena (above), so a block lives as long as the
 // inner one keeps it: for a borrow of `self`, since `A: BumpAlloc` keeps it for the borrow of
@@ -755,6 +782,8 @@ unsafe impl<A: Allocator> Allocator for Counting<A> {
     }
 }
 
+impl<A: Allocator> core::alloc::AllocatorNightly for Counting<A> {}
+
 /// An allocator over `A` that refuses its `n`-th allocation or growth, counted from 0 (one
 /// refusal; then it grants again). Shrinks and frees are passed on uncounted.
 pub struct FailAt<A: Allocator> {
@@ -845,6 +874,8 @@ unsafe impl<A: Allocator> Allocator for FailAt<A> {
         unsafe { self.inner.shrink(ptr, old, new) }
     }
 }
+
+impl<A: Allocator> core::alloc::AllocatorNightly for FailAt<A> {}
 
 /// What [`every_failure`] refused.
 #[derive(Debug)]

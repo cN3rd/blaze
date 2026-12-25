@@ -69,10 +69,10 @@ fn classify_closure(graph: &UnitGraph<'_>, script: UnitId, alloc: Alloc<'_>) -> 
     };
     let count = graph.units.len();
     let mut seen = Scratch::with_capacity(count, alloc);
-    seen.resize(count, false, alloc);
+    seen.resize(count, false);
     let mut stack = Scratch::new(alloc);
     for dep in root.deps.iter() {
-        stack.push(dep.unit, alloc);
+        stack.push(dep.unit);
     }
     let least = |held: Option<UnitId>, at: UnitId| {
         Some(match held {
@@ -100,7 +100,7 @@ fn classify_closure(graph: &UnitGraph<'_>, script: UnitId, alloc: Alloc<'_>) -> 
             because = least(because, at);
         }
         for dep in unit.deps.iter() {
-            stack.push(dep.unit, alloc);
+            stack.push(dep.unit);
         }
     }
     let runner = Runner::Native { because: because.unwrap_or(script) };
@@ -119,10 +119,10 @@ fn contains_crate(graph: &UnitGraph<'_>, script: UnitId, target_name: &str, allo
     };
     let count = graph.units.len();
     let mut seen = Scratch::with_capacity(count, alloc);
-    seen.resize(count, false, alloc);
+    seen.resize(count, false);
     let mut stack = Scratch::new(alloc);
     for dep in root.deps.iter() {
-        stack.push(dep.unit, alloc);
+        stack.push(dep.unit);
     }
     while let Some(at) = stack.pop() {
         let index = at.index();
@@ -140,7 +140,7 @@ fn contains_crate(graph: &UnitGraph<'_>, script: UnitId, target_name: &str, allo
             return true;
         }
         for dep in unit.deps.iter() {
-            stack.push(dep.unit, alloc);
+            stack.push(dep.unit);
         }
     }
     false

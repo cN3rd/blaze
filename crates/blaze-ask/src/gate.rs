@@ -11,6 +11,7 @@
 //! then takes [`GateSet::settle`]'s [`Settled`] proof, which entering the body takes (rule 74). A
 //! fact met after entry is classed by [`GateSet::after_entry`].
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{Erased, cap::Vec};
@@ -25,9 +26,8 @@ pub struct GateSet<A: Allocator> {
 
 impl<A: Allocator> Drop for GateSet<A> {
     fn drop(&mut self) {
-        let erased = Erased::new(&self.alloc);
-        { let alloc = erased.handle();
-            self.needs.clear_and_free(alloc);
+        { 
+            self.needs.clear(); self.needs.shrink_to_fit();
         }
     }
 }
@@ -60,10 +60,9 @@ impl<A: Allocator> GateSet<A> {
     /// The set of `needs`, sorted and each once.
     pub fn of(needs: impl IntoIterator<Item = Need>, alloc: A) -> GateSet<A> {
         let mut set = GateSet { needs: Vec::new(), alloc };
-        let erased = Erased::new(&set.alloc);
-        { let alloc = erased.handle();
+        { 
             for n in needs {
-                set.needs.push(n, alloc);
+                set.needs.push(n);
             }
         }
         set.needs.sort_unstable();

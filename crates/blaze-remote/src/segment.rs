@@ -15,6 +15,7 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::VecCompat;
 use blaze_cas::plain::{self, ENTRY, FOOTER, HEADER, Namespace, Segment};
 use blaze_ids::ContentId;
 pub use blaze_keyed::store::{SegmentId, SegmentLen, SegmentRef};
@@ -105,7 +106,7 @@ pub fn read<'a>(bytes: &[u8], alloc: Alloc<'a>, ledger: &Ledger<'_>) -> Result<R
         AllocFailure::CapacityOverflow { .. } => "remote segment record capacity overflow",
         AllocFailure::Refused { .. } => "allocator refused the remote segment's records",
     } };
-    let records = { cap::Vec::try_with_capacity(run.chunks(ENTRY).len(), alloc) }
+    let records = { <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(run.chunks(ENTRY).len()) }.map_err(blaze_own::AllocFailure::from)
         .map_err(allocation)?;
     let mut records = LinearGuard::new(records, |v| v.drop_with(alloc));
     // The store checks each range independently. Bound total work as well, so
@@ -136,7 +137,7 @@ pub fn read<'a>(bytes: &[u8], alloc: Alloc<'a>, ledger: &Ledger<'_>) -> Result<R
             return Err(StoreError::Layout { segment: id, what: "record CRC-32C mismatch", at });
         }
         let record = Rec { key: entry.key.0, at: entry.at, len: entry.len, tag: entry.tag, value: value_digest(entry.tag, payload) };
-        ({ records.try_push(record, alloc) }).map_err(|refused| allocation(refused.why))?;
+        records.push(record);
     }
     Ok(Read { namespace: described.namespace, segment, records: LinearGuard::dismiss(records), alloc })
 }
@@ -152,11 +153,7 @@ pub fn make<'a, P: AsRef<[u8]>>(namespace: Namespace, records: &[(RecordRef, P)]
         return Err(StoreError::Other { what: "too many records for a remote segment" });
     }
     let mut refs = LinearGuard::new(cap::Vec::<(RecordRef, &[u8])>::new(), |v| v.drop_with(alloc));
-    refs.try_extend_from_iter(records.iter().map(|(record, payload)| (*record, payload.as_ref())), alloc)
-        .map_err(|cause| StoreError::Other { what: match cause {
-            AllocFailure::CapacityOverflow { .. } => "remote segment record reference capacity overflow",
-            AllocFailure::Refused { .. } => "allocator refused the remote segment's record references",
-        } })?;
+    refs.extend(records.iter().map(|(record, payload)| (*record, payload.as_ref())));
     let mut out = std::vec::Vec::new_in(alloc);
     plain::seal_segment(namespace, refs.as_slice(), &mut out)?;
     Ok(out)

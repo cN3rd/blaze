@@ -1,6 +1,7 @@
 //! The core's promises: spans nest as the thread entered them, every field kind is given to
 //! the sink as written, and a site no sink wants evaluates nothing.
 
+use blaze_own::BoxCompat;
 extern crate std;
 
 use alloc::{format, string::String, vec::Vec};
@@ -480,7 +481,7 @@ fn per_thread_lock_free_buffers_merge_concurrent_threads_without_loss() {
 
     use blaze_own::{DropWith, LinearGuard, cap::Vec as Handles};
     let cx = alloc.local();
-    let storage = { let alloc = cx; Handles::with_capacity(THREADS, alloc) };
+    let storage = {  Handles::with_capacity(THREADS) };
     let mut handles = LinearGuard::new(storage, |v: Handles<std::thread::JoinHandle<()>>| v.drop_with(cx));
     for tid in 0..THREADS {
         let handle = on_thread(move || {
@@ -502,7 +503,7 @@ fn per_thread_lock_free_buffers_merge_concurrent_threads_without_loss() {
                 }
             });
         });
-        { let alloc = cx; handles.push(handle, alloc) };
+        {  handles.push(handle) };
     }
     while let Some(h) = handles.pop() {
         ok(h.join());

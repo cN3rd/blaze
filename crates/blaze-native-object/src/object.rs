@@ -10,6 +10,7 @@
 //!
 //! Positions in errors (`at`) are offsets in the file's bytes unless a variant says otherwise.
 
+use blaze_own::cap::VecCompat;
 use core::ops::Range;
 
 use blaze_own::cap::Vec;
@@ -315,8 +316,8 @@ impl From<crate::ar::NameError> for ReadError {
     }
 }
 
-pub(crate) fn push<T>(into: &mut Vec<T>, value: T, alloc: Alloc<'_>) -> Result<(), ReadError> {
-    into.try_push(value, alloc).map_err(|e| ReadError::Alloc(e.why))
+pub(crate) fn push<T>(into: &mut Vec<T>, value: T) -> Result<(), ReadError> {
+    Ok(into.push(value))
 }
 
 /// Bytes occupied by the field, or the instruction for a TLS call marker.

@@ -11,7 +11,7 @@ use blaze_keyed::{kind::Namespace, store::StoreError};
 use super::{Change, CommitScope, EffectList, Liveness, Plain, PutError, ReadySegment, RootEdit, Segment, Serial, SidecarBuilder, Width};
 use crate::{Key, plain::extent::{EXTENT_TAG, ExtentError, ExtentLoc}};
 
-impl<A: Allocator + Clone> Plain<A> {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
     pub(in crate::plain) fn reserve_extent(&mut self, namespace: Namespace, len: u64) -> Result<FileName, ExtentError> {
         self.check_ready_for_map()?;
         // A payload flip consumes staged segments. Never publish a different transaction.
@@ -67,12 +67,11 @@ impl<A: Allocator + Clone> Plain<A> {
 
         self.reset_commit();
         self.direct_extent = Some((key, loc));
-        let owner = blaze_own::Erased::new(&self.alloc);
-        { let alloc = owner.handle();
+        { 
             if self.cfg.reads.contains(&seg.namespace) {
-                self.committed_in_commit.push((seg.namespace, key.0), alloc);
+                self.committed_in_commit.push((seg.namespace, key.0));
             }
-            self.pending_extents.push((key, loc), alloc);
+            self.pending_extents.push((key, loc));
         }
 
         let mut roots = self.alloc_vec();

@@ -8,6 +8,7 @@
 //! only called functions on demand via the shared `HomeCodeStore`, persists the updated start
 //! list and `BPG1` PGO profile on exit, and exits with the program's exact exit code.
 
+use blaze_own::cap::VecCompat;
 use crate::guarded::Scratch;
 use bstd::Cx;
 use bstd::args::Args;
@@ -38,7 +39,7 @@ pub(crate) fn command(
     let frame = cx.frame();
     let argv = { let alloc = frame.arena().alloc();
         let mut argv = Scratch::with_capacity(args.len(), alloc);
-        argv.extend_from_iter(args.each().skip(1), alloc);
+        argv.extend(args.each().skip(1));
         argv
     };
     let parsed = match bstd::cli::parse_in(

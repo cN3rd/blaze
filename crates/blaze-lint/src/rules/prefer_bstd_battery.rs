@@ -999,7 +999,9 @@ pub fn top_level_battery_bound(text: &str) -> u128 {
 
 #[cfg(test)]
 mod tests {
-    use crate::rules::tests::{FILE, Rows, found, message, none};
+    use blaze_own::cap::VecCompat;
+use blaze_own::cap::StringCompat;
+use crate::rules::tests::{FILE, Rows, found, message, none};
     use crate::{
         Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint,
     };
@@ -1010,19 +1012,18 @@ mod tests {
     fn malformed_imports_stop_at_the_next_keyword_even_inside_groups() {
         let expected = super::top_level_battery_bound("use serde_json;");
         assert_eq!(super::top_level_battery_bound("use local::Thing use serde_json::Value;"), expected);
-        let alloc = blaze_own::testing::heap().alloc();
         {
             let mut src = blaze_own::cap::String::new();
             for _ in 0..2048 {
-                src.push_str("use local::{", alloc);
+                src.push_str("use local::{");
             }
-            src.push_str("use serde_json::Value;", alloc);
+            src.push_str("use serde_json::Value;");
             for _ in 0..2048 {
-                src.push('}', alloc);
+                src.push('}');
             }
             assert_eq!(found(R, src.as_str(), FILE), [("prefer-bstd-battery", "serde_json")]);
             assert_eq!(super::top_level_battery_bound(src.as_str()), expected);
-            src.free(alloc);
+            drop(src);
         }
     }
 
@@ -1354,7 +1355,7 @@ mod tests {
             };
             let none = RuleSet::only(&[]);
             let only = RuleSet::only(&[R]);
-            let mut scopes = { Vec::from_elem(FILE, units.list.len(), alloc) };
+            let mut scopes = { Vec::from_iter(core::iter::repeat_n(FILE, units.list.len())) };
             let mut out = Findings::new_in(alloc);
             let mut hits = Rows::new();
             for at in 0..units.list.len() {
@@ -1401,7 +1402,7 @@ mod tests {
                     hits.push(range.of(&src[crate::index(plan.base)..crate::index(plan.end)]));
                 }
             }
-            { scopes.free(alloc) };
+            { drop(scopes) };
             hits
         }
 

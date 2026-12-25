@@ -96,7 +96,7 @@ impl<A: Allocator> core::error::Error for WriteError<A> {}
 
 /// The error for `what` at the steps `prefix` (a document's table path) and then where `walk`
 /// stands (inside an inline value).
-fn fail<A: Allocator, B: Allocator + Clone>(
+fn fail<A: Allocator, B: core::alloc::AllocatorClone>(
     owner: B,
     prefix: &[Step<'_>],
     walk: &Walk<'_, A, B>,
@@ -122,7 +122,7 @@ pub(super) struct TextSink<'s, 'a>(pub(super) &'s mut cap::String, pub(super) Al
 
 impl Put for TextSink<'_, '_> {
     fn put_str(&mut self, text: &str) {
-        { let alloc = self.1; self.0.push_str(text, alloc) }
+        {  self.0.push_str(text) }
     }
 }
 
@@ -353,7 +353,7 @@ pub fn write_inline<'a, A: Allocator>(value: &Value<A>, out: &mut cap::String, a
 }
 
 /// [`write_inline`] for the value at the steps `prefix`, which an error's path starts with.
-pub(super) fn inline<A: Allocator, B: Allocator + Clone>(
+pub(super) fn inline<A: Allocator, B: core::alloc::AllocatorClone>(
     value: &Value<A>,
     out: &mut impl Put,
     prefix: &[Step<'_>],
@@ -462,19 +462,19 @@ impl<A: Allocator> Copy for Table<'_, A> {}
 
 /// `map` as a TOML document appended to `out`, by the order rule in this module's docs. Tables
 /// are walked with a stack, and the path in steps, in `out`'s allocator, so no depth recurses.
-pub fn write_document<A: Allocator, B: Allocator + Clone>(
+pub fn write_document<A: Allocator, B: core::alloc::AllocatorClone>(
     map: &Map<A>,
     out: &mut String<B>,
     options: DocumentOptions,
 ) -> Result<(), WriteError<B>> {
     let erased = Erased::new(out.allocator().clone());
     let scratch = erased.handle();
-    { let alloc = scratch;
+    { 
         let mut steps = LinearGuard::new(Vec::<Step<'_>>::new(), |v| v.drop_with(scratch));
         let mut stack = LinearGuard::new(Vec::new(), |v| v.drop_with(scratch));
         let root = Path { depth: 0 };
-        plain(map, root, out, options, &mut steps, alloc)?;
-        stack.push(Table { map, next: 0, element: 0 }, alloc);
+        plain(map, root, out, options, &mut steps)?;
+        stack.push(Table { map, next: 0, element: 0 });
         while let Some((top, parents)) = stack.as_mut_slice().split_last_mut() {
             let table = *top;
             let Some((key, value)) = table.map.entry_at(table.next) else {
@@ -507,7 +507,7 @@ pub fn write_document<A: Allocator, B: Allocator + Clone>(
                     }
                 },
             };
-            steps.push(Step::Key(key), alloc);
+            steps.push(Step::Key(key));
             let header_due = match array {
                 true => true,
                 false => {
@@ -518,10 +518,10 @@ pub fn write_document<A: Allocator, B: Allocator + Clone>(
                 header(out, steps.as_slice(), array);
             }
             if array {
-                steps.push(Step::Index(table.element), alloc);
+                steps.push(Step::Index(table.element));
             }
-            plain(child, path, out, options, &mut steps, alloc)?;
-            stack.push(Table { map: child, next: 0, element: 0 }, alloc);
+            plain(child, path, out, options, &mut steps)?;
+            stack.push(Table { map: child, next: 0, element: 0 });
         }
         Ok(())
     }
@@ -548,19 +548,18 @@ fn header<B: Allocator>(out: &mut String<B>, steps: &[Step<'_>], array: bool) {
 
 /// The plain entries of `map`, a table at `depth` whose path is `steps`, as `key = value`
 /// lines; `steps` is as it was after.
-fn plain<'v, A: Allocator, B: Allocator + Clone>(
+fn plain<'v, A: Allocator, B: core::alloc::AllocatorClone>(
     map: &'v Map<A>,
     path: Path,
     out: &mut String<B>,
     options: DocumentOptions,
-    steps: &mut Vec<Step<'v>>,
-    alloc: Alloc<'_>,
+    steps: &mut Vec<Step<'v>>
 ) -> Result<(), WriteError<B>> {
     for (key, value) in map.iter() {
         if let Entry::Plain = entry(value, path.child(), options, 0) {
             write_key(key, out);
             out.push_str(" = ");
-            steps.push(Step::Key(key), alloc);
+            steps.push(Step::Key(key));
             let owner = out.allocator().clone();
             let written = inline(value, out, steps.as_slice(), owner);
             steps.pop();

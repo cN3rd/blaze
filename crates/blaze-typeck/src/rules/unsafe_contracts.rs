@@ -22,6 +22,7 @@
 //!      entries in debug/DST builds (`BuildProfile::DebugOrDst`) or refuses undischarged
 //!      obligations under `BuildProfile::ReleaseStrict`.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -189,13 +190,12 @@ pub(crate) fn check_scoped_unsafe_block<'a>(
         }
         let needed = site.effective_caps();
         if !block.granted.contains(needed) {
-            errors.try_push(UnsafeContractError::CapabilityDenied {
+            errors.push(UnsafeContractError::CapabilityDenied {
                 expr: site.expr,
                 op: site.op,
                 needed,
                 granted: block.granted,
-            },
-            alloc).map_err(|r| crate::AllocationCause::from(r.why))?;
+            });
         } else {
             used = used.union(needed);
         }
@@ -508,8 +508,8 @@ pub(crate) fn discharge_safety_contract<'a, A: Allocator>(
 ) -> Result<ContractDischargeReport, UnsafeContractError> {
     let obligations = contract.obligations();
     let mut discharges = crate::scratch_vec::<ObligationDischarge>(alloc);
-    discharges.try_reserve(obligations.len().min(64), alloc)
-        .map_err(|cause| UnsafeContractError::Allocation(cause.into()))?;
+    discharges.try_reserve(obligations.len().min(64))
+        .map_err(|cause| UnsafeContractError::Allocation(blaze_own::AllocFailure::from(cause).into()))?;
     let mut tier1_caps = UnsafeCapSet::NONE;
     let mut non_tier1_caps = UnsafeCapSet::NONE;
     let mut overall_tier = DischargeTier::TypeSystem;
@@ -517,8 +517,7 @@ pub(crate) fn discharge_safety_contract<'a, A: Allocator>(
 
     for &predicate in obligations {
         let tier = discharge_predicate(predicate, proofs);
-        discharges.try_push(ObligationDischarge { predicate, tier }, alloc)
-            .map_err(|r| UnsafeContractError::Allocation(r.why.into()))?;
+        discharges.push(ObligationDischarge { predicate, tier });
         overall_tier = DischargeTier::combine_weakest(overall_tier, tier);
 
         let pred_cap = predicate.required_cap();
@@ -564,13 +563,12 @@ pub(crate) fn discharge_safety_contract<'a, A: Allocator>(
                 let mut runtime_asserts = crate::scratch_vec::<RuntimeAssertSite>(alloc);
                 for entry in discharges.as_slice() {
                     if entry.tier == DischargeTier::RuntimeAssert {
-                        runtime_asserts.try_push(RuntimeAssertSite {
+                        runtime_asserts.push(RuntimeAssertSite {
                             expr,
                             predicate: entry.predicate,
                             kind: RuntimeAssertKind::DebugAndDst,
                             deterministic_tag: runtime_assert_tag(expr, entry.predicate),
-                        },
-                        alloc).map_err(|r| UnsafeContractError::Allocation(r.why.into()))?;
+                        });
                     }
                 }
                 return Ok(ContractDischargeReport {

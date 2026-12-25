@@ -14,6 +14,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_git_fetch::Oid;
 use blaze_own::{Alloc, DropWith, FixedString, LinearGuard, cap::Vec as CapVec};
 use blaze_text::{Put, Show, Writes as _};
@@ -139,8 +140,7 @@ pub fn submodules<'v, 'a>(
         if out.len() == MOST_SUBMODULES {
             return Err(SubmoduleRefused::TooMany);
         }
-        ({ out.try_push(Submodule { path, commit, url }, alloc) })
-            .map_err(|e| SubmoduleRefused::Gitmodules(PackRefused::Alloc(e.why)))?;
+        out.push(Submodule { path, commit, url });
     }
     Ok(out)
 }
@@ -153,7 +153,7 @@ pub fn gitmodules<'t, 'a>(
 ) -> Result<LinearGuard<CapVec<(&'t str, &'t str)>, impl FnOnce(CapVec<(&'t str, &'t str)>) + use<'t, 'a>>, SubmoduleRefused<'static>> {
     let mut out = LinearGuard::new(CapVec::new(), move |v: CapVec<(&'t str, &'t str)>| v.drop_with(alloc));
     read_gitmodules(text, |pair| {
-        ({ out.try_push(pair, alloc) }).map_err(|e| SubmoduleRefused::Gitmodules(PackRefused::Alloc(e.why)))
+        Ok(out.push(pair))
     })?;
     Ok(out)
 }

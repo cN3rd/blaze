@@ -25,6 +25,8 @@
 //! a `SharedAlloc<'static>` (blaze-http's `Fetched<'static>`); each answer is copied into the
 //! machines' allocator `'a` as it is taken (blaze-own has no move between the two).
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::VecCompat;
 use core::{fmt, time::Duration};
 
 use blaze_core::chan::{self, Receiver, Sender};
@@ -243,7 +245,7 @@ pub fn request<'s>(access: &Access<'_>, op: &Op<'_>, unix_s: u64, scratch: Alloc
     let signed = signed.map_err(refused)?;
     // The client writes `Host` and `Range` itself, from the URL and the typed range; the signed
     // values are the same bytes (`bytes=a-b`), so the signature holds.
-    let mut headers = Vec::try_with_capacity_in(signed.headers().len(), alloc).map_err(allocation)?;
+    let mut headers = Vec::try_with_capacity_in(signed.headers().len(), alloc).map_err(blaze_own::AllocFailure::from).map_err(allocation)?;
     for (k, v) in signed.headers() {
         if k != "host" && k != "range" {
             let key = String::try_from_str_in(k, alloc).map_err(allocation)?;
@@ -648,7 +650,7 @@ pub fn save_tickets<'d>(dir: &'d std::path::Path, tickets: &[blaze_http::h3::Tic
     use core::sync::atomic::{AtomicUsize, Ordering};
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let mut bytes = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(scratch));
-    http3::encode_tickets(tickets, &mut bytes, scratch)
+    http3::encode_tickets(tickets, &mut bytes)
         .map_err(|why| TicketsError::Refused(http3::TicketsRefused::Allocation(why)))?;
     // Exclusive creation keeps concurrent writers on distinct inodes and never follows
     // a stale symlink or reuses another file's permissions. A crashed process may

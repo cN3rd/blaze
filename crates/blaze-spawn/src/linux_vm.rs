@@ -7,6 +7,9 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::{BTreeMap, Vec};
 use blaze_own::{ABTreeMap, ARc, Alloc, AllocFailure, DropWith, LinearGuard, Refused};
 
@@ -116,7 +119,7 @@ pub(crate) struct ResidentPages<'a>(Guard<'a, BTreeMap<u64, ARc<'a, PageFrame>>>
 
 impl<'a> ResidentPages<'a> {
     fn allocate_zeroed(&mut self, page: u64) -> Result<(), u16> {
-        let frame = ARc::try_new_in(PageFrame::zeroed(), self.0.1).map_err(refused_errno)?;
+        let frame = blaze_own::try_rc_in(PageFrame::zeroed(), self.0.1).map_err(refused_errno)?;
         self.insert(page, frame)
     }
 
@@ -125,7 +128,7 @@ impl<'a> ResidentPages<'a> {
         let frame = self.0.0.get_mut(&page).ok_or(EFAULT)?;
         if ARc::get_mut(frame).is_none() {
             // Only replace the live share once its private copy exists.
-            *frame = ARc::try_new_in((**frame).clone(), alloc).map_err(refused_errno)?;
+            *frame = blaze_own::try_rc_in((**frame).clone(), alloc).map_err(refused_errno)?;
             *splits = splits.saturating_add(1);
         }
         ARc::get_mut(frame).ok_or(EFAULT)
@@ -135,7 +138,7 @@ impl<'a> ResidentPages<'a> {
         if self.as_map().contains_key(&page) {
             return Err(EEXIST);
         }
-        let inserted = { let alloc = self.0.1; self.0.0.try_insert(page, frame, alloc) };
+        let inserted = { let alloc = self.0.1; self.0.0.try_insert(page, frame) };
         inserted.map(|_| ()).map_err(refused_errno)
     }
 
@@ -147,7 +150,7 @@ impl<'a> ResidentPages<'a> {
 impl Clone for ResidentPages<'_> {
     fn clone(&self) -> Self {
         let alloc = self.0.1;
-        let pages = { self.0.0.clone_in(alloc) };
+        let pages = self.0.0.clone();
         Self(guard(pages, alloc))
     }
 }
@@ -397,7 +400,7 @@ impl<'a> GuestAddressSpace<'a> {
         }
         let p_start = start >> PAGE_SHIFT;
         let p_end = ((end - 1) >> PAGE_SHIFT) + 1;
-        { let alloc = self.alloc; self.pages.0.0.retain(|&page_no, _| page_no < p_start || page_no >= p_end, alloc) }
+        { let alloc = self.alloc; self.pages.0.0.retain(|&page_no, _| page_no < p_start || page_no >= p_end) }
     }
 
     /// Adjusts the process program break (`brk`), mapping/unmapping `[heap]` VMA as needed.
@@ -604,7 +607,7 @@ impl<'a> GuestAddressSpace<'a> {
                 let text = { GuardedString::try_from_str(s, alloc) };
                 return text.map_err(allocation_errno);
             }
-            { bytes.try_push(byte, alloc).map_err(refused_errno)?; }
+            { bytes.push(byte); }
             cursor = cursor.checked_add(1).ok_or(EFAULT)?;
         }
         Err(ENAMETOOLONG)
@@ -896,8 +899,8 @@ impl<'a> CowVfs<'a> {
                 return Err(ENAMETOOLONG);
             }
             {
-                current.try_push('/', alloc).map_err(allocation_errno)?;
-                current.try_push_str(part, alloc).map_err(allocation_errno)?;
+                current.push('/');
+                Ok::<_, blaze_own::AllocFailure>(current.push_str(part)).map_err(allocation_errno)?;
             }
             if pending.is_empty() && !follow_last_symlink {
                 break;
@@ -1177,7 +1180,7 @@ impl<'a> CowVfs<'a> {
         let mut merged = LinearGuard::new(BTreeMap::new(), move |map: BTreeMap<&str, (u64, VfsEntryKind)>| map.drop_with(alloc));
         for (path, entry) in self.base.iter() {
             if let Some(child) = direct_child(dir_path, path.as_str()) {
-                let _previous = { merged.try_insert(child, (entry.inode, entry.kind), alloc) }
+                let _previous = { merged.try_insert(child, (entry.inode, entry.kind)) }
                     .map_err(refused_errno)?;
             }
         }
@@ -1185,11 +1188,11 @@ impl<'a> CowVfs<'a> {
             if let Some(child) = direct_child(dir_path, path.as_str()) {
                 match slot {
                     OverlaySlot::Present(entry) => {
-                        let _previous = { merged.try_insert(child, (entry.inode, entry.kind), alloc) }
+                        let _previous = { merged.try_insert(child, (entry.inode, entry.kind)) }
                             .map_err(refused_errno)?;
                     }
                     OverlaySlot::Whiteout => {
-                        let _hidden = { merged.remove(child, alloc) };
+                        let _hidden = { merged.remove(child) };
                     }
                 }
             }
@@ -1236,7 +1239,7 @@ pub fn normalize_abs_path<'a>(base_dir: &str, raw: &str, alloc: Alloc<'a>) -> Gu
             let _ = parts.pop();
             continue;
         }
-        parts.push(seg, alloc);
+        parts.push(seg);
     }
     if parts.is_empty() {
         return GuardedString::from_str("/", alloc);

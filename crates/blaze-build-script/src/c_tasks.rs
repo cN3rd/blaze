@@ -43,6 +43,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::planted::{NoPlant, Planted};
 use blaze_own::Alloc;
@@ -394,7 +395,7 @@ const NOT_AN_OBJECT: &[&str] = &["-E", "-S", "-M", "-MM", "-?", "--version", "-d
 pub fn read<'a, 'b>(request: u32, state: u32, text: &'b str, roots: &GuestRoots<'_>, alloc: Alloc<'a>) -> Result<Request<'a, 'b>, RequestError> {
     let argv = {
         let mut argv = Scratch::new(alloc);
-        argv.extend_from_iter(text.split('\0'), alloc);
+        argv.extend(text.split('\0'));
         argv
     };
     let Some(program) = argv.first().copied().filter(|p| !p.is_empty()) else {
@@ -863,13 +864,13 @@ pub fn plan<'a, 'b>(outputs: &OutputsRef<'b>, roots: &GuestRoots<'_>, demand: &[
             }
             counts.requests += 1;
             match read(count(at)?, state, text, roots, alloc) {
-                Ok(Request::Object(compile)) => compiles.push((compile.output, compile.request, Ok(Some(compile))), alloc),
+                Ok(Request::Object(compile)) => compiles.push((compile.output, compile.request, Ok(Some(compile)))),
                 Ok(Request::Archive(append)) => {
                     let Some(name) = append.archive.strip_prefix(outputs.out_dir()).and_then(|rest| rest.strip_prefix('/')) else {
                         let error = RequestError { request: append.request, arg: 2, why: RequestWhy::OutputOutside };
                         return Err(PlanError::Request { error, text });
                     };
-                    appends.push((name, append), alloc);
+                    appends.push((name, append));
                 }
                 Ok(Request::Tree { request }) => {
                     counts.trees += 1;
@@ -877,7 +878,7 @@ pub fn plan<'a, 'b>(outputs: &OutputsRef<'b>, roots: &GuestRoots<'_>, demand: &[
                 }
                 Ok(Request::Probe { .. }) => counts.probes += 1,
                 Err(error) => match refused_output(text) {
-                    Some(output) => compiles.push((output, error.request, Err(error)), alloc),
+                    Some(output) => compiles.push((output, error.request, Err(error))),
                     None => return Err(PlanError::Request { error, text }),
                 },
             }
@@ -885,14 +886,14 @@ pub fn plan<'a, 'b>(outputs: &OutputsRef<'b>, roots: &GuestRoots<'_>, demand: &[
         // Index the requests once. Keep compiles in spawn order for the assumptions below.
         let mut writers = Scratch::with_capacity(compiles.len(), alloc);
         for (at, (output, _, _)) in compiles.iter().enumerate() {
-            writers.push((*output, at), alloc);
+            writers.push((*output, at));
         }
         writers.sort_unstable();
         appends.sort_unstable_by_key(|(name, append)| (*name, append.request));
         let wanted = first_mentions(demand, alloc);
         let mut units: GuardedVec<'a, Compile<'a, 'b>> = GuardedVec::new(alloc);
         let mut taken = Scratch::new(alloc);
-        taken.resize(compiles.len(), None, alloc);
+        taken.resize(compiles.len(), None);
         let mut archives: GuardedVec<'a, ArchivePlan<'a, 'b>> = GuardedVec::new(alloc);
         for &(_, target) in wanted.iter() {
             let start = appends.partition_point(|(name, _)| *name < target);
@@ -950,7 +951,7 @@ pub fn plan<'a, 'b>(outputs: &OutputsRef<'b>, roots: &GuestRoots<'_>, demand: &[
         // The assumptions: compiles no `ar` request names, in spawn order.
         let mut named = Scratch::new(alloc);
         for (_, append) in appends.iter() {
-            named.extend_from_iter(append.members.iter().copied(), alloc);
+            named.extend(append.members.iter().copied());
         }
         named.sort_unstable();
         for (output, _, compile) in compiles.iter_mut() {
@@ -982,7 +983,7 @@ fn archive_members<'a, 'b>(
     for (_, append) in group {
         for &path in append.members.iter() {
             let position = edits.len();
-            edits.push((file_name(path), position, append.request, append.replace, writer(path, append.request)?), alloc);
+            edits.push((file_name(path), position, append.request, append.replace, writer(path, append.request)?));
         }
     }
     edits.sort_unstable();
@@ -1001,7 +1002,7 @@ fn archive_members<'a, 'b>(
         if let Some(member) = members.get_mut(next).filter(|_| replace) {
             member.1 = writer_index;
         } else {
-            members.push((position, writer_index), alloc);
+            members.push((position, writer_index));
         }
         next += 1;
     }
@@ -1127,19 +1128,19 @@ fn compile_key(unit: &Compile<'_, '_>, source: [u8; 32], compiler: ContentId) ->
 pub const PATH_SET_MAGIC: &[u8; 5] = b"BCPS1";
 
 /// Encodes a path set: `reads` and `listed` sorted and without repeats.
-fn encode_path_set(reads: &[&str], listed: &[&str], out: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), &'static str> {
+fn encode_path_set(reads: &[&str], listed: &[&str], out: &mut blaze_own::cap::Vec<u8>) -> Result<(), &'static str> {
     out.clear();
-    out.extend_from_slice(PATH_SET_MAGIC, alloc);
+    out.extend_from_slice(PATH_SET_MAGIC);
     for count in [reads.len(), listed.len()] {
         let Ok(count) = u32::try_from(count) else { return Err("too many compiler dependencies") };
-        out.extend_from_slice(&count.to_le_bytes(), alloc);
+        out.extend_from_slice(&count.to_le_bytes());
     }
     for path in reads.iter().chain(listed.iter()) {
         if !path.starts_with('/') || !crate::instr::valid_guest_path(path) {
             return Err("invalid compiler dependency path");
         }
-        out.extend_from_slice(path.as_bytes(), alloc);
-        out.push(0, alloc);
+        out.extend_from_slice(path.as_bytes());
+        out.push(0);
     }
     Ok(())
 }
@@ -1345,9 +1346,9 @@ pub const AR_MAGIC: &[u8; 8] = b"!<arch>\n";
 /// member's data starts at a multiple of 8 from the archive's start, as Apple's `libtool`
 /// lays it; date, uid and gid 0, mode `644`; no symbol index (blaze-native indexes the
 /// members' own symbol tables and skips one). Equal members give equal bytes.
-pub fn write_archive(members: &[(&str, &[u8])], out: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), StoreFailed> {
+pub fn write_archive(members: &[(&str, &[u8])], out: &mut blaze_own::cap::Vec<u8>) -> Result<(), StoreFailed> {
     out.clear();
-    out.extend_from_slice(AR_MAGIC, alloc);
+    out.extend_from_slice(AR_MAGIC);
     for (name, bytes) in members {
         if !crate::outputs::valid_output_name(name) {
             return Err(StoreFailed);
@@ -1366,12 +1367,12 @@ pub fn write_archive(members: &[(&str, &[u8])], out: &mut blaze_own::cap::Vec<u8
         let mut head: [u8; 60] = *b"#1/             0           0     0     644               `\n";
         put_field(head.get_mut(3..16).ok_or(StoreFailed)?, padded)?;
         put_field(head.get_mut(48..58).ok_or(StoreFailed)?, size)?;
-        out.extend_from_slice(&head, alloc);
-        out.extend_from_slice(name.as_bytes(), alloc);
-        out.resize(data, 0, alloc);
-        out.extend_from_slice(bytes, alloc);
+        out.extend_from_slice(&head);
+        out.extend_from_slice(name.as_bytes());
+        out.resize(data, 0);
+        out.extend_from_slice(bytes);
         if size % 2 == 1 {
-            out.push(b'\n', alloc);
+            out.push(b'\n');
         }
     }
     Ok(())
@@ -1421,7 +1422,7 @@ pub struct Refused<'a> {
 /// The records' store: a key's bytes, written once (other bytes at a held key are refused).
 pub trait CStore {
     /// The bytes at `key` into `into` (cleared first); `false` when there are none.
-    fn get(&mut self, key: ContentId, into: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) -> Result<bool, StoreFailed>;
+    fn get(&mut self, key: ContentId, into: &mut blaze_own::cap::Vec<u8>) -> Result<bool, StoreFailed>;
     fn put(&mut self, key: ContentId, bytes: &[u8]) -> Result<(), StoreFailed>;
 }
 
@@ -1432,7 +1433,7 @@ pub struct StoreFailed;
 /// The file area: bytes by sha256.
 pub trait Area {
     fn put(&mut self, bytes: &[u8]) -> Result<FileRef, StoreFailed>;
-    fn read(&self, file: FileRef, into: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), StoreFailed>;
+    fn read(&self, file: FileRef, into: &mut blaze_own::cap::Vec<u8>) -> Result<(), StoreFailed>;
     /// Whether `file` is still present in the area with its expected byte length.
     /// Auxiliary GC (`v2/build-script/files`) can evict blobs independently of the key-value
     /// store, so a store hit is only valid while its referenced file still exists in the area.
@@ -1517,7 +1518,7 @@ pub fn look<'a, 'b>(
         let mut held = Scratch::new(alloc);
         loop {
             let key = vacancy.key;
-            if !store.get(key, &mut held, alloc).map_err(|StoreFailed| TaskError::Store { package, what: "an object or dependency record" })? {
+            if !store.get(key, &mut held).map_err(|StoreFailed| TaskError::Store { package, what: "an object or dependency record" })? {
                 return Ok(Looked::Miss { pre, free_slot: vacancy });
             }
             if let Some(file) = decode_file_record(&held) {
@@ -1571,7 +1572,7 @@ pub fn admit<'a, 'b, 'r>(
         for path in unit.searched.iter().copied().chain(core::iter::once(unit.source)) {
             let root = roots.root_of(path).ok_or_else(|| outside(path))?;
             if let Some(folder) = listing_root(root, roots) {
-                folders.push(folder, alloc);
+                folders.push(folder);
             }
         }
         let mut saw_source = false;
@@ -1580,8 +1581,8 @@ pub fn admit<'a, 'b, 'r>(
             if path == unit.source {
                 saw_source = true;
             } else if let Some(folder) = listing_root(root, roots) {
-                folders.push(folder, alloc);
-                files.push(path, alloc);
+                folders.push(folder);
+                files.push(path);
             }
         }
         if !saw_source {
@@ -1592,7 +1593,7 @@ pub fn admit<'a, 'b, 'r>(
         folders.sort_unstable();
         dedup_sorted(&mut folders);
         let mut bytes = Scratch::new(alloc);
-        encode_path_set(&files, &folders, &mut bytes, alloc).map_err(refused)?;
+        encode_path_set(&files, &folders, &mut bytes).map_err(refused)?;
         let set = PathSet::open(&bytes).ok_or_else(|| refused("invalid compiler dependency paths"))?;
         let key = free_slot.key;
         let same = match free_slot.destination {
@@ -1665,11 +1666,11 @@ pub fn archive<'a, 'b>(
             let Some((compile, object)) = units.get(unit).zip(objects.get(unit)) else {
                 return Err(TaskError::Store { package, what: "an archive member without a compiled object" });
             };
-            members.push((file_name(compile.output), *object), alloc);
+            members.push((file_name(compile.output), *object));
         }
         let key = archive_key(plan.name, &members);
         let mut held = Scratch::new(alloc);
-        if store.get(key, &mut held, alloc).map_err(|StoreFailed| TaskError::Store { package, what: "an archive" })? {
+        if store.get(key, &mut held).map_err(|StoreFailed| TaskError::Store { package, what: "an archive" })? {
             match decode_verified_file_record(&held, area) {
                 VerifiedRecord::Present(file) => return Ok((Made { name: plan.name, file: file.file() }, false)),
                 VerifiedRecord::Evicted => {}
@@ -1682,18 +1683,18 @@ pub fn archive<'a, 'b>(
                 return Err(TaskError::Store { package, what: "an object too large for an archive member" });
             }
             let mut body = Scratch::new(alloc);
-            area.read(*file, &mut body, alloc).map_err(|StoreFailed| TaskError::Store { package, what: "an object's bytes" })?;
+            area.read(*file, &mut body).map_err(|StoreFailed| TaskError::Store { package, what: "an object's bytes" })?;
             if crate::wire_len(body.len()) != file.len {
                 return Err(TaskError::Store { package, what: "an object with a mismatched length" });
             }
-            bodies.push(body, alloc);
+            bodies.push(body);
         }
         let mut named = Scratch::with_capacity(members.len(), alloc);
         for (&(name, _), body) in members.iter().zip(bodies.iter()) {
-            named.push((name, body.as_slice()), alloc);
+            named.push((name, body.as_slice()));
         }
         let mut bytes = Scratch::new(alloc);
-        write_archive(&named, &mut bytes, alloc).map_err(|StoreFailed| TaskError::Store { package, what: "an archive exceeding its format limits" })?;
+        write_archive(&named, &mut bytes).map_err(|StoreFailed| TaskError::Store { package, what: "an archive exceeding its format limits" })?;
         let file = area.put(&bytes).map_err(|StoreFailed| TaskError::Store { package, what: "an archive's bytes" })?;
         store.put(key, &encode_file_record(file)).map_err(|StoreFailed| TaskError::Store { package, what: "an archive" })?;
         Ok((Made { name: plan.name, file }, true))
@@ -1893,7 +1894,7 @@ pub fn run_crate<'a, 'b, C: CCompiler>(
                     }
                 }
             };
-            objects.push(file, alloc);
+            objects.push(file);
         }
         let mut made = GuardedVec::with_capacity(plan.archives.len(), alloc);
         let mut archives_ran = 0;
@@ -1922,7 +1923,7 @@ pub fn built<'a>(outputs: &OutputsRef<'_>, made: &[Made<'_>], tree: &[crate::out
         let previous = core::mem::replace(&mut owned.stored, GuardedVec::new_in(alloc));
         let mut stored = Scratch::new(alloc);
         for file in tree {
-            stored.push((file.name.as_str(), file.len, file.mode, file.sha256), alloc);
+            stored.push((file.name.as_str(), file.len, file.mode, file.sha256));
         }
         stored.sort_unstable_by(|a, b| a.0.cmp(b.0));
         let replaced = |name: &str| stored.binary_search_by(|entry| entry.0.cmp(name)).is_ok();
@@ -1930,12 +1931,12 @@ pub fn built<'a>(outputs: &OutputsRef<'_>, made: &[Made<'_>], tree: &[crate::out
         let mut retained = Scratch::new(alloc);
         for file in previous.iter() {
             if !replaced(file.name.as_str()) {
-                retained.push((file.name.as_str(), file.len, file.mode, file.sha256), alloc);
+                retained.push((file.name.as_str(), file.len, file.mode, file.sha256));
             }
         }
-        stored.extend_from_iter(retained.iter().copied(), alloc);
+        stored.extend(retained.iter().copied());
         for one in made {
-            stored.push((one.name, one.file.len, crate::outputs::FileMode::Plain, one.file.sha256), alloc);
+            stored.push((one.name, one.file.len, crate::outputs::FileMode::Plain, one.file.sha256));
         }
         stored.sort_unstable_by(|a, b| a.0.cmp(b.0));
         for &(name, len, mode, sha256) in stored.iter() {

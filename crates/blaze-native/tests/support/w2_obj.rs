@@ -32,19 +32,19 @@ const N_WEAK_REF: u16 = 0x0040;
 const N_WEAK_DEF: u16 = 0x0080;
 const RET: u32 = 0xd65f_03c0;
 
-fn u16le(out: &mut Vec<u8>, v: u16, alloc: Alloc<'_>) {
-    out.extend_from_slice(&v.to_le_bytes(), alloc);
+fn u16le(out: &mut Vec<u8>, v: u16) {
+    out.extend_from_slice(&v.to_le_bytes());
 }
-fn u32le(out: &mut Vec<u8>, v: u32, alloc: Alloc<'_>) {
-    out.extend_from_slice(&v.to_le_bytes(), alloc);
+fn u32le(out: &mut Vec<u8>, v: u32) {
+    out.extend_from_slice(&v.to_le_bytes());
 }
-fn u64le(out: &mut Vec<u8>, v: u64, alloc: Alloc<'_>) {
-    out.extend_from_slice(&v.to_le_bytes(), alloc);
+fn u64le(out: &mut Vec<u8>, v: u64) {
+    out.extend_from_slice(&v.to_le_bytes());
 }
-fn name16(out: &mut Vec<u8>, name: &str, alloc: Alloc<'_>) {
+fn name16(out: &mut Vec<u8>, name: &str) {
     let mut field = [0u8; 16];
     field[..name.len()].copy_from_slice(name.as_bytes());
-    out.extend_from_slice(&field, alloc);
+    out.extend_from_slice(&field);
 }
 fn align8(n: u32) -> u32 {
     (n + 7) & !7
@@ -79,64 +79,64 @@ fn write_macho(out: &mut Vec<u8>, symbols: &[Sym<'_>], alloc: Alloc<'_>) {
     let str_off = sym_off + 16 * nsyms;
 
     let mut strings = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
-    strings.push(0u8, alloc);
-    let mut strx = LinearGuard::new(Vec::with_capacity(symbols.len(), alloc), |v| v.drop_with(alloc));
+    strings.push(0u8);
+    let mut strx = LinearGuard::new(Vec::with_capacity(symbols.len()), |v| v.drop_with(alloc));
     for &sym in symbols {
-        strx.push(strings.len() as u32, alloc);
-        strings.extend_from_slice(sym_name(sym).as_bytes(), alloc);
-        strings.push(0u8, alloc);
+        strx.push(strings.len() as u32);
+        strings.extend_from_slice(sym_name(sym).as_bytes());
+        strings.push(0u8);
     }
     while strings.len() % 8 != 0 {
-        strings.push(0u8, alloc);
+        strings.push(0u8);
     }
 
     // mach_header_64
-    u32le(out, 0xfeed_facf, alloc);
-    u32le(out, 0x0100_000c, alloc);
-    u32le(out, 0, alloc);
-    u32le(out, 1, alloc);
-    u32le(out, 2, alloc);
-    u32le(out, 152 + 24, alloc);
-    u32le(out, 0, alloc);
-    u32le(out, 0, alloc);
+    u32le(out, 0xfeed_facf);
+    u32le(out, 0x0100_000c);
+    u32le(out, 0);
+    u32le(out, 1);
+    u32le(out, 2);
+    u32le(out, 152 + 24);
+    u32le(out, 0);
+    u32le(out, 0);
     // LC_SEGMENT_64 with one section
-    u32le(out, 0x19, alloc);
-    u32le(out, 152, alloc);
-    name16(out, "", alloc);
-    u64le(out, 0, alloc);
-    u64le(out, u64::from(text_size), alloc);
-    u64le(out, u64::from(text_off), alloc);
-    u64le(out, u64::from(text_size), alloc);
-    u32le(out, 7, alloc);
-    u32le(out, 7, alloc);
-    u32le(out, 1, alloc);
-    u32le(out, 0, alloc);
+    u32le(out, 0x19);
+    u32le(out, 152);
+    name16(out, "");
+    u64le(out, 0);
+    u64le(out, u64::from(text_size));
+    u64le(out, u64::from(text_off));
+    u64le(out, u64::from(text_size));
+    u32le(out, 7);
+    u32le(out, 7);
+    u32le(out, 1);
+    u32le(out, 0);
     // section_64 __TEXT,__text
-    name16(out, "__text", alloc);
-    name16(out, "__TEXT", alloc);
-    u64le(out, 0, alloc);
-    u64le(out, u64::from(text_size), alloc);
-    u32le(out, text_off, alloc);
-    u32le(out, 2, alloc);
-    u32le(out, 0, alloc);
-    u32le(out, 0, alloc);
-    u32le(out, 0x8000_0400, alloc);
-    u32le(out, 0, alloc);
-    u32le(out, 0, alloc);
-    u32le(out, 0, alloc);
+    name16(out, "__text");
+    name16(out, "__TEXT");
+    u64le(out, 0);
+    u64le(out, u64::from(text_size));
+    u32le(out, text_off);
+    u32le(out, 2);
+    u32le(out, 0);
+    u32le(out, 0);
+    u32le(out, 0x8000_0400);
+    u32le(out, 0);
+    u32le(out, 0);
+    u32le(out, 0);
     // LC_SYMTAB
-    u32le(out, 2, alloc);
-    u32le(out, 24, alloc);
-    u32le(out, sym_off, alloc);
-    u32le(out, nsyms, alloc);
-    u32le(out, str_off, alloc);
-    u32le(out, strings.len() as u32, alloc);
+    u32le(out, 2);
+    u32le(out, 24);
+    u32le(out, sym_off);
+    u32le(out, nsyms);
+    u32le(out, str_off);
+    u32le(out, strings.len() as u32);
     // __text
     for _ in 0..text_size / 4 {
-        u32le(out, RET, alloc);
+        u32le(out, RET);
     }
     while (out.len() as u32) < sym_off {
-        out.push(0, alloc);
+        out.push(0);
     }
     // nlist_64
     let mut next_def = 0u64;
@@ -152,24 +152,24 @@ fn write_macho(out: &mut Vec<u8>, symbols: &[Sym<'_>], alloc: Alloc<'_>) {
             Sym::WeakUndef(_) => (N_EXT, 0, N_WEAK_REF, 0),
             Sym::Common(_, size, align_log2) => (N_EXT, 0, (u16::from(align_log2) & 0x0f) << 8, size),
         };
-        u32le(out, strx[i], alloc);
-        out.push(n_type, alloc);
-        out.push(n_sect, alloc);
-        u16le(out, n_desc, alloc);
-        u64le(out, n_value, alloc);
+        u32le(out, strx[i]);
+        out.push(n_type);
+        out.push(n_sect);
+        u16le(out, n_desc);
+        u64le(out, n_value);
     }
-    out.extend_from_slice(&strings, alloc);
+    out.extend_from_slice(&strings);
 }
 
 /// A GNU `ar` archive (`!<arch>\n`, 60-byte headers, short names ending in `/`) of `members`.
 pub(crate) fn archive(members: &[(&str, &[u8])]) -> Bytes {
     let mut out = bytes();
-    { let alloc = Alloc::global(); write_archive(&mut out, members, alloc) }
+    {  write_archive(&mut out, members) }
     out
 }
 
-fn write_archive(out: &mut Vec<u8>, members: &[(&str, &[u8])], alloc: Alloc<'_>) {
-    out.extend_from_slice(b"!<arch>\n", alloc);
+fn write_archive(out: &mut Vec<u8>, members: &[(&str, &[u8])]) {
+    out.extend_from_slice(b"!<arch>\n");
     for &(name, bytes) in members {
         let mut header = [b' '; 60];
         header[..name.len()].copy_from_slice(name.as_bytes());
@@ -194,10 +194,10 @@ fn write_archive(out: &mut Vec<u8>, members: &[(&str, &[u8])], alloc: Alloc<'_>)
         }
         header[58] = b'`';
         header[59] = b'\n';
-        out.extend_from_slice(&header, alloc);
-        out.extend_from_slice(bytes, alloc);
+        out.extend_from_slice(&header);
+        out.extend_from_slice(bytes);
         if bytes.len() % 2 == 1 {
-            out.push(b'\n', alloc);
+            out.push(b'\n');
         }
     }
 }

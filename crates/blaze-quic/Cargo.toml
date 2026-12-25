@@ -1,6 +1,6 @@
 [package]
 name = "blaze-quic"
-description = "Blaze's native zero-third-party-dependency, #![no_std], #![forbid(unsafe_code)], sans-IO RFC 9000/9001/9002/9221 QUIC core over blaze-tls, blaze-pqc, blaze-sha256, and blaze-own"
+description = "Blaze's native zero-third-party-dependency, #![no_std], #![forbid(unsafe_code)], sans-IO RFC 9000/9001/9002/9221 QUIC core over blaze-tls, blaze-pqc, blaze-sha256, and std-owned collections"
 publish = false
 
 version.workspace = true
@@ -14,12 +14,10 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
-blaze-own.workspace = true
 blaze-sha256.workspace = true
 blaze-tls.workspace = true
 
 [dev-dependencies]
-blaze-own = { workspace = true, features = ["testing"] }
 blaze-pqc.workspace = true
 
 [lints]

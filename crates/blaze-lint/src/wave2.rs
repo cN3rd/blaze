@@ -1,5 +1,6 @@
 //! Additional canonical syntax lints for the shared token walk.
 
+use blaze_own::cap::VecCompat;
 use blaze_lint_defs::{LintId, Level};
 use blaze_own::{Alloc, cap::Vec};
 
@@ -70,8 +71,7 @@ pub(super) fn token(
     i: usize,
     in_use: bool,
     function_end: Option<usize>,
-    out: &mut Vec<SyntaxFinding>,
-    alloc: Alloc<'_>,
+    out: &mut Vec<SyntaxFinding>
 ) -> Result<(), crate::LintError> {
     let mut checks = MASKS[class] & active;
     while checks != 0 {
@@ -87,7 +87,7 @@ pub(super) fn token(
             rustc::check(rustc::CHECKS[at - RUSTC], v, i, in_use, function_end)
         };
         if let Some(range) = range {
-            out.try_push(SyntaxFinding { lint: IDS[at], range }, alloc)?;
+            out.push(SyntaxFinding { lint: IDS[at], range });
         }
     }
     Ok(())

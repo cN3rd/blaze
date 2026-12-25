@@ -13,6 +13,7 @@
 //! which says where). Sparse tables are sorted by expression, stably, so each expression's
 //! adjustments stay in order.
 
+use blaze_own::cap::VecCompat;
 use super::MAX_INITIAL_CAPACITY;
 use super::async_fn::bounded_portable_children;
 use blaze_own::blaze_int::idx;
@@ -126,11 +127,11 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         if prefix > remaining || idx(n) > remaining.saturating_sub(prefix) {
             return Err(CheckError::Limit(Limit::Steps));
         }
-        ({ let alloc = self.alloc; out.try_extend_from_iter(first, alloc) }).map_err(table_alloc)?;
-        ({ let alloc = self.alloc; out.try_extend_from_iter(second, alloc) }).map_err(table_alloc)?;
+        out.extend(first);
+        out.extend(second);
         if let Some(l) = list {
             for i in 0..n {
-                ({ let alloc = self.alloc; out.try_push(self.ty.list_get(l, i), alloc) }).map_err(|r| table_alloc(r.why))?;
+                out.push(self.ty.list_get(l, i));
             }
         }
         Ok(())
@@ -148,11 +149,11 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     fn export_top_args(&mut self, ex: &mut Export<'a>, args: TyList, at: At) -> Result<List, CheckError> {
         let n = self.writeback_list_len(args)?;
         let mut v = crate::scratch_vec::<PTy>(self.alloc);
-        ({ let alloc = self.alloc; v.try_reserve_exact(idx(n).min(MAX_INITIAL_CAPACITY), alloc) }).map_err(crate::error::table_alloc)?;
+        ({  v.try_reserve_exact(idx(n).min(MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
         for i in 0..n {
             let t = self.ty.list_get(args, i);
             let arg = self.export(ex, t, at)?;
-            ({ let alloc = self.alloc; v.try_push(arg, alloc) }).map_err(|r| crate::error::table_alloc(r.why))?;
+            v.push(arg);
         }
         ex.out.intern_list(&v)
     }
@@ -201,7 +202,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             }
         }
         let mut goals = crate::scratch_vec(self.alloc);
-        self.ty.pending_goals(&mut goals, self.alloc)?;
+        self.ty.pending_goals(&mut goals)?;
         let mut pending = [None; MOST_PENDING_SHOWN];
         let mut shown = 0;
         let mut count = 0u32;
@@ -216,10 +217,10 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             };
             if let Some(l) = args {
                 for i in 0..self.writeback_list_len(l)? {
-                    ({ let alloc = self.alloc; tys.try_push(self.ty.list_get(l, i), alloc) }).map_err(|r| table_alloc(r.why))?;
+                    tys.push(self.ty.list_get(l, i));
                 }
             }
-            ({ let alloc = self.alloc; tys.try_extend_from_iter(extra, alloc) }).map_err(table_alloc)?;
+            tys.extend(extra);
             if !self.mentions_var(&tys, root)? {
                 continue;
             }
@@ -243,7 +244,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let mut stack = crate::scratch_vec::<Ty>(self.alloc);
         let mut kids = crate::scratch_vec::<Ty>(self.alloc);
         let mut seen = blaze_hash::HashSet::new_in(self.alloc);
-        ({ let alloc = self.alloc; stack.try_push(t, alloc) }).map_err(|r| table_alloc(r.why))?;
+        stack.push(t);
         while let Some(t) = stack.pop() {
             let t = self.ty.shallow_resolve(t);
             if !seen.insert(t) {
@@ -259,7 +260,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             kids.clear();
             self.bounded_ty_children(v, &mut kids, MOST_TYPE_WORK.saturating_sub(stack.len()))?;
             // Reversed onto the stack: the first child is met first.
-            ({ let alloc = self.alloc; stack.try_extend_from_iter(kids.iter().rev().copied(), alloc) }).map_err(table_alloc)?;
+            stack.extend(kids.iter().rev().copied());
         }
         Ok(None)
     }
@@ -270,7 +271,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let mut stack = crate::scratch_vec::<Ty>(self.alloc);
         let mut kids = crate::scratch_vec::<Ty>(self.alloc);
         let mut seen = blaze_hash::HashSet::new_in(self.alloc);
-        ({ let alloc = self.alloc; stack.try_extend_from_slice(tys, alloc) }).map_err(table_alloc)?;
+        ({  stack.try_extend_from_slice(tys) }).map_err(table_alloc)?;
         while let Some(t) = stack.pop() {
             let t = self.ty.shallow_resolve(t);
             if t == root {
@@ -285,7 +286,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             kids.clear();
             let v = self.ty.view(t);
             self.bounded_ty_children(v, &mut kids, MOST_TYPE_WORK.saturating_sub(stack.len()))?;
-            ({ let alloc = self.alloc; stack.try_extend_from_slice(&kids, alloc) }).map_err(table_alloc)?;
+            ({  stack.try_extend_from_slice(&kids) }).map_err(table_alloc)?;
         }
         Ok(false)
     }
@@ -312,12 +313,12 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     fn export_list(&mut self, ex: &mut Export<'a>, parent: Ty, l: TyList) -> Result<List, CheckError> {
         let n = self.writeback_list_len(l)?;
         let mut v = crate::scratch_vec::<PTy>(self.alloc);
-        ({ let alloc = self.alloc; v.try_reserve_exact(idx(n).min(MAX_INITIAL_CAPACITY), alloc) }).map_err(crate::error::table_alloc)?;
+        ({  v.try_reserve_exact(idx(n).min(MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
         for i in 0..n {
             let t = self.ty.list_get(l, i);
             let t = self.ty.shallow_resolve(t);
             let arg = ex.child(self.body.owner, parent, t)?.0;
-            ({ let alloc = self.alloc; v.try_push(arg, alloc) }).map_err(|r| crate::error::table_alloc(r.why))?;
+            v.push(arg);
         }
         ex.out.intern_list(&v)
     }
@@ -327,11 +328,11 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             return Err(CheckError::Limit(Limit::Table));
         }
         let mut ps = crate::scratch_vec::<PTy>(self.alloc);
-        ({ let alloc = self.alloc; ps.try_reserve_exact(idx(self.own_params).min(MAX_INITIAL_CAPACITY), alloc) }).map_err(crate::error::table_alloc)?;
+        ({  ps.try_reserve_exact(idx(self.own_params).min(MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
         for i in 0..self.own_params {
             let is_const = self.own_consts.binary_search_by_key(&i, |&(index, _)| index).is_ok();
             let arg = out.intern(if is_const { PNode::ConstParam(i) } else { PNode::Param(i) })?;
-            ({ let alloc = self.alloc; ps.try_push(arg, alloc) }).map_err(|r| crate::error::table_alloc(r.why))?;
+            ps.push(arg);
         }
         out.intern_list(&ps)
     }
@@ -383,11 +384,11 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             TyView::ExProj { trait_, name, args_term } => {
                 let n = self.writeback_list_len(args_term)?;
                 let mut v = crate::scratch_vec::<PTy>(self.alloc);
-                ({ let alloc = self.alloc; v.try_reserve_exact(idx(n).min(MAX_INITIAL_CAPACITY), alloc) }).map_err(crate::error::table_alloc)?;
+                ({  v.try_reserve_exact(idx(n).min(MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
                 for i in 0..n {
                     let c = self.ty.list_get(args_term, i);
                     let arg = one(ex, c, self.ty)?;
-                    ({ let alloc = self.alloc; v.try_push(arg, alloc) }).map_err(|r| crate::error::table_alloc(r.why))?;
+                    v.push(arg);
                 }
                 let Some((&term, args)) = v.split_last() else {
                     return Err(CheckError::Malformed(crate::error::Malformed::ObjectPreds { node: x.0 }));
@@ -411,7 +412,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
         let mut stack = crate::scratch_vec::<(Ty, bool)>(self.alloc);
         let mut kids = crate::scratch_vec::<Ty>(self.alloc);
-        ({ let alloc = self.alloc; stack.try_push((t, false), alloc) }).map_err(|r| table_alloc(r.why))?;
+        stack.push((t, false));
         while let Some((x, expanded)) = stack.pop() {
             ex.steps = ex.steps.saturating_add(1);
             if ex.steps > EXPORT_STEPS {
@@ -438,13 +439,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             }
             let v = self.ty.view(x_res);
             if !expanded {
-                ({ let alloc = self.alloc; stack.try_push((x, true), alloc) }).map_err(|r| table_alloc(r.why))?;
+                stack.push((x, true));
                 kids.clear();
                 self.bounded_ty_children(v, &mut kids, MOST_TYPE_WORK.saturating_sub(stack.len()))?;
                 for &k in kids.iter() {
                     let k = self.ty.shallow_resolve(k);
                     if ex.cached(k).is_none() {
-                        ({ let alloc = self.alloc; stack.try_push((k, false), alloc) }).map_err(|r| table_alloc(r.why))?;
+                        stack.push((k, false));
                     }
                 }
                 continue;
@@ -517,7 +518,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 continue;
             }
             children.clear();
-            bounded_portable_children(view, node, &mut children, MOST_TYPE_WORK, Limit::Steps, self.alloc)?;
+            bounded_portable_children(view, node, &mut children, MOST_TYPE_WORK, Limit::Steps)?;
             for &child in children.iter() {
                 let child_idx = idx(child.0);
                 if child_idx >= at {
@@ -552,7 +553,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             for &c in out.view().list(l)? {
                 let m = lookup(c)?;
                 changed |= m != c;
-                ({ let alloc = self.alloc; kids.try_push(m, alloc) }).map_err(|r| crate::error::table_alloc(r.why))?;
+                kids.push(m);
             }
             if changed { Ok((out.intern_list(kids)?, true)) } else { Ok((l, false)) }
         };
@@ -678,13 +679,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let top = idx(root.0);
         let len = top.checked_add(1).ok_or(CheckError::Malformed(Malformed::TypeOrder { node: root.0, child: root.0 }))?;
         let mut reached = crate::scratch_vec::<bool>(self.alloc);
-        ({ let alloc = self.alloc; reached.try_resize(len, false, alloc) }).map_err(table_alloc)?;
+        ({  reached.try_resize(len, false) }).map_err(table_alloc)?;
         if !self.mark_reachable_futures(out, top, &mut reached)? {
             return Ok(root);
         }
         let owner_args = self.owner_args(out)?;
         let mut mapped = crate::scratch_vec::<PTy>(self.alloc);
-        ({ let alloc = self.alloc; mapped.try_resize(len, PTy(u32::MAX), alloc) }).map_err(crate::error::table_alloc)?;
+        ({  mapped.try_resize(len, PTy(u32::MAX)) }).map_err(crate::error::table_alloc)?;
         let mut kids = crate::scratch_vec::<PTy>(self.alloc);
         for at in 0..=top {
             if !reached.get(at).copied().unwrap_or(false) {
@@ -734,7 +735,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let alloc = self.alloc;
         let n_exprs = self.expr_ty.len();
         let mut lit_tag = crate::scratch_vec::<LiteralType>(alloc);
-        ({ lit_tag.try_resize(n_exprs, LiteralType::General, alloc) }).map_err(crate::error::table_alloc)?;
+        ({ lit_tag.try_resize(n_exprs, LiteralType::General) }).map_err(crate::error::table_alloc)?;
         let (lit_ids, lit_payloads) = self.expr_buckets.lit_columns();
         for (&e, &lit) in lit_ids.iter().zip(lit_payloads.iter()) {
             let ix = e.ix();
@@ -747,7 +748,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 Lit::Bool(_) | Lit::Char | Lit::Str | Lit::ByteStr(_) | Lit::CStr | Lit::Int(_) | Lit::Float(_) => {}
             }
         }
-        let mut expr_ty: Vec<PTy, Alloc<'a>> = Vec::try_with_capacity_in(n_exprs.min(MAX_INITIAL_CAPACITY), alloc).map_err(table_alloc)?;
+        let mut expr_ty: Vec<PTy, Alloc<'a>> = Vec::try_with_capacity_in(n_exprs.min(MAX_INITIAL_CAPACITY), alloc).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         let (mut bool_pty, mut char_pty, mut str_pty) = (None, None, None);
         for (i, &tag) in lit_tag.iter().enumerate() {
             let e = ExprId(crate::table_index(i)?);
@@ -770,13 +771,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             };
             expr_ty.try_push(p).map_err(|r| table_alloc(r.why))?;
         }
-        let mut pat_ty: Vec<PTy, Alloc<'a>> = Vec::try_with_capacity_in(self.pat_ty.len().min(MAX_INITIAL_CAPACITY), alloc).map_err(table_alloc)?;
+        let mut pat_ty: Vec<PTy, Alloc<'a>> = Vec::try_with_capacity_in(self.pat_ty.len().min(MAX_INITIAL_CAPACITY), alloc).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for i in 0..self.pat_ty.len() {
             let t = writeback_row(&self.pat_ty, i, "pat_ty")?;
             let idx = crate::table_index(i)?;
             pat_ty.try_push(self.export(ex, t, At::Pat(PatId(idx)))?).map_err(|r| table_alloc(r.why))?;
         }
-        let mut local_ty: Vec<PTy, Alloc<'a>> = Vec::try_with_capacity_in(self.local_ty.len().min(MAX_INITIAL_CAPACITY), alloc).map_err(table_alloc)?;
+        let mut local_ty: Vec<PTy, Alloc<'a>> = Vec::try_with_capacity_in(self.local_ty.len().min(MAX_INITIAL_CAPACITY), alloc).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for i in 0..self.local_ty.len() {
             let t = writeback_row(&self.local_ty, i, "local_ty")?;
             let idx = crate::table_index(i)?;
@@ -944,7 +945,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let mut closures: Closures<'a> = Soa::new_in(alloc);
         let closure_exprs = self.expr_buckets.of(crate::expr_buckets::ExprArchetype::Closure);
         let mut closure_ids = crate::scratch_vec::<ExprId>(alloc);
-        ({ closure_ids.try_extend_from_slice(closure_exprs, alloc) }).map_err(table_alloc)?;
+        ({ closure_ids.try_extend_from_slice(closure_exprs) }).map_err(table_alloc)?;
         for &e in closure_ids.iter() {
             let i = e.ix();
             let (kind, upvars) = match &closure_kinds_map {
@@ -1004,7 +1005,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     fn wb_stalled(&mut self, ex: &mut Export<'a>) -> Result<Vec<crate::stalled::Stalled, Alloc<'a>>, CheckError> {
         // The stalled auto-trait goals (src/stalled.rs), each with the finding it becomes when it
         // fails on the exact interior, made as a finding of `diags` is made below.
-        let mut stalled: Vec<crate::stalled::Stalled, Alloc<'a>> = Vec::try_with_capacity_in(self.stalled.len().min(MAX_INITIAL_CAPACITY), self.alloc).map_err(table_alloc)?;
+        let mut stalled: Vec<crate::stalled::Stalled, Alloc<'a>> = Vec::try_with_capacity_in(self.stalled.len().min(MAX_INITIAL_CAPACITY), self.alloc).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for si in 0..self.stalled.len() {
             let s = writeback_row(&self.stalled, si, "stalled")?;
             let d = s.diag;
@@ -1042,9 +1043,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         ex: &mut Export<'a>,
     ) -> Result<(Vec<Diag, Alloc<'a>>, Vec<crate::diag::WhyStep, Alloc<'a>>), CheckError> {
         let alloc = self.alloc;
-        let mut diags: Vec<Diag, Alloc<'a>> = Vec::try_with_capacity_in(self.diags.len().min(MAX_INITIAL_CAPACITY), alloc).map_err(table_alloc)?;
+        let mut diags: Vec<Diag, Alloc<'a>> = Vec::try_with_capacity_in(self.diags.len().min(MAX_INITIAL_CAPACITY), alloc).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         // The findings' why-chains, each finding's `Why` a range of it.
-        let mut why_rows: Vec<crate::diag::WhyStep, Alloc<'a>> = Vec::try_with_capacity_in(self.why_steps.len().min(MAX_INITIAL_CAPACITY), alloc).map_err(table_alloc)?;
+        let mut why_rows: Vec<crate::diag::WhyStep, Alloc<'a>> = Vec::try_with_capacity_in(self.why_steps.len().min(MAX_INITIAL_CAPACITY), alloc).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         let mut i = 0;
         // Exporting a diagnostic's types may add an E0282 diagnostic once; the loop reaches it.
         while i < self.diags.len() {
@@ -1101,10 +1102,10 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         // `local_ty` has a row per pattern; only a binding's row is a recorded type.
         let mut binds = crate::scratch_vec::<bool>(alloc);
         for p in self.body.pats {
-            ({ binds.try_push(matches!(p, crate::body::Pat::Bind { .. }), alloc) }).map_err(|r| table_alloc(r.why))?;
+            binds.push(matches!(p, crate::body::Pat::Bind { .. }));
         }
         let mut holes = crate::scratch_vec::<bool>(alloc);
-        ({ holes.try_resize(self.body.exprs.len(), false, alloc) }).map_err(table_alloc)?;
+        ({ holes.try_resize(self.body.exprs.len(), false) }).map_err(table_alloc)?;
         for &e in self.expr_buckets.of(crate::expr_buckets::ExprArchetype::Missing) {
             if let Some(slot) = holes.get_mut(e.ix()) {
                 *slot = true;
@@ -1114,7 +1115,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         // value, as an expression hole has none.
         let mut pat_holes = crate::scratch_vec::<bool>(alloc);
         for p in self.body.pats {
-            ({ pat_holes.try_push(matches!(p, crate::body::Pat::Missing), alloc) }).map_err(|r| table_alloc(r.why))?;
+            pat_holes.push(matches!(p, crate::body::Pat::Missing));
         }
         let r = Recs { types: &ex.out, expr_ty, pat_ty, local_ty, binds: &binds, holes: &holes, pat_holes: &pat_holes, adjusts, callees };
         if let Some(at) = first_unknown(r, alloc)? {
@@ -1163,7 +1164,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
                 None => None,
             };
-            ({ expects.try_push((e, expected), alloc) }).map_err(|r| table_alloc(r.why))?;
+            expects.push((e, expected));
         }
         crate::rules::suggest::collect(&crate::rules::suggest::Facts {
             body: &self.body,
@@ -1188,7 +1189,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         // to the same concrete type": that type, per opaque key. A hidden type that is not
         // wholly known adds no finding here (the body's own diagnostics say why) and no row.
         let defined = self.defined_hidden()?;
-        let mut hidden: Vec<(ItemKey, PTy), Alloc<'a>> = Vec::try_with_capacity_in(defined.len().min(MAX_INITIAL_CAPACITY), alloc).map_err(table_alloc)?;
+        let mut hidden: Vec<(ItemKey, PTy), Alloc<'a>> = Vec::try_with_capacity_in(defined.len().min(MAX_INITIAL_CAPACITY), alloc).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for &(k, t) in defined.iter() {
             let n = self.diags.len();
             let p = self.export(ex, t, At::Body)?;
@@ -1199,13 +1200,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 self.diags.truncate(n);
             }
         }
-        let mut promoted: Vec<ExprId, Alloc<'a>> = Vec::try_with_capacity_in(self.promoted.len().min(MAX_INITIAL_CAPACITY), alloc).map_err(table_alloc)?;
+        let mut promoted: Vec<ExprId, Alloc<'a>> = Vec::try_with_capacity_in(self.promoted.len().min(MAX_INITIAL_CAPACITY), alloc).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         promoted.try_extend_from_slice(&self.promoted).map_err(table_alloc)?;
         // The future each `.await` holds while suspended (rules/async_fmt.rs `expr_await`):
         // what the flow lowering's `.await` holds across its suspension (borrow lowering
         // coroutine.rs). A future not wholly known adds no finding here (the body's own
         // diagnostics say why) and no row: the lowering refuses that `.await` by name.
-        let mut awaited: Vec<(ExprId, PTy), Alloc<'a>> = Vec::try_with_capacity_in(self.awaited.len().min(MAX_INITIAL_CAPACITY), alloc).map_err(table_alloc)?;
+        let mut awaited: Vec<(ExprId, PTy), Alloc<'a>> = Vec::try_with_capacity_in(self.awaited.len().min(MAX_INITIAL_CAPACITY), alloc).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for i in 0..self.awaited.len() {
             let (e, t) = writeback_row(&self.awaited, i, "awaited")?;
             let n = self.diags.len();
@@ -1244,26 +1245,26 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     #[inline(never)]
     fn wb_tail_metadata(&mut self, ex: &mut Export<'a>) -> Result<TailMetadata<'a>, CheckError> {
         let alloc = self.alloc;
-        let mut findings: Vec<crate::rules::args_inline::TypedFinding, Alloc<'a>> = Vec::try_with_capacity_in(self.typed_findings.len().min(MAX_INITIAL_CAPACITY), alloc).map_err(table_alloc)?;
+        let mut findings: Vec<crate::rules::args_inline::TypedFinding, Alloc<'a>> = Vec::try_with_capacity_in(self.typed_findings.len().min(MAX_INITIAL_CAPACITY), alloc).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         findings.try_extend_from_slice(&self.typed_findings).map_err(table_alloc)?;
         findings.sort_unstable_by_key(|f| f.order());
-        let mut undecided: Vec<crate::rules::unsafety::Undecided, Alloc<'a>> = Vec::try_with_capacity_in(self.undecided.len().min(MAX_INITIAL_CAPACITY), alloc).map_err(table_alloc)?;
+        let mut undecided: Vec<crate::rules::unsafety::Undecided, Alloc<'a>> = Vec::try_with_capacity_in(self.undecided.len().min(MAX_INITIAL_CAPACITY), alloc).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         undecided.try_extend_from_slice(&self.undecided).map_err(table_alloc)?;
         undecided.sort_unstable_by_key(|u| u.order());
         // The overloaded indexes that are mutable places (rules/mut_places.rs), sorted.
-        let mut index_mut: Vec<ExprId, Alloc<'a>> = Vec::try_with_capacity_in(self.index_mut.len().min(MAX_INITIAL_CAPACITY), alloc).map_err(table_alloc)?;
+        let mut index_mut: Vec<ExprId, Alloc<'a>> = Vec::try_with_capacity_in(self.index_mut.len().min(MAX_INITIAL_CAPACITY), alloc).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         index_mut.try_extend_from_slice(&self.index_mut).map_err(table_alloc)?;
         index_mut.sort_unstable();
         // Statically proven in-bounds index expressions (`SoaLenEnv`), sorted and deduplicated.
         let witnesses = self.soa_len_env.witnesses();
-        let mut bounds_elided: Vec<ExprId, Alloc<'a>> = Vec::try_with_capacity_in(witnesses.len().min(MAX_INITIAL_CAPACITY), alloc).map_err(table_alloc)?;
+        let mut bounds_elided: Vec<ExprId, Alloc<'a>> = Vec::try_with_capacity_in(witnesses.len().min(MAX_INITIAL_CAPACITY), alloc).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for w in witnesses {
             bounds_elided.try_push(w.expr).map_err(|r| table_alloc(r.why))?;
         }
         bounds_elided.sort_unstable();
         bounds_elided.dedup();
         let mut call_using_args: Vec<crate::columns::ResolvedUsingArg, Alloc<'a>> =
-            Vec::try_with_capacity_in(self.call_using_args.len().min(MAX_INITIAL_CAPACITY), alloc).map_err(table_alloc)?;
+            Vec::try_with_capacity_in(self.call_using_args.len().min(MAX_INITIAL_CAPACITY), alloc).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for i in 0..self.call_using_args.len() {
             let (call, ordinal, binding, pass, target_ty) = writeback_row(&self.call_using_args, i, "call_using_args")?;
             let exported = self.export(ex, target_ty, At::Expr(call))?;
@@ -1278,11 +1279,11 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
         call_using_args.sort_unstable_by_key(|a| (a.call, a.ordinal));
         let mut local_region_owners: Vec<(PatId, PatId), Alloc<'a>> =
-            Vec::try_with_capacity_in(self.local_region_owners.len().min(MAX_INITIAL_CAPACITY), alloc).map_err(table_alloc)?;
+            Vec::try_with_capacity_in(self.local_region_owners.len().min(MAX_INITIAL_CAPACITY), alloc).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         local_region_owners.try_extend_from_slice(&self.local_region_owners).map_err(table_alloc)?;
         local_region_owners.sort_unstable_by_key(|&(pat, _)| pat);
         local_region_owners.dedup_by_key(|(pat, _)| *pat);
-        let mut coroutine_witnesses = Vec::try_with_capacity_in(self.futures.len().min(MAX_INITIAL_CAPACITY), alloc).map_err(table_alloc)?;
+        let mut coroutine_witnesses = Vec::try_with_capacity_in(self.futures.len().min(MAX_INITIAL_CAPACITY), alloc).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for f in self.futures.iter() {
             coroutine_witnesses.try_push((f.expr, f.witness)).map_err(|r| table_alloc(r.why))?;
         }
@@ -1424,7 +1425,7 @@ fn first_unknown(r: Recs<'_, '_>, alloc: Alloc<'_>) -> Result<Option<crate::erro
     use crate::error::Recorded;
     let v = r.types.view();
     let mut bad = crate::scratch_vec::<bool>(alloc);
-    ({ bad.try_reserve_exact(v.len().min(MAX_INITIAL_CAPACITY), alloc) }).map_err(crate::error::table_alloc)?;
+    ({ bad.try_reserve_exact(v.len().min(MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
     for &n in v.nodes() {
         let any = |l: List| -> Result<bool, CheckError> { Ok(v.list(l)?.iter().any(|c| bad.get(idx(c.0)).copied().unwrap_or(true))) };
         let one = |c: PTy| bad.get(idx(c.0)).copied().unwrap_or(true);
@@ -1457,7 +1458,7 @@ fn first_unknown(r: Recs<'_, '_>, alloc: Alloc<'_>) -> Result<Option<crate::erro
             | PNode::Dynamic(l)
             | PNode::ExTrait(_, l) => any(l)?,
         };
-        ({ bad.try_push(held, alloc) }).map_err(|r| crate::error::table_alloc(r.why))?;
+        bad.push(held);
     }
     let is_bad = |t: PTy| bad.get(idx(t.0)).copied().unwrap_or(true);
     if let Some(i) = r.expr_ty.iter().enumerate().position(|(i, &t)| !r.holes.get(i).copied().unwrap_or(false) && is_bad(t)) {

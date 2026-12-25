@@ -16,6 +16,7 @@
 //!   [`SchemaHash`] under [`SCHEMA_DOMAIN`].
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_ids::{ContentId, Hasher};
@@ -633,8 +634,8 @@ pub(crate) fn check_blaze_record_layout<'a>(
     }
 
     let mut verified_fields = crate::scratch_vec::<VerifiedFieldLayout>(alloc);
-    verified_fields.try_reserve(input.fields.len().min(super::MAX_INITIAL_CAPACITY), alloc)
-        .map_err(|cause| RecordLayoutError::Allocation(cause.into()))?;
+    verified_fields.try_reserve(input.fields.len().min(super::MAX_INITIAL_CAPACITY))
+        .map_err(|cause| RecordLayoutError::Allocation(blaze_own::AllocFailure::from(cause).into()))?;
     let mut pending_slices = crate::scratch_vec::<(u32, u64, u32, u32, SliceVerificationKind)>(alloc);
 
     let mut schema_hasher = Hasher::new(SCHEMA_DOMAIN);
@@ -694,20 +695,16 @@ pub(crate) fn check_blaze_record_layout<'a>(
         schema_hasher.part(&field_offset.to_le_bytes());
         schema_hasher.part(&metrics.schema.0.0);
 
-        verified_fields
-            .try_push(VerifiedFieldLayout {
+        verified_fields.push(VerifiedFieldLayout {
                 field_index,
                 offset: field_offset,
                 size: metrics.slot_size,
                 align: metrics.slot_align,
                 kind: field.kind,
-            },
-            alloc)
-            .map_err(|r| RecordLayoutError::Allocation(r.why.into()))?;
+            });
 
         if let Some((elem_stride, elem_align, verification)) = metrics.slice_info {
-            pending_slices.try_push((field_index, field_offset, elem_stride, elem_align, verification), alloc)
-                .map_err(|r| RecordLayoutError::Allocation(r.why.into()))?;
+            pending_slices.push((field_index, field_offset, elem_stride, elem_align, verification));
         }
 
         cursor = next_cursor;
@@ -727,23 +724,20 @@ pub(crate) fn check_blaze_record_layout<'a>(
 
     let header_stride = cursor;
     let mut slice_bounds = crate::scratch_vec::<VerifiedSliceBounds>(alloc);
-    slice_bounds.try_reserve(pending_slices.len().min(super::MAX_INITIAL_CAPACITY), alloc)
-        .map_err(|cause| RecordLayoutError::Allocation(cause.into()))?;
+    slice_bounds.try_reserve(pending_slices.len().min(super::MAX_INITIAL_CAPACITY))
+        .map_err(|cause| RecordLayoutError::Allocation(blaze_own::AllocFailure::from(cause).into()))?;
 
     for &(field_index, descriptor_offset, elem_stride, elem_align, verification) in
         pending_slices.as_slice()
     {
-        slice_bounds
-            .try_push(VerifiedSliceBounds {
+        slice_bounds.push(VerifiedSliceBounds {
                 field_index,
                 descriptor_offset,
                 min_payload_offset: header_stride,
                 elem_stride,
                 elem_align,
                 verification,
-            },
-            alloc)
-            .map_err(|r| RecordLayoutError::Allocation(r.why.into()))?;
+            });
     }
 
     Ok(VerifiedRecordLayout {
@@ -902,9 +896,9 @@ fn check_adt_layout_core<'a, 'w, W: World>(
     };
 
     let mut verified_fields = crate::scratch_vec::<VerifiedFieldLayout>(alloc);
-    let reserve = verified_fields.try_reserve(fields.len().min(super::MAX_INITIAL_CAPACITY), alloc);
+    let reserve = verified_fields.try_reserve(fields.len().min(super::MAX_INITIAL_CAPACITY));
     if let Err(cause) = reserve {
-        return Ok(Err(RecordLayoutError::Allocation(cause.into())));
+        return Ok(Err(RecordLayoutError::Allocation(blaze_own::AllocFailure::from(cause).into())));
     }
 
     let mut schema_hasher = Hasher::new(SCHEMA_DOMAIN);
@@ -956,16 +950,13 @@ fn check_adt_layout_core<'a, 'w, W: World>(
         schema_hasher.part(&field_offset.to_le_bytes());
         schema_hasher.part(&metrics.schema.0.0);
 
-        if let Err(r) = verified_fields.try_push(VerifiedFieldLayout {
+        verified_fields.push(VerifiedFieldLayout {
             field_index,
             offset: field_offset,
             size: metrics.slot_size,
             align: metrics.slot_align,
             kind,
-        },
-        alloc) {
-            return Ok(Err(RecordLayoutError::Allocation(r.why.into())));
-        }
+        });
 
         cursor = next_cursor;
     }
@@ -1151,9 +1142,7 @@ fn classify_pty_field<'a, 'w, W: World>(
         Ok(frame) => frame,
         Err(err) => return Ok(Err(err)),
     };
-    if let Err(r) = { stack.try_push(seed, alloc) } {
-        return Ok(Err(RecordLayoutError::Allocation(r.why.into())));
-    }
+    stack.push(seed);
 
     let mut completed: Option<RecordFieldKind> = None;
 
@@ -1280,9 +1269,7 @@ fn classify_pty_field<'a, 'w, W: World>(
                     Ok(f) => f,
                     Err(err) => return Ok(Err(err)),
                 };
-                if let Err(r) = { stack.try_push(child_frame, alloc) } {
-                    return Ok(Err(RecordLayoutError::Allocation(r.why.into())));
-                }
+                stack.push(child_frame);
             }
         }
     }

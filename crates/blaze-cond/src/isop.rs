@@ -13,13 +13,13 @@
 use core::fmt;
 
 use blaze_int::{Int, idx};
-use blaze_own::{Arena, cap::CompactVec, planted::Planted, replace_linear};
+use alloc::vec::Vec;
+use blaze_own::planted::Planted;
 
 use crate::bdd::{Cond, PlantedBdd, Var};
 use crate::error::CondError;
 use crate::plant::CondPlant;
 use crate::space::{Space, VarKind};
-use crate::spush;
 
 const NONE: u32 = u32::MAX;
 
@@ -31,41 +31,29 @@ enum Frame {
     After2 { x: u16, start: u32, mid: u32, end1: u32, r0: Cond, r1: Cond },
 }
 
-/// A sum of products: cubes, each a list of literals in the space's order. Its columns grow
-/// in the arena [`Cover::compute`] is handed, the diagram's.
-pub struct Cover<'a> {
+/// A sum of products: cubes, each a list of literals in the space's order.
+pub struct Cover {
     /// Each cube's first literal, or `NONE` for the empty cube (true).
-    cubes: CompactVec<u32>,
+    cubes: Vec<u32>,
     /// Literals: `var << 1 | positive`, and the next literal of the cube.
-    lits: CompactVec<(u32, u32)>,
-    frames: CompactVec<Frame>,
-    results: CompactVec<Cond>,
-    arena: core::marker::PhantomData<Arena<'a>>,
+    lits: Vec<(u32, u32)>,
+    frames: Vec<Frame>,
+    results: Vec<Cond>,
 }
 
-impl Drop for Cover<'_> {
-    fn drop(&mut self) {
-        replace_linear(&mut self.cubes, CompactVec::new()).drop_in_bump();
-        replace_linear(&mut self.lits, CompactVec::new()).drop_in_bump();
-        replace_linear(&mut self.frames, CompactVec::new()).drop_in_bump();
-        replace_linear(&mut self.results, CompactVec::new()).drop_in_bump();
-    }
-}
-
-impl Default for Cover<'_> {
+impl Default for Cover {
     fn default() -> Self {
         Cover::new()
     }
 }
 
-impl<'a> Cover<'a> {
-    pub const fn new() -> Cover<'a> {
+impl Cover {
+    pub const fn new() -> Cover {
         Cover {
-            cubes: CompactVec::new(),
-            lits: CompactVec::new(),
-            frames: CompactVec::new(),
-            results: CompactVec::new(),
-            arena: core::marker::PhantomData,
+            cubes: Vec::new(),
+            lits: Vec::new(),
+            frames: Vec::new(),
+            results: Vec::new(),
         }
     }
 
@@ -95,11 +83,11 @@ impl<'a> Cover<'a> {
         self.results.pop().ok_or(CondError::MalformedExpr { at: self.frames.len() })
     }
 
-    fn prefix(&mut self, arena: Arena<'a>, cubes: core::ops::Range<u32>, x: u16, positive: bool) -> Result<(), CondError> {
+    fn prefix(&mut self, cubes: core::ops::Range<u32>, x: u16, positive: bool) -> Result<(), CondError> {
         for c in cubes {
             let head = self.cubes.get_mut(idx(c)).ok_or(CondError::MalformedExpr { at: idx(c) })?;
             let at = self.lits.len().narrow_or_stop::<u32>();
-            spush(arena, &mut self.lits, (u32::from(x) << 1 | u32::from(positive), *head))?;
+            self.lits.push((u32::from(x) << 1 | u32::from(positive), *head));
             *head = at;
         }
         Ok(())
@@ -111,8 +99,7 @@ impl<'a> Cover<'a> {
     /// On failure no partially prefixed cubes are observable.
     pub fn compute(
         &mut self,
-        arena: Arena<'a>,
-        bdd: &mut PlantedBdd<'a, impl Planted<CondPlant>>,
+        bdd: &mut PlantedBdd<impl Planted<CondPlant>>,
         lower: Cond,
         upper: Cond,
         most: u32,
@@ -121,7 +108,7 @@ impl<'a> Cover<'a> {
         self.lits.clear();
         self.frames.clear();
         self.results.clear();
-        let result = self.compute_into(arena, bdd, lower, upper, most);
+        let result = self.compute_into(bdd, lower, upper, most);
         if result.is_err() {
             self.cubes.clear();
         }
@@ -130,8 +117,7 @@ impl<'a> Cover<'a> {
 
     fn compute_into(
         &mut self,
-        arena: Arena<'a>,
-        bdd: &mut PlantedBdd<'a, impl Planted<CondPlant>>,
+        bdd: &mut PlantedBdd<impl Planted<CondPlant>>,
         lower: Cond,
         upper: Cond,
         most: u32,
@@ -139,7 +125,7 @@ impl<'a> Cover<'a> {
         bdd.check_edge(lower)?;
         bdd.check_edge(upper)?;
         let mut steps = 0u32;
-        spush(arena, &mut self.frames, Frame::Call { l: lower, u: upper })?;
+        self.frames.push(Frame::Call { l: lower, u: upper });
         while let Some(frame) = self.frames.pop() {
             match frame {
                 Frame::Call { l, u } => {
@@ -148,10 +134,10 @@ impl<'a> Cover<'a> {
                     }
                     steps += 1;
                     if l.is_false() {
-                        spush(arena, &mut self.results, Cond::FALSE)?;
+                        self.results.push(Cond::FALSE);
                     } else if u.is_true() {
-                        spush(arena, &mut self.cubes, NONE)?;
-                        spush(arena, &mut self.results, Cond::TRUE)?;
+                        self.cubes.push(NONE);
+                        self.results.push(Cond::TRUE);
                     } else if l.is_true() || u.is_false() {
                         // In particular (TRUE, FALSE) has no splitting
                         // variable and would recur unchanged forever.
@@ -161,36 +147,36 @@ impl<'a> Cover<'a> {
                         let (l0, l1) = bdd.cofactors(l, x)?;
                         let (u0, u1) = bdd.cofactors(u, x)?;
                         let start = self.cubes.len().narrow_or_stop::<u32>();
-                        let a = bdd.and(arena,l0, u1.not())?;
-                        spush(arena, &mut self.frames, Frame::After0 { x, l0, l1, u0, u1, start })?;
-                        spush(arena, &mut self.frames, Frame::Call { l: a, u: u0 })?;
+                        let a = bdd.and(l0, u1.not())?;
+                        self.frames.push(Frame::After0 { x, l0, l1, u0, u1, start });
+                        self.frames.push(Frame::Call { l: a, u: u0 });
                     }
                 }
                 Frame::After0 { x, l0, l1, u0, u1, start } => {
                     let r0 = self.pop()?;
                     let mid = self.cubes.len().narrow_or_stop::<u32>();
-                    let b = bdd.and(arena,l1, u0.not())?;
-                    spush(arena, &mut self.frames, Frame::After1 { x, l0, l1, u0, u1, start, mid, r0 })?;
-                    spush(arena, &mut self.frames, Frame::Call { l: b, u: u1 })?;
+                    let b = bdd.and(l1, u0.not())?;
+                    self.frames.push(Frame::After1 { x, l0, l1, u0, u1, start, mid, r0 });
+                    self.frames.push(Frame::Call { l: b, u: u1 });
                 }
                 Frame::After1 { x, l0, l1, u0, u1, start, mid, r0 } => {
                     let r1 = self.pop()?;
                     let end1 = self.cubes.len().narrow_or_stop::<u32>();
-                    let a = bdd.and(arena,l0, r0.not())?;
-                    let b = bdd.and(arena,l1, r1.not())?;
-                    let ls = bdd.or(arena,a, b)?;
-                    let us = bdd.and(arena,u0, u1)?;
-                    spush(arena, &mut self.frames, Frame::After2 { x, start, mid, end1, r0, r1 })?;
-                    spush(arena, &mut self.frames, Frame::Call { l: ls, u: us })?;
+                    let a = bdd.and(l0, r0.not())?;
+                    let b = bdd.and(l1, r1.not())?;
+                    let ls = bdd.or(a, b)?;
+                    let us = bdd.and(u0, u1)?;
+                    self.frames.push(Frame::After2 { x, start, mid, end1, r0, r1 });
+                    self.frames.push(Frame::Call { l: ls, u: us });
                 }
                 Frame::After2 { x, start, mid, end1, r0, r1 } => {
                     let rs = self.pop()?;
-                    self.prefix(arena, start..mid, x, false)?;
-                    self.prefix(arena, mid..end1, x, true)?;
-                    let xv = bdd.var(arena, Var::new(x))?;
-                    let split = bdd.ite(arena, xv, r1, r0)?;
-                    let r = bdd.or(arena,split, rs)?;
-                    spush(arena, &mut self.results, r)?;
+                    self.prefix(start..mid, x, false)?;
+                    self.prefix(mid..end1, x, true)?;
+                    let xv = bdd.var(Var::new(x))?;
+                    let split = bdd.ite(xv, r1, r0)?;
+                    let r = bdd.or(split, rs)?;
+                    self.results.push(r);
                 }
             }
         }

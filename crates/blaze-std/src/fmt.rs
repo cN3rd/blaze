@@ -11,6 +11,7 @@
 //! }
 //! ```
 
+use blaze_own::cap::StringCompat;
 use core::fmt::{self, Debug, Display, Write};
 
 use blaze_own::{AllocFailure, LinearGuard};
@@ -529,7 +530,7 @@ impl Write for CapStringWriter<'_, '_> {
         if self.failure.is_some() {
             return Err(fmt::Error);
         }
-        let result = { self.buf.try_push_str(text, self.alloc) };
+        let result = { Ok::<_, blaze_own::AllocFailure>(self.buf.push_str(text)) };
         result.map_err(|error| {
             self.failure = Some(error);
             fmt::Error
@@ -562,7 +563,7 @@ pub fn format_into<A: FmtArgs, F: FmtInput<A>>(
 pub fn format<A: FmtArgs, F: FmtInput<A>>(fmt: F, args: A, alloc: Alloc<'_>) -> Result<cap::String, FmtError>
 {
     let mut buf = LinearGuard::new(cap::String::new(), |s| {
-        s.free(alloc)
+        drop(s)
     });
     format_into(&mut buf, fmt, args, alloc)?;
     Ok(LinearGuard::dismiss(buf))
@@ -582,7 +583,8 @@ pub fn println<A: FmtArgs, F: FmtInput<A>>(fmt: F, args: A, out: &Out, cx: &Cx) 
 
 #[cfg(test)]
 mod tests {
-    use super::{
+    use blaze_own::cap::StringCompat;
+use super::{
         FmtError, FmtSpec, FmtSpecError, PrintError, PutSink, dbg, format, format_into, format_to,
         format_to_bytes, print, println, validate_fmt,
     };
@@ -670,7 +672,7 @@ mod tests {
         ))));
         assert_eq!(text.as_str(), "x=9, y=\"λ\"{ 中 }");
         assert!(used() > before);
-        text.free(alloc);
+        drop(text);
     }
 
     #[test]
@@ -709,12 +711,12 @@ mod tests {
         let erased = Erased::new(&failing);
         let long = success(core::str::from_utf8(&[b'x'; 256]));
         { let alloc = erased.handle();
-            let invalid = format("prefix {", (), alloc).map(|s| s.free(alloc));
+            let invalid = format("prefix {", (), alloc).map(|s| drop(s));
             assert!(matches!(invalid, Err(FmtError::Spec(
                 FmtSpecError::UnmatchedOpenBrace { byte_offset: 7 }
             ))));
             assert_eq!(failing.seen(), 0);
-            let refused = format("prefix {}", (long,), alloc).map(|s| s.free(alloc));
+            let refused = format("prefix {}", (long,), alloc).map(|s| drop(s));
             assert!(matches!(refused, Err(FmtError::Alloc(AllocFailure::Refused { .. }))));
         }
         assert_eq!(failing.seen(), 2);
@@ -722,7 +724,7 @@ mod tests {
         let before = counting.allocations();
         let erased = Erased::new(&counting);
         { let alloc = erased.handle();
-            let broken = format("prefix {}", (Broken,), alloc).map(|s| s.free(alloc));
+            let broken = format("prefix {}", (Broken,), alloc).map(|s| drop(s));
             assert_eq!(broken, Err(FmtError::Write));
         }
         assert!(counting.allocations() > before);

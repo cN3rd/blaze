@@ -65,6 +65,7 @@
 
 #![cfg_attr(not(test), allow(dead_code, reason = "wired by the driver's lane: main.rs `command`'s test arm hands the loop's runs to a `Runner` over `Unbuilt`"))]
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_own::Alloc;
@@ -644,13 +645,12 @@ impl<'b, Z: Zygotes> Runner<'b, Z> {
     }
 
     fn run(&mut self, suite: SuiteId, test: TestId, row: u32, deadline: Nanos) -> Result<(), RunError> {
-        let alloc = self.alloc;
         if self.suite != Some(suite) {
             self.end_zygote()?;
             self.begin_suite(suite)?;
         }
         if let Phase::Cannot(why) = self.phase {
-            self.owed.push((test, why), alloc);
+            self.owed.push((test, why));
             return Ok(());
         }
         if self.closed {
@@ -666,12 +666,12 @@ impl<'b, Z: Zygotes> Runner<'b, Z> {
             // held out so the death, decided at the channel's end ([`Runner::take`]) or past
             // [`CHANNEL_GRACE`] ([`Runner::watch`]), counts it as not answered.
             let asked = self.zygotes.now();
-            self.flights.push(Flight { test, row, deadline, asked, killed: false, expired: false }, alloc);
+            self.flights.push(Flight { test, row, deadline, asked, killed: false, expired: false });
             return Ok(());
         }
         self.zygotes.ask(row, test, self.budget)?;
         let asked = self.zygotes.now();
-        self.flights.push(Flight { test, row, deadline, asked, killed: false, expired: false }, alloc);
+        self.flights.push(Flight { test, row, deadline, asked, killed: false, expired: false });
         Ok(())
     }
 
@@ -811,8 +811,8 @@ impl<'b, Z: Zygotes> Runner<'b, Z> {
                 Heard::Closed => (3, 0, 0),
                 Heard::Exited(_) => (4, 0, 0),
             };
-            { let alloc = self.alloc;
-                self.order.push((rank, deadline, row, at), alloc);
+            { 
+                self.order.push((rank, deadline, row, at));
             }
         }
         let drain_first = self.plant != RunPlant::ExitBeforeDrain;
@@ -839,9 +839,8 @@ impl<'b, Z: Zygotes> Runner<'b, Z> {
                     self.timeouts.push(Timeout {
                         row: end.row, test: end.test, deadline: flight.deadline, after, keep: end.keep,
                         micros: end.micros, digest: end.output.digest, total: end.output.total,
-                        tail: guard(CapVec::from_slice(end.output.tail, alloc), alloc),
-                    },
-                    alloc);
+                        tail: guard(<[_]>::to_vec(end.output.tail), alloc),
+                    });
                 }
                 Heard::Ended(end) => {
                     ended(&end, &mut self.flights, &mut self.asks, &mut self.digests, suite, machine, answers, out, now, self.alloc)?;
@@ -880,7 +879,7 @@ impl<'b, Z: Zygotes> Runner<'b, Z> {
             if !self.closed && self.plant != RunPlant::TickBeforeSibling && self.flights.iter().any(|flight| !flight.expired && flight.deadline <= due.deadline) {
                 break;
             }
-            let due = self.timeouts.remove_swap(at);
+            let due = self.timeouts.swap_remove(at);
             let Some(flight) = self.flights.iter_mut().find(|flight| flight.row == due.row) else {
                 return Err(RunError::Unasked { suite, row: due.row });
             };
@@ -986,7 +985,7 @@ fn take_flight(flights: &mut CapVec<Flight>, suite: SuiteId, row: u32, test: Tes
     if flights[at].test != test {
         return Err(RunError::WrongTest { suite, row });
     }
-    Ok(flights.remove_swap(at))
+    Ok(flights.swap_remove(at))
 }
 
 /// One run's end, stepped into the loop.
@@ -1017,7 +1016,7 @@ fn ended<'a, 'r>(
                     Some(other) => other.killed = true,
                     None => return Err(RunError::KillUnasked { suite, test }),
                 },
-                other => { let alloc = machine.alloc(); out.push(other, alloc); },
+                other => {  out.push(other); },
             }
         }
         if !killed {
@@ -1029,8 +1028,8 @@ fn ended<'a, 'r>(
     asks.clear();
     digests.clear();
     if !killed && matches!(end.how, How::Reported(_)) {
-        asks.extend_from_iter(end.entered.iter().copied().map(Ask::Fn), alloc);
-        asks.extend_from_iter(end.reads.iter().copied().map(Ask::Read), alloc);
+        asks.extend(end.entered.iter().copied().map(Ask::Fn));
+        asks.extend(end.reads.iter().copied().map(Ask::Read));
         let (address, held) = {
             answers.answer(suite, end.test, end.entered, end.reads, digests, alloc)?
         };

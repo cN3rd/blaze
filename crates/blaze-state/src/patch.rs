@@ -8,6 +8,9 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::BTreeSetCompat;
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -291,7 +294,7 @@ impl<A: Allocator> Drop for ReloadDelta<A> {
     }
 }
 
-impl<A: Allocator + Copy> ReloadDelta<A> {
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> ReloadDelta<A> {
     /// Create an empty [`ReloadDelta`] in `alloc`.
     pub fn new_in(alloc: A) -> Self {
         Self {
@@ -309,15 +312,11 @@ impl<A: Allocator + Copy> ReloadDelta<A> {
     }
 
     pub fn push_state_update(&mut self, update: StateLayoutUpdate<A>) -> Result<(), HotReloadRefused> {
-        let erased = Erased::new(self.alloc);
-        ({ let alloc = erased.handle(); self.state_updates.try_push(update, alloc) })
-            .map_err(|r| HotReloadRefused::Alloc(r.why))
+        Ok(self.state_updates.push(update))
     }
 
     pub fn push_blob_update(&mut self, update: BlobUpdate) -> Result<(), HotReloadRefused> {
-        let erased = Erased::new(self.alloc);
-        ({ let alloc = erased.handle(); self.blob_updates.try_push(update, alloc) })
-            .map_err(|r| HotReloadRefused::Alloc(r.why))
+        Ok(self.blob_updates.push(update))
     }
 
     /// Append a function patch into this delta's flat name and callee pools (zero per-patch
@@ -332,14 +331,13 @@ impl<A: Allocator + Copy> ReloadDelta<A> {
         inlined_callees: &[SlotId],
     ) -> Result<(), HotReloadRefused> {
         // A refused patch must not leave unreachable names or callees in the pools.
-        let erased = Erased::new(self.alloc);
-        { let alloc = erased.handle();
-            self.fn_patches.try_reserve(1, alloc)?;
-            self.names.try_reserve(fn_name.len(), alloc)?;
+        { 
+            self.fn_patches.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+            self.names.try_reserve(fn_name.len()).map_err(blaze_own::AllocFailure::from)?;
             let callees_start = self.callees.len();
-            self.callees.try_extend_from_slice(inlined_callees, alloc)?;
+            self.callees.try_extend_from_slice(inlined_callees)?;
             let name_start = self.names.len();
-            self.names.push_str(fn_name, alloc);
+            self.names.push_str(fn_name);
             self.fn_patches.push(FnPatch {
                 slot_id,
                 name_start,
@@ -349,8 +347,7 @@ impl<A: Allocator + Copy> ReloadDelta<A> {
                 code_bytes_len,
                 callees_start,
                 callees_end: self.callees.len(),
-            },
-            alloc);
+            });
         }
         Ok(())
     }
@@ -478,15 +475,14 @@ pub struct HotPatchBatch<A: Allocator> {
 
 impl<A: Allocator> Drop for HotPatchBatch<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.actions, cap::Vec::new()).drop_with_fn(&self.alloc, drop);
+        drop(replace_linear(&mut self.actions, cap::Vec::new()));
     }
 }
 
 impl<A: Allocator> HotPatchBatch<A> {
     fn try_new(capacity: usize, generation: GenEpoch, alloc: A) -> Result<Self, HotReloadRefused> {
         let actions = {
-            let erased = Erased::new(&alloc);
-            ({ let alloc = erased.handle(); cap::Vec::try_with_capacity(capacity, alloc) })?
+            ({  <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity) }).map_err(blaze_own::AllocFailure::from)?
         };
         Ok(Self {
             actions,
@@ -502,8 +498,7 @@ impl<A: Allocator> HotPatchBatch<A> {
 
     // Both publication paths reserve the complete upper bound before mutating the session.
     fn push_reserved(&mut self, action: PatchAction<A>) {
-        let erased = Erased::new(&self.alloc);
-        { let alloc = erased.handle(); self.actions.push(action, alloc) }
+        {  self.actions.push(action) }
     }
 }
 
@@ -533,22 +528,21 @@ pub struct StagedReload<A: Allocator> {
 impl<A: Allocator> Drop for StagedReload<A> {
     fn drop(&mut self) {
         // Arm every buffer before teardown so an unwind still releases its siblings.
-        let alloc = &self.storage;
         let _planned_blobs = LinearGuard::new(
             replace_linear(&mut self.planned_blobs, cap::Vec::new()),
-            |v| v.drop_with_fn(alloc, drop),
+            |v| drop(v),
         );
         let _swap_callees = LinearGuard::new(
             replace_linear(&mut self.swap_callees, cap::Vec::new()),
-            |v| v.drop_with_fn(alloc, drop),
+            |v| drop(v),
         );
         let _planned_swaps = LinearGuard::new(
             replace_linear(&mut self.planned_swaps, cap::Vec::new()),
-            |v| v.drop_with_fn(alloc, drop),
+            |v| drop(v),
         );
         let _planned_migrations = LinearGuard::new(
             replace_linear(&mut self.planned_migrations, cap::Vec::new()),
-            |v| v.drop_with_fn(alloc, drop),
+            |v| drop(v),
         );
     }
 }
@@ -575,7 +569,7 @@ impl<A: Allocator> StagedReload<A> {
 
 /// `#![blaze::sans_io]` atomic slot-patch, ABI signature guard, and code-page generation epoch
 /// state machine.
-pub struct HotPatchSession<A: Allocator + Copy> {
+pub struct HotPatchSession<A: Allocator + Copy + core::alloc::AllocatorClone> {
     // Keep the identity allocation alive in outstanding stages and frame pins. Neither
     // moving a session nor recycling a dropped session's storage can transfer ownership.
     owner: Option<Arc<(), A>>,
@@ -594,7 +588,7 @@ pub struct HotPatchSession<A: Allocator + Copy> {
     alloc: A,
 }
 
-impl<A: Allocator + Copy> Drop for HotPatchSession<A> {
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> Drop for HotPatchSession<A> {
     fn drop(&mut self) {
         // Arm every buffer before teardown so an unwind still releases its siblings.
         let alloc = &self.alloc;
@@ -606,28 +600,28 @@ impl<A: Allocator + Copy> Drop for HotPatchSession<A> {
         replace_linear(&mut self.asset_indices, cap::BTreeMap::new()).drop_with(storage);
         let _inlined_callees = LinearGuard::new(
             replace_linear(&mut self.inlined_callees, cap::Vec::new()),
-            |v| v.drop_with_fn(alloc, drop),
+            |v| drop(v),
         );
         let _assets = LinearGuard::new(
             replace_linear(&mut self.assets, cap::Vec::new()),
-            |v| v.drop_with_fn(alloc, drop),
+            |v| drop(v),
         );
         let _states = LinearGuard::new(
             replace_linear(&mut self.states, cap::Vec::new()),
-            |v| v.drop_with_fn(alloc, drop),
+            |v| drop(v),
         );
         let _pages = LinearGuard::new(
             replace_linear(&mut self.pages, cap::Vec::new()),
-            |v| v.drop_with_fn(alloc, drop),
+            |v| drop(v),
         );
         let _slots = LinearGuard::new(
             replace_linear(&mut self.slots, cap::Vec::new()),
-            |v| v.drop_with_fn(alloc, drop),
+            |v| drop(v),
         );
     }
 }
 
-impl<A: Allocator + Copy> HotPatchSession<A> {
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> HotPatchSession<A> {
     /// Initialize an empty [`HotPatchSession`] at [`GenEpoch::ZERO`].
     pub fn new(limits: HotPatchLimits, alloc: A) -> Self {
         Self {
@@ -650,7 +644,7 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
 
     fn ensure_owner(&mut self) -> Result<(), HotReloadRefused> {
         if self.owner.is_none() {
-            self.owner = Some(Arc::try_new_in((), self.alloc)
+            self.owner = Some(blaze_own::try_arc_in((), self.alloc)
                 .map_err(|r| HotReloadRefused::Alloc(r.why))?);
         }
         Ok(())
@@ -757,24 +751,24 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
         let next_page_id = self.next_page_id.checked_add(1)
             .ok_or_else(|| HotReloadRefused::bound_exceeded("page id", usize::MAX))?;
         let erased = Erased::new(self.alloc);
-        { let alloc = erased.handle();
-            self.pages.try_reserve(1, alloc)?;
-            self.slots.try_reserve(1, alloc)?;
-            self.names.try_reserve(fn_name.len(), alloc)?;
-            self.inlined_callees.try_reserve(inlined_callees.len(), alloc)?;
+        { 
+            self.pages.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+            self.slots.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+            self.names.try_reserve(fn_name.len()).map_err(blaze_own::AllocFailure::from)?;
+            self.inlined_callees.try_reserve(inlined_callees.len()).map_err(blaze_own::AllocFailure::from)?;
         }
         self.ensure_owner()?;
         // Publish the index only after reserving every append below.
-        let _ = { let alloc = erased.handle(); self.slot_indices.try_insert(slot_id, self.slots.len(), alloc) }
+        let _ = { let alloc = erased.handle(); self.slot_indices.try_insert(slot_id, self.slots.len()) }
             .map_err(|r| HotReloadRefused::Alloc(r.why))?;
         self.next_page_id = next_page_id;
 
-        { let alloc = erased.handle();
+        { 
             let name_start = self.names.len();
-            self.names.push_str(fn_name, alloc);
+            self.names.push_str(fn_name);
             let name_end = self.names.len();
             let callees_start = self.inlined_callees.len();
-            self.inlined_callees.extend_from_slice(inlined_callees, alloc);
+            self.inlined_callees.extend_from_slice(inlined_callees);
             let callees_end = self.inlined_callees.len();
 
             self.pages.push(CodePageMeta {
@@ -784,8 +778,7 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
                 state: CodePageState::Active,
                 active_callers: 0,
                 slot_ref_count: 1,
-            },
-            alloc);
+            });
 
             self.slots.push(SlotEntry {
                 slot_id,
@@ -797,8 +790,7 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
                 page_id,
                 callees_start,
                 callees_end,
-            },
-            alloc);
+            });
         }
 
         Ok(page_id)
@@ -818,17 +810,16 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
         }
         self.ensure_owner()?;
         let erased = Erased::new(self.alloc);
-        ({ let alloc = erased.handle(); self.states.try_reserve(1, alloc) })?;
-        let _ = { let alloc = erased.handle(); self.state_indices.try_insert(state_id, self.states.len(), alloc) }
+        ({  self.states.try_reserve(1) }).map_err(blaze_own::AllocFailure::from)?;
+        let _ = { let alloc = erased.handle(); self.state_indices.try_insert(state_id, self.states.len()) }
             .map_err(|r| HotReloadRefused::Alloc(r.why))?;
-        { let alloc = erased.handle();
+        { 
             self.states.push(LiveStateEntry {
                 state_id,
                 layout,
                 gen_epoch: self.current_epoch,
                 active_borrows: 0,
-            },
-            alloc);
+            });
         }
         Ok(())
     }
@@ -848,16 +839,16 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
         }
         self.ensure_owner()?;
         let erased = Erased::new(self.alloc);
-        { let alloc = erased.handle();
-            self.assets.try_reserve(1, alloc)?;
-            self.names.try_reserve(name.len(), alloc)?;
+        { 
+            self.assets.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+            self.names.try_reserve(name.len()).map_err(blaze_own::AllocFailure::from)?;
         }
-        let _ = { let alloc = erased.handle(); self.asset_indices.try_insert(asset_id, self.assets.len(), alloc) }
+        let _ = { let alloc = erased.handle(); self.asset_indices.try_insert(asset_id, self.assets.len()) }
             .map_err(|r| HotReloadRefused::Alloc(r.why))?;
 
-        { let alloc = erased.handle();
+        { 
             let name_start = self.names.len();
-            self.names.push_str(name, alloc);
+            self.names.push_str(name);
             let name_end = self.names.len();
             self.assets.push(AssetEntry {
                 asset_id,
@@ -865,8 +856,7 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
                 name_end,
                 content_hash,
                 gen_epoch: self.current_epoch,
-            },
-            alloc);
+            });
         }
         Ok(())
     }
@@ -1026,12 +1016,12 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
         let storage = erased.handle();
         let mut planned_swaps = crate::scratch(storage);
         let mut swap_callees = crate::scratch(storage);
-        ({ let alloc = storage; planned_swaps.try_reserve_exact(delta.fn_patches.len().min(64), alloc) })?;
+        ({  planned_swaps.try_reserve_exact(delta.fn_patches.len().min(64)) }).map_err(blaze_own::AllocFailure::from)?;
 
         // 1. Validate EVERY edited function's slot & `FnSigHash` ABI match.
         let mut edited_slots = LinearGuard::new(cap::BTreeSet::new(), |set| set.drop_with(storage));
         for patch in delta.fn_patches() {
-            let inserted = { let alloc = storage; edited_slots.try_insert(patch.slot_id, alloc) }
+            let inserted = { let alloc = storage; edited_slots.try_insert(patch.slot_id) }
                 .map_err(|r| HotReloadRefused::Alloc(r.why))?;
             if !inserted {
                 return Err(HotReloadRefused::bound_exceeded("duplicate slot update", 1));
@@ -1066,14 +1056,13 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
             })?;
 
             let callees_start = swap_callees.len();
-            ({ let alloc = storage; swap_callees.try_extend_from_slice(patch_callees, alloc) })?;
+            ({  swap_callees.try_extend_from_slice(patch_callees) })?;
             let callees_end = swap_callees.len();
 
             let dst_page = new_page_id
                 .ok_or_else(|| HotReloadRefused::bound_exceeded("missing patch page", 0))?;
-            { let alloc = storage;
-                planned_swaps
-                    .try_push(StagedFnSwap {
+            { 
+                planned_swaps.push(StagedFnSwap {
                         slot_idx,
                         slot_id: patch.slot_id,
                         old_page: live.page_id,
@@ -1082,9 +1071,7 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
                         sig_hash: patch.sig_hash,
                         callees_start,
                         callees_end,
-                    },
-                    alloc)
-                    .map_err(|r| HotReloadRefused::Alloc(r.why))?;
+                    });
             }
         }
 
@@ -1108,12 +1095,12 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
 
         // 3. Validate EVERY `#[hot_state]` layout update via `diff_raw_layout` before mutating.
         let mut planned_migrations = crate::scratch(storage);
-        ({ let alloc = storage;
-            planned_migrations.try_reserve_exact(delta.state_updates.len().min(64), alloc)
-        })?;
+        ({ 
+            planned_migrations.try_reserve_exact(delta.state_updates.len().min(64))
+        }).map_err(blaze_own::AllocFailure::from)?;
         let mut edited_states = LinearGuard::new(cap::BTreeSet::new(), |set| set.drop_with(storage));
         for upd in delta.state_updates.as_slice() {
-            let inserted = { let alloc = storage; edited_states.try_insert(upd.state_id, alloc) }
+            let inserted = { let alloc = storage; edited_states.try_insert(upd.state_id) }
                 .map_err(|r| HotReloadRefused::Alloc(r.why))?;
             if !inserted {
                 return Err(HotReloadRefused::bound_exceeded("duplicate state update", 1));
@@ -1135,19 +1122,17 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
                 plant,
             )?;
             let new_layout = upd.new_layout.try_clone_in(alloc)?;
-            { let alloc = storage;
-                planned_migrations
-                    .try_push((upd.state_id, plan, new_layout), alloc)
-                    .map_err(|r| HotReloadRefused::Alloc(r.why))?;
+            { 
+                planned_migrations.push((upd.state_id, plan, new_layout));
             }
         }
 
         // 4. Validate EVERY `ShaderAsset` / `ComptimeBlob` update.
         let mut planned_blobs = crate::scratch(storage);
-        ({ let alloc = storage; planned_blobs.try_reserve_exact(delta.blob_updates.len().min(64), alloc) })?;
+        ({  planned_blobs.try_reserve_exact(delta.blob_updates.len().min(64)) }).map_err(blaze_own::AllocFailure::from)?;
         let mut edited_assets = LinearGuard::new(cap::BTreeSet::new(), |set| set.drop_with(storage));
         for upd in delta.blob_updates.as_slice() {
-            let inserted = { let alloc = storage; edited_assets.try_insert(upd.asset_id, alloc) }
+            let inserted = { let alloc = storage; edited_assets.try_insert(upd.asset_id) }
                 .map_err(|r| HotReloadRefused::Alloc(r.why))?;
             if !inserted {
                 return Err(HotReloadRefused::bound_exceeded("duplicate asset update", 1));
@@ -1155,10 +1140,8 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
             let Some(live_asset) = self.asset(upd.asset_id) else {
                 return Err(HotReloadRefused::AssetNotRegistered { asset_id: upd.asset_id });
             };
-            { let alloc = storage;
-                planned_blobs
-                    .try_push((upd.asset_id, live_asset.content_hash, upd.new_hash), alloc)
-                    .map_err(|r| HotReloadRefused::Alloc(r.why))?;
+            { 
+                planned_blobs.push((upd.asset_id, live_asset.content_hash, upd.new_hash));
             }
         }
 
@@ -1231,12 +1214,11 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
 
         // Registration and borrowing do not advance the epoch. A new slot may inline a
         // patched function, and a state may have become borrowed since preparation.
-        let erased = Erased::new(self.alloc);
         let new_page = if let Some(page_id) = staged.new_page_id {
             if page_id != PageId(self.next_page_id) {
                 return Err(HotReloadRefused::bound_exceeded("stale staged slot table", 0));
             }
-            ({ let alloc = erased.handle(); self.pages.try_reserve(1, alloc) })?;
+            ({  self.pages.try_reserve(1) }).map_err(blaze_own::AllocFailure::from)?;
             let Ok(slot_refs) = u32::try_from(staged.planned_swaps.len()) else {
                 return Err(HotReloadRefused::bound_exceeded("page slot references", usize::MAX));
             };
@@ -1268,7 +1250,7 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
             .ok_or_else(|| HotReloadRefused::bound_exceeded("patch actions", usize::MAX))?;
         let mut batch = HotPatchBatch::try_new(capacity, next_epoch, alloc)?;
         let callee_base = self.inlined_callees.len();
-        ({ let alloc = erased.handle(); self.inlined_callees.try_reserve(staged.swap_callees.len(), alloc) })?;
+        ({  self.inlined_callees.try_reserve(staged.swap_callees.len()) }).map_err(blaze_own::AllocFailure::from)?;
         let retire_active_bug = plant.has(HotPatchPlant::RetireActiveCodePage);
 
         // The exclusive session borrow spans verification, hook execution and publication.
@@ -1278,7 +1260,7 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
         // 1. Emit `MapCodePage` FIRST before any slot points at it.
         if let Some((page_id, slot_refs, successor)) = new_page {
             self.next_page_id = successor;
-            { let alloc = erased.handle();
+            { 
                 self.pages.push(CodePageMeta {
                     page_id,
                     gen_epoch: next_epoch,
@@ -1286,8 +1268,7 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
                     state: CodePageState::Active,
                     active_callers: 0,
                     slot_ref_count: slot_refs,
-                },
-                alloc);
+                });
             }
             batch.push_reserved(PatchAction::MapCodePage {
                 page_id,
@@ -1313,8 +1294,8 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
 
         // 3. Emit `SwapSlotAtomic` and decrement old page reference counts.
         let mut fns_swapped = 0usize;
-        { let alloc = erased.handle();
-            self.inlined_callees.extend_from_slice(staged.swap_callees.as_slice(), alloc);
+        { 
+            self.inlined_callees.extend_from_slice(staged.swap_callees.as_slice());
         }
         for swap in staged.planned_swaps.as_slice() {
             if let Some(live_slot) = self.slots.get_mut(swap.slot_idx) {

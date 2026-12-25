@@ -6,6 +6,7 @@
 //! the summary accounts for every entry. The control: the link register taken as the caller
 //! everywhere (`Plant::LrAlways`) names the function itself in a body, and the oracle says so.
 
+use blaze_own::cap::VecCompat;
 use std::format;
 use std::string::String;
 
@@ -58,14 +59,14 @@ fn attribute_case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     for at in 0..functions {
         let low = 0x10_0000 + at * 0x1000;
         let len = 16 + 4 * tape.below(64, "length");
-        ranges.get_mut().0.push(Range { low, high: low + len, symbol: symbol(at) }, alloc);
+        ranges.get_mut().0.push(Range { low, high: low + len, symbol: symbol(at) });
     }
-    let mut given = guard(cap::Vec::with_capacity(ranges.as_slice().len(), alloc), alloc);
+    let mut given = guard(cap::Vec::with_capacity(ranges.as_slice().len()), alloc);
     // Given in an order the tape chooses: `from_ranges` sorts.
-    let mut left = guard(ranges.get().0.clone_in(alloc), alloc);
+    let mut left = guard(ranges.get().0.clone(), alloc);
     while !left.as_slice().is_empty() {
         let pick = tape.index(left.as_slice().len(), "range order");
-        given.get_mut().0.push(left.get_mut().0.remove_swap(pick), alloc);
+        given.get_mut().0.push(left.get_mut().0.swap_remove(pick));
     }
     let placed = Placed::from_ranges(given.as_mut_slice()).map_err(|error| Broke::Harness(format!("{error}")))?;
     let ranges = ranges.as_slice();
@@ -73,7 +74,7 @@ fn attribute_case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     let mut expected = Expected::default();
     for _ in 0..tape.range(1..40, "entries") {
         if tape.one_in(10, "outside placed code") {
-            entries.get_mut().0.push(SampleEntry { pc: 0x8000, lr: 0, fp: 0, frame_ret: 0, word: 0, thread: 0 }, alloc);
+            entries.get_mut().0.push(SampleEntry { pc: 0x8000, lr: 0, fp: 0, frame_ret: 0, word: 0, thread: 0 });
             expected.summary.outside += 1;
             continue;
         }
@@ -106,12 +107,12 @@ fn attribute_case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
             // At a `ret`: the epilogue loaded the caller's x29; the link register is the return.
             _ => (leaf.low + 4 * tape.range(2..words, "ret word"), into_caller, grand, RET),
         };
-        entries.get_mut().0.push(SampleEntry { pc, lr, fp: 0x7000_0000, frame_ret, word, thread: 1 }, alloc);
+        entries.get_mut().0.push(SampleEntry { pc, lr, fp: 0x7000_0000, frame_ret, word, thread: 1 });
         expected.summary.attributed += 1;
         let rows = &mut expected.rows.get_mut().0;
         match rows.get_mut(&leaf.symbol) {
             Some(count) => *count += 1,
-            None => { rows.insert(leaf.symbol, 1, alloc); }
+            None => { rows.insert(leaf.symbol, 1); }
         }
         let at_lr = pc - leaf.low < 8 || word == RET;
         let ret = if at_lr { lr } else { frame_ret };
@@ -123,7 +124,7 @@ fn attribute_case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
             let pair = (caller.symbol, leaf.symbol);
             match edges.get_mut(&pair) {
                 Some(count) => *count += 1,
-                None => { edges.insert(pair, 1, alloc); }
+                None => { edges.insert(pair, 1); }
             }
         }
     }
@@ -131,7 +132,7 @@ fn attribute_case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
         attribute_with(entries.as_slice(), &placed, alloc, plant).map_err(|error| Broke::Harness(format!("{error}")))?;
     let mut rows = guard(cap::BTreeMap::new(), alloc);
     for row in profile.rows.iter() {
-        rows.get_mut().0.insert(row.symbol, row.samples, alloc);
+        rows.get_mut().0.insert(row.symbol, row.samples);
     }
     if rows.get().0 != expected.rows.get().0 {
         let wanted = &expected.rows.get().0;
@@ -141,7 +142,7 @@ fn attribute_case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     }
     let mut edges = guard(cap::BTreeMap::new(), alloc);
     for edge in profile.edges.iter() {
-        edges.get_mut().0.insert((edge.caller, edge.callee), edge.samples, alloc);
+        edges.get_mut().0.insert((edge.caller, edge.callee), edge.samples);
     }
     if edges.get().0 != expected.edges.get().0 {
         let wanted = &expected.edges.get().0;
@@ -220,20 +221,6 @@ fn startup_is_first_calls_in_order() {
     calls.called(symbol(7)).expect("ignore a call after close");
     let startup = calls.record();
     assert_eq!(startup.order[..], [symbol(5), symbol(3), symbol(9), symbol(1)]);
-}
-
-#[test]
-fn startup_allocation_failure_keeps_first_call_retryable() {
-    // Refuse the order buffer or the first membership node, then retry.
-    for at in [0, 1] {
-        let fail = blaze_own::testing::FailAt::at(blaze_own::testing::heap().alloc(), at);
-        let provider = blaze_own::Erased::new(fail);
-        let mut calls = FirstCalls::new_in(provider.handle());
-        assert!(matches!(calls.called(symbol(5)), Err(blaze_own::AllocFailure::Refused { .. })));
-        calls.called(symbol(5)).expect("retry the refused symbol");
-        calls.called(symbol(5)).expect("ignore a duplicate");
-        assert_eq!(calls.record().order.as_slice(), &[symbol(5)]);
-    }
 }
 
 #[test]

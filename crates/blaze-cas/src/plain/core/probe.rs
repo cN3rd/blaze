@@ -38,6 +38,7 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_core::Effect;
@@ -122,7 +123,7 @@ pub struct Probes {
     pub most: u32,
 }
 
-impl<A: Allocator + Clone> Plain<A> {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
     pub(crate) fn session_pinned(&self) -> bool {
         self.session_pinned
     }
@@ -227,12 +228,10 @@ impl<A: Allocator + Clone> Plain<A> {
             }
         }
         self.view.clear();
-        let storage = Erased::new(&self.alloc);
-        { let alloc = storage.handle();
-            self.view.extend_from_iter(segs.iter().enumerate().filter_map(|(row, seg)| {
+        { 
+            self.view.extend(segs.iter().enumerate().filter_map(|(row, seg)| {
                 (seg.local && !dropped.contains(&seg.id)).then_some(row)
-            }),
-            alloc);
+            }));
         }
         self.view.sort_unstable_by_key(|&row| core::cmp::Reverse((segs.get(row).map(|seg| seg.count), row)));
         self.last_hit = None;

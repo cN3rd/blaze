@@ -16,6 +16,9 @@
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::BTreeSetCompat;
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::{BTreeSet, String, Vec};
 use blaze_own::{Alloc, DropWith, FixedString, LinearGuard, replace_linear, take_option};
 
@@ -147,16 +150,12 @@ impl DustMachine {
             scan.progress.done = true;
             return scan;
         }
-        let Ok(path) = String::try_from_str(root_path, alloc) else {
+        let Ok(path) = blaze_own::cap::try_to_owned(root_path) else {
             scan.progress.capped = true;
             scan.progress.done = true;
             return scan;
         };
-        if let Err(refused) = scan.queue.try_push(QueuedDir { path, depth: 0 }, alloc) {
-            refused.value.drop_with(alloc);
-            scan.progress.capped = true;
-            scan.progress.done = true;
-        }
+        scan.queue.push(QueuedDir { path, depth: 0 });
         scan
     }
 
@@ -206,7 +205,7 @@ impl DustMachine {
                 // The entry budget bounds the inode set too. Never follow a link.
                 if entry.nlink > 1 {
                     if let Some(ino) = entry.inode {
-                        match self.seen_inodes.try_insert(ino, alloc) {
+                        match self.seen_inodes.try_insert(ino) {
                             Ok(true) => {}
                             Ok(false) => return true,
                             Err(_) => {
@@ -247,22 +246,19 @@ impl DustMachine {
                     self.progress.capped = true;
                     return true;
                 }
-                let Ok(mut child) = String::try_with_capacity(len, alloc) else {
+                let Ok(mut child) = <String as blaze_own::cap::TryAlloc>::try_reserved(len) else {
                     self.progress.capped = true;
                     return true;
                 };
-                if child.try_push_str(cur.path.as_str(), alloc).is_err()
-                    || (separator && child.try_push('/', alloc).is_err())
-                    || child.try_push_str(entry.name, alloc).is_err()
+                if Ok::<_, blaze_own::AllocFailure>(child.push_str(cur.path.as_str())).is_err()
+                    || (separator && ({ child.push('/'); false }))
+                    || Ok::<_, blaze_own::AllocFailure>(child.push_str(entry.name)).is_err()
                 {
                     child.drop_with(alloc);
                     self.progress.capped = true;
                     return true;
                 }
-                if let Err(refused) = self.queue.try_push(QueuedDir { path: child, depth: cur.depth + 1 }, alloc) {
-                    refused.value.drop_with(alloc);
-                    self.progress.capped = true;
-                }
+                self.queue.push(QueuedDir { path: child, depth: cur.depth + 1 });
             }
             EntryKind::Other => {}
         }
@@ -424,7 +420,7 @@ pub fn format_iec_bytes_in<'a>(
         write!(out, "{whole}.{frac} {suffix}")
     };
     let text = if written.is_ok() { out.as_str() } else { "?" };
-    let result = match String::try_from_str(text, alloc) {
+    let result = match blaze_own::cap::try_to_owned(text) {
         Ok(formatted) => formatted,
         Err(_) => String::new(),
     };

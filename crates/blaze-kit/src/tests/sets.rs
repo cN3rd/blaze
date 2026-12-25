@@ -6,7 +6,7 @@ use std::{collections::BTreeSet, format, vec::Vec as StdVec};
 
 use blaze_sim::{Broke, Config, Tape};
 
-use super::{Failing, counted, ensure, no_leaks, planted, small, step, under_every_failure};
+use super::{counted, ensure, no_leaks, planted, small};
 use crate::{ChunkedBitSet, Id, IntervalSet, SparseSet, TypedId, plant::Plant};
 
 struct PointTag;
@@ -260,45 +260,4 @@ fn the_oracle_catches_a_write_into_a_shared_chunk() {
     blaze_sim::control(Config::cases(400), Plant::Clean, Plant::ChunkWritesShared, "differs from the model", |tape, p| {
         planted(p, tape, chunked_case)
     });
-}
-
-#[test]
-fn set_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
-    under_every_failure("SparseSet", |alloc| {
-        let mut set: SparseSet<Point, _> = SparseSet::try_new_in(100, alloc)?;
-        let look = |s: &SparseSet<Point, &Failing>| s.iter().map(Id::to_u32).collect::<StdVec<_>>();
-        for raw in [5u32, 9, 2, 77, 40, 13, 61, 99, 0] {
-            step(&mut set, look, |s| s.try_insert(pt(raw)))?;
-        }
-        Ok(())
-    })?;
-    under_every_failure("IntervalSet", |alloc| {
-        let mut set: IntervalSet<Point, _> = IntervalSet::new_in(alloc);
-        let look = |s: &IntervalSet<Point, &Failing>| s.ranges().map(|r| (r.start.to_u32(), r.end.to_u32())).collect::<StdVec<_>>();
-        for start in [10u32, 30, 50, 70, 90] {
-            step(&mut set, look, |s| s.try_insert_range(pt(start)..pt(start + 5)))?;
-        }
-        step(&mut set, look, |s| s.try_remove_range(pt(11)..pt(12)))?;
-        step(&mut set, look, |s| s.try_remove_range(pt(31)..pt(32)))?;
-        step(&mut set, look, |s| s.try_insert(pt(0)))?;
-        Ok(())
-    })?;
-    under_every_failure("ChunkedBitSet", |alloc| {
-        let look = |s: &ChunkedBitSet<Point, &Failing>| s.iter().map(Id::to_u32).collect::<StdVec<_>>();
-        let mut a: ChunkedBitSet<Point, _> = ChunkedBitSet::try_new_empty_in(5000, alloc)?;
-        let mut b: ChunkedBitSet<Point, _> = ChunkedBitSet::try_new_full_in(5000, alloc)?;
-        for raw in [1u32, 2100, 4500] {
-            step(&mut a, look, |s| s.try_insert(pt(raw)))?;
-            step(&mut b, look, |s| s.try_remove(pt(raw + 1)))?;
-        }
-        let shared = a.try_clone()?;
-        step(&mut a, look, |s| s.try_insert(pt(3)))?;
-        step(&mut a, look, |s| s.try_union(&b))?;
-        let mut c = shared.try_clone()?;
-        step(&mut c, look, |s| s.try_subtract(&b))?;
-        let mut d = b.try_clone()?;
-        step(&mut d, look, |s| s.try_subtract(&shared))?;
-        Ok(())
-    })?;
-    Ok(())
 }

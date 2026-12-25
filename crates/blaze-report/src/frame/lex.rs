@@ -2,6 +2,7 @@
 //! and their neighbours (an identifier before `(` is a function, before `!` a macro), and the
 //! header of the item a finding is in (`fn main`), for the frame's context.
 
+use blaze_own::cap::VecCompat;
 use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
 use blaze_own::cap::Vec;
 use blaze_own::Alloc;
@@ -65,7 +66,7 @@ pub(crate) struct Classes {
 /// scope enclosing a byte is headed. A kind is a unit struct implementing this and a line in
 /// [`highlighter`].
 pub(crate) trait Highlighter {
-    fn index(&self, text: &[u8], classes: &mut Classes, alloc: Alloc<'_>);
+    fn index(&self, text: &[u8], classes: &mut Classes);
 }
 
 /// Rust, from blaze-lex's tokens.
@@ -88,11 +89,11 @@ pub(crate) fn highlighter(path: &str) -> &'static dyn Highlighter {
 }
 
 impl Highlighter for Plain {
-    fn index(&self, _: &[u8], _: &mut Classes, _alloc: Alloc<'_>) {}
+    fn index(&self, _: &[u8], _: &mut Classes) {}
 }
 
 impl Highlighter for Toml {
-    fn index(&self, text: &[u8], classes: &mut Classes, alloc: Alloc<'_>) {
+    fn index(&self, text: &[u8], classes: &mut Classes) {
         let runs = &mut classes.runs;
         let mut at = 0;
         let mut line = 0;
@@ -106,7 +107,7 @@ impl Highlighter for Toml {
             let Some(&byte) = tail.first() else { break };
             let start = frame_size(at);
             let run = |runs: &mut Vec<(u32, u32, Class)>, end: usize, class: Class| {
-                runs.push((start, frame_size(end), class), alloc);
+                runs.push((start, frame_size(end), class));
                 end
             };
             at = match byte {
@@ -123,19 +124,19 @@ impl Highlighter for Toml {
                 b'[' if key_side && containers.is_empty() && line_start(text, at) => {
                     // `[name]` or `[[name]]`: the brackets punctuation, the name a name.
                     header = true;
-                    classes.headers.push((frame_size(line), Some(start)), alloc);
+                    classes.headers.push((frame_size(line), Some(start)));
                     let Some(table) = tail.split(|&b| b == b'\n' || b == b'#').next() else { break };
                     let len = table.iter().rposition(|&b| b == b']').map_or(table.len(), |it| it + 1);
                     let Some(bracketed) = table.get(..len) else { break };
                     let close = at + len;
                     let open = at + bracketed.iter().take_while(|&&b| b == b'[').count();
                     let shut = close - bracketed.iter().rev().take_while(|&&b| b == b']').count();
-                    runs.push((start, frame_size(open), Class::Punct), alloc);
+                    runs.push((start, frame_size(open), Class::Punct));
                     if shut > open {
-                        runs.push((frame_size(open), frame_size(shut), Class::Type), alloc);
+                        runs.push((frame_size(open), frame_size(shut), Class::Type));
                     }
                     if close > shut {
-                        runs.push((frame_size(shut), frame_size(close), Class::Punct), alloc);
+                        runs.push((frame_size(shut), frame_size(close), Class::Punct));
                     }
                     close
                 }
@@ -149,7 +150,7 @@ impl Highlighter for Toml {
                     run(runs, at + 1, Class::Punct)
                 }
                 b'[' | b'{' => {
-                    containers.push(byte, alloc);
+                    containers.push(byte);
                     key_side = byte == b'{';
                     run(runs, at + 1, Class::Punct)
                 }
@@ -184,7 +185,7 @@ impl Highlighter for Toml {
                 _ => at + 1,
             };
         }
-        containers.free(alloc);
+        drop(containers);
     }
 }
 
@@ -216,15 +217,15 @@ fn string_end(text: &[u8], at: usize, quote: u8, triple: bool) -> usize {
 }
 
 impl Classes {
-    pub(crate) fn of(kind: &dyn Highlighter, text: &[u8], alloc: Alloc<'_>) -> Classes {
+    pub(crate) fn of(kind: &dyn Highlighter, text: &[u8]) -> Classes {
         let mut classes = Classes { runs: Vec::new(), headers: Vec::new() };
-        kind.index(text.get(..index_of(u32::MAX)).unwrap_or(text), &mut classes, alloc);
+        kind.index(text.get(..index_of(u32::MAX)).unwrap_or(text), &mut classes);
         classes
     }
 
-    pub(crate) fn free(self, alloc: Alloc<'_>) {
-        self.runs.free(alloc);
-        self.headers.free(alloc);
+    pub(crate) fn free(self) {
+        drop(self.runs);
+        drop(self.headers);
     }
 
     pub(crate) fn enclosing(&self, item: Option<u32>, byte: u32) -> Option<u32> {
@@ -242,13 +243,13 @@ impl Classes {
 }
 
 impl Highlighter for Rust {
-    fn index(&self, text: &[u8], classes: &mut Classes, alloc: Alloc<'_>) {
+    fn index(&self, text: &[u8], classes: &mut Classes) {
         let source = valid(text);
         let mut tokens: Vec<(u32, u32, TokenKind)> = Vec::new();
         let mut at = 0u32;
         for token in tokenize(source, FrontmatterAllowed::Yes, Cpu::BASELINE) {
             let Some(end) = at.checked_add(token.len) else { break };
-            tokens.push((at, end, token.kind), alloc);
+            tokens.push((at, end, token.kind));
             at = end;
         }
         let next_significant = |from: usize| {
@@ -271,7 +272,7 @@ impl Highlighter for Rust {
                         attribute = None;
                     }
                 }
-                classes.runs.push((start, end, Class::Attribute), alloc);
+                classes.runs.push((start, end, Class::Attribute));
                 continue;
             }
             let class = if kind == TokenKind::Whitespace {
@@ -326,14 +327,14 @@ impl Highlighter for Rust {
                 Class::Punct
             };
             if class != Class::Plain {
-                classes.runs.push((start, end, class), alloc);
+                classes.runs.push((start, end, class));
             }
             // Save the current innermost item even for ordinary blocks. Leaving a
             // block then restores it in constant time regardless of nesting depth.
             if matches!(kind, TokenKind::OpenBrace | TokenKind::CloseBrace | TokenKind::Semi) {
                 let previous = header;
                 if kind == TokenKind::OpenBrace {
-                    stack.push(header, alloc);
+                    stack.push(header);
                     if item {
                         header = statement;
                     }
@@ -341,7 +342,7 @@ impl Highlighter for Rust {
                     header = stack.pop().flatten();
                 }
                 if previous != header {
-                    classes.headers.push((end, header), alloc);
+                    classes.headers.push((end, header));
                 }
                 statement = None;
                 item = false;
@@ -349,8 +350,8 @@ impl Highlighter for Rust {
                 statement = statement.or(Some(start));
             }
         }
-        stack.free(alloc);
-        tokens.free(alloc);
+        drop(stack);
+        drop(tokens);
     }
 }
 
@@ -359,15 +360,15 @@ const ITEMS: &[&str] = &["enum", "fn", "impl", "macro_rules", "mod", "static", "
 
 #[test]
 fn headers_follow_nested_items_and_tables() {
-    { let alloc = blaze_own::testing::heap().alloc();
+    { 
         let source = "impl Thing { #[attr] fn inner() { { x } } y } z";
         let byte = |word| super::tests::at(source, word, 0);
         let (x, y, z) = (byte("x"), byte("y"), byte("z"));
-        let classes = Classes::of(&Rust, source.as_bytes(), alloc);
+        let classes = Classes::of(&Rust, source.as_bytes());
         let x_header = classes.enclosing(None, x);
         let y_header = classes.enclosing(None, y);
         let z_header = classes.enclosing(None, z);
-        classes.free(alloc);
+        classes.free();
         assert_eq!(x_header, Some(byte("fn")));
         assert_eq!(y_header, Some(0));
         assert_eq!(z_header, None);
@@ -375,12 +376,12 @@ fn headers_follow_nested_items_and_tables() {
         let source = "[table]\na.b.c = { x = [1,2], y = true }\n[next]\nvalue = 2";
         let byte = |word| super::tests::at(source, word, 0);
         let (y, literal, value) = (byte("y"), byte("true"), byte("value"));
-        let classes = Classes::of(&Toml, source.as_bytes(), alloc);
+        let classes = Classes::of(&Toml, source.as_bytes());
         let key_class = classes.at(y);
         let literal_class = classes.at(literal);
         let literal_header = classes.enclosing(None, literal);
         let value_header = classes.enclosing(None, value);
-        classes.free(alloc);
+        classes.free();
         assert_eq!(key_class, Class::Function);
         assert_eq!(literal_class, Class::Keyword);
         assert_eq!(literal_header, Some(0));

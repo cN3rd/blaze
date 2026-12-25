@@ -16,6 +16,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_git_fetch::{
@@ -138,9 +139,8 @@ fn queue_object(
         if seen.len() >= limit {
             return Err(wire_budget(0));
         }
-        seen.try_insert(oid, expected, alloc).map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
-        current.try_push(oid, alloc)
-            .map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
+        seen.try_put(oid, expected, alloc).map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
+        current.push(oid);
     }
     Ok(())
 }
@@ -217,14 +217,12 @@ fn collect_with_boundary<'a, S: ObjectStore<'a> + ?Sized>(
                     ObjectKind::Commit => {
                         let c = parse_commit(oid, &buf)?;
                         if emit {
-                            commits.try_push(oid, alloc)
-                                .map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
+                            commits.push(oid);
                         }
                         queue_object(&mut seen.0, &mut current, c.tree, Some(ObjectKind::Tree), limit, alloc)?;
                         if !excluding && deepen.is_some_and(|d| depth >= d) {
                             if c.parents().next().is_some() {
-                                boundary.try_push(oid, alloc)
-                                    .map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
+                                boundary.push(oid);
                             }
                         } else {
                             for parent in c.parents() {
@@ -232,8 +230,7 @@ fn collect_with_boundary<'a, S: ObjectStore<'a> + ?Sized>(
                                     if queued_parents.0.len() > most {
                                         return Err(wire_budget(0));
                                     }
-                                    parents.try_push(parent, alloc)
-                                        .map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
+                                    parents.push(parent);
                                 }
                             }
                         }
@@ -241,15 +238,13 @@ fn collect_with_boundary<'a, S: ObjectStore<'a> + ?Sized>(
                     ObjectKind::Tag => {
                         let tag = parse_tag(oid, &buf)?;
                         if emit {
-                            tags.try_push(oid, alloc)
-                                .map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
+                            tags.push(oid);
                         }
                         queue_object(&mut seen.0, &mut current, tag.object, Some(tag.target_kind), limit, alloc)?;
                     }
                     ObjectKind::Tree => {
                         if emit {
-                            trees.try_push(oid, alloc)
-                                .map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
+                            trees.push(oid);
                         }
                         let mut iter = TreeIter::new(oid, &buf);
                         while let Some(e) = iter.next_entry()? {
@@ -265,8 +260,7 @@ fn collect_with_boundary<'a, S: ObjectStore<'a> + ?Sized>(
                             return Err(GitError { file: GitFile::Wire, at: 0, kind: ErrorKind::ChecksumMismatch });
                         }
                         if emit {
-                            blobs.try_push(oid, alloc)
-                                .map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
+                            blobs.push(oid);
                         }
                     }
                 }
@@ -279,10 +273,10 @@ fn collect_with_boundary<'a, S: ObjectStore<'a> + ?Sized>(
             }
         }
     }
-    out.try_extend_from_slice(&tags, alloc).map_err(|why| GitError::allocation(GitFile::Wire, out.len(), why))?;
-    out.try_extend_from_slice(&commits, alloc).map_err(|why| GitError::allocation(GitFile::Wire, out.len(), why))?;
-    out.try_extend_from_slice(&trees, alloc).map_err(|why| GitError::allocation(GitFile::Wire, out.len(), why))?;
-    out.try_extend_from_slice(&blobs, alloc).map_err(|why| GitError::allocation(GitFile::Wire, out.len(), why))?;
+    out.try_extend_from_slice(&tags).map_err(|why| GitError::allocation(GitFile::Wire, out.len(), why))?;
+    out.try_extend_from_slice(&commits).map_err(|why| GitError::allocation(GitFile::Wire, out.len(), why))?;
+    out.try_extend_from_slice(&trees).map_err(|why| GitError::allocation(GitFile::Wire, out.len(), why))?;
+    out.try_extend_from_slice(&blobs).map_err(|why| GitError::allocation(GitFile::Wire, out.len(), why))?;
     Ok(())
 }
 
@@ -292,8 +286,8 @@ fn collect_with_boundary<'a, S: ObjectStore<'a> + ?Sized>(
 
 // The dependency's pkt-line codec writes into a stored-allocator vector. Keep that
 // buffer local to framing and drain sideband packets as we go, even for large packs.
-fn append_wire(out: &mut Vec<u8>, bytes: &[u8], alloc: Alloc<'_>) -> Result<(), GitError> {
-    ({ out.try_extend_from_slice(bytes, alloc) })
+fn append_wire(out: &mut Vec<u8>, bytes: &[u8]) -> Result<(), GitError> {
+    ({ out.try_extend_from_slice(bytes) })
         .map_err(|why| packet_error(out.len(), PktWhy::Alloc(why)))
 }
 
@@ -309,11 +303,11 @@ fn write_sideband(
     for chunk in payload.chunks(CHUNK) {
         packet.clear();
         pkt::line(&[&[band], chunk], &mut packet).map_err(|why| packet_error(out.len(), why))?;
-        append_wire(out, &packet, alloc)?;
+        append_wire(out, &packet)?;
     }
     packet.clear();
     pkt::flush(&mut packet).map_err(|why| packet_error(out.len(), why))?;
-    append_wire(out, &packet, alloc)
+    append_wire(out, &packet)
 }
 
 fn split_capabilities(line: &[u8]) -> (&[u8], Option<&[u8]>) {
@@ -360,7 +354,7 @@ fn packet_error(at: usize, why: PktWhy) -> GitError {
 }
 
 fn owned_wire_text<'a>(text: &str, alloc: Alloc<'a>) -> Result<Text<'a>, GitError> {
-    let value = { blaze_own::cap::String::try_from_str(text, alloc) }
+    let value = { blaze_own::cap::try_to_owned(text) }
         .map_err(|why| GitError::allocation(GitFile::Wire, 0, why))?;
     Ok(Text::from_guard(guard(value, alloc)))
 }
@@ -404,7 +398,7 @@ impl UploadPackServer {
         pkt::data(b"fetch=shallow wait-for-done\n", out).map_err(|why| packet_error(out.len(), why))?;
         pkt::data(b"object-format=sha1\n", out).map_err(|why| packet_error(out.len(), why))?;
         pkt::flush(out).map_err(|why| packet_error(out.len(), why))?;
-        append_wire(dest, out, alloc)
+        append_wire(dest, out)
     }
 
     /// Handles one Protocol v2 request (`command=ls-refs` or `command=fetch`), writing the exact
@@ -462,7 +456,7 @@ impl UploadPackServer {
                     return match command {
                         Some(b"ls-refs") => {
                             Self::exec_ls_refs(store, false, false, false, &[], alloc, out)?;
-                            append_wire(dest, out, alloc)
+                            append_wire(dest, out)
                         }
                         Some(_) | None => Err(pkt_err(lines.offset())),
                     };
@@ -493,8 +487,7 @@ impl UploadPackServer {
                                     if prefixes.len() >= limits.most_commands || pfx.len() > crate::MAX_PATH_BYTES {
                                         return Err(wire_budget(lines.offset()));
                                     }
-                                    prefixes.try_push(wire_text(pfx, lines.offset() - arg.len() + b"ref-prefix ".len())?, alloc)
-                                        .map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
+                                    prefixes.push(wire_text(pfx, lines.offset() - arg.len() + b"ref-prefix ".len())?);
                                 }
                             }
                             Pkt::Delim | Pkt::End => return Err(pkt_err(lines.offset())),
@@ -504,7 +497,7 @@ impl UploadPackServer {
                         return Err(pkt_err(lines.offset()));
                     }
                     Self::exec_ls_refs(store, symrefs, peel, unborn, &prefixes, alloc, out)?;
-                    append_wire(dest, out, alloc)
+                    append_wire(dest, out)
                 }
                 Some(b"fetch") => {
                     let mut wants = Scratch::new(alloc);
@@ -524,15 +517,13 @@ impl UploadPackServer {
                                         return Err(wire_budget(lines.offset()));
                                     }
                                     let oid = Oid::parse_hex(hex).ok_or_else(|| pkt_err(lines.offset()))?;
-                                    wants.try_push(oid, alloc)
-                                        .map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
+                                    wants.push(oid);
                                 } else if let Some(hex) = t.strip_prefix(b"have ") {
                                     if haves.len() >= limits.most_haves {
                                         return Err(wire_budget(lines.offset()));
                                     }
                                     let oid = Oid::parse_hex(hex).ok_or_else(|| pkt_err(lines.offset()))?;
-                                    haves.try_push(oid, alloc)
-                                        .map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
+                                    haves.push(oid);
                                 } else if t == b"done" {
                                     done = true;
                                 } else if t == b"wait-for-done" {
@@ -561,22 +552,21 @@ impl UploadPackServer {
                         let mut common_haves = Scratch::new(alloc);
                         for &h in haves.iter() {
                             if store.has_object(&h) {
-                                common_haves.try_push(h, alloc)
-                                    .map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
+                                common_haves.push(h);
                             }
                         }
                         pkt::data(b"acknowledgments\n", out).map_err(|why| packet_error(out.len(), why))?;
                         if common_haves.is_empty() {
                             pkt::data(b"NAK\n", out).map_err(|why| packet_error(out.len(), why))?;
                             pkt::flush(out).map_err(|why| packet_error(out.len(), why))?;
-                            return append_wire(dest, out, alloc);
+                            return append_wire(dest, out);
                         }
                         for c in common_haves.iter() {
                             pkt::line(&[b"ACK ", &c.hex(), b"\n"], out).map_err(|why| packet_error(out.len(), why))?;
                         }
                         if wait_for_done {
                             pkt::flush(out).map_err(|why| packet_error(out.len(), why))?;
-                            return append_wire(dest, out, alloc);
+                            return append_wire(dest, out);
                         }
                         pkt::data(b"ready\n", out).map_err(|why| packet_error(out.len(), why))?;
                         pkt::delim(out).map_err(|why| packet_error(out.len(), why))?;
@@ -609,7 +599,7 @@ impl UploadPackServer {
                     }
 
                     pkt::data(b"packfile\n", out).map_err(|why| packet_error(out.len(), why))?;
-                    append_wire(dest, out, alloc)?;
+                    append_wire(dest, out)?;
                     write_sideband(1, &pack_bytes, dest, alloc)
                 }
                 Some(_) | None => Err(pkt_err(lines.offset())),
@@ -693,14 +683,14 @@ impl UploadPackServer {
                 };
                 let capacity = r.name.len().checked_add(symbolic_len).and_then(|n| n.checked_add(128))
                     .ok_or(wire_budget(out.len()))?;
-                line.try_reserve(capacity, alloc).map_err(|why| GitError::allocation(GitFile::Wire, out.len(), why))?;
-                line.extend_from_slice(&oid.hex(), alloc);
-                line.push(b' ', alloc);
-                line.extend_from_slice(r.name.as_str().as_bytes(), alloc);
+                line.try_reserve(capacity).map_err(|why| GitError::allocation(GitFile::Wire, out.len(), why.into()))?;
+                line.extend_from_slice(&oid.hex());
+                line.push(b' ');
+                line.extend_from_slice(r.name.as_str().as_bytes());
                 if symrefs {
                     if let RefTarget::Symbolic(sym) = &r.target {
-                        line.extend_from_slice(b" symref-target:", alloc);
-                        line.extend_from_slice(sym.as_str().as_bytes(), alloc);
+                        line.extend_from_slice(b" symref-target:");
+                        line.extend_from_slice(sym.as_str().as_bytes());
                     }
                 }
                 if peel {
@@ -709,11 +699,11 @@ impl UploadPackServer {
                         None => peel_tag(store, oid, 8, alloc)?,
                     };
                     if let Some(p) = peeled {
-                        line.extend_from_slice(b" peeled:", alloc);
-                        line.extend_from_slice(&p.hex(), alloc);
+                        line.extend_from_slice(b" peeled:");
+                        line.extend_from_slice(&p.hex());
                     }
                 }
-                line.push(b'\n', alloc);
+                line.push(b'\n');
                 line
             };
             pkt::data(&line, out).map_err(|why| packet_error(out.len(), why))?;
@@ -792,7 +782,7 @@ impl ReceivePackServer {
                 .map_err(|why| packet_error(out.len(), why))?;
         }
         pkt::flush(out).map_err(|why| packet_error(out.len(), why))?;
-        append_wire(dest, out, alloc)
+        append_wire(dest, out)
     }
 
     /// Handles a `git-receive-pack` request (ref-update commands + optional PACK v2 payload),
@@ -871,13 +861,11 @@ impl ReceivePackServer {
                         } else {
                             Some(old_oid)
                         };
-                        updates.try_push(RefUpdate {
+                        updates.push(RefUpdate {
                             name: owned_wire_text(ref_str, alloc)?,
                             old: cas_old,
                             new: new_oid,
-                        },
-                        alloc)
-                            .map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
+                        });
                     }
                     Pkt::Delim | Pkt::End => return Err(pkt_err(lines.offset())),
                 }
@@ -983,7 +971,7 @@ impl ReceivePackServer {
                 if want_sideband {
                     write_sideband(1, &report_raw, out, alloc)?;
                 } else {
-                    append_wire(out, &report_raw, alloc)?;
+                    append_wire(out, &report_raw)?;
                 }
             }
             Ok(handled)
@@ -1042,7 +1030,7 @@ impl WireClient {
         let mut out = Scratch::new(alloc);
         for tip in tips {
             if seen.0.try_insert(tip, alloc).map_err(|err| packet_error(out.len(), PktWhy::Alloc(err.why)))? {
-                out.try_push(tip, alloc).map_err(|err| packet_error(out.len(), PktWhy::Alloc(err.why)))?;
+                out.push(tip);
             }
         }
         Ok(out)
@@ -1072,7 +1060,7 @@ impl WireClient {
             }
         }
         pkt::flush(out).map_err(|why| packet_error(out.len(), why))?;
-        append_wire(dest, out, alloc)
+        append_wire(dest, out)
     }
 
     /// Parses a Protocol v2 `ls-refs` response into structured [`RemoteRef`] entries.
@@ -1130,14 +1118,12 @@ impl WireClient {
                             peeled = Some(Oid::parse_hex(hex).filter(|oid| *oid != ZERO_OID).ok_or_else(|| pkt_err(lines.offset()))?);
                         }
                     }
-                    out.try_push(RemoteRef {
+                    out.push(RemoteRef {
                         name: owned_wire_text(name_s, alloc)?,
                         oid,
                         symref_target,
                         peeled,
-                    },
-                    alloc)
-                        .map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
+                    });
                 }
                 Pkt::Delim | Pkt::End => return Err(pkt_err(lines.offset())),
             }
@@ -1161,7 +1147,7 @@ impl WireClient {
         out.clear();
         let mut packets = CodecVec::new_in(alloc);
         Self::fetch_packets(wants, haves, deepen, filter, thin_pack, &mut packets)?;
-        append_wire(out, &packets, alloc)
+        append_wire(out, &packets)
     }
 
     fn fetch_packets(
@@ -1304,14 +1290,12 @@ impl WireClient {
                             if advert.refs.len() >= WireLimits::SHIPPED.most_commands {
                                 return Err(wire_budget(lines.offset()));
                             }
-                            advert.refs.try_push(RemoteRef {
+                            advert.refs.push(RemoteRef {
                                 name: owned_wire_text(name_s, alloc)?,
                                 oid: Some(oid),
                                 symref_target: None,
                                 peeled: None,
-                            },
-                            alloc)
-                                .map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
+                            });
                         }
                     } else {
                         return Err(pkt_err(lines.offset()));
@@ -1344,32 +1328,32 @@ impl WireClient {
         let limits = limits.bounded();
         {
             let mut caps = Scratch::new(alloc);
-            caps.try_reserve(64 + SERVER_AGENT.len(), alloc).map_err(|why| GitError::allocation(GitFile::Wire, 0, why))?;
+            caps.try_reserve(64 + SERVER_AGENT.len()).map_err(|why| GitError::allocation(GitFile::Wire, 0, why.into()))?;
             if advert.report_status {
-                caps.extend_from_slice(b"report-status", alloc);
+                caps.extend_from_slice(b"report-status");
             }
             if advert.sideband_64k {
                 if !caps.is_empty() {
-                    caps.push(b' ', alloc);
+                    caps.push(b' ');
                 }
-                caps.extend_from_slice(b"side-band-64k", alloc);
+                caps.extend_from_slice(b"side-band-64k");
             }
             if advert.ofs_delta {
                 if !caps.is_empty() {
-                    caps.push(b' ', alloc);
+                    caps.push(b' ');
                 }
-                caps.extend_from_slice(b"ofs-delta", alloc);
+                caps.extend_from_slice(b"ofs-delta");
             }
             if atomic && advert.atomic {
                 if !caps.is_empty() {
-                    caps.push(b' ', alloc);
+                    caps.push(b' ');
                 }
-                caps.extend_from_slice(b"atomic", alloc);
+                caps.extend_from_slice(b"atomic");
             }
             if !caps.is_empty() {
-                caps.push(b' ', alloc);
+                caps.push(b' ');
             }
-            caps.extend_from_slice(SERVER_AGENT, alloc);
+            caps.extend_from_slice(SERVER_AGENT);
 
             let mut wants = Scratch::new(alloc);
             if updates.len() > limits.most_commands {
@@ -1381,8 +1365,7 @@ impl WireClient {
                 }
                 let old = u.old.unwrap_or(ZERO_OID);
                 if u.new != ZERO_OID {
-                    wants.try_push(u.new, alloc)
-                        .map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
+                    wants.push(u.new);
                 }
                 if i == 0 {
                     pkt::line(
@@ -1403,7 +1386,7 @@ impl WireClient {
             }
             pkt::flush(out).map_err(|why| packet_error(out.len(), why))?;
 
-            append_wire(dest, out, alloc)?;
+            append_wire(dest, out)?;
             if !wants.is_empty() {
                 let mut haves = Scratch::new(alloc);
                 for r in &advert.refs {
@@ -1411,8 +1394,7 @@ impl WireClient {
                         if haves.len() >= limits.most_haves {
                             return Err(wire_budget(0));
                         }
-                        haves.try_push(o, alloc)
-                            .map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
+                        haves.push(o);
                     }
                 }
                 let mut closure = Scratch::new(alloc);
@@ -1421,7 +1403,7 @@ impl WireClient {
                 let mut opts = pack_opts;
                 opts.use_ofs_delta = pack_opts.use_ofs_delta && advert.ofs_delta;
                 write_pack_bounded(store, &closure, opts, alloc, &mut pack_bytes, NoPlant, limits.most_pack_bytes)?;
-                append_wire(dest, &pack_bytes, alloc)?;
+                append_wire(dest, &pack_bytes)?;
             }
             Ok(())
         }
@@ -1476,8 +1458,7 @@ impl WireClient {
                     if !valid_ref_name(name.as_bytes()) || !names.0.try_insert(name, alloc).map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))? {
                         return Err(pkt_err(lines.offset()));
                     }
-                    refs.try_push(PushRefReport { name: owned_wire_text(name, alloc)?, ok, message }, alloc)
-                        .map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
+                    refs.push(PushRefReport { name: owned_wire_text(name, alloc)?, ok, message });
                 }
                 Pkt::Delim | Pkt::End => return Err(pkt_err(lines.offset())),
             }
@@ -1618,7 +1599,7 @@ pub fn parse_http_request<'a>(
             if terminator != b"\r\n" {
                 return Err(pkt_err(end));
             }
-            append_wire(&mut body, rest.get(pos..end).ok_or_else(|| pkt_err(pos))?, alloc)?;
+            append_wire(&mut body, rest.get(pos..end).ok_or_else(|| pkt_err(pos))?)?;
             pos = next;
         }
         body_start + pos
@@ -1629,7 +1610,7 @@ pub fn parse_http_request<'a>(
         let Some(payload) = rest.get(..len) else {
             return Ok(HttpParse::Incomplete);
         };
-        append_wire(&mut body, payload, alloc)?;
+        append_wire(&mut body, payload)?;
         body_start + len
     } else {
         body_start
@@ -1672,7 +1653,6 @@ pub fn handle_smart_http<'a, S: RepoStore<'a> + ?Sized>(
                 "application/x-git-upload-pack-advertisement",
                 &payload,
                 out,
-                alloc,
             )?;
             return Ok(());
         }
@@ -1684,11 +1664,10 @@ pub fn handle_smart_http<'a, S: RepoStore<'a> + ?Sized>(
                 "application/x-git-receive-pack-advertisement",
                 &payload,
                 out,
-                alloc,
             )?;
             return Ok(());
         }
-        write_http_response(403, "Forbidden", "text/plain", b"dumb http unsupported\n", out, alloc)?;
+        write_http_response(403, "Forbidden", "text/plain", b"dumb http unsupported\n", out)?;
         return Ok(());
     }
 
@@ -1701,17 +1680,17 @@ pub fn handle_smart_http<'a, S: RepoStore<'a> + ?Sized>(
             alloc,
             &mut payload,
         )?;
-        write_http_response(200, "OK", "application/x-git-upload-pack-result", &payload, out, alloc)?;
+        write_http_response(200, "OK", "application/x-git-upload-pack-result", &payload, out)?;
         return Ok(());
     }
 
     if req.method.as_str() == "POST" && path.ends_with("/git-receive-pack") {
         ReceivePackServer::handle_push(&req.body, store, limits, alloc, &mut payload)?;
-        write_http_response(200, "OK", "application/x-git-receive-pack-result", &payload, out, alloc)?;
+        write_http_response(200, "OK", "application/x-git-receive-pack-result", &payload, out)?;
         return Ok(());
     }
 
-    write_http_response(404, "Not Found", "text/plain", b"not found\n", out, alloc)?;
+    write_http_response(404, "Not Found", "text/plain", b"not found\n", out)?;
     Ok(())
 }
 
@@ -1720,26 +1699,25 @@ fn write_http_response(
     reason: &str,
     content_type: &str,
     body: &[u8],
-    out: &mut Vec<u8>,
-    alloc: Alloc<'_>,
+    out: &mut Vec<u8>
 ) -> Result<(), GitError> {
     out.clear();
     let needed = body.len().checked_add(160)
         .and_then(|n| n.checked_add(reason.len()))
         .and_then(|n| n.checked_add(content_type.len()))
         .ok_or(wire_budget(0))?;
-    out.try_reserve(needed, alloc).map_err(|why| packet_error(0, PktWhy::Alloc(why)))?;
-    out.extend_from_slice(b"HTTP/1.1 ", alloc);
+    out.try_reserve(needed).map_err(|why| packet_error(0, PktWhy::Alloc(why.into())))?;
+    out.extend_from_slice(b"HTTP/1.1 ");
     let mut digits = [0; 20];
-    out.extend_from_slice(format_usize_dec(usize::from(status), &mut digits), alloc);
-    out.push(b' ', alloc);
-    out.extend_from_slice(reason.as_bytes(), alloc);
-    out.extend_from_slice(b"\r\nContent-Type: ", alloc);
-    out.extend_from_slice(content_type.as_bytes(), alloc);
-    out.extend_from_slice(b"\r\nCache-Control: no-cache\r\nContent-Length: ", alloc);
-    out.extend_from_slice(format_usize_dec(body.len(), &mut digits), alloc);
-    out.extend_from_slice(b"\r\nConnection: close\r\n\r\n", alloc);
-    out.extend_from_slice(body, alloc);
+    out.extend_from_slice(format_usize_dec(usize::from(status), &mut digits));
+    out.push(b' ');
+    out.extend_from_slice(reason.as_bytes());
+    out.extend_from_slice(b"\r\nContent-Type: ");
+    out.extend_from_slice(content_type.as_bytes());
+    out.extend_from_slice(b"\r\nCache-Control: no-cache\r\nContent-Length: ");
+    out.extend_from_slice(format_usize_dec(body.len(), &mut digits));
+    out.extend_from_slice(b"\r\nConnection: close\r\n\r\n");
+    out.extend_from_slice(body);
     Ok(())
 }
 

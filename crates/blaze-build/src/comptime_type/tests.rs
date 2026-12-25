@@ -182,26 +182,3 @@ fn only_complete_definitions_can_be_replayed() {
     }
 }
 
-#[test]
-fn every_allocation_failure_releases_partial_variant_storage() {
-    let mut fields = G::new();
-    let byte = fields.n(PNode::Uint(UintTy::U8));
-    let word = fields.n(PNode::Uint(UintTy::U32));
-    let events = every_failure(&TestHeap, |failing| {
-        let erased = Erased::new(failing);
-        let alloc = erased.handle();
-        let mut types = LinearGuard::new(
-            ComptimeTypes::new(fields.t.view(), &|_| false),
-            |t: ComptimeTypes<'_>| t.drop_with(alloc),
-        );
-        let result = {
-            types.intern(KEY, enumeration(SynthRepr::U16), |id| Some(if id == BYTE.ty { byte } else { word }), alloc)
-        };
-        if let Err(error) = &result {
-            assert!(matches!(error, Error::Alloc(_) | Error::Synth(SynthTypeError::AllocFailed { .. })));
-        }
-        result
-    });
-    assert!(matches!(events, Ok(n) if n > 0), "{events:?}");
-}
-

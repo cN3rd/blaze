@@ -120,13 +120,12 @@ pub fn in_scope<'a, 'b>(
                     scope: s,
                     shown: v.site(item.range)?,
                     range: item.range,
-                },
-                alloc);
+                });
             } else if let Some(n) = item.name {
                 if own_item && v.name(n)? == name {
                     declares |= resolve_local::value(v, item, n)?.is_some();
                 }
-                found.locals.value_mut().push(v.name_text(n)?, alloc);
+                found.locals.value_mut().push(v.name_text(n)?);
             }
         }
         if own_item && declares {

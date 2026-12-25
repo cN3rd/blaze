@@ -15,6 +15,7 @@
 //! a triple the pinned nightly's recorded answers do not hold (`rustc.json`'s `targets`) is
 //! refused by name before anything is resolved.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::marker::PhantomData;
 
@@ -143,19 +144,19 @@ pub fn cut_triples<'t>(
     }
     let mut out = LinearGuard::new(Vec::new(), move |v: Vec<&str>| v.drop_with(alloc));
     let mut recorded = {
-        LinearGuard::new(Vec::try_from_slice(recorded, alloc).map_err(CutRefused::Alloc)?, move |v: Vec<&str>| v.drop_with(alloc))
+        LinearGuard::new(blaze_own::cap::try_to_vec(recorded).map_err(CutRefused::Alloc)?, move |v: Vec<&str>| v.drop_with(alloc))
     };
     recorded.sort_unstable();
     let asked = targets
         .iter()
         .map(|t| -> (SideName, &'t str) { (t.side(), t.triple()) })
         .chain(macros.iter().map(|m| -> (SideName, &'t str) { (m.side(), m.triple()) }));
-    ({ out.try_reserve(asked.size_hint().0, alloc) }).map_err(CutRefused::Alloc)?;
+    ({ out.try_reserve(asked.size_hint().0) }).map_err(blaze_own::AllocFailure::from).map_err(CutRefused::Alloc)?;
     for (side, triple) in asked {
         if recorded.binary_search(&triple).is_err() {
             return Err(CutRefused::NotRecorded { side, triple });
         }
-        ({ out.try_push(triple, alloc) }).map_err(|refused| CutRefused::Alloc(refused.why))?;
+        out.push(triple);
     }
     out.sort_unstable();
     out.dedup();
@@ -221,7 +222,8 @@ pub fn side_sysroot<'t, S: Side>(view: &ToolchainView<'_>, asked: SideTriple<'t,
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::Vec;
+    use blaze_own::cap::VecCompat;
+use blaze_own::cap::Vec;
     use blaze_own::{DropWith, LinearGuard};
 
     use super::{CutRefused, MACRO_TRIPLE, MacroSide, SideError, SideName, SideTriple, TargetSide, cut_triples, side_sysroot};
@@ -312,7 +314,7 @@ mod tests {
         assert_eq!(refused.map(|v| v.drop_with(alloc)), Err(CutRefused::NotRecorded { side: SideName::Target, triple: "riscv64gc-unknown-linux-gnu" }));
         let without_wasi = {
             let mut triples = LinearGuard::new(Vec::new(), move |v: Vec<&str>| v.drop_with(alloc));
-            triples.extend_from_iter(RECORDED.iter().copied().filter(|t| *t != MACRO_TRIPLE), alloc);
+            triples.extend(RECORDED.iter().copied().filter(|t| *t != MACRO_TRIPLE));
             triples
         };
         let refused = cut_triples(&[SideTriple::target("aarch64-apple-darwin")], Some(SideTriple::macros()), &without_wasi, alloc);

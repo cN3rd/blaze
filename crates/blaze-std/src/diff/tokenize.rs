@@ -4,6 +4,7 @@
 //! the input text so coalescing requires zero string copies, zero pointer casts, and zero
 //! panicking slice indexes.
 
+use blaze_own::cap::VecCompat;
 use core::hash::{Hash, Hasher};
 
 use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, cap::Vec};
@@ -54,15 +55,13 @@ fn collect_lines<'a, T>(
         let end = newline + 1;
         // An ASCII newline ends at a UTF-8 character boundary.
         if let Some(line) = text.get(start..end) {
-            ({ out.try_push(map(Token { text: line, start, end }), alloc) })
-                .map_err(|r| r.why)?;
+            out.push(map(Token { text: line, start, end }));
             start = end;
         }
         Ok::<(), AllocFailure>(())
     })?;
     if let Some(line) = text.get(start..).filter(|line| !line.is_empty()) {
-        out.try_push(map(Token { text: line, start, end: text.len() }), alloc)
-            .map_err(|r| r.why)?;
+        out.push(map(Token { text: line, start, end: text.len() }));
     }
     Ok(LinearGuard::dismiss(out))
 }
@@ -104,8 +103,7 @@ pub(crate) fn split_word_tokens<'a>(text: &'a str, alloc: Alloc<'_>) -> Result<V
         };
         if split {
             if let Some(slice) = text.get(start..idx) {
-                out.try_push(Token { text: slice, start, end: idx }, alloc)
-                    .map_err(|r| r.why)?;
+                out.push(Token { text: slice, start, end: idx });
             }
             start = idx;
             kind = next_kind;
@@ -113,8 +111,7 @@ pub(crate) fn split_word_tokens<'a>(text: &'a str, alloc: Alloc<'_>) -> Result<V
         prev_nl = ch == '\n';
     }
     if let Some(slice) = text.get(start..) {
-        out.try_push(Token { text: slice, start, end: text.len() }, alloc)
-            .map_err(|r| r.why)?;
+        out.push(Token { text: slice, start, end: text.len() });
     }
     Ok(LinearGuard::dismiss(out))
 }
@@ -125,8 +122,7 @@ pub(crate) fn split_char_tokens<'a>(text: &'a str, alloc: Alloc<'_>) -> Result<V
     for (idx, ch) in text.char_indices() {
         let end = idx + ch.len_utf8();
         if let Some(slice) = text.get(idx..end) {
-            out.try_push(Token { text: slice, start: idx, end }, alloc)
-                .map_err(|r| r.why)?;
+            out.push(Token { text: slice, start: idx, end });
         }
     }
     Ok(LinearGuard::dismiss(out))

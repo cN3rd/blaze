@@ -4,6 +4,8 @@
 //! checkout's files itself, each once a job, into its own frame, and lists each it read or
 //! looked for and did not find.
 
+use blaze_own::BoxCompat;
+use blaze_own::cap::VecInCompat;
 use core::cell::RefCell;
 use std::alloc::Global;
 
@@ -38,8 +40,8 @@ pub(crate) fn checkout_outline<'a, 'h>(
     let module = crate::sweep::module_slot_stem(real).and_then(|stem| {
         {
             let mut slot = crate::guarded::Scratch::with_capacity(stem.len() + 3, alloc);
-            slot.extend_from_slice(stem.as_bytes(), alloc);
-            slot.extend_from_slice(b".rs", alloc);
+            slot.extend_from_slice(stem.as_bytes());
+            slot.extend_from_slice(b".rs");
             locate(Name::file(slot.as_slice()))
         }
     });
@@ -654,7 +656,7 @@ impl<'n> SourceTexts<'n> for JobTexts<'n> {
             return Found::Unknown(*unread);
         }
         let unknown = |unread: Unread<'n>| {
-            { let alloc = self.frame.arena().alloc(); self.unread.borrow_mut().push(unread, alloc); }
+            {  self.unread.borrow_mut().push(unread); }
             Found::Unknown(unread)
         };
         if let Some(source) = self.snapshot(inner) {

@@ -5,6 +5,7 @@
 
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::hash::{Hash, Hasher};
 
@@ -91,10 +92,10 @@ impl ReadRecorder {
         Self { keys: Vec::new(), recomputations: 0 }
     }
 
-    pub fn record(&mut self, key: QueryKey, grain: GrainHint, alloc: Alloc<'_>) -> Result<(), AllocFailure>
+    pub fn record(&mut self, key: QueryKey, grain: GrainHint) -> Result<(), AllocFailure>
     {
         match grain {
-            GrainHint::Item => self.keys.try_push(key, alloc).map_err(|refused| refused.why),
+            GrainHint::Item => Ok(self.keys.push(key)),
         }
     }
 
@@ -180,12 +181,12 @@ impl<V> QueryStore<V> for ArenaQueryStore<V> {
                 let previous = entry.into_mut();
                 // Growth reserves before changing the length. Shrinking retains
                 // capacity even when the new list is empty.
-                previous.reads.try_resize(reads.len(), key, alloc)?;
+                previous.reads.try_resize(reads.len(), key)?;
                 previous.reads.as_mut_slice().copy_from_slice(reads);
                 previous.value = value;
             }
             Entry::Vacant(entry) => {
-                let reads = Vec::try_from_slice(reads, alloc)?;
+                let reads = blaze_own::cap::try_to_vec(reads)?;
                 let _ = entry.insert(QueryEntry { value, reads });
             }
         }
@@ -233,7 +234,7 @@ where
     let () = const { assert!(F::INFO.is_pure, "query requires a pure function") };
     let key = QueryKey::derive(F::INFO.code_digest, fingerprint(input));
     // A completed put must always have room for its edge in the caller.
-    caller.keys.try_reserve(1, alloc)?;
+    caller.keys.try_reserve(1)?;
     let value = match store.get(key).filter(|record| record.input == *input) {
         Some(record) => record.output.clone(),
         None => {
@@ -244,7 +245,7 @@ where
             value
         }
     };
-    caller.record(key, GrainHint::Item, alloc)?;
+    caller.record(key, GrainHint::Item)?;
     Ok(value)
 }
 
@@ -589,7 +590,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
                 return Err(refused.why.into());
             }
             Ok(Entry::Occupied(entry)) => {
-                let Some(node) = self.nodes.get_mut_at(*entry.get()) else {
+                let Some(node) = self.nodes.get_mut(*entry.get()) else {
                     kind.drop_with(alloc);
                     return Err(MemoError::MissingNode);
                 };
@@ -612,10 +613,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
                     recomputations: 0,
                     state: EvalState::Idle,
                 };
-                if let Err(refused) = self.nodes.try_push(node, alloc) {
-                    refused.value.drop_with(alloc);
-                    return Err(refused.why.into());
-                }
+                self.nodes.push(node);
                 let _ = entry.insert(index);
             }
         }
@@ -654,19 +652,19 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
         K: Clone,
     {
         let revision = self.next_revision()?;
-        let owned = Vec::try_from_slice(deps, alloc)?;
+        let owned = blaze_own::cap::try_to_vec(deps)?;
         self.install(key, NodeKind::Derived { deps: owned, compute }, None, revision, alloc)
     }
 
-    fn enter(&mut self, index: usize, stack: &mut Vec<Frame>, alloc: Alloc<'_>) -> Result<(), MemoError>
+    fn enter(&mut self, index: usize, stack: &mut Vec<Frame>) -> Result<(), MemoError>
     {
-        let node = self.nodes.get_mut_at(index).ok_or(MemoError::MissingNode)?;
+        let node = self.nodes.get_mut(index).ok_or(MemoError::MissingNode)?;
         if node.state == EvalState::Active {
             return Err(MemoError::Cycle);
         }
         // A replacement compute function must run even with no dependencies.
         let dirty = node.verified_at == Revision(0) || node.value.is_none();
-        stack.try_push(Frame { index, next_dep: 0, dirty }, alloc).map_err(|e| e.why)?;
+        stack.push(Frame { index, next_dep: 0, dirty });
         node.state = EvalState::Active;
         Ok(())
     }
@@ -679,10 +677,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
                 args.drop_with(alloc);
                 return Err(MemoError::MissingNode);
             };
-            if let Err(refused) = args.try_push(value, alloc) {
-                args.drop_with(alloc);
-                return Err(refused.why.into());
-            }
+            args.push(value);
         }
         let next = compute(args.as_slice());
         args.drop_with(alloc);
@@ -694,7 +689,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
     where
         V: PartialEq + Hash,
     {
-        self.enter(root, stack, alloc)?;
+        self.enter(root, stack)?;
         while let Some(frame) = stack.as_mut_slice().last_mut() {
             let index = frame.index;
             let node = self.nodes.as_slice().get(index).ok_or(MemoError::MissingNode)?;
@@ -704,7 +699,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
                     let dependency = self.nodes.as_slice().get(child).ok_or(MemoError::MissingNode)?;
                     if dependency.verified_at != self.revision || dependency.value.is_none() {
                         // Revisit this edge after the child has established changed_at.
-                        self.enter(child, stack, alloc)?;
+                        self.enter(child, stack)?;
                     } else {
                         frame.dirty |= dependency.changed_at > node.verified_at;
                         frame.next_dep = frame.next_dep.saturating_add(1);
@@ -714,7 +709,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
                 if frame.dirty {
                     let next = self.compute_node(deps.as_slice(), *compute, alloc)?;
                     let next_fp = fingerprint(&next);
-                    let target = self.nodes.get_mut_at(index).ok_or(MemoError::MissingNode)?;
+                    let target = self.nodes.get_mut(index).ok_or(MemoError::MissingNode)?;
                     target.recomputations = target.recomputations.saturating_add(1);
                     if target.value_fp != Some(next_fp) || target.value.as_ref() != Some(&next) {
                         target.value = Some(next);
@@ -723,7 +718,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
                     }
                 }
             }
-            let finished = self.nodes.get_mut_at(index).ok_or(MemoError::MissingNode)?;
+            let finished = self.nodes.get_mut(index).ok_or(MemoError::MissingNode)?;
             finished.verified_at = self.revision;
             finished.state = EvalState::Idle;
             let _ = stack.pop();
@@ -745,7 +740,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
             let mut stack = Vec::new();
             let result = self.verify(root, &mut stack, alloc);
             while let Some(frame) = stack.pop() {
-                if let Some(active) = self.nodes.get_mut_at(frame.index) {
+                if let Some(active) = self.nodes.get_mut(frame.index) {
                     active.state = EvalState::Idle;
                 }
             }
@@ -1179,7 +1174,7 @@ mod tests {
 
             // Leave room for the DFS stack but not 128 argument references.
             let mut pressure = crate::cap::Vec::<u8>::new();
-            assert_eq!(pressure.try_reserve_exact(scratch.remaining().saturating_sub(256), handle), Ok(()));
+            assert_eq!(pressure.try_reserve_exact(scratch.remaining().saturating_sub(256)), Ok(()));
             assert!(matches!(graph.eval(&2, handle), Err(MemoError::Alloc(_))));
             assert_eq!(graph.recomputations(&0), Some(1));
             assert_eq!(graph.recomputations(&1), Some(0));
@@ -1213,7 +1208,7 @@ mod tests {
 
             assert_eq!(graph.set_input("A", 4, handle), Ok(true));
             let mut pressure = crate::cap::Vec::<u8>::new();
-            assert_eq!(pressure.try_reserve_exact(scratch.remaining(), handle), Ok(()));
+            assert_eq!(pressure.try_reserve_exact(scratch.remaining()), Ok(()));
             assert!(matches!(graph.eval(&"B", handle), Err(MemoError::Alloc(_))));
             pressure.drop_with(handle);
             assert_eq!(graph.eval(&"B", handle), Ok(&400));

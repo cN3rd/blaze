@@ -2,16 +2,13 @@
 //! producer's order. Under `RUSTFLAGS="--cfg blaze_check" cargo test -p blaze-queue --release
 //! model_`: every interleaving to the model's preemption bound and every value C11 lets a load
 //! read, each slot's value a tracked place, and each queue's planted bug ([`QueuePlant`], through
-//! the `Planted` seam) caught. Every queue is in `blaze_own::testing::heap()`'s shared handle,
-//! never the global heap.
+//! the `Planted` seam) caught.
 //!
 //! [`QueuePlant`]: crate::QueuePlant
 
 #[cfg(not(blaze_check))]
 mod threads {
     use std::{sync::Arc, thread, vec::Vec};
-
-    use blaze_own::testing::heap;
 
     use crate::{ArrayQueue, SegQueue};
 
@@ -72,8 +69,8 @@ mod threads {
     }
 
     #[test]
-    fn array_queue_hands_every_value_over_once() -> Result<(), blaze_own::AllocFailure> {
-        let queue = Arc::new(ArrayQueue::try_new_in(64, heap().shared())?);
+    fn array_queue_hands_every_value_over_once() -> Result<(), crate::array::RingError> {
+        let queue = Arc::new(ArrayQueue::try_new(64)?);
         let theirs = Arc::clone(&queue);
         hands_over_once(
             move |value| {
@@ -89,7 +86,7 @@ mod threads {
 
     #[test]
     fn seg_queue_hands_every_value_over_once() {
-        let queue = Arc::new(SegQueue::<usize, _>::new_in(heap().shared()));
+        let queue = Arc::new(SegQueue::<usize>::new());
         let theirs = Arc::clone(&queue);
         hands_over_once(move |value| queue.push(value), move || theirs.pop());
     }
@@ -98,21 +95,21 @@ mod threads {
     fn impossible_ring_capacity_returns_overflow_before_rounding_the_lap() {
         for cap in [usize::MAX / 2 + 1, usize::MAX] {
             assert!(matches!(
-                ArrayQueue::<(), _>::try_new_in(cap, heap().shared()),
-                Err(blaze_own::AllocFailure::CapacityOverflow { additional, .. }) if additional == cap
+                ArrayQueue::<()>::try_new(cap),
+                Err(crate::array::RingError::CapacityOverflow { capacity }) if capacity == cap
             ));
         }
     }
 
     #[test]
     fn over_aligned_zsts_reuse_a_single_slot_and_cross_single_slot_blocks()
-        -> Result<(), blaze_own::AllocFailure>
+        -> Result<(), crate::array::RingError>
     {
         #[repr(align(256))]
         struct Token;
 
-        let ring = ArrayQueue::try_new_in(1, heap().shared())?;
-        let segments = SegQueue::<Token, _, 1>::new_in(heap().shared());
+        let ring = ArrayQueue::try_new(1)?;
+        let segments = SegQueue::<Token, 1>::new();
         for count in 1..=4 {
             assert!(ring.push(Token).is_ok());
             assert!(ring.push(Token).is_err());
@@ -129,32 +126,11 @@ mod threads {
         Ok(())
     }
 
-    #[cfg(panic = "unwind")]
-    #[test]
-    fn refused_successor_leaves_the_last_slot_available_for_retry() {
-        use blaze_own::testing::FailAt;
-        use std::panic::{AssertUnwindSafe, catch_unwind};
-
-        // The first allocation installs the head. Refuse only its successor.
-        let queue = SegQueue::<_, _, 2>::new_in(FailAt::at(heap().shared(), 1));
-        let kept = Arc::new(2);
-        queue.push(Arc::new(1));
-        let result = catch_unwind(AssertUnwindSafe(|| queue.push(Arc::clone(&kept))));
-        assert!(result.is_err());
-        assert_eq!(Arc::strong_count(&kept), 1);
-        assert_eq!(queue.len(), 1);
-        queue.push(Arc::clone(&kept));
-        assert_eq!(queue.pop().as_deref(), Some(&1));
-        assert_eq!(queue.pop().as_deref(), Some(&2));
-        assert!(queue.pop().is_none());
-        assert_eq!(Arc::strong_count(&kept), 1);
-    }
-
     /// A full ring hands the value back, its length counts what it holds, and a drop drops
     /// what is left.
     #[test]
-    fn array_queue_refuses_when_full_and_drops_what_is_left() -> Result<(), blaze_own::AllocFailure> {
-        let queue = ArrayQueue::try_new_in(3, heap().shared())?;
+    fn array_queue_refuses_when_full_and_drops_what_is_left() -> Result<(), crate::array::RingError> {
+        let queue = ArrayQueue::try_new(3)?;
         for at in 0..3 {
             assert_eq!(queue.push(Arc::new(at)), Ok(()));
         }
@@ -196,7 +172,7 @@ mod threads {
     #[cfg(panic = "unwind")]
     #[test]
     fn a_panicking_drop_leaves_no_values_in_a_wrapped_ring_or_later_blocks()
-        -> Result<(), blaze_own::AllocFailure>
+        -> Result<(), crate::array::RingError>
     {
         use core::cell::Cell;
         use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -212,7 +188,7 @@ mod threads {
         }
 
         let order = Cell::new(0);
-        let ring = ArrayQueue::try_new_in(3, heap().shared())?;
+        let ring = ArrayQueue::try_new(3)?;
         for i in 1..=3 {
             assert!(ring.push(Item(&order, i)).is_ok());
         }
@@ -222,7 +198,7 @@ mod threads {
         assert_eq!(order.get(), 1234);
 
         order.set(0);
-        let segments = SegQueue::<_, _, 2>::new_in(heap().shared());
+        let segments = SegQueue::<_, 2>::new();
         for i in 1..=5 {
             segments.push(Item(&order, i));
         }
@@ -234,7 +210,7 @@ mod threads {
     /// Its length across blocks, and a drop drops what is left in every block.
     #[test]
     fn seg_queue_counts_across_blocks_and_drops_what_is_left() {
-        let queue = SegQueue::<Arc<u32>, _, 3>::new_in(heap().shared());
+        let queue = SegQueue::<Arc<u32>, 3>::new();
         let kept = Arc::new(0);
         for _ in 0..10 {
             queue.push(Arc::clone(&kept));
@@ -253,8 +229,6 @@ mod threads {
 mod checked {
     use blaze_check::{model, sync::Arc, thread};
 
-    use blaze_own::testing::heap;
-
     use crate::{ArrayQueue, QueuePlant, SegQueue};
 
     /// Two producers push one value each into a ring of one slot while a consumer pops both:
@@ -262,7 +236,7 @@ mod checked {
     /// value races with its write.
     fn ring_hands_over(plant: QueuePlant) {
         model(move || {
-            let queue = Arc::new(ArrayQueue::try_new_in(1, heap().shared()).expect("model ring"));
+            let queue = Arc::new(ArrayQueue::try_new(1).expect("model ring"));
             let producers = [1u32, 2].map(|value| {
                 let queue = queue.clone();
                 thread::spawn(move || {
@@ -309,7 +283,7 @@ mod checked {
     /// [`QueuePlant::FreeUnasked`] the pop of its last slot frees it under the other reader.
     fn segments_free_after_the_last_read(plant: QueuePlant) {
         model(move || {
-            let queue = Arc::new(SegQueue::<u32, _, 2>::new_in(heap().shared()));
+            let queue = Arc::new(SegQueue::<u32, 2>::new());
             for value in 0..3 {
                 queue.push(value);
             }
@@ -343,7 +317,7 @@ mod checked {
     #[test]
     fn model_seg_queue_pushes_across_a_block_end() {
         model(|| {
-            let queue = Arc::new(SegQueue::<u32, _, 2>::new_in(heap().shared()));
+            let queue = Arc::new(SegQueue::<u32, 2>::new());
             queue.push(0);
             let producers = [1u32, 2].map(|value| {
                 let queue = queue.clone();

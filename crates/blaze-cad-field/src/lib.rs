@@ -77,7 +77,7 @@ fn work_vec<'a, T: Copy + 'a>(capacity: usize, alloc: Alloc<'a>) -> Result<Linea
     // than grid samples and for callers that raise Limits.
     const MAX_BYTES: usize = 1 << 30;
     let capacity = capacity.min(MAX_BYTES / core::mem::size_of::<T>().max(1));
-    Ok(LinearGuard::new(Vec::try_with_capacity(capacity, alloc)?, move |v: Vec<T>| v.drop_with(alloc)))
+    Ok(LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity)?, move |v: Vec<T>| v.drop_with(alloc)))
 }
 
 mod error;

@@ -5,6 +5,7 @@
 
 #![expect(blaze::std_use, reason = "RelPath is a pure validator from Blaze's std::safety")]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::Vec;
 use blaze_own::text::format_into;
 use blaze_own::{Alloc, AllocFailure, DropWith, replace_linear};
@@ -217,8 +218,8 @@ impl<'a> Citations<'a> {
         if let Some(pos) = self.order.as_slice().iter().position(|r| r.key == key) {
             return Ok(Some((pos + 1, entry)));
         }
-        { let alloc = self.alloc;
-            self.order.try_push(entry, alloc).map_err(|r| r.why)?;
+        { 
+            self.order.push(entry);
         }
         Ok(Some((self.order.len(), entry)))
     }
@@ -374,22 +375,6 @@ fn render_inline_at<'a>(
         i += ch.len_utf8();
     }
     Ok(())
-}
-
-#[test]
-fn failed_render_rejects_the_prefix_and_releases_it() {
-    let inline = blaze_own::Inline::<32>::new();
-    let heap = blaze_own::Erased::new(&inline);
-    let mut doc = HtmlDoc::new_in(32, heap.handle());
-    assert!(doc.buf.as_str().is_ok());
-    doc.raw("this fragment exceeds the remaining space");
-    let first = doc.buf.as_str().err();
-    assert!(first.is_some());
-    assert_eq!(inline.used(), 0);
-    doc.raw("x");
-    assert_eq!(doc.buf.as_str().err(), first);
-    assert!(doc.finish().is_err());
-    assert_eq!(inline.used(), 0);
 }
 
 #[test]

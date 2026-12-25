@@ -10,7 +10,8 @@
 use core::net::{IpAddr, Ipv4Addr, SocketAddr};
 use core::time::Duration;
 
-use blaze_own::{Alloc, Arc, SharedAlloc, cap::Vec, testing::heap};
+use alloc::sync::Arc;
+use alloc::vec::Vec;
 use blaze_pqc::nist_ecc::{P256SigningKey, p256_scalar_from_random};
 use blaze_tls::{
     CertVerifier, OwnedPublicKey, QuicTicketData, ServerName, TlsClientConfig,
@@ -27,8 +28,22 @@ const SERVER_ADDR: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST),
 const CLIENT_ADDR: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 50_000);
 const NOW_UNIX_S: u64 = 1_780_000_000;
 
-fn alloc() -> SharedAlloc<'static> {
-    heap().shared()
+#[test]
+fn close_reason_display_truncates_at_utf8_boundary_across_writes() {
+    struct SplitDisplay(usize);
+    impl core::fmt::Display for SplitDisplay {
+        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            let ascii = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+            f.write_str(ascii.get(..self.0).ok_or(core::fmt::Error)?)?;
+            f.write_str("é")?;
+            f.write_str("Z")
+        }
+    }
+
+    let reason = crate::CloseReason::from_display(&SplitDisplay(63));
+    assert_eq!(reason.as_bytes(), b"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+    let reason = crate::CloseReason::from_display(&SplitDisplay(62));
+    assert_eq!(reason.as_bytes(), "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaé".as_bytes());
 }
 
 struct PinVerifier {
@@ -51,63 +66,62 @@ impl CertVerifier for PinVerifier {
     }
 }
 
-fn der_tlv(tag: u8, body: &[u8], alloc: Alloc<'_>) -> Vec<u8> {
-    let mut out = Vec::with_capacity(body.len() + 4, alloc);
-    out.push(tag, alloc);
+fn der_tlv(tag: u8, body: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(body.len() + 4);
+    out.push(tag);
     if let Ok(len) = u8::try_from(body.len()) {
         if len >= 0x80 {
-            out.push(0x81, alloc);
+            out.push(0x81);
         }
-        out.push(len, alloc);
+        out.push(len);
     } else {
-        out.push(0x82, alloc);
+        out.push(0x82);
         let len = must_ok(u16::try_from(body.len()), "test DER body fits two length octets");
-        out.extend_from_slice(&len.to_be_bytes(), alloc);
+        out.extend_from_slice(&len.to_be_bytes());
     }
-    out.extend_from_slice(body, alloc);
+    out.extend_from_slice(body);
     out
 }
 
-fn der_seq(parts: &[&[u8]], alloc: Alloc<'_>) -> Vec<u8> {
+fn der_seq(parts: &[&[u8]]) -> Vec<u8> {
     let mut body = Vec::new();
     for p in parts {
-        body.extend_from_slice(p, alloc);
+        body.extend_from_slice(p);
     }
-    der_tlv(0x30, &body, alloc)
+    der_tlv(0x30, &body)
 }
 
-fn der_bit_string(bytes: &[u8], alloc: Alloc<'_>) -> Vec<u8> {
-    let mut body = Vec::with_capacity(bytes.len() + 1, alloc);
-    body.push(0x00, alloc);
-    body.extend_from_slice(bytes, alloc);
-    der_tlv(0x03, &body, alloc)
+fn der_bit_string(bytes: &[u8]) -> Vec<u8> {
+    let mut body = Vec::with_capacity(bytes.len() + 1);
+    body.push(0x00);
+    body.extend_from_slice(bytes);
+    der_tlv(0x03, &body)
 }
 
-fn make_test_identity(seed_byte: u8, alloc: Alloc<'_>) -> (Vec<u8>, [u8; 67], [u8; 32]) {
+fn make_test_identity(seed_byte: u8) -> (Vec<u8>, [u8; 67], [u8; 32]) {
     let scalar = p256_scalar_from_random([seed_byte; 32]);
     let key = must_ok(P256SigningKey::from_scalar_be(&scalar), "valid P-256 scalar");
     let alg = &[0x30, 0x0a, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02];
-    let localhost = der_tlv(0x0c, b"localhost", alloc);
-    let name = der_seq(&[&[0x06, 0x03, 0x55, 0x04, 0x03], &localhost], alloc);
-    let rdn = der_tlv(0x31, &name, alloc);
-    let cn = der_seq(&[&rdn], alloc);
+    let localhost = der_tlv(0x0c, b"localhost");
+    let name = der_seq(&[&[0x06, 0x03, 0x55, 0x04, 0x03], &localhost]);
+    let rdn = der_tlv(0x31, &name);
+    let cn = der_seq(&[&rdn]);
     // 2025-01-01 .. 2028-01-01
-    let start = der_tlv(0x17, b"250101000000Z", alloc);
-    let end = der_tlv(0x17, b"280101000000Z", alloc);
-    let validity = der_seq(&[&start, &end], alloc);
+    let start = der_tlv(0x17, b"250101000000Z");
+    let end = der_tlv(0x17, b"280101000000Z");
+    let validity = der_seq(&[&start, &end]);
     let spki_alg = der_seq(&[
         &[0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01],
         &[0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07],
-    ],
-    alloc);
-    let public_key = der_bit_string(key.public_key_uncompressed(), alloc);
-    let spki = der_seq(&[&spki_alg, &public_key], alloc);
-    let dns = der_tlv(0x82, b"localhost", alloc);
-    let san_val = der_seq(&[&dns], alloc);
-    let octets = der_tlv(0x04, &san_val, alloc);
-    let san_ext = der_seq(&[&[0x06, 0x03, 0x55, 0x1d, 0x11], &octets], alloc);
-    let extensions = der_seq(&[&san_ext], alloc);
-    let exts = der_tlv(0xa3, &extensions, alloc);
+    ]);
+    let public_key = der_bit_string(key.public_key_uncompressed());
+    let spki = der_seq(&[&spki_alg, &public_key]);
+    let dns = der_tlv(0x82, b"localhost");
+    let san_val = der_seq(&[&dns]);
+    let octets = der_tlv(0x04, &san_val);
+    let san_ext = der_seq(&[&[0x06, 0x03, 0x55, 0x1d, 0x11], &octets]);
+    let extensions = der_seq(&[&san_ext]);
+    let exts = der_tlv(0xa3, &extensions);
     let tbs = der_seq(&[
         &[0xa0, 0x03, 0x02, 0x01, 0x02],
         &[0x02, 0x01, seed_byte.max(1)],
@@ -117,11 +131,10 @@ fn make_test_identity(seed_byte: u8, alloc: Alloc<'_>) -> (Vec<u8>, [u8; 67], [u
         &cn,
         &spki,
         &exts,
-    ],
-    alloc);
+    ]);
     let (sig, sig_len) = key.sign_sha256_der(&tbs);
-    let signature = der_bit_string(must_some(sig.get(..sig_len), "valid byte range"), alloc);
-    let cert_der = der_seq(&[&tbs, alg, &signature], alloc);
+    let signature = der_bit_string(must_some(sig.get(..sig_len), "valid byte range"));
+    let cert_der = der_seq(&[&tbs, alg, &signature]);
     let pin = blaze_sha256::digest(&cert_der);
     (cert_der, key.to_pkcs8_der(), pin)
 }
@@ -151,14 +164,14 @@ impl LoopbackPair {
         server_tls.ticket_key = server_ticket_key;
         server_tls.accept_early_data = true;
         let server_cfg = ServerConfig::new(server_tls, TransportConfig::default());
-        let server_ep = Endpoint::new(EndpointConfig::default(), Some(server_cfg), [0x11; 32], alloc());
+        let server_ep = Endpoint::new(EndpointConfig::default(), Some(server_cfg), [0x11; 32]);
 
         let mut client_tls = TlsClientConfig::new();
         assert!(client_tls.alpn.push(b"h3"));
-        let verifier: Arc<dyn CertVerifier + Send + Sync, SharedAlloc<'static>> =
-            Arc::new_in(PinVerifier { pin }, alloc());
+        let verifier: Arc<dyn CertVerifier + Send + Sync> =
+            Arc::new(PinVerifier { pin });
         let client_cfg = ClientConfig::new(client_tls, verifier, TransportConfig::default());
-        let mut client_ep = Endpoint::new(EndpointConfig::default(), None, [0x22; 32], alloc());
+        let mut client_ep = Endpoint::new(EndpointConfig::default(), None, [0x22; 32]);
 
         let (client_handle, client_conn) = must_ok(
             client_ep.connect(
@@ -181,14 +194,14 @@ impl LoopbackPair {
             client_handle,
             client_conn,
             now: Duration::ZERO,
-            server_events: Buffer::new(alloc()),
-            client_events: Buffer::new(alloc()),
+            server_events: Buffer::new(),
+            client_events: Buffer::new(),
         }
     }
 
     fn new() -> Self {
-        { let alloc = alloc().local();
-            let (cert, key, pin) = make_test_identity(7, alloc);
+        {
+            let (cert, key, pin) = make_test_identity(7);
             Self::new_with_ticket(None, [0xaa; 32], &cert, &key, pin)
         }
     }
@@ -210,7 +223,7 @@ impl LoopbackPair {
     fn route_to_server(&mut self, packet: &[u8]) -> Option<crate::ConnectionEvent<'static>> {
         match self.server_ep.handle(self.now, CLIENT_ADDR, packet)? {
             DatagramEvent::NewConnection(inc) => {
-                let mut resp = Buffer::new(alloc());
+                let mut resp = Buffer::new();
                 let (sh, sc) = must_ok(
                     self.server_ep.accept(inc, self.now, [0x44; 64], NOW_UNIX_S, &mut resp),
                     "accept incoming connection",
@@ -237,7 +250,7 @@ impl LoopbackPair {
 
             // Client -> Server
             loop {
-                let mut buf = Buffer::new(alloc());
+                let mut buf = Buffer::new();
                 let Some(tx) = self.client_conn.poll_transmit(self.now, 1, &mut buf) else {
                     break;
                 };
@@ -280,7 +293,7 @@ impl LoopbackPair {
             // Server -> Client
             if let Some(sc) = self.server_conn.as_mut() {
                 loop {
-                    let mut buf = Buffer::new(alloc());
+                    let mut buf = Buffer::new();
                     let Some(tx) = sc.poll_transmit(self.now, 1, &mut buf) else {
                         break;
                     };
@@ -306,11 +319,11 @@ impl LoopbackPair {
             }
 
             while let Some(ev) = self.client_conn.poll() {
-                assert!(self.client_events.try_push(ev).is_ok());
+                self.client_events.push(ev);
             }
             if let Some(sc) = self.server_conn.as_mut() {
                 while let Some(ev) = sc.poll() {
-                    assert!(self.server_events.try_push(ev).is_ok());
+                    self.server_events.push(ev);
                 }
             }
             if !moved {
@@ -363,7 +376,7 @@ fn varint_roundtrip_all_widths() {
 
 #[test]
 fn failed_frame_writes_preserve_prior_output() {
-    let mut bytes = Buffer::new(alloc());
+    let mut bytes = Buffer::new();
     assert_eq!(crate::wire::put_varint(&mut bytes, 1), Ok(()));
     // The highest ACK range fits, but the next range overlaps it.
     let invalid = crate::TransportErrorCode::FRAME_ENCODING_ERROR;
@@ -391,20 +404,20 @@ fn frame_bounds_and_ack_underflow() {
     use crate::wire::{decode_frame, inspect_packet};
 
     assert!(inspect_packet(&[0x40], usize::MAX - 1).is_err());
-    assert!(decode_frame(&[0x40, 1], alloc()).is_err());
-    assert!(decode_frame(&[0x10, 0x40, 1], alloc()).is_ok());
-    assert!(decode_frame(&[2, 0, 0, 0, 1], alloc()).is_err());
-    assert!(decode_frame(&[2, 2, 0, 1, 0, 1, 0], alloc()).is_err());
-    assert!(decode_frame(&[2, 2, 0, 1, 0, 0, 1], alloc()).is_err());
-    assert!(decode_frame(&[2, 2, 0, 1, 0, 0, 0], alloc()).is_ok());
+    assert!(decode_frame(&[0x40, 1]).is_err());
+    assert!(decode_frame(&[0x10, 0x40, 1]).is_ok());
+    assert!(decode_frame(&[2, 0, 0, 0, 1]).is_err());
+    assert!(decode_frame(&[2, 2, 0, 1, 0, 1, 0]).is_err());
+    assert!(decode_frame(&[2, 2, 0, 1, 0, 0, 1]).is_err());
+    assert!(decode_frame(&[2, 2, 0, 1, 0, 0, 0]).is_ok());
     let mut crypto = [0xff; 11];
     *must_some(crypto.first_mut(), "first byte") = 6;
     *must_some(crypto.get_mut(9), "valid mutable range") = 1;
-    assert!(decode_frame(&crypto, alloc()).is_err());
+    assert!(decode_frame(&crypto).is_err());
     let mut stream = [0xff; 11];
     *must_some(stream.first_mut(), "first byte") = 0x0c;
     *must_some(stream.get_mut(1), "valid mutable range") = 0;
-    assert!(decode_frame(&stream, alloc()).is_err());
+    assert!(decode_frame(&stream).is_err());
 }
 
 #[test]
@@ -413,22 +426,22 @@ fn ack_receive_budget_tracks_available_wire_bytes() {
 
     for ty in [FRAME_ACK, FRAME_ACK_ECN] {
         for extra in [1023u64, 1024] {
-            let mut bytes = Buffer::new(alloc());
+            let mut bytes = Buffer::new();
             for field in [ty, 2048, 0, extra, 0] {
                 must_ok(put_varint(&mut bytes, field), "encode ACK field");
             }
             for _ in 0..extra {
-                must_ok(bytes.try_extend_from_slice(&[0, 0]), "append bytes");
+                bytes.extend_from_slice(&[0, 0]);
             }
             if ty == FRAME_ACK_ECN {
-                must_ok(bytes.try_extend_from_slice(&[0, 0, 0]), "append bytes");
+                bytes.extend_from_slice(&[0, 0, 0]);
             }
-            let (Frame::Ack(ack), used) = must_ok(decode_frame(bytes.as_slice(), alloc()), "decode frame")
+            let (Frame::Ack(ack), used) = must_ok(decode_frame(bytes.as_slice()), "decode frame")
             else { panic!("expected ACK") };
             assert_eq!(ack.ranges.len(), must_ok(usize::try_from(extra), "range count") + 1);
             assert_eq!(used, bytes.len());
             let (_, truncated) = must_some(bytes.as_slice().split_last(), "nonempty frame");
-            let error = must_err(decode_frame(truncated, alloc()), "truncated ACK");
+            let error = must_err(decode_frame(truncated), "truncated ACK");
             assert_eq!(error, crate::TransportErrorCode::FRAME_ENCODING_ERROR);
         }
     }
@@ -441,18 +454,19 @@ fn debug_redacts_new_token_buffers_and_ticket_nonces() {
     struct Output<'a>(&'a mut Vec<u8>);
     impl Write for Output<'_> {
         fn write_str(&mut self, s: &str) -> fmt::Result {
-            { let alloc = alloc().local(); self.0.try_extend_from_slice(s.as_bytes(), alloc).map_err(|_| fmt::Error) }
+            self.0.extend_from_slice(s.as_bytes());
+            Ok(())
         }
     }
-    { let _alloc = alloc().local();
+    {
         let mut out = Vec::new();
-        let (frame, _) = must_ok(crate::wire::decode_frame(&[7, 3, 11, 22, 33], self::alloc()), "decode frame");
+        let (frame, _) = must_ok(crate::wire::decode_frame(&[7, 3, 11, 22, 33]), "decode frame");
         must_ok(write!(Output(&mut out), "{frame:?}"), "format frame");
         assert_eq!(out.as_slice(), b"NewToken([REDACTED])");
 
         let render = |byte: u8, dst: &mut Vec<u8>| {
-            let mut bytes = Buffer::new(self::alloc());
-            must_ok(bytes.try_extend_from_slice(&[byte; 8]), "append bytes");
+            let mut bytes = Buffer::new();
+            bytes.extend_from_slice(&[byte; 8]);
             let event = crate::EndpointEvent::CheckTicketNonce([byte; 8]);
             must_ok(write!(Output(dst), "{bytes:?} {event:?}"), "format bytes and event");
         };
@@ -485,7 +499,7 @@ fn version_negotiation_requires_an_initial_and_no_v1_echo() {
     use crate::wire::{PacketHeader, inspect_packet};
 
     // Read the deterministic IDs without advancing the client under test.
-    let mut initial = Buffer::new(alloc());
+    let mut initial = Buffer::new();
     let (original, local) = {
         let mut reference = LoopbackPair::new();
         let tx = must_some(reference.client_conn.poll_transmit(reference.now, 1, &mut initial), "outgoing packet");
@@ -494,13 +508,13 @@ fn version_negotiation_requires_an_initial_and_no_v1_echo() {
         else { panic!("expected Initial") };
         (dcid, scid)
     };
-    { let alloc = alloc().local();
-        let mut vn = Vec::from_slice(&[0x80, 0, 0, 0, 0], alloc);
+    {
+        let mut vn = [0x80, 0, 0, 0, 0].to_vec();
         for cid in [local, original] {
-            vn.push(must_ok(u8::try_from(cid.len()), "value fits byte"), alloc);
-            vn.extend_from_slice(cid.as_bytes(), alloc);
+            vn.push(must_ok(u8::try_from(cid.len()), "value fits byte"));
+            vn.extend_from_slice(cid.as_bytes());
         }
-        vn.extend_from_slice(&2u32.to_be_bytes(), alloc);
+        vn.extend_from_slice(&2u32.to_be_bytes());
         let mut pair = LoopbackPair::new();
         pair.deliver_to_client(&vn);
         assert!(!pair.client_conn.is_closed());
@@ -508,7 +522,7 @@ fn version_negotiation_requires_an_initial_and_no_v1_echo() {
         initial.clear();
         assert!(pair.client_conn.poll_transmit(pair.now, 1, &mut initial).is_some());
         let without_echo = vn.len();
-        vn.extend_from_slice(&crate::QUIC_VERSION_1.to_be_bytes(), alloc);
+        vn.extend_from_slice(&crate::QUIC_VERSION_1.to_be_bytes());
         pair.deliver_to_client(&vn);
         assert!(!pair.client_conn.is_closed());
         pair.deliver_to_client(must_some(vn.as_slice().get(..without_echo), "valid byte range"));
@@ -548,7 +562,7 @@ fn failed_authentication_does_not_consume_datagram_packet_number() {
     let mut pair = LoopbackPair::new();
     pair.pump();
     must_ok(pair.client_conn.datagrams().send(b"once"), "send datagram");
-    let mut packet = Buffer::new(alloc());
+    let mut packet = Buffer::new();
     let tx = must_some(pair.client_conn.poll_transmit(pair.now, 1, &mut packet), "outgoing packet");
     packet.truncate(tx.size);
     let server = must_some(pair.server_conn.as_mut(), "server accepted");
@@ -576,7 +590,7 @@ fn closing_before_server_flight_sends_one_datagram_per_level() {
     use crate::wire::{LongPacketType, PacketHeader, inspect_packet};
 
     let mut pair = LoopbackPair::new();
-    let mut buf = Buffer::new(alloc());
+    let mut buf = Buffer::new();
     while let Some(tx) = pair.client_conn.poll_transmit(pair.now, 1, &mut buf) {
         if let Some(ev) = pair.route_to_server(must_some(buf.as_slice().get(..tx.size), "valid byte range")) {
             must_some(pair.server_conn.as_mut(), "server accepted").handle_event(ev);
@@ -633,7 +647,7 @@ fn loopback_handshake_streams_datagrams_and_close() {
     let accepted = must_some(sc.streams().accept(Dir::Bi), "server accepts stream");
     assert_eq!(accepted, sid);
 
-    { let alloc = alloc().local();
+    {
         let mut received = Vec::new();
         let mut got_fin = false;
         {
@@ -641,7 +655,7 @@ fn loopback_handshake_streams_datagrams_and_close() {
             let mut chunks = must_ok(rs.read(true), "read stream");
             loop {
                 match chunks.next(4096) {
-                    Ok(Some(c)) => received.extend_from_slice(c.bytes.as_slice(), alloc),
+                    Ok(Some(c)) => received.extend_from_slice(c.bytes.as_slice()),
                     Ok(None) => {
                         got_fin = true;
                         break;
@@ -685,8 +699,8 @@ fn loopback_handshake_streams_datagrams_and_close() {
 
 #[test]
 fn zero_rtt_ticket_acceptance_and_fresh_server_refusal() {
-    { let alloc = alloc().local();
-        let (cert, key, pin) = make_test_identity(11, alloc);
+    {
+        let (cert, key, pin) = make_test_identity(11);
         let ticket_key = [0xbb; 32];
 
         // First connection obtains a session ticket.
@@ -725,7 +739,7 @@ fn zero_rtt_ticket_acceptance_and_fresh_server_refusal() {
             let mut rs = sc.recv_stream(got_sid);
             let mut chunks = must_ok(rs.read(true), "read stream");
             while let Ok(Some(c)) = chunks.next(256) {
-                early_buf.extend_from_slice(c.bytes.as_slice(), alloc);
+                early_buf.extend_from_slice(c.bytes.as_slice());
             }
             let _ = chunks.finalize();
         }
@@ -760,7 +774,7 @@ fn zero_rtt_ticket_acceptance_and_fresh_server_refusal() {
             let mut rs = sc2.recv_stream(got_sid2);
             let mut chunks = must_ok(rs.read(true), "read stream");
             while let Ok(Some(c)) = chunks.next(256) {
-                retry_buf.extend_from_slice(c.bytes.as_slice(), alloc);
+                retry_buf.extend_from_slice(c.bytes.as_slice());
             }
             let _ = chunks.finalize();
         }
@@ -789,7 +803,7 @@ fn loss_recovery_delivers_stream_under_packet_drops() {
 
     let sc = must_some(pair.server_conn.as_mut(), "server accepted");
     let accepted = must_some(sc.streams().accept(Dir::Uni), "server accepted uni stream");
-    { let alloc = alloc().local();
+    {
         let mut got = Vec::new();
         let mut fin = false;
         {
@@ -797,7 +811,7 @@ fn loss_recovery_delivers_stream_under_packet_drops() {
             let mut chunks = must_ok(rs.read(true), "read stream");
             loop {
                 match chunks.next(4096) {
-                    Ok(Some(c)) => got.extend_from_slice(c.bytes.as_slice(), alloc),
+                    Ok(Some(c)) => got.extend_from_slice(c.bytes.as_slice()),
                     Ok(None) => {
                         fin = true;
                         break;
@@ -816,7 +830,7 @@ fn loss_recovery_delivers_stream_under_packet_drops() {
 #[test]
 fn initial_padding_and_exhausted_clock() {
     let mut pair = LoopbackPair::new();
-    let mut packet = Buffer::new(alloc());
+    let mut packet = Buffer::new();
     assert!(pair.client_conn.poll_transmit(pair.now, 0, &mut packet).is_none());
     assert!(packet.is_empty());
     let tx = must_some(pair.client_conn.poll_transmit(pair.now, 1, &mut packet), "outgoing packet");
@@ -829,15 +843,15 @@ fn initial_padding_and_exhausted_clock() {
     assert!(pair.client_conn.is_drained());
 }
 
-fn retry_packet(odcid: &[u8], dcid: &[u8], scid: &[u8], token: &[u8], alloc: Alloc<'_>) -> Vec<u8> {
-    let mut packet = Vec::from_slice(&[0xff, 0, 0, 0, 1], alloc);
+fn retry_packet(odcid: &[u8], dcid: &[u8], scid: &[u8], token: &[u8]) -> Vec<u8> {
+    let mut packet = [0xff, 0, 0, 0, 1].to_vec();
     for cid in [dcid, scid] {
-        packet.push(must_ok(u8::try_from(cid.len()), "value fits byte"), alloc);
-        packet.extend_from_slice(cid, alloc);
+        packet.push(must_ok(u8::try_from(cid.len()), "value fits byte"));
+        packet.extend_from_slice(cid);
     }
-    packet.extend_from_slice(token, alloc);
+    packet.extend_from_slice(token);
     let tag = must_some(blaze_tls::compute_quic_retry_integrity_tag(odcid, &packet), "Retry tag");
-    packet.extend_from_slice(&tag, alloc);
+    packet.extend_from_slice(&tag);
     packet
 }
 
@@ -847,8 +861,8 @@ fn retry_rfc9001_appendix_a4() {
 
     let odcid = 0x8394_c8f0_3e51_5708u64.to_be_bytes();
     let source = 0xf067_a550_2a42_62b5u64.to_be_bytes();
-    { let alloc = alloc().local();
-        let packet = retry_packet(&odcid, &[], &source, b"token", alloc);
+    {
+        let packet = retry_packet(&odcid, &[], &source, b"token");
         assert_eq!(packet.as_slice(), &[
             0xff, 0, 0, 0, 1, 0, 8, 0xf0, 0x67, 0xa5, 0x50, 0x2a, 0x42, 0x62, 0xb5,
             0x74, 0x6f, 0x6b, 0x65, 0x6e, 0x04, 0xa2, 0x65, 0xba, 0x2e, 0xff, 0x4d,
@@ -865,7 +879,7 @@ fn retry_rfc9001_appendix_a4() {
         let tag = must_some(packet.as_slice().get(tag_offset..), "valid byte range");
         assert_eq!(must_some(aad_packet.get(pn_offset..), "Retry token"), b"token");
         assert!(blaze_tls::verify_quic_retry_integrity_tag(&odcid, aad_packet, tag));
-        let empty = retry_packet(&odcid, &[], &source, b"", alloc);
+        let empty = retry_packet(&odcid, &[], &source, b"");
         assert!(inspect_packet(&empty, 0).is_err());
     }
 }
@@ -878,8 +892,8 @@ fn only_first_authenticated_retry_rekeys_and_replays_client_hello() {
     };
 
     let mut pair = LoopbackPair::new();
-    let mut packet = Buffer::new(alloc());
-    { let alloc = alloc().local();
+    let mut packet = Buffer::new();
+    {
         let mut hello = Vec::new();
         let mut next_pn = 0;
         let mut ids = None;
@@ -910,29 +924,29 @@ fn only_first_authenticated_retry_rekeys_and_replays_client_hello() {
                 assert_eq!(opened.pn, next_pn);
                 next_pn += 1;
                 let payload = must_some(packet.as_slice().get(opened.payload_start..opened.payload_end), "valid byte range");
-                let (Frame::Crypto { offset, data }, _) = must_ok(decode_frame(payload, self::alloc()), "decode frame") else {
+                let (Frame::Crypto { offset, data }, _) = must_ok(decode_frame(payload), "decode frame") else {
                     panic!("expected ClientHello CRYPTO");
                 };
                 assert_eq!(offset, must_ok(u64::try_from(flight.len()), "flight length"));
-                flight.extend_from_slice(data, alloc);
+                flight.extend_from_slice(data);
             }
             assert!(!flight.is_empty());
             if !token.is_empty() {
                 assert_eq!(flight.as_slice(), hello.as_slice());
                 // An exact replay after the second flight must not rewind CRYPTO either.
                 let (original, local) = must_some(ids, "Initial CIDs");
-                let replay = retry_packet(original.as_bytes(), local.as_bytes(), retry_scid, token, alloc);
+                let replay = retry_packet(original.as_bytes(), local.as_bytes(), retry_scid, token);
                 pair.deliver_to_client(&replay);
                 assert!(pair.client_conn.poll_transmit(pair.now, 1, &mut packet).is_none());
                 break;
             }
-            blaze_own::swap_linear(&mut hello, &mut flight);
+            core::mem::swap(&mut hello, &mut flight);
             let (original, local) = must_some(ids, "Initial CIDs");
             let odcid = original.as_bytes();
             let dcid = local.as_bytes();
-            let mut forged = retry_packet(odcid, dcid, retry_scid, b"forged", alloc);
+            let mut forged = retry_packet(odcid, dcid, retry_scid, b"forged");
             *must_some(forged.last_mut(), "last byte") ^= 1;
-            let mut modified = retry_packet(odcid, dcid, retry_scid, b"modified", alloc);
+            let mut modified = retry_packet(odcid, dcid, retry_scid, b"modified");
             *must_some(modified.first_mut(), "first byte") ^= 1; // Even the unused Retry bits are covered by the tag.
             pair.deliver_to_client(&forged);
             pair.deliver_to_client(&modified);
@@ -942,7 +956,7 @@ fn only_first_authenticated_retry_rekeys_and_replays_client_hello() {
                 (odcid, retry_scid.as_slice(), b"token".as_slice()),
                 (odcid, b"othercid".as_slice(), b"second".as_slice()),
             ] {
-                let bytes = retry_packet(original_id, dcid, source_id, payload, alloc);
+                let bytes = retry_packet(original_id, dcid, source_id, payload);
                 pair.deliver_to_client(&bytes);
             }
         }
@@ -957,7 +971,7 @@ fn authenticated_server_initial_precludes_retry_even_with_matching_scid() {
     };
 
     let mut pair = LoopbackPair::new();
-    let mut packet = Buffer::new(alloc());
+    let mut packet = Buffer::new();
     must_some(pair.client_conn.poll_transmit(pair.now, 1, &mut packet), "outgoing packet");
     let PacketHeader::Long { dcid: original, scid: local, .. } = must_ok(inspect_packet(packet.as_slice(), 0), "inspect header")
     else {
@@ -971,8 +985,8 @@ fn authenticated_server_initial_precludes_retry_even_with_matching_scid() {
         &keys.local, &mut packet,
     ), Ok(()));
     pair.deliver_to_client(packet.as_slice());
-    { let alloc = alloc().local();
-        let retry = retry_packet(original.as_bytes(), local.as_bytes(), server.as_bytes(), b"late", alloc);
+    {
+        let retry = retry_packet(original.as_bytes(), local.as_bytes(), server.as_bytes(), b"late");
         pair.deliver_to_client(&retry);
     }
 
@@ -988,7 +1002,7 @@ fn authenticated_server_initial_precludes_retry_even_with_matching_scid() {
     assert!(must_ok(initial_token(packet.as_slice()), "Initial token").is_empty());
     let opened = must_ok(unprotect_and_open(packet.as_mut_slice(), pn_offset, true, None, &keys.remote), "open Initial");
     let payload = must_some(packet.as_slice().get(opened.payload_start..opened.payload_end), "valid byte range");
-    assert!(matches!(decode_frame(payload, alloc()), Ok((Frame::Ack(_), _))));
+    assert!(matches!(decode_frame(payload), Ok((Frame::Ack(_), _))));
 }
 
 #[test]

@@ -2,6 +2,7 @@
 //! numbers, escapes and surrogate pairs, invalid UTF-8; the writers' exact text; the round
 //! trips with their planted-bug controls; and the reader's caps, each drawn and reached.
 
+use blaze_own::cap::VecInCompat;
 use core::alloc::Allocator;
 use core::fmt;
 use core::iter::repeat_n;
@@ -46,10 +47,10 @@ impl<'a> FromValue<Alloc<'a>> for Run<'a> {
             let suite = f.take("suite")?;
             let timeout = f.take("timeout")?;
             let ids = match f.cursor_opt("ids")? {
-                Some(field) if !field.is_null() => { let alloc = *c.alloc();
+                Some(field) if !field.is_null() => { 
                     let mut ids = cap::Vec::new();
                     for index in 0..field.list()?.len() {
-                        ids.push(field.index(index)?.get::<u64>()?, alloc);
+                        ids.push(field.index(index)?.get::<u64>()?);
                     }
                     Some(ids)
                 },
@@ -60,7 +61,7 @@ impl<'a> FromValue<Alloc<'a>> for Run<'a> {
     }
 }
 
-impl<A: Allocator + Clone> ToValue<A> for Run<'_> {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> ToValue<A> for Run<'_> {
     fn to_value(&self, alloc: A) -> Value<A> {
         Value::record(alloc)
             .field("suite", &self.suite)
@@ -475,7 +476,7 @@ fn what_json_cannot_say_is_refused_by_path() {
 fn the_reader_streams_events() {
     let text = br#"{"a": [1, "x\n"], "b": "y"}"#;
     let mut reader = ok(Reader::new_in(text, Limits::SHIPPED, heap()));
-    { let alloc = heap();
+    { 
         let mut seen = cap::Vec::new();
         while let Some(item) = ok(reader.next()) {
             let shown = match item.event {
@@ -488,7 +489,7 @@ fn the_reader_streams_events() {
                     blaze_own::text::format(heap(), core::format_args!("{}:{:?}", item.at, item.event))
                 }
             };
-            seen.push(shown, alloc);
+            seen.push(shown);
         }
         assert_eq!(
             seen.as_slice(),

@@ -11,6 +11,10 @@
 //!   and relationship traits (`OneOf`, `Union`, `With`, `OnDeleteTarget::{Remove, Delete, Panic}`, `Any`)
 //! - `group_by` / `order_by` queries & full deterministic binary `save_snapshot` / `restore_snapshot`
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::BTreeSetCompat;
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use core::any::TypeId;
 use core::fmt::Write as _;
 
@@ -467,7 +471,7 @@ impl<'a> World<'a> {
     pub fn new(alloc: Alloc<'a>) -> Result<Self, EcsError> {
         let mut tables = guard_vec_linear(cap::Vec::<Table<'a>>::new(), alloc);
         let empty_table = Table::new(TableId(0), cap::Vec::new(), &[], alloc)?;
-        push_linear_in(&mut tables.0, empty_table, alloc)?;
+        push_linear_in(&mut tables.0, empty_table)?;
 
         let mut table_by_archetype =
             guard_flatmap_linear_key(CapFlatMap::<ArchetypeKey, TableId>::new(), alloc);
@@ -621,7 +625,7 @@ impl<'a> World<'a> {
 
     #[inline]
     pub fn table_mut(&mut self, tid: TableId) -> Result<&mut Table<'a>, EcsError> {
-        self.tables.get_mut_at(u32_to_usize(tid.0)).ok_or(EcsError::InvalidTable(tid))
+        self.tables.get_mut(u32_to_usize(tid.0)).ok_or(EcsError::InvalidTable(tid))
     }
 
     // -------------------------------------------------------------------------
@@ -660,13 +664,13 @@ impl<'a> World<'a> {
         let dense: fn(&mut dyn AnyColumn) = |col| enable_codec_any::<T>(col);
         let sparse: fn(&mut dyn AnySparseColumn) = |col| enable_codec_sparse_any::<T>(col);
         if let Some(cid) = self.component_id::<T>() {
-            if let Some(meta) = self.components.get_mut_at(u32_to_usize(cid.0)) {
+            if let Some(meta) = self.components.get_mut(u32_to_usize(cid.0)) {
                 meta.enable_codec_col = Some(dense);
                 meta.enable_codec_sparse = Some(sparse);
             }
             for table in self.tables.as_mut_slice() {
                 if let Some(idx) = table.column_index(cid) {
-                    if let Some(entry) = table.columns.get_mut_at(idx) {
+                    if let Some(entry) = table.columns.get_mut(idx) {
                         dense(entry.col.as_mut());
                     }
                 }
@@ -706,7 +710,7 @@ impl<'a> World<'a> {
     pub(crate) fn mark_component_sparse_by_id(&mut self, cid: ComponentId) -> Result<(), EcsError> {
         let meta = self
             .components
-            .get_mut_at(u32_to_usize(cid.0))
+            .get_mut(u32_to_usize(cid.0))
             .ok_or(EcsError::UnknownComponent(cid))?;
         // Switching storage while dense values exist would hide them from every sparse read.
         if !meta.is_sparse && self.tables.as_slice().iter().any(|table| {
@@ -722,36 +726,35 @@ impl<'a> World<'a> {
     pub fn mark_component_toggleable<T: 'static>(&mut self, alloc: Alloc<'a>) -> Result<ComponentId, EcsError>
 {
         let cid = self.component::<T>(alloc)?;
-        self.mark_component_toggleable_by_id(cid, alloc)?;
+        self.mark_component_toggleable_by_id(cid)?;
         Ok(cid)
     }
 
     pub(crate) fn mark_component_toggleable_by_id(
         &mut self,
-        cid: ComponentId,
-        alloc: Alloc<'a>,
+        cid: ComponentId
     ) -> Result<(), EcsError>
 {
         let meta = self
             .components
-            .get_mut_at(u32_to_usize(cid.0))
+            .get_mut(u32_to_usize(cid.0))
             .ok_or(EcsError::UnknownComponent(cid))?;
         if meta.can_toggle {
             return Ok(());
         }
         for table in self.tables.as_mut_slice() {
             if let Some(idx) = table.column_index(cid) {
-                if let Some(entry) = table.columns.get_mut_at(idx) {
-                    entry.col.enable_toggle(alloc)?;
+                if let Some(entry) = table.columns.get_mut(idx) {
+                    entry.col.enable_toggle()?;
                 }
             }
         }
         if let Some(col) = self.sparse_components.get_mut(&cid) {
-            col.enable_toggle(alloc)?;
+            col.enable_toggle()?;
         }
         for (&(component, _), col) in self.pair_data.iter_mut() {
             if component == cid {
-                col.enable_toggle(alloc)?;
+                col.enable_toggle()?;
             }
         }
         meta.can_toggle = true;
@@ -777,7 +780,7 @@ impl<'a> World<'a> {
     ) -> Result<(), EcsError> {
         let meta = self
             .components
-            .get_mut_at(u32_to_usize(cid.0))
+            .get_mut(u32_to_usize(cid.0))
             .ok_or(EcsError::UnknownComponent(cid))?;
         meta.on_instantiate = policy;
         self.structure_epoch = self.structure_epoch.saturating_add(1);
@@ -840,7 +843,7 @@ impl<'a> World<'a> {
     ) -> Result<(), EcsError> {
         for table in self.tables.as_mut_slice() {
             if let Some(idx) = table.column_index(cid) {
-                if let Some(entry) = table.columns.get_mut_at(idx) {
+                if let Some(entry) = table.columns.get_mut(idx) {
                     dense(downcast_typed_mut::<T>(entry.col.as_mut(), cid)?);
                 }
             }
@@ -863,7 +866,7 @@ impl<'a> World<'a> {
             if needs_upgrade {
                 let dense: fn(&mut dyn AnyColumn) = |col| enable_copy_any::<T>(col);
                 let sparse: fn(&mut dyn AnySparseColumn) = |col| enable_copy_sparse_any::<T>(col);
-                if let Some(meta) = self.components.get_mut_at(u32_to_usize(cid.0)) {
+                if let Some(meta) = self.components.get_mut(u32_to_usize(cid.0)) {
                     meta.enable_copy_col = Some(dense);
                     meta.enable_copy_sparse = Some(sparse);
                     meta.can_copy = true;
@@ -887,7 +890,7 @@ impl<'a> World<'a> {
         if let Some(cid) = self.component_id::<T>() {
             let needs_upgrade = self.component_meta(cid).is_some_and(|meta| !meta.reflected);
             if needs_upgrade {
-                if let Some(meta) = self.components.get_mut_at(u32_to_usize(cid.0)) {
+                if let Some(meta) = self.components.get_mut(u32_to_usize(cid.0)) {
                     meta.enable_reflect_col = Some(enable_reflect_any::<T>);
                     meta.enable_reflect_sparse = Some(enable_reflect_sparse_any::<T>);
                     meta.reflected = true;
@@ -979,12 +982,12 @@ impl<'a> World<'a> {
         if let Some(cid) = missing {
             return Err(EcsError::UnknownComponent(cid));
         }
-        self.components_by_name.try_reserve(1, alloc)?;
+        self.components_by_name.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
         let raw_id = usize_to_u32(self.components.len()).ok_or(EcsError::ComponentCapacityExceeded)?;
         let cid = ComponentId(raw_id);
         let meta = ComponentMeta {
             id: cid,
-            name: CapString::try_from_str(name, alloc)?,
+            name: blaze_own::cap::try_to_owned(name)?,
             type_id: tid,
             size: core::mem::size_of::<T>(),
             schema_id: opts.schema_id,
@@ -1005,14 +1008,14 @@ impl<'a> World<'a> {
             schema_fn: opts.schema_fn,
             validate_value_fn: opts.validate_value_fn,
         };
-        push_linear(&mut self.components, meta, alloc)?;
-        if let Err(refused) = self.component_by_type.try_insert(tid, cid, alloc) {
+        push_linear(&mut self.components, meta)?;
+        if let Err(refused) = self.component_by_type.try_insert(tid, cid) {
             if let Some(meta) = self.components.pop() {
                 meta.drop_with(alloc);
             }
             return Err(EcsError::Alloc(refused.why));
         }
-        self.components_by_name.try_insert_shift(by_name, cid, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        self.components_by_name.insert(by_name, cid);
         Ok(cid)
     }
 
@@ -1137,32 +1140,32 @@ impl<'a> World<'a> {
     }
 
     /// Spawn a new anonymous entity into the empty archetype table (`TableId(0)`).
-    pub fn spawn(&mut self, alloc: Alloc<'_>) -> Result<Entity, EcsError> {
+    pub fn spawn(&mut self) -> Result<Entity, EcsError> {
         let empty_table =
-            self.tables.get_mut_at(0).ok_or(EcsError::InvalidTable(TableId(0)))?;
-        empty_table.entities.try_reserve(1, alloc)?;
+            self.tables.get_mut(0).ok_or(EcsError::InvalidTable(TableId(0)))?;
+        empty_table.entities.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
         let row = empty_table.entities.len();
         let entity = if let Some(slot_idx) = self.free_slots.pop() {
             let slot = self
                 .slots
-                .get_mut_at(u32_to_usize(slot_idx))
+                .get_mut(u32_to_usize(slot_idx))
                 .ok_or(EcsError::EntityCapacityExceeded)?;
             let entity = Entity::from_parts(slot_idx, slot.generation);
-            empty_table.entities.try_push(entity, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+            empty_table.entities.push(entity);
             slot.state = SlotState::Live { has_sparse_pairs: false };
             slot.table_id = TableId(0);
             slot.row = row;
             if let Some(old_name) = take_option(&mut slot.name) {
-                old_name.free(alloc);
+                drop(old_name);
             }
             entity
         } else {
             let slot_idx =
                 usize_to_u32(self.slots.len()).ok_or(EcsError::EntityCapacityExceeded)?;
-            self.slots.try_reserve(1, alloc)?;
+            self.slots.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
             let generation = 1u32;
             let entity = Entity::from_parts(slot_idx, generation);
-            empty_table.entities.try_push(entity, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+            empty_table.entities.push(entity);
             push_linear(
                 &mut self.slots,
                 EntitySlot {
@@ -1172,7 +1175,6 @@ impl<'a> World<'a> {
                     row,
                     name: None,
                 },
-                alloc,
             )?;
             entity
         };
@@ -1185,12 +1187,12 @@ impl<'a> World<'a> {
         if self.names.get(name).is_some() {
             return Err(EcsError::DuplicateEntityName);
         }
-        let key = guard(CapString::try_from_str(name, alloc)?, alloc);
-        let stored = guard(CapString::try_from_str(name, alloc)?, alloc);
-        let entity = self.spawn(alloc)?;
-        if let Some(slot) = self.slots.get_mut_at(u32_to_usize(entity.slot())) {
+        let key = guard(blaze_own::cap::try_to_owned(name)?, alloc);
+        let stored = guard(blaze_own::cap::try_to_owned(name)?, alloc);
+        let entity = self.spawn()?;
+        if let Some(slot) = self.slots.get_mut(u32_to_usize(entity.slot())) {
             if let Some(prev) = replace_linear(&mut slot.name, Some(dismiss(stored))) {
-                prev.free(alloc);
+                drop(prev);
             }
         }
         let _ = insert_linear_key(&mut self.names, dismiss(key), entity, alloc)?;
@@ -1217,14 +1219,14 @@ impl<'a> World<'a> {
             }
             return Err(EcsError::DuplicateEntityName);
         }
-        let key = guard(CapString::try_from_str(name, alloc)?, alloc);
-        let stored = guard(CapString::try_from_str(name, alloc)?, alloc);
-        if let Some(slot) = self.slots.get_mut_at(u32_to_usize(entity.slot())) {
+        let key = guard(blaze_own::cap::try_to_owned(name)?, alloc);
+        let stored = guard(blaze_own::cap::try_to_owned(name)?, alloc);
+        if let Some(slot) = self.slots.get_mut(u32_to_usize(entity.slot())) {
             if let Some(old_name) = replace_linear(&mut slot.name, Some(dismiss(stored))) {
                 if let Some((old_key, _)) = flatmap_remove_entry(&mut self.names, old_name.as_str()) {
-                    old_key.free(alloc);
+                    drop(old_key);
                 }
-                old_name.free(alloc);
+                drop(old_name);
             }
         }
         let _ = insert_linear_key(&mut self.names, dismiss(key), entity, alloc)?;
@@ -1238,19 +1240,19 @@ impl<'a> World<'a> {
         } else if self.names.get(full).is_none() {
             self.spawn_named(full, alloc)
         } else {
-            self.spawn(alloc)
+            self.spawn()
         }
     }
 
     #[inline]
-    pub fn spawn_ent(&mut self, alloc: Alloc<'_>) -> Result<EntityMut<'_, 'a>, EcsError> {
-        let entity = self.spawn(alloc)?;
+    pub fn spawn_ent(&mut self) -> Result<EntityMut<'_, 'a>, EcsError> {
+        let entity = self.spawn()?;
         Ok(EntityMut::new(self, entity))
     }
 
     pub fn spawn_bundle<B: Bundle>(&mut self, bundle: B, alloc: Alloc<'a>) -> Result<Entity, EcsError>
 {
-        let entity = self.spawn(alloc)?;
+        let entity = self.spawn()?;
         bundle.insert_into(self, entity, alloc)?;
         Ok(entity)
     }
@@ -1411,7 +1413,7 @@ impl<'a> World<'a> {
         let _ = self.live_slot(child)?;
         let _ = self.live_slot(parent)?;
         if self.defer.is_deferred() {
-            return self.defer.push(DeferredOp::SetParent { child, parent }, alloc);
+            return self.defer.push(DeferredOp::SetParent { child, parent });
         }
         self.set_parent_immediate(child, parent, alloc)
     }
@@ -1458,7 +1460,7 @@ impl<'a> World<'a> {
 {
         let _ = self.live_slot(child)?;
         if self.defer.is_deferred() {
-            self.defer.push(DeferredOp::RemoveParent { child }, alloc)?;
+            self.defer.push(DeferredOp::RemoveParent { child })?;
             return Ok(true);
         }
         self.remove_parent_immediate(child, alloc)
@@ -1504,16 +1506,16 @@ impl<'a> World<'a> {
 {
         if let Some(list) = flatmap_get_mut(&mut self.parent_children_index, &parent) {
             // The same-parent case already returned before the write.
-            list.try_push(child, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+            list.push(child);
             return Ok(());
         }
-        insert_linear_val(&mut self.parent_children_index, parent, cap::Vec::try_from_slice(&[child], alloc)?, alloc)
+        insert_linear_val(&mut self.parent_children_index, parent, blaze_own::cap::try_to_vec(&[child])?, alloc)
     }
 
     fn unlink_parent_child(&mut self, parent: Entity, child: Entity) {
         if let Some(list) = flatmap_get_mut(&mut self.parent_children_index, &parent) {
             if let Some(pos) = list.as_slice().iter().position(|&e| e == child) {
-                let _: Entity = list.remove_shift(pos);
+                let _: Entity = list.remove(pos);
             }
         }
     }
@@ -1529,7 +1531,7 @@ impl<'a> World<'a> {
             return Ok(());
         }
         let mut queue = guard(cap::Vec::<(Entity, u32)>::new(), alloc);
-        queue.0.try_push((root, root_depth), alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        queue.0.push((root, root_depth));
         let mut head = 0usize;
         let step_cap = self.slots.len().saturating_add(1);
         while let Some(&(node, d)) = queue.0.as_slice().get(head) {
@@ -1540,7 +1542,7 @@ impl<'a> World<'a> {
             let start = queue.0.len();
             for &ch in self.parent_children_slice(node) {
                 let depth = d.checked_add(1).ok_or(EcsError::EntityCapacityExceeded)?;
-                queue.0.try_push((ch, depth), alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                queue.0.push((ch, depth));
             }
             for &(ch, depth) in queue.0.as_slice().iter().skip(start) {
                 self.set_copy_immediate(ch, ParentDepth(depth), alloc)?;
@@ -1565,8 +1567,8 @@ impl<'a> World<'a> {
         let _ = self.live_slot(prefab_child)?;
         let _ = self.live_slot(owner_prefab)?;
         self.add_pair_immediate(prefab_child, self.builtins.slot_of, owner_prefab, alloc)?;
-        let name_copy = guard(CapString::try_from_str(slot_name, alloc)?, alloc);
-        let key_name = guard(CapString::try_from_str(slot_name, alloc)?, alloc);
+        let name_copy = guard(blaze_own::cap::try_to_owned(slot_name)?, alloc);
+        let key_name = guard(blaze_own::cap::try_to_owned(slot_name)?, alloc);
         if let Some((_, old_meta)) = flatmap_remove_entry(&mut self.slot_meta, &prefab_child) {
             old_meta.drop_with(alloc);
         }
@@ -1653,8 +1655,8 @@ impl<'a> World<'a> {
         let mut node_by_ent = guard(blaze_own::cap::BTreeMap::<Entity, usize>::new(), alloc);
         let mut visited_nodes = guard(blaze_own::cap::BTreeSet::<Entity>::new(), alloc);
 
-        queue.0.try_push((root_prefab, None, true), alloc).map_err(|r| EcsError::Alloc(r.why))?;
-        let _ = visited_nodes.0.try_insert(root_prefab, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        queue.0.push((root_prefab, None, true));
+        let _ = visited_nodes.0.try_insert(root_prefab).map_err(|r| EcsError::Alloc(r.why))?;
 
         let mut head = 0usize;
         while let Some(&(cur_ent, _p_idx, _use_p)) = queue.0.as_slice().get(head) {
@@ -1663,7 +1665,7 @@ impl<'a> World<'a> {
             if head > step_cap {
                 return Err(EcsError::TraversalBoundExceeded { limit: step_cap });
             }
-            let _ = node_by_ent.0.try_insert(cur_ent, cur_idx, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+            let _ = node_by_ent.0.try_insert(cur_ent, cur_idx).map_err(|r| EcsError::Alloc(r.why))?;
 
             // Collect children from `cur_ent` AND from any `IsA` ancestors (Prefab Variants!).
             let mut ancestors = guard(cap::Vec::<Entity>::new(), alloc);
@@ -1671,14 +1673,14 @@ impl<'a> World<'a> {
             for &anc in ancestors.0.as_slice() {
                 for &ch in self.parent_children_slice(anc) {
                     if self.is_alive(ch) && !visited_nodes.0.contains(&ch) {
-                        let _ = visited_nodes.0.try_insert(ch, alloc).map_err(|r| EcsError::Alloc(r.why))?;
-                        queue.0.try_push((ch, Some(cur_idx), true), alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                        let _ = visited_nodes.0.try_insert(ch).map_err(|r| EcsError::Alloc(r.why))?;
+                        queue.0.push((ch, Some(cur_idx), true));
                     }
                 }
                 for &ch in self.children_slice(anc) {
                     if self.is_alive(ch) && !visited_nodes.0.contains(&ch) {
-                        let _ = visited_nodes.0.try_insert(ch, alloc).map_err(|r| EcsError::Alloc(r.why))?;
-                        queue.0.try_push((ch, Some(cur_idx), false), alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                        let _ = visited_nodes.0.try_insert(ch).map_err(|r| EcsError::Alloc(r.why))?;
+                        queue.0.push((ch, Some(cur_idx), false));
                     }
                 }
             }
@@ -1710,19 +1712,17 @@ impl<'a> World<'a> {
                             if seen_comps.0.contains(&cid) {
                                 continue;
                             }
-                            let _ = seen_comps.0.try_insert(cid, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                            let _ = seen_comps.0.try_insert(cid).map_err(|r| EcsError::Alloc(r.why))?;
                             if let Some(meta) = self.component_meta(cid) {
                                 if meta.on_instantiate == OnInstantiate::Copy && meta.can_copy {
                                     copy_components
-                                        .0
-                                        .try_push((cid, anc), alloc)
-                                        .map_err(|r| EcsError::Alloc(r.why))?;
+                                        .0.push((cid, anc));
                                 }
                             }
                         }
                         Id::Tag(tag) => {
-                            if tag != self.builtins.prefab && attached.0.try_insert(id, alloc).map_err(|r| EcsError::Alloc(r.why))? {
-                                tags.0.try_push(tag, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                            if tag != self.builtins.prefab && attached.0.try_insert(id).map_err(|r| EcsError::Alloc(r.why))? {
+                                tags.0.push(tag);
                             }
                         }
                         Id::Pair(rel, tgt) => {
@@ -1733,11 +1733,9 @@ impl<'a> World<'a> {
                                 continue;
                             }
                             let internal_idx = node_by_ent.0.get(&tgt).copied();
-                            if attached.0.try_insert(id, alloc).map_err(|r| EcsError::Alloc(r.why))? {
+                            if attached.0.try_insert(id).map_err(|r| EcsError::Alloc(r.why))? {
                                 pairs
-                                    .0
-                                    .try_push((rel, tgt, internal_idx), alloc)
-                                    .map_err(|r| EcsError::Alloc(r.why))?;
+                                    .0.push((rel, tgt, internal_idx));
                             }
                         }
                     }
@@ -1747,7 +1745,7 @@ impl<'a> World<'a> {
             let (slot_name, slot_owner_idx) = match self.slot_meta.get(&prefab_node) {
                 Some(meta) => {
                     let owner_idx = node_by_ent.0.get(&meta.owner).copied().or(Some(0));
-                    (Some(CapString::try_from_str(meta.name.as_str(), alloc)?), owner_idx)
+                    (Some(blaze_own::cap::try_to_owned(meta.name.as_str())?), owner_idx)
                 }
                 None => (None, None),
             };
@@ -1762,7 +1760,7 @@ impl<'a> World<'a> {
                 tags: dismiss(tags),
                 pairs: dismiss(pairs),
             };
-            push_linear(&mut nodes.0, spec, alloc)?;
+            push_linear(&mut nodes.0, spec)?;
         }
 
         Ok(TreeSpawner { root_prefab, structure_epoch, nodes: dismiss_in(nodes) })
@@ -1772,8 +1770,8 @@ impl<'a> World<'a> {
 {
         let step_cap = self.slots.len().saturating_add(1);
         let mut visited = guard(CapFlatSet::<Entity>::new(), alloc);
-        out.try_push(start, alloc).map_err(|r| EcsError::Alloc(r.why))?;
-        let _ = visited.0.try_insert(start, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        out.push(start);
+        let _ = visited.0.try_insert(start).map_err(|r| EcsError::Alloc(r.why))?;
         let mut head = 0usize;
         while let Some(&cur) = out.as_slice().get(head) {
             head += 1;
@@ -1785,8 +1783,8 @@ impl<'a> World<'a> {
             for &id in table.archetype() {
                 if let Id::Pair(rel, tgt) = id {
                     if rel == self.builtins.is_a && !visited.0.contains(&tgt) {
-                        let _ = visited.0.try_insert(tgt, alloc).map_err(|r| EcsError::Alloc(r.why))?;
-                        out.try_push(tgt, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                        let _ = visited.0.try_insert(tgt).map_err(|r| EcsError::Alloc(r.why))?;
+                        out.push(tgt);
                     }
                 }
             }
@@ -1802,7 +1800,7 @@ impl<'a> World<'a> {
 {
         let _ = self.compile_tree_spawner(root_prefab, alloc)?;
         let node_count = self.tree_spawners.get(&root_prefab).map_or(0, |s| s.nodes.len());
-        let mut spawned = guard(cap::Vec::<Entity>::try_with_capacity(node_count, alloc)?, alloc);
+        let mut spawned = guard(<cap::Vec::<Entity> as blaze_own::cap::TryAlloc>::try_reserved(node_count).map_err(blaze_own::AllocFailure::from)?, alloc);
         let mut slots_map =
             guard_flatmap_linear_key(CapFlatMap::<CapString, Entity>::new(), alloc);
 
@@ -1813,7 +1811,7 @@ impl<'a> World<'a> {
                 None => return Err(EcsError::DeadEntity(root_prefab)),
             };
             let inst = self.instantiate(prefab_node, alloc)?;
-            spawned.0.try_push(inst, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+            spawned.0.push(inst);
         }
 
         let root_inst = spawned.0.as_slice().first().copied().ok_or(EcsError::DeadEntity(root_prefab))?;
@@ -1830,10 +1828,10 @@ impl<'a> World<'a> {
                     .get(&root_prefab)
                     .ok_or(EcsError::DeadEntity(root_prefab))?;
                 let n = sp.nodes.get(node_idx).ok_or(EcsError::DeadEntity(root_prefab))?;
-                let tags = guard(cap::Vec::try_from_slice(n.tags.as_slice(), alloc)?, alloc);
-                let pairs = guard(cap::Vec::try_from_slice(n.pairs.as_slice(), alloc)?, alloc);
+                let tags = guard(blaze_own::cap::try_to_vec(n.tags.as_slice())?, alloc);
+                let pairs = guard(blaze_own::cap::try_to_vec(n.pairs.as_slice())?, alloc);
                 let slot_name = match n.slot_name.as_ref() {
-                    Some(sn) => Some(guard(CapString::try_from_str(sn.as_str(), alloc)?, alloc)),
+                    Some(sn) => Some(guard(blaze_own::cap::try_to_owned(sn.as_str())?, alloc)),
                     None => None,
                 };
                 (n.parent_idx, n.use_parent_component, slot_name, n.slot_owner_idx.unwrap_or(0), tags, pairs)
@@ -1865,7 +1863,7 @@ impl<'a> World<'a> {
             if let Some(slot_name) = slot_name_opt {
                 let owner_ent = spawned.0.as_slice().get(slot_owner_idx).copied().unwrap_or(root_inst);
                 self.add_pair_immediate(inst, self.builtins.slot_of, owner_ent, alloc)?;
-                let key_name = CapString::try_from_str(slot_name.0.as_str(), alloc)?;
+                let key_name = blaze_own::cap::try_to_owned(slot_name.0.as_str())?;
                 let _ = insert_linear_key(
                     &mut self.resolved_slots,
                     SlotKey { owner: owner_ent, name: key_name },
@@ -1896,18 +1894,15 @@ impl<'a> World<'a> {
                 }
             };
             bindings
-                .0
-                .try_push(ActiveTemplateBinding {
+                .0.push(ActiveTemplateBinding {
                     rule_idx,
                     prop_cid: rule.prop_cid,
                     target_entity: target_ent,
-                },
-                alloc)
-                .map_err(|r| EcsError::Alloc(r.why))?;
+                });
         }
         if !bindings.0.is_empty() {
             let mut to_run = guard(cap::Vec::<ActiveTemplateBinding>::new(), alloc);
-            to_run.0.try_extend_from_slice(bindings.0.as_slice(), alloc)?;
+            to_run.0.try_extend_from_slice(bindings.0.as_slice())?;
             insert_linear_val(&mut self.active_template_bindings, root_inst, dismiss(bindings), alloc)?;
             for binding in to_run.0.as_slice() {
                 self.run_template_binding(root_inst, *binding, alloc)?;
@@ -1930,14 +1925,14 @@ impl<'a> World<'a> {
 {
         let applier = match self
             .template_rules
-            .get_mut_at(binding.rule_idx)
+            .get_mut(binding.rule_idx)
             .and_then(|r| r.applier.take())
         {
             Some(a) => a,
             None => return Ok(()),
         };
         let res = applier.apply(self, root, binding.target_entity, alloc);
-        if let Some(rule) = self.template_rules.get_mut_at(binding.rule_idx) {
+        if let Some(rule) = self.template_rules.get_mut(binding.rule_idx) {
             rule.applier = Some(applier);
         }
         res
@@ -1956,7 +1951,7 @@ impl<'a> World<'a> {
         let mut to_run = guard(cap::Vec::<ActiveTemplateBinding>::new(), alloc);
         for &b in list.as_slice() {
             if b.prop_cid == prop_cid {
-                to_run.0.try_push(b, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                to_run.0.push(b);
             }
         }
         for &b in to_run.0.as_slice() {
@@ -1987,8 +1982,8 @@ impl<'a> World<'a> {
         let mut sources = guard(cap::Vec::<(ComponentId, TableId, usize)>::new(), alloc);
         let mut sparse_sources = guard(cap::Vec::<(ComponentId, Entity)>::new(), alloc);
 
-        queue.0.try_push(prefab, alloc).map_err(|r| EcsError::Alloc(r.why))?;
-        let _ = visited.0.try_insert(prefab, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        queue.0.push(prefab);
+        let _ = visited.0.try_insert(prefab).map_err(|r| EcsError::Alloc(r.why))?;
         let mut head = 0usize;
         let mut steps = 0usize;
         while let Some(&cur) = queue.0.as_slice().get(head) {
@@ -2007,7 +2002,7 @@ impl<'a> World<'a> {
                         continue;
                     }
                     if !seen_comps.0.contains(&cid) {
-                        let _ = seen_comps.0.try_insert(cid, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                        let _ = seen_comps.0.try_insert(cid).map_err(|r| EcsError::Alloc(r.why))?;
                         let should_copy = self
                             .components
                             .as_slice()
@@ -2015,15 +2010,13 @@ impl<'a> World<'a> {
                             .is_some_and(|m| m.can_copy && m.on_instantiate == OnInstantiate::Copy);
                         if should_copy {
                             sources
-                                .0
-                                .try_push((cid, tid, row), alloc)
-                                .map_err(|r| EcsError::Alloc(r.why))?;
+                                .0.push((cid, tid, row));
                         }
                     }
                 } else if let Id::Pair(rel, target) = id {
                     if rel == self.builtins.is_a && !visited.0.contains(&target) {
-                        let _ = visited.0.try_insert(target, alloc).map_err(|r| EcsError::Alloc(r.why))?;
-                        queue.0.try_push(target, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                        let _ = visited.0.try_insert(target).map_err(|r| EcsError::Alloc(r.why))?;
+                        queue.0.push(target);
                     }
                 }
             }
@@ -2033,14 +2026,14 @@ impl<'a> World<'a> {
                     continue;
                 }
                 if !seen_comps.0.contains(&cid) && col.contains(cur) {
-                    let _ = seen_comps.0.try_insert(cid, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                    let _ = seen_comps.0.try_insert(cid).map_err(|r| EcsError::Alloc(r.why))?;
                     let should_copy = self
                         .components
                         .as_slice()
                         .get(u32_to_usize(cid.0))
                         .is_some_and(|m| m.can_copy && m.on_instantiate == OnInstantiate::Copy);
                     if should_copy {
-                        sparse_sources.0.try_push((cid, cur), alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                        sparse_sources.0.push((cid, cur));
                     }
                 }
             }
@@ -2050,18 +2043,18 @@ impl<'a> World<'a> {
 
         let is_a_pair = Id::Pair(self.builtins.is_a, prefab);
         let mut target_arch =
-            guard(cap::Vec::<Id>::try_with_capacity(sources.0.len().saturating_add(1), alloc)?, alloc);
+            guard(<cap::Vec::<Id> as blaze_own::cap::TryAlloc>::try_reserved(sources.0.len().saturating_add(1)).map_err(blaze_own::AllocFailure::from)?, alloc);
         for &(cid, _, _) in sources.0.as_slice() {
-            target_arch.0.try_push(Id::Component(cid), alloc).map_err(|r| EcsError::Alloc(r.why))?;
+            target_arch.0.push(Id::Component(cid));
         }
-        target_arch.0.try_push(is_a_pair, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        target_arch.0.push(is_a_pair);
         target_arch.0.as_mut_slice().sort_unstable();
 
         let dst_tid = self.find_or_create_table(dismiss(target_arch), alloc)?;
 
-        self.table_mut(dst_tid)?.reserve_row(alloc)?;
-        self.free_slots.try_reserve(1, alloc)?;
-        let inst = self.spawn(alloc)?;
+        self.table_mut(dst_tid)?.reserve_row()?;
+        self.free_slots.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+        let inst = self.spawn()?;
         let (inst_src_tid, inst_src_row) = self.entity_table(inst)?;
         let dst_row = self.table(dst_tid)?.len();
         // Until publication, the anonymous slot can be returned without notifications.
@@ -2089,10 +2082,10 @@ impl<'a> World<'a> {
                 let s_col = src_tbl.columns.as_slice().get(s_col_idx).ok_or(EcsError::MissingComponent(cid))?;
                 let d_col = dst_tbl
                     .columns
-                    .get_mut_at(d_col_idx)
+                    .get_mut(d_col_idx)
                     .ok_or(EcsError::MissingComponent(cid))?;
                 let did_copy = {
-                    s_col.col.copy_row_to(src_tid, src_row, cid, d_col.col.as_mut(), alloc)?
+                    s_col.col.copy_row_to(src_tid, src_row, cid, d_col.col.as_mut())?
                 };
                 if !did_copy {
                     return Err(EcsError::ComponentTypeMismatch { component: cid });
@@ -2100,7 +2093,7 @@ impl<'a> World<'a> {
             }
             for &(cid, src_ent) in sparse_sources.0.as_slice() {
                 let col = self.sparse_components.get_mut(&cid).ok_or(EcsError::MissingComponent(cid))?;
-                if !col.copy_entity_to(src_ent, inst, alloc)? {
+                if !col.copy_entity_to(src_ent, inst)? {
                     return Err(EcsError::ComponentTypeMismatch { component: cid });
                 }
             }
@@ -2117,24 +2110,24 @@ impl<'a> World<'a> {
                 let _: bool = col.remove_entity(inst);
             }
             let _ = self.table_mut(inst_src_tid)?.swap_remove_drop_row(inst_src_row)?;
-            let slot = self.slots.get_mut_at(u32_to_usize(inst.slot())).ok_or(EcsError::DeadEntity(inst))?;
+            let slot = self.slots.get_mut(u32_to_usize(inst.slot())).ok_or(EcsError::DeadEntity(inst))?;
             slot.state = SlotState::Dead;
-            self.free_slots.try_push(inst.slot(), alloc).map_err(|r| EcsError::Alloc(r.why))?;
+            self.free_slots.push(inst.slot());
             self.live_count -= 1;
             return Err(err);
         }
         let moved = self.table_mut(inst_src_tid)?.swap_remove_drop_row(inst_src_row)?;
-        self.table_mut(dst_tid)?.entities.try_push(inst, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        self.table_mut(dst_tid)?.entities.push(inst);
         self.record_move(inst, inst_src_row, dst_tid, dst_row, moved);
 
-        self.emit_event(EventKind::OnAdd, inst, is_a_pair, alloc)?;
+        self.emit_event(EventKind::OnAdd, inst, is_a_pair)?;
         for &(cid, _, _) in sources.0.as_slice() {
-            self.emit_event(EventKind::OnAdd, inst, Id::Component(cid), alloc)?;
-            self.emit_event(EventKind::OnSet, inst, Id::Component(cid), alloc)?;
+            self.emit_event(EventKind::OnAdd, inst, Id::Component(cid))?;
+            self.emit_event(EventKind::OnSet, inst, Id::Component(cid))?;
         }
         for &(cid, _) in sparse_sources.0.as_slice() {
-            self.emit_event(EventKind::OnAdd, inst, Id::Component(cid), alloc)?;
-            self.emit_event(EventKind::OnSet, inst, Id::Component(cid), alloc)?;
+            self.emit_event(EventKind::OnAdd, inst, Id::Component(cid))?;
+            self.emit_event(EventKind::OnSet, inst, Id::Component(cid))?;
         }
         self.evaluate_monitors_for(inst, alloc)?;
         Ok(inst)
@@ -2145,7 +2138,7 @@ impl<'a> World<'a> {
     pub fn despawn(&mut self, entity: Entity, alloc: Alloc<'a>) -> Result<(), EcsError> {
         let _ = self.live_slot(entity)?;
         if self.defer.is_deferred() {
-            return self.defer.push(DeferredOp::Despawn { entity }, alloc);
+            return self.defer.push(DeferredOp::Despawn { entity });
         }
         self.despawn_immediate(entity, alloc)
     }
@@ -2162,12 +2155,12 @@ impl<'a> World<'a> {
         if roots.is_empty() {
             return Ok(());
         }
-        let mut to_despawn = guard(cap::Vec::<Entity>::try_with_capacity(roots.len(), alloc)?, alloc);
+        let mut to_despawn = guard(<cap::Vec::<Entity> as blaze_own::cap::TryAlloc>::try_reserved(roots.len()).map_err(blaze_own::AllocFailure::from)?, alloc);
         let mut scheduled = guard(blaze_own::cap::BTreeSet::<Entity>::new(), alloc);
         for &entity in roots {
             self.live_slot(entity)?;
-            if scheduled.0.try_insert(entity, alloc).map_err(|r| EcsError::Alloc(r.why))? {
-                to_despawn.0.try_push(entity, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+            if scheduled.0.try_insert(entity).map_err(|r| EcsError::Alloc(r.why))? {
+                to_despawn.0.push(entity);
             }
         }
 
@@ -2180,7 +2173,7 @@ impl<'a> World<'a> {
                 for &id in table.archetype() {
                     if let Id::Pair(rel, target) = id {
                         if self.relation_deletes_holders(rel) {
-                            dense.0.try_push((target, table.id()), alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                            dense.0.push((target, table.id()));
                         }
                     }
                 }
@@ -2189,7 +2182,7 @@ impl<'a> World<'a> {
         for (&(holder, rel), targets) in self.sparse_pairs.iter() {
             if self.relation_deletes_holders(rel) && self.is_alive(holder) {
                 for &target in targets.as_slice() {
-                    sparse.0.try_push((target, holder), alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                    sparse.0.push((target, holder));
                 }
             }
         }
@@ -2202,8 +2195,8 @@ impl<'a> World<'a> {
             // Cascade Flecs 4.2 `Parent` children.
             for &ch in self.parent_children_slice(target) {
                 if self.is_alive(ch) && !scheduled.0.contains(&ch) {
-                    let _ = scheduled.0.try_insert(ch, alloc).map_err(|r| EcsError::Alloc(r.why))?;
-                    to_despawn.0.try_push(ch, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                    let _ = scheduled.0.try_insert(ch).map_err(|r| EcsError::Alloc(r.why))?;
+                    to_despawn.0.push(ch);
                 }
             }
             let edges = dense.0.as_slice();
@@ -2212,10 +2205,10 @@ impl<'a> World<'a> {
                 if key != target {
                     break;
                 }
-                if expanded.0.try_insert(tid, alloc).map_err(|r| EcsError::Alloc(r.why))? {
+                if expanded.0.try_insert(tid).map_err(|r| EcsError::Alloc(r.why))? {
                     for &child in self.table(tid)?.entities() {
-                        if scheduled.0.try_insert(child, alloc).map_err(|r| EcsError::Alloc(r.why))? {
-                            to_despawn.0.try_push(child, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                        if scheduled.0.try_insert(child).map_err(|r| EcsError::Alloc(r.why))? {
+                            to_despawn.0.push(child);
                         }
                     }
                 }
@@ -2226,8 +2219,8 @@ impl<'a> World<'a> {
                 if key != target {
                     break;
                 }
-                if scheduled.0.try_insert(holder, alloc).map_err(|r| EcsError::Alloc(r.why))? {
-                    to_despawn.0.try_push(holder, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                if scheduled.0.try_insert(holder).map_err(|r| EcsError::Alloc(r.why))? {
+                    to_despawn.0.push(holder);
                 }
             }
         }
@@ -2297,15 +2290,13 @@ impl<'a> World<'a> {
                     for &holder in table.entities() {
                         if !scheduled.0.contains(&holder) {
                             cleanup_ids
-                                .0
-                                .try_push((holder, id), alloc)
-                                .map_err(|r| EcsError::Alloc(r.why))?;
+                                .0.push((holder, id));
                         }
                     }
                 }
             }
         }
-        self.free_slots.try_reserve(to_despawn.0.len(), alloc)?;
+        self.free_slots.try_reserve(to_despawn.0.len()).map_err(blaze_own::AllocFailure::from)?;
         for &(holder, id) in cleanup_ids.0.as_slice() {
             let _ = self.remove_id_internal(holder, id, alloc)?;
         }
@@ -2316,10 +2307,10 @@ impl<'a> World<'a> {
         for &dead in to_despawn.0.as_slice() {
             removed_ids.0.clear();
             for &id in self.entity_archetype(dead)? {
-                removed_ids.0.try_push(id, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                removed_ids.0.push(id);
             }
             for &id in removed_ids.0.as_slice() {
-                self.emit_event(EventKind::OnRemove, dead, id, alloc)?;
+                self.emit_event(EventKind::OnRemove, dead, id)?;
             }
             for mon in self.monitors.as_mut_slice() {
                 mon.record_transition(dead, false, alloc)?;
@@ -2332,14 +2323,14 @@ impl<'a> World<'a> {
             scheduled.0.contains(&k.owner) || scheduled.0.contains(v)
         }) {
             let count = self.resolved_slots.len();
-            let mut keys = guard_vec_linear(cap::Vec::<SlotKey>::try_with_capacity(count, alloc)?, alloc);
-            let mut values = guard(cap::Vec::<Entity>::try_with_capacity(count, alloc)?, alloc);
+            let mut keys = guard_vec_linear(<cap::Vec::<SlotKey> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(blaze_own::AllocFailure::from)?, alloc);
+            let mut values = guard(<cap::Vec::<Entity> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(blaze_own::AllocFailure::from)?, alloc);
             while let Some((k, v)) = flatmap_pop_last(&mut self.resolved_slots) {
                 if scheduled.0.contains(&k.owner) || scheduled.0.contains(&v) {
                     k.drop_with(alloc);
                 } else {
-                    push_linear(&mut keys.0, k, alloc)?;
-                    values.0.try_push(v, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                    push_linear(&mut keys.0, k)?;
+                    values.0.push(v);
                 }
             }
             for &value in values.0.as_slice().iter().rev() {
@@ -2360,7 +2351,7 @@ impl<'a> World<'a> {
                     children.retain_mut(|child| !scheduled.0.contains(&*child));
                 }
                 if deleted || children.is_empty() {
-                    replace_linear(children, cap::Vec::new()).free(alloc);
+                    drop(replace_linear(children, cap::Vec::new()));
                     return false;
                 }
                 true
@@ -2372,7 +2363,7 @@ impl<'a> World<'a> {
         self.sparse_pairs.retain(|&(holder, rel), targets| {
             targets.retain_mut(|target| !scheduled.0.contains(&*target));
             if scheduled.0.contains(&holder) || scheduled.0.contains(&rel) || targets.is_empty() {
-                replace_linear(targets, cap::Vec::new()).free(alloc);
+                drop(replace_linear(targets, cap::Vec::new()));
                 return false;
             }
             true
@@ -2384,7 +2375,7 @@ impl<'a> World<'a> {
         self.with_rules.retain(|trigger, required| {
             required.retain_mut(|id| !references_dead(*id));
             if references_dead(*trigger) || required.is_empty() {
-                replace_linear(required, cap::Vec::new()).free(alloc);
+                drop(replace_linear(required, cap::Vec::new()));
                 return false;
             }
             true
@@ -2422,11 +2413,11 @@ impl<'a> World<'a> {
             if let Some((_, old_bind)) =
                 flatmap_remove_entry(&mut self.active_template_bindings, &dead)
             {
-                old_bind.free(alloc);
+                drop(old_bind);
             }
 
             if let Some((_, old_tag_set)) = flatmap_remove_entry(&mut self.sparse_tags, &dead) {
-                old_tag_set.free(alloc);
+                old_tag_set.free();
             }
 
             let moved = {
@@ -2438,12 +2429,12 @@ impl<'a> World<'a> {
             }
 
             let slot_idx = dead.slot();
-            let slot = self.slots.get_mut_at(u32_to_usize(slot_idx)).ok_or(EcsError::DeadEntity(dead))?;
+            let slot = self.slots.get_mut(u32_to_usize(slot_idx)).ok_or(EcsError::DeadEntity(dead))?;
             if let Some(name) = take_option(&mut slot.name) {
                 if let Some((old_key, _)) = flatmap_remove_entry(&mut self.names, name.as_str()) {
-                    old_key.free(alloc);
+                    drop(old_key);
                 }
-                name.free(alloc);
+                drop(name);
             }
             slot.state = SlotState::Dead;
             slot.table_id = TableId(0);
@@ -2452,7 +2443,7 @@ impl<'a> World<'a> {
             // would make an ancient handle valid again.
             if let Some(next) = slot.generation.checked_add(1) {
                 slot.generation = next;
-                self.free_slots.try_push(slot_idx, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                self.free_slots.push(slot_idx);
             }
             self.live_count -= 1;
         }
@@ -2479,7 +2470,7 @@ impl<'a> World<'a> {
         if self.plant_skip_swap_row_update {
             return;
         }
-        if let Some(slot) = self.slots.get_mut_at(u32_to_usize(moved_entity.slot())) {
+        if let Some(slot) = self.slots.get_mut(u32_to_usize(moved_entity.slot())) {
             slot.row = new_row;
         }
     }
@@ -2493,7 +2484,7 @@ impl<'a> World<'a> {
         let _ = self.live_slot(entity)?;
         if self.defer.is_deferred() {
             let payload = box_deferred_set(value, alloc)?;
-            return self.defer.push(DeferredOp::SetComponent { entity, payload }, alloc);
+            return self.defer.push(DeferredOp::SetComponent { entity, payload });
         }
         self.set_immediate(entity, value, alloc)
     }
@@ -2515,7 +2506,7 @@ impl<'a> World<'a> {
         let _ = self.live_slot(entity)?;
         if self.defer.is_deferred() {
             let payload = box_deferred_set_copy(value, alloc)?;
-            return self.defer.push(DeferredOp::SetComponent { entity, payload }, alloc);
+            return self.defer.push(DeferredOp::SetComponent { entity, payload });
         }
         self.set_copy_immediate(entity, value, alloc)
     }
@@ -2600,7 +2591,7 @@ impl<'a> World<'a> {
                 return Err(EcsError::ComponentTypeMismatch { component: cid });
             }
             let payload = box_deferred_set(value, alloc)?;
-            return self.defer.push(DeferredOp::SetComponent { entity, payload }, alloc);
+            return self.defer.push(DeferredOp::SetComponent { entity, payload });
         }
         self.set_by_id_immediate(entity, cid, value, alloc)
     }
@@ -2657,7 +2648,7 @@ impl<'a> World<'a> {
                         .ok_or(EcsError::UnknownComponent(cid))?;
                     meta.create_sparse_column(alloc)?
                 };
-                let _ = self.sparse_components.try_insert(cid, col, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                let _ = self.sparse_components.try_insert(cid, col).map_err(|r| EcsError::Alloc(r.why))?;
             }
             let added = {
                 let col = self
@@ -2665,13 +2656,13 @@ impl<'a> World<'a> {
                     .get_mut(&cid)
                     .ok_or(EcsError::UnknownComponent(cid))?;
                 let typed = downcast_sparse_mut::<T>(col.as_mut(), cid)?;
-                typed.set_full(entity, value, tick, true, alloc)?
+                typed.set_full(entity, value, tick, true)?
             };
             if added {
-                self.emit_event(EventKind::OnAdd, entity, id, alloc)?;
+                self.emit_event(EventKind::OnAdd, entity, id)?;
                 self.apply_with_rules(entity, id, alloc)?;
             }
-            self.emit_event(EventKind::OnSet, entity, id, alloc)?;
+            self.emit_event(EventKind::OnSet, entity, id)?;
             self.evaluate_monitors_for(entity, alloc)?;
             self.propagate_template_prop(entity, cid, alloc)?;
             return Ok(());
@@ -2680,19 +2671,19 @@ impl<'a> World<'a> {
         let already_has = self.table(src_tid)?.has_id(id);
         if already_has {
             self.table_mut(src_tid)?.set_row_tick(cid, src_row, value, tick)?;
-            self.emit_event(EventKind::OnSet, entity, id, alloc)?;
+            self.emit_event(EventKind::OnSet, entity, id)?;
             self.propagate_template_prop(entity, cid, alloc)?;
             return Ok(());
         }
 
         let dst_tid = self.get_or_create_add_edge(src_tid, id, alloc)?;
-        let (dst_row, moved_in_src) = self.move_entity_tables(src_tid, src_row, dst_tid, alloc)?;
-        self.table_mut(dst_tid)?.push_component_tick(cid, value, tick, alloc)?;
+        let (dst_row, moved_in_src) = self.move_entity_tables(src_tid, src_row, dst_tid)?;
+        self.table_mut(dst_tid)?.push_component_tick(cid, value, tick)?;
 
         self.record_move(entity, src_row, dst_tid, dst_row, moved_in_src);
 
-        self.emit_event(EventKind::OnAdd, entity, id, alloc)?;
-        self.emit_event(EventKind::OnSet, entity, id, alloc)?;
+        self.emit_event(EventKind::OnAdd, entity, id)?;
+        self.emit_event(EventKind::OnSet, entity, id)?;
         self.apply_with_rules(entity, id, alloc)?;
         self.evaluate_monitors_for(entity, alloc)?;
         self.propagate_template_prop(entity, cid, alloc)?;
@@ -2705,7 +2696,7 @@ impl<'a> World<'a> {
         let _ = self.live_slot(entity)?;
         let cid = self.component::<T>(alloc)?;
         if self.defer.is_deferred() {
-            return self.defer.push(DeferredOp::SetEnabled { entity, cid, enabled: true }, alloc);
+            return self.defer.push(DeferredOp::SetEnabled { entity, cid, enabled: true });
         }
         self.set_enabled_by_id_immediate(entity, cid, true, alloc)
     }
@@ -2717,7 +2708,7 @@ impl<'a> World<'a> {
         let _ = self.live_slot(entity)?;
         let cid = self.component::<T>(alloc)?;
         if self.defer.is_deferred() {
-            return self.defer.push(DeferredOp::SetEnabled { entity, cid, enabled: false }, alloc);
+            return self.defer.push(DeferredOp::SetEnabled { entity, cid, enabled: false });
         }
         self.set_enabled_by_id_immediate(entity, cid, false, alloc)
     }
@@ -2770,7 +2761,7 @@ impl<'a> World<'a> {
             let table = self.table_mut(tid)?;
             let col_idx = table.column_index(cid).ok_or(EcsError::MissingComponent(cid))?;
             let entry =
-                table.columns.get_mut_at(col_idx).ok_or(EcsError::MissingComponent(cid))?;
+                table.columns.get_mut(col_idx).ok_or(EcsError::MissingComponent(cid))?;
             entry.col.set_row_enabled(tid, row, cid, enabled)?;
         }
         self.evaluate_monitors_for(entity, alloc)?;
@@ -2791,7 +2782,7 @@ impl<'a> World<'a> {
         let _ = self.live_slot(target)?;
         if self.defer.is_deferred() {
             let payload = box_deferred_pair_set(value, alloc)?;
-            return self.defer.push(DeferredOp::SetPairData { entity, target, payload }, alloc);
+            return self.defer.push(DeferredOp::SetPairData { entity, target, payload });
         }
         self.set_pair_immediate(entity, target, value, alloc)
     }
@@ -2822,12 +2813,12 @@ impl<'a> World<'a> {
                     .ok_or(EcsError::UnknownComponent(cid))?;
                 meta.create_sparse_column(alloc)?
             };
-            let _ = self.pair_data.try_insert(key, col, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+            let _ = self.pair_data.try_insert(key, col).map_err(|r| EcsError::Alloc(r.why))?;
         }
         let added = {
             let col = self.pair_data.get_mut(&key).ok_or(EcsError::UnknownComponent(cid))?;
             let typed = downcast_sparse_mut::<T>(col.as_mut(), cid)?;
-            typed.set_full(entity, value, tick, true, alloc)?
+            typed.set_full(entity, value, tick, true)?
         };
         // Also attach sparse `(rel_ent, target)` pair so relational queries see `(Amount, Gold)`.
         if let Err(err) = self.insert_sparse_pair(entity, rel_ent, target, alloc) {
@@ -2838,9 +2829,9 @@ impl<'a> World<'a> {
             return Err(err);
         }
         if added {
-            self.emit_event(EventKind::OnAdd, entity, Id::Pair(rel_ent, target), alloc)?;
+            self.emit_event(EventKind::OnAdd, entity, Id::Pair(rel_ent, target))?;
         }
-        self.emit_event(EventKind::OnSet, entity, Id::Pair(rel_ent, target), alloc)?;
+        self.emit_event(EventKind::OnSet, entity, Id::Pair(rel_ent, target))?;
         self.evaluate_monitors_for(entity, alloc)?;
         Ok(())
     }
@@ -2911,7 +2902,7 @@ impl<'a> World<'a> {
         if removed {
             if let Some(&rel_ent) = self.pair_rel_by_comp.get(&cid) {
                 let _: bool = self.remove_sparse_pair(entity, rel_ent, target);
-                self.emit_event(EventKind::OnRemove, entity, Id::Pair(rel_ent, target), alloc)?;
+                self.emit_event(EventKind::OnRemove, entity, Id::Pair(rel_ent, target))?;
             }
             self.evaluate_monitors_for(entity, alloc)?;
         }
@@ -2936,10 +2927,10 @@ impl<'a> World<'a> {
                 return Ok(rel);
             }
         }
-        let ent = self.spawn(alloc)?;
+        let ent = self.spawn()?;
         self.add_tag_immediate(ent, self.builtins.dont_fragment, alloc)?;
-        let _ = self.pair_rel_by_comp.try_insert(cid, ent, alloc).map_err(|r| EcsError::Alloc(r.why))?;
-        let slot = self.slots.get_mut_at(u32_to_usize(ent.slot())).ok_or(EcsError::DeadEntity(ent))?;
+        let _ = self.pair_rel_by_comp.try_insert(cid, ent).map_err(|r| EcsError::Alloc(r.why))?;
+        let slot = self.slots.get_mut(u32_to_usize(ent.slot())).ok_or(EcsError::DeadEntity(ent))?;
         slot.state = SlotState::Pair { component: cid, has_sparse_pairs: slot.state.has_sparse_pairs() };
         Ok(ent)
     }
@@ -3076,8 +3067,8 @@ impl<'a> World<'a> {
         let step_cap = self.slots.len().saturating_add(1);
         let mut queue = guard(cap::Vec::<Entity>::new(), alloc);
         let mut visited = guard(CapFlatSet::<Entity>::new(), alloc);
-        queue.0.try_push(entity, alloc).map_err(|r| EcsError::Alloc(r.why))?;
-        let _ = visited.0.try_insert(entity, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        queue.0.push(entity);
+        let _ = visited.0.try_insert(entity).map_err(|r| EcsError::Alloc(r.why))?;
 
         let mut head = 0usize;
         let mut steps = 0usize;
@@ -3097,8 +3088,8 @@ impl<'a> World<'a> {
             for &id in table.archetype() {
                 if let Id::Pair(rel, target) = id {
                     if rel == self.builtins.is_a && !visited.0.contains(&target) {
-                        let _ = visited.0.try_insert(target, alloc).map_err(|r| EcsError::Alloc(r.why))?;
-                        queue.0.try_push(target, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                        let _ = visited.0.try_insert(target).map_err(|r| EcsError::Alloc(r.why))?;
+                        queue.0.push(target);
                     }
                 }
             }
@@ -3134,7 +3125,7 @@ impl<'a> World<'a> {
 {
         let _ = self.live_slot(entity)?;
         if self.defer.is_deferred() {
-            self.defer.push(DeferredOp::RemoveComponent { entity, cid }, alloc)?;
+            self.defer.push(DeferredOp::RemoveComponent { entity, cid })?;
             return Ok(true);
         }
         self.remove_by_id_immediate(entity, cid, alloc)
@@ -3167,7 +3158,7 @@ impl<'a> World<'a> {
                 .get_mut(&cid)
                 .is_some_and(|col| col.remove_entity(entity));
             if removed {
-                self.emit_event(EventKind::OnRemove, entity, Id::Component(cid), alloc)?;
+                self.emit_event(EventKind::OnRemove, entity, Id::Component(cid))?;
                 self.evaluate_monitors_for(entity, alloc)?;
             }
             return Ok(removed);
@@ -3190,7 +3181,7 @@ impl<'a> World<'a> {
         let _ = self.live_slot(rel)?;
         let _ = self.live_slot(scope)?;
         self.add_tag_immediate(rel, self.builtins.one_of, alloc)?;
-        let _ = self.one_of_scope.try_insert(rel, scope, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        let _ = self.one_of_scope.try_insert(rel, scope).map_err(|r| EcsError::Alloc(r.why))?;
         Ok(())
     }
 
@@ -3223,11 +3214,11 @@ impl<'a> World<'a> {
         }
         if let Some(list) = flatmap_get_mut(&mut self.with_rules, &trigger) {
             if !list.as_slice().contains(&required) {
-                list.try_push(required, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                list.push(required);
             }
             return Ok(());
         }
-        insert_linear_val(&mut self.with_rules, trigger, cap::Vec::try_from_slice(&[required], alloc)?, alloc)
+        insert_linear_val(&mut self.with_rules, trigger, blaze_own::cap::try_to_vec(&[required])?, alloc)
     }
 
     /// Configure Flecs 4.2 `OnDeleteTarget` policy (`Remove`, `Delete`, or `Panic`) for `rel`.
@@ -3285,11 +3276,11 @@ impl<'a> World<'a> {
         };
         let mut queue = guard(cap::Vec::<Id>::new(), alloc);
         let mut visited = guard(blaze_own::cap::BTreeSet::<Id>::new(), alloc);
-        let _ = visited.0.try_insert(trigger, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        let _ = visited.0.try_insert(trigger).map_err(|r| EcsError::Alloc(r.why))?;
         for &req in initial.as_slice() {
             if !visited.0.contains(&req) {
-                let _ = visited.0.try_insert(req, alloc).map_err(|r| EcsError::Alloc(r.why))?;
-                queue.0.try_push(req, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                let _ = visited.0.try_insert(req).map_err(|r| EcsError::Alloc(r.why))?;
+                queue.0.push(req);
             }
         }
         let mut head = 0usize;
@@ -3312,8 +3303,8 @@ impl<'a> World<'a> {
             if let Some(more) = self.with_rules.get(&req) {
                 for &next in more.as_slice() {
                     if !visited.0.contains(&next) {
-                        let _ = visited.0.try_insert(next, alloc).map_err(|r| EcsError::Alloc(r.why))?;
-                        queue.0.try_push(next, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                        let _ = visited.0.try_insert(next).map_err(|r| EcsError::Alloc(r.why))?;
+                        queue.0.push(next);
                     }
                 }
             }
@@ -3326,7 +3317,7 @@ impl<'a> World<'a> {
         let _ = self.live_slot(entity)?;
         let _ = self.live_slot(tag)?;
         if self.defer.is_deferred() {
-            return self.defer.push(DeferredOp::AddTag { entity, tag }, alloc);
+            return self.defer.push(DeferredOp::AddTag { entity, tag });
         }
         self.add_tag_immediate(entity, tag, alloc)
     }
@@ -3356,15 +3347,15 @@ impl<'a> World<'a> {
             && self.entity_has_tag_raw(tag, self.builtins.dont_fragment)
         {
             let inserted = if let Some(set) = flatmap_get_mut(&mut self.sparse_tags, &tag) {
-                set.try_insert(entity, alloc).map_err(|r| EcsError::Alloc(r.why))?
+                set.try_insert(entity).map_err(|r| EcsError::Alloc(r.why))?
             } else {
                 let mut set = guard(CapFlatSet::<Entity>::new(), alloc);
-                let ok = set.0.try_insert(entity, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                let ok = set.0.try_insert(entity).map_err(|r| EcsError::Alloc(r.why))?;
                 insert_linear_val(&mut self.sparse_tags, tag, dismiss(set), alloc)?;
                 ok
             };
             if inserted {
-                self.emit_event(EventKind::OnAdd, entity, Id::Tag(tag), alloc)?;
+                self.emit_event(EventKind::OnAdd, entity, Id::Tag(tag))?;
                 if expand_rules {
                     self.apply_with_rules(entity, Id::Tag(tag), alloc)?;
                 }
@@ -3385,7 +3376,7 @@ impl<'a> World<'a> {
 {
         let _ = self.live_slot(entity)?;
         if self.defer.is_deferred() {
-            self.defer.push(DeferredOp::RemoveTag { entity, tag }, alloc)?;
+            self.defer.push(DeferredOp::RemoveTag { entity, tag })?;
             return Ok(true);
         }
         self.remove_tag_immediate(entity, tag, alloc)
@@ -3400,7 +3391,7 @@ impl<'a> World<'a> {
                 None => false,
             };
             if removed {
-                self.emit_event(EventKind::OnRemove, entity, Id::Tag(tag), alloc)?;
+                self.emit_event(EventKind::OnRemove, entity, Id::Tag(tag))?;
                 self.evaluate_monitors_for(entity, alloc)?;
             }
             return Ok(removed);
@@ -3431,7 +3422,7 @@ impl<'a> World<'a> {
         let _ = self.live_slot(rel)?;
         let _ = self.live_slot(target)?;
         if self.defer.is_deferred() {
-            return self.defer.push(DeferredOp::AddPair { entity, rel, target }, alloc);
+            return self.defer.push(DeferredOp::AddPair { entity, rel, target });
         }
         self.add_pair_immediate(entity, rel, target, alloc)
     }
@@ -3519,14 +3510,14 @@ impl<'a> World<'a> {
                     self.remove_sparse_pair(entity, rel, target);
                     return Err(err);
                 }
-                self.emit_event(EventKind::OnAdd, entity, Id::Pair(rel, target), alloc)?;
+                self.emit_event(EventKind::OnAdd, entity, Id::Pair(rel, target))?;
                 if expand_rules {
                     self.apply_with_rules(entity, Id::Pair(rel, target), alloc)?;
                 }
                 self.evaluate_monitors_for(entity, alloc)?;
             }
             if is_symmetric && entity != target && self.insert_sparse_pair(target, rel, entity, alloc)? {
-                self.emit_event(EventKind::OnAdd, target, Id::Pair(rel, entity), alloc)?;
+                self.emit_event(EventKind::OnAdd, target, Id::Pair(rel, entity))?;
                 self.evaluate_monitors_for(target, alloc)?;
             }
             return Ok(());
@@ -3563,17 +3554,17 @@ impl<'a> World<'a> {
             if list.as_slice().contains(&target) {
                 return Ok(false);
             }
-            list.try_push(target, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+            list.push(target);
             return Ok(true);
         }
-        let slot = self.slots.get_mut_at(u32_to_usize(rel.slot())).ok_or(EcsError::DeadEntity(rel))?;
+        let slot = self.slots.get_mut(u32_to_usize(rel.slot())).ok_or(EcsError::DeadEntity(rel))?;
         let sparse = match &mut slot.state {
             SlotState::Dead => return Err(EcsError::DeadEntity(rel)),
             SlotState::Live { has_sparse_pairs } | SlotState::Pair { has_sparse_pairs, .. } => {
                 has_sparse_pairs
             }
         };
-        insert_linear_val(&mut self.sparse_pairs, (entity, rel), cap::Vec::try_from_slice(&[target], alloc)?, alloc)?;
+        insert_linear_val(&mut self.sparse_pairs, (entity, rel), blaze_own::cap::try_to_vec(&[target])?, alloc)?;
         *sparse = true;
         Ok(true)
     }
@@ -3581,7 +3572,7 @@ impl<'a> World<'a> {
     fn remove_sparse_pair(&mut self, entity: Entity, rel: Entity, target: Entity) -> bool {
         if let Some(list) = flatmap_get_mut(&mut self.sparse_pairs, &(entity, rel)) {
             if let Some(pos) = list.as_slice().iter().position(|&t| t == target) {
-                let _: Entity = list.remove_swap(pos);
+                let _: Entity = list.swap_remove(pos);
                 return true;
             }
         }
@@ -3598,7 +3589,7 @@ impl<'a> World<'a> {
 {
         let _ = self.live_slot(entity)?;
         if self.defer.is_deferred() {
-            self.defer.push(DeferredOp::RemovePair { entity, rel, target }, alloc)?;
+            self.defer.push(DeferredOp::RemovePair { entity, rel, target })?;
             return Ok(true);
         }
         self.remove_pair_immediate(entity, rel, target, alloc)
@@ -3624,7 +3615,7 @@ impl<'a> World<'a> {
                     }
                 }
                 self.index_pair_removed(entity, rel, target);
-                self.emit_event(EventKind::OnRemove, entity, Id::Pair(rel, target), alloc)?;
+                self.emit_event(EventKind::OnRemove, entity, Id::Pair(rel, target))?;
                 self.evaluate_monitors_for(entity, alloc)?;
             }
             if self.entity_has_tag_raw(rel, self.builtins.symmetric)
@@ -3633,7 +3624,7 @@ impl<'a> World<'a> {
                 && self.remove_sparse_pair(target, rel, entity)
             {
                 self.index_pair_removed(target, rel, entity);
-                self.emit_event(EventKind::OnRemove, target, Id::Pair(rel, entity), alloc)?;
+                self.emit_event(EventKind::OnRemove, target, Id::Pair(rel, entity))?;
                 self.evaluate_monitors_for(target, alloc)?;
             }
             return Ok(removed);
@@ -3708,8 +3699,8 @@ impl<'a> World<'a> {
         let step_cap = self.slots.len().saturating_add(1);
         let mut queue = guard(cap::Vec::<Entity>::new(), alloc);
         let mut visited = guard(blaze_own::cap::BTreeSet::<Entity>::new(), alloc);
-        queue.0.try_push(start, alloc).map_err(|r| EcsError::Alloc(r.why))?;
-        let _ = visited.0.try_insert(start, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        queue.0.push(start);
+        let _ = visited.0.try_insert(start).map_err(|r| EcsError::Alloc(r.why))?;
 
         let mut head = 0usize;
         let mut steps = 0usize;
@@ -3728,8 +3719,8 @@ impl<'a> World<'a> {
                 if next == goal {
                     return Ok(true);
                 }
-                if visited.0.try_insert(next, alloc).map_err(|r| EcsError::Alloc(r.why))? {
-                    queue.0.try_push(next, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                if visited.0.try_insert(next).map_err(|r| EcsError::Alloc(r.why))? {
+                    queue.0.push(next);
                 }
             }
         }
@@ -3757,7 +3748,7 @@ impl<'a> World<'a> {
 {
         let mut out = guard(cap::Vec::<Entity>::new(), alloc);
         for target in self.relation_targets(entity, rel)? {
-            out.0.try_push(target, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+            out.0.push(target);
         }
         Ok(dismiss(out))
     }
@@ -3766,20 +3757,20 @@ impl<'a> World<'a> {
 {
         let _ = self.live_slot(parent)?;
         self.add_tag(parent, self.builtins.ordered_children, alloc)?;
-        let mut next = guard(cap::Vec::<Entity>::try_with_capacity(ordered.len(), alloc)?, alloc);
+        let mut next = guard(<cap::Vec::<Entity> as blaze_own::cap::TryAlloc>::try_reserved(ordered.len()).map_err(blaze_own::AllocFailure::from)?, alloc);
         let mut seen = guard(blaze_own::cap::BTreeSet::<Entity>::new(), alloc);
         for &ch in ordered {
             if self.is_alive(ch)
                 && self.has_pair(ch, self.builtins.child_of, parent)?
-                && seen.0.try_insert(ch, alloc).map_err(|r| EcsError::Alloc(r.why))?
+                && seen.0.try_insert(ch).map_err(|r| EcsError::Alloc(r.why))?
             {
-                next.0.try_push(ch, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                next.0.push(ch);
             }
         }
         if let Some(existing) = self.children_index.get(&parent) {
             for &ch in existing.as_slice() {
-                if seen.0.try_insert(ch, alloc).map_err(|r| EcsError::Alloc(r.why))? {
-                    next.0.try_push(ch, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                if seen.0.try_insert(ch).map_err(|r| EcsError::Alloc(r.why))? {
+                    next.0.push(ch);
                 }
             }
         }
@@ -3802,8 +3793,8 @@ impl<'a> World<'a> {
         let mut out = guard(cap::Vec::<Entity>::new(), alloc);
         let mut visited = guard(CapFlatSet::<Entity>::new(), alloc);
         let mut queue = guard(cap::Vec::<Entity>::new(), alloc);
-        let _ = visited.0.try_insert(entity, alloc).map_err(|r| EcsError::Alloc(r.why))?;
-        queue.0.try_push(entity, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        let _ = visited.0.try_insert(entity).map_err(|r| EcsError::Alloc(r.why))?;
+        queue.0.push(entity);
         let mut head = 0usize;
         let mut steps = 0usize;
         while let Some(&cur) = queue.0.as_slice().get(head) {
@@ -3814,9 +3805,9 @@ impl<'a> World<'a> {
             }
             for t in self.relation_targets(cur, rel)? {
                 if !visited.0.contains(&t) {
-                    let _ = visited.0.try_insert(t, alloc).map_err(|r| EcsError::Alloc(r.why))?;
-                    out.0.try_push(t, alloc).map_err(|r| EcsError::Alloc(r.why))?;
-                    queue.0.try_push(t, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                    let _ = visited.0.try_insert(t).map_err(|r| EcsError::Alloc(r.why))?;
+                    out.0.push(t);
+                    queue.0.push(t);
                 }
             }
         }
@@ -3847,9 +3838,9 @@ impl<'a> World<'a> {
         let slice = self.children_slice(parent);
         let p_slice = self.parent_children_slice(parent);
         let mut out =
-            guard(cap::Vec::<Entity>::try_with_capacity(slice.len().saturating_add(p_slice.len()), alloc)?, alloc);
-        out.0.try_extend_from_slice(slice, alloc)?;
-        out.0.try_extend_from_slice(p_slice, alloc)?;
+            guard(<cap::Vec::<Entity> as blaze_own::cap::TryAlloc>::try_reserved(slice.len().saturating_add(p_slice.len())).map_err(blaze_own::AllocFailure::from)?, alloc);
+        out.0.try_extend_from_slice(slice)?;
+        out.0.try_extend_from_slice(p_slice)?;
         out.0.as_mut_slice().sort_unstable();
         out.0.dedup();
         Ok(dismiss(out))
@@ -3896,11 +3887,11 @@ impl<'a> World<'a> {
             }
         }
         if let Some(named) = self.entity_by_name(short_type_name::<T>()) {
-            let _ = self.tag_by_type.try_insert(tid, named, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+            let _ = self.tag_by_type.try_insert(tid, named).map_err(|r| EcsError::Alloc(r.why))?;
             return Ok(named);
         }
         let ent = self.spawn_typed_entity(short_type_name::<T>(), core::any::type_name::<T>(), alloc)?;
-        let _ = self.tag_by_type.try_insert(tid, ent, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        let _ = self.tag_by_type.try_insert(tid, ent).map_err(|r| EcsError::Alloc(r.why))?;
         Ok(ent)
     }
 
@@ -3986,7 +3977,7 @@ impl<'a> World<'a> {
         if R::UNION {
             self.mark_union(rel, alloc)?;
         }
-        let _ = self.relation_by_type.try_insert(tid, rel, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        let _ = self.relation_by_type.try_insert(tid, rel).map_err(|r| EcsError::Alloc(r.why))?;
         Ok(rel)
     }
 
@@ -4063,7 +4054,7 @@ impl<'a> World<'a> {
                 return Err(EcsError::TraversalBoundExceeded { limit: MAX_PREFAB_DEPTH });
             }
             let next_parent_fn = cur.parent;
-            chain.0.try_push(cur, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+            chain.0.push(cur);
             let Some(parent_fn) = next_parent_fn else { break };
             let next = parent_fn();
             if let Some(&cached_parent) = self.prefab_by_type.get(&next.type_id) {
@@ -4085,7 +4076,7 @@ impl<'a> World<'a> {
             (step.insert)(self, ent, alloc)?;
             let _ = self
                 .prefab_by_type
-                .try_insert(step.type_id, ent, alloc)
+                .try_insert(step.type_id, ent)
                 .map_err(|r| EcsError::Alloc(r.why))?;
             prev_parent = Some(ent);
             result = ent;
@@ -4416,7 +4407,7 @@ impl<'a> World<'a> {
                             last.3 = end;
                         }
                         Some(_) | None => {
-                            runs.0.try_push((depth, tid, start, end), alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                            runs.0.push((depth, tid, start, end));
                         }
                     }
                 } else {
@@ -4462,26 +4453,24 @@ impl<'a> World<'a> {
         Ok(total)
     }
 
-    pub fn query_tables<'q>(&self, cached: &'q mut CachedQuery, alloc: Alloc<'_>) -> Result<&'q [TableId], EcsError>
+    pub fn query_tables<'q>(&self, cached: &'q mut CachedQuery) -> Result<&'q [TableId], EcsError>
 {
         let _ = cached.sync(
             self.tables.as_slice(),
             self.builtins.prefab,
             self.builtins.wildcard,
             self.builtins.any,
-            alloc,
         )?;
         Ok(cached.matched_table_ids())
     }
 
-    pub fn sync_query(&self, cached: &mut CachedQuery, alloc: Alloc<'_>) -> Result<usize, EcsError>
+    pub fn sync_query(&self, cached: &mut CachedQuery) -> Result<usize, EcsError>
 {
         cached.sync(
             self.tables.as_slice(),
             self.builtins.prefab,
             self.builtins.wildcard,
             self.builtins.any,
-            alloc,
         )
     }
 
@@ -4499,7 +4488,7 @@ impl<'a> World<'a> {
                 if has_row && !self.entity_matches_row_filters(entity, table, row, spec) {
                     continue;
                 }
-                out.0.try_push(entity, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                out.0.push(entity);
             }
         }
         Ok(dismiss(out))
@@ -4514,16 +4503,16 @@ impl<'a> World<'a> {
         }
         let rel = spec.cascade_relation().unwrap_or(self.builtins.child_of);
         let matched = guard(self.query_entities(spec, alloc)?, alloc);
-        let mut keyed = guard(cap::Vec::<(usize, Entity)>::try_with_capacity(matched.0.len(), alloc)?, alloc);
+        let mut keyed = guard(<cap::Vec::<(usize, Entity)> as blaze_own::cap::TryAlloc>::try_reserved(matched.0.len()).map_err(blaze_own::AllocFailure::from)?, alloc);
         let mut depths = guard(blaze_own::cap::BTreeMap::new(), alloc);
         for &entity in matched.0.as_slice() {
             let depth = self.hierarchy_depth(entity, rel, &mut depths.0, self.slots.len(), alloc)?;
-            keyed.0.try_push((depth, entity), alloc).map_err(|r| EcsError::Alloc(r.why))?;
+            keyed.0.push((depth, entity));
         }
         keyed.0.as_mut_slice().sort_unstable_by_key(|&(depth, e)| (depth, e.raw()));
-        let mut out = guard(cap::Vec::<Entity>::try_with_capacity(keyed.0.len(), alloc)?, alloc);
+        let mut out = guard(<cap::Vec::<Entity> as blaze_own::cap::TryAlloc>::try_reserved(keyed.0.len()).map_err(blaze_own::AllocFailure::from)?, alloc);
         for &(_, e) in keyed.0.as_slice() {
-            out.0.try_push(e, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+            out.0.push(e);
         }
         Ok(dismiss(out))
     }
@@ -4532,15 +4521,15 @@ impl<'a> World<'a> {
     pub fn query_parent_cascade(&self, spec: &QuerySpec, alloc: Alloc<'_>) -> Result<cap::Vec<Entity>, EcsError>
 {
         let matched = guard(self.query_entities(spec, alloc)?, alloc);
-        let mut keyed = guard(cap::Vec::<(u32, Entity)>::try_with_capacity(matched.0.len(), alloc)?, alloc);
+        let mut keyed = guard(<cap::Vec::<(u32, Entity)> as blaze_own::cap::TryAlloc>::try_reserved(matched.0.len()).map_err(blaze_own::AllocFailure::from)?, alloc);
         for &entity in matched.0.as_slice() {
             let depth = self.parent_depth_of(entity)?;
-            keyed.0.try_push((depth, entity), alloc).map_err(|r| EcsError::Alloc(r.why))?;
+            keyed.0.push((depth, entity));
         }
         keyed.0.as_mut_slice().sort_unstable_by_key(|&(depth, e)| (depth, e.raw()));
-        let mut out = guard(cap::Vec::<Entity>::try_with_capacity(keyed.0.len(), alloc)?, alloc);
+        let mut out = guard(<cap::Vec::<Entity> as blaze_own::cap::TryAlloc>::try_reserved(keyed.0.len()).map_err(blaze_own::AllocFailure::from)?, alloc);
         for &(_, e) in keyed.0.as_slice() {
-            out.0.try_push(e, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+            out.0.push(e);
         }
         Ok(dismiss(out))
     }
@@ -4550,7 +4539,7 @@ impl<'a> World<'a> {
     pub fn query_grouped(&self, spec: &QuerySpec, alloc: Alloc<'_>) -> Result<GroupedEntities, EcsError>
 {
         let matched = guard(self.query_entities(spec, alloc)?, alloc);
-        let mut pairs = guard(cap::Vec::<(Entity, Entity)>::try_with_capacity(matched.0.len(), alloc)?, alloc);
+        let mut pairs = guard(<cap::Vec::<(Entity, Entity)> as blaze_own::cap::TryAlloc>::try_reserved(matched.0.len()).map_err(blaze_own::AllocFailure::from)?, alloc);
         for &ent in matched.0.as_slice() {
             let group_key = if spec.is_group_by_parent() {
                 self.parent_component_of(ent)?.unwrap_or(Entity::NULL)
@@ -4559,12 +4548,12 @@ impl<'a> World<'a> {
             } else {
                 Entity::NULL
             };
-            pairs.0.try_push((group_key, ent), alloc).map_err(|r| EcsError::Alloc(r.why))?;
+            pairs.0.push((group_key, ent));
         }
         pairs.0.as_mut_slice().sort_unstable_by_key(|&(g, e)| (g.raw(), e.raw()));
 
         let mut groups = guard(cap::Vec::<QueryGroup>::new(), alloc);
-        let mut entities = guard(cap::Vec::<Entity>::try_with_capacity(pairs.0.len(), alloc)?, alloc);
+        let mut entities = guard(<cap::Vec::<Entity> as blaze_own::cap::TryAlloc>::try_reserved(pairs.0.len()).map_err(blaze_own::AllocFailure::from)?, alloc);
         let slice = pairs.0.as_slice();
         let mut i = 0usize;
         while let Some(&(g_key, _)) = slice.get(i) {
@@ -4573,14 +4562,12 @@ impl<'a> World<'a> {
                 if cur_g != g_key {
                     break;
                 }
-                entities.0.try_push(ent, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                entities.0.push(ent);
                 i += 1;
             }
             let end = entities.0.len();
             groups
-                .0
-                .try_push(QueryGroup { group_key: g_key, start, end }, alloc)
-                .map_err(|r| EcsError::Alloc(r.why))?;
+                .0.push(QueryGroup { group_key: g_key, start, end });
         }
         Ok(GroupedEntities { groups: dismiss(groups), entities: dismiss(entities) })
     }
@@ -4595,15 +4582,15 @@ impl<'a> World<'a> {
     ) -> Result<cap::Vec<Entity>, EcsError>
 {
         let matched = guard(self.query_entities(spec, alloc)?, alloc);
-        let mut keyed = guard(cap::Vec::<(K, Entity)>::try_with_capacity(matched.0.len(), alloc)?, alloc);
+        let mut keyed = guard(<cap::Vec::<(K, Entity)> as blaze_own::cap::TryAlloc>::try_reserved(matched.0.len()).map_err(blaze_own::AllocFailure::from)?, alloc);
         for &ent in matched.0.as_slice() {
             let k = key_fn(self, ent);
-            keyed.0.try_push((k, ent), alloc).map_err(|r| EcsError::Alloc(r.why))?;
+            keyed.0.push((k, ent));
         }
         keyed.0.as_mut_slice().sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.raw().cmp(&b.1.raw())));
-        let mut out = guard(cap::Vec::<Entity>::try_with_capacity(keyed.0.len(), alloc)?, alloc);
+        let mut out = guard(<cap::Vec::<Entity> as blaze_own::cap::TryAlloc>::try_reserved(keyed.0.len()).map_err(blaze_own::AllocFailure::from)?, alloc);
         for &(_, ent) in keyed.0.as_slice() {
-            out.0.try_push(ent, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+            out.0.push(ent);
         }
         Ok(dismiss(out))
     }
@@ -4635,7 +4622,7 @@ impl<'a> World<'a> {
         // Resolve every parent before its dependent. Following only the first
         // target can schedule a child before a deeper parent in a diamond.
         let mut work = guard(cap::Vec::<(Entity, bool)>::new(), alloc);
-        work.0.try_push((entity, false), alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        work.0.push((entity, false));
         let mut pending = 0usize;
         while let Some((cur, finish)) = work.0.pop() {
             if finish {
@@ -4661,10 +4648,10 @@ impl<'a> World<'a> {
                     return Err(exhausted);
                 }
                 pending += 1;
-                let _ = depths.try_insert(cur, None, alloc).map_err(|r| EcsError::Alloc(r.why))?;
-                work.0.try_push((cur, true), alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                let _ = depths.try_insert(cur, None).map_err(|r| EcsError::Alloc(r.why))?;
+                work.0.push((cur, true));
                 for parent in self.relation_targets(cur, rel)? {
-                    work.0.try_push((parent, false), alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                    work.0.push((parent, false));
                 }
             }
         }
@@ -4699,7 +4686,7 @@ impl<'a> World<'a> {
         alloc: Alloc<'a>,
     ) -> Result<ObserverId, EcsError>
 {
-        let boxed = OwnBox::try_new_in(callback, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        let boxed = blaze_own::try_box_in(callback, alloc).map_err(|r| EcsError::Alloc(r.why))?;
         let callback: ObserverCallback<'a> = boxed;
         self.observe_inner(kind, filter, DEFAULT_OBSERVER_CAP, Some(callback), alloc)
     }
@@ -4721,10 +4708,10 @@ impl<'a> World<'a> {
             Id::Pair(r, t) => Id::Pair(normalize(r), normalize(t)),
             Id::Component(_) | Id::Tag(_) => filter,
         };
-        self.observers.try_reserve(1, alloc)?;
-        let _ = self.observer_by_filter.try_insert((kind, key, id), (), alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        self.observers.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+        let _ = self.observer_by_filter.try_insert((kind, key, id), ()).map_err(|r| EcsError::Alloc(r.why))?;
         let obs = Observer::new(kind, filter, max_events, callback);
-        push_linear_in(&mut self.observers, obs, alloc)?;
+        push_linear_in(&mut self.observers, obs)?;
         Ok(id)
     }
 
@@ -4740,7 +4727,7 @@ impl<'a> World<'a> {
 
     #[inline]
     pub fn clear_observer_events(&mut self, id: ObserverId) {
-        if let Some(obs) = self.observers.get_mut_at(u32_to_usize(id.0)) {
+        if let Some(obs) = self.observers.get_mut(u32_to_usize(id.0)) {
             obs.records.clear();
             obs.dropped_events = 0;
         }
@@ -4762,7 +4749,7 @@ impl<'a> World<'a> {
     ) -> Result<MonitorId, EcsError>
 {
         let spec = guard(spec, alloc);
-        let boxed = OwnBox::try_new_in(callback, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        let boxed = blaze_own::try_box_in(callback, alloc).map_err(|r| EcsError::Alloc(r.why))?;
         let callback: ObserverCallback<'a> = boxed;
         self.monitor_inner(dismiss(spec), DEFAULT_OBSERVER_CAP, Some(callback), alloc)
     }
@@ -4787,11 +4774,11 @@ impl<'a> World<'a> {
             }
             for &ent in table.entities() {
                 if self.entity_matches_terms(ent, mon.0.terms.as_slice(), include_prefabs) {
-                    let _ = mon.0.matched.try_insert(ent, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                    let _ = mon.0.matched.try_insert(ent).map_err(|r| EcsError::Alloc(r.why))?;
                 }
             }
         }
-        push_linear_in(&mut self.monitors, dismiss_in(mon), alloc)?;
+        push_linear_in(&mut self.monitors, dismiss_in(mon))?;
         Ok(id)
     }
 
@@ -4802,7 +4789,7 @@ impl<'a> World<'a> {
 
     #[inline]
     pub fn clear_monitor_events(&mut self, id: MonitorId) {
-        if let Some(m) = self.monitors.get_mut_at(u32_to_usize(id.0)) {
+        if let Some(m) = self.monitors.get_mut(u32_to_usize(id.0)) {
             m.records.clear();
             m.dropped_events = 0;
         }
@@ -4837,13 +4824,13 @@ impl<'a> World<'a> {
         for i in 0..limit {
             let mon = self.monitors.get(i).ok_or(EcsError::TraversalBoundExceeded { limit })?;
             let matches = self.entity_matches_terms(entity, mon.terms.as_slice(), mon.include_prefabs);
-            self.monitors.get_mut_at(i).ok_or(EcsError::TraversalBoundExceeded { limit })?
+            self.monitors.get_mut(i).ok_or(EcsError::TraversalBoundExceeded { limit })?
                 .record_transition(entity, matches, alloc)?;
         }
         Ok(())
     }
 
-    fn emit_event(&mut self, kind: EventKind, entity: Entity, id: Id, alloc: Alloc<'_>) -> Result<(), EcsError>
+    fn emit_event(&mut self, kind: EventKind, entity: Entity, id: Id) -> Result<(), EcsError>
 {
         if self.observers.is_empty() {
             return Ok(());
@@ -4873,9 +4860,9 @@ impl<'a> World<'a> {
                     let _ = ids.next();
                 }
             }
-            let obs = self.observers.get_mut_at(u32_to_usize(next.0))
+            let obs = self.observers.get_mut(u32_to_usize(next.0))
                 .ok_or(EcsError::EntityCapacityExceeded)?;
-            obs.dispatch(event, wildcard, any, alloc)?;
+            obs.dispatch(event, wildcard, any)?;
         }
         Ok(())
     }
@@ -4894,16 +4881,16 @@ impl<'a> World<'a> {
 {
         if rel == self.builtins.child_of {
             if let Some(list) = flatmap_get_mut(&mut self.children_index, &target) {
-                list.try_push(entity, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                list.push(entity);
                 return Ok(());
             }
-            insert_linear_val(&mut self.children_index, target, cap::Vec::try_from_slice(&[entity], alloc)?, alloc)?;
+            insert_linear_val(&mut self.children_index, target, blaze_own::cap::try_to_vec(&[entity])?, alloc)?;
         } else if rel == self.builtins.is_a {
             if let Some(list) = flatmap_get_mut(&mut self.isa_dependents, &target) {
-                list.try_push(entity, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                list.push(entity);
                 return Ok(());
             }
-            insert_linear_val(&mut self.isa_dependents, target, cap::Vec::try_from_slice(&[entity], alloc)?, alloc)?;
+            insert_linear_val(&mut self.isa_dependents, target, blaze_own::cap::try_to_vec(&[entity])?, alloc)?;
         }
         Ok(())
     }
@@ -4912,13 +4899,13 @@ impl<'a> World<'a> {
         if rel == self.builtins.child_of {
             if let Some(list) = flatmap_get_mut(&mut self.children_index, &target) {
                 if let Some(pos) = list.as_slice().iter().position(|&e| e == entity) {
-                    let _: Entity = list.remove_shift(pos);
+                    let _: Entity = list.remove(pos);
                 }
             }
         } else if rel == self.builtins.is_a {
             if let Some(list) = flatmap_get_mut(&mut self.isa_dependents, &target) {
                 if let Some(pos) = list.as_slice().iter().position(|&e| e == entity) {
-                    let _: Entity = list.remove_swap(pos);
+                    let _: Entity = list.swap_remove(pos);
                 }
             }
         }
@@ -4934,7 +4921,7 @@ impl<'a> World<'a> {
         if let Id::Pair(rel, target) = id {
             self.index_pair_added(entity, rel, target, alloc)?;
         }
-        let (dst_row, moved_in_src) = match self.move_entity_tables(src_tid, src_row, dst_tid, alloc) {
+        let (dst_row, moved_in_src) = match self.move_entity_tables(src_tid, src_row, dst_tid) {
             Ok(moved) => moved,
             Err(err) => {
                 if let Id::Pair(rel, target) = id {
@@ -4944,7 +4931,7 @@ impl<'a> World<'a> {
             }
         };
         self.record_move(entity, src_row, dst_tid, dst_row, moved_in_src);
-        self.emit_event(EventKind::OnAdd, entity, id, alloc)?;
+        self.emit_event(EventKind::OnAdd, entity, id)?;
         Ok(true)
     }
 
@@ -4955,12 +4942,12 @@ impl<'a> World<'a> {
             return Ok(false);
         }
         let dst_tid = self.get_or_create_remove_edge(src_tid, id, alloc)?;
-        let (dst_row, moved_in_src) = self.move_entity_tables(src_tid, src_row, dst_tid, alloc)?;
+        let (dst_row, moved_in_src) = self.move_entity_tables(src_tid, src_row, dst_tid)?;
         self.record_move(entity, src_row, dst_tid, dst_row, moved_in_src);
         if let Id::Pair(rel, target) = id {
             self.index_pair_removed(entity, rel, target);
         }
-        self.emit_event(EventKind::OnRemove, entity, id, alloc)?;
+        self.emit_event(EventKind::OnRemove, entity, id)?;
         Ok(true)
     }
 
@@ -4971,23 +4958,23 @@ impl<'a> World<'a> {
         }
         let new_arch = {
             let src_arch = self.table(src_tid)?.archetype();
-            let mut next = guard(cap::Vec::<Id>::try_with_capacity(src_arch.len().saturating_add(1), alloc)?, alloc);
+            let mut next = guard(<cap::Vec::<Id> as blaze_own::cap::TryAlloc>::try_reserved(src_arch.len().saturating_add(1)).map_err(blaze_own::AllocFailure::from)?, alloc);
             let mut inserted = false;
             for &existing in src_arch {
                 if !inserted && id < existing {
-                    next.0.try_push(id, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                    next.0.push(id);
                     inserted = true;
                 }
-                next.0.try_push(existing, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                next.0.push(existing);
             }
             if !inserted {
-                next.0.try_push(id, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                next.0.push(id);
             }
             dismiss(next)
         };
         let dst_tid = self.find_or_create_table(new_arch, alloc)?;
-        let _ = self.table_mut(src_tid)?.add_edges.try_insert(id, dst_tid, alloc).map_err(|r| EcsError::Alloc(r.why))?;
-        let _ = self.table_mut(dst_tid)?.remove_edges.try_insert(id, src_tid, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        let _ = self.table_mut(src_tid)?.add_edges.try_insert(id, dst_tid).map_err(|r| EcsError::Alloc(r.why))?;
+        let _ = self.table_mut(dst_tid)?.remove_edges.try_insert(id, src_tid).map_err(|r| EcsError::Alloc(r.why))?;
         Ok(dst_tid)
     }
 
@@ -4998,17 +4985,17 @@ impl<'a> World<'a> {
         }
         let new_arch = {
             let src_arch = self.table(src_tid)?.archetype();
-            let mut next = guard(cap::Vec::<Id>::try_with_capacity(src_arch.len(), alloc)?, alloc);
+            let mut next = guard(<cap::Vec::<Id> as blaze_own::cap::TryAlloc>::try_reserved(src_arch.len()).map_err(blaze_own::AllocFailure::from)?, alloc);
             for &existing in src_arch {
                 if existing != id {
-                    next.0.try_push(existing, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                    next.0.push(existing);
                 }
             }
             dismiss(next)
         };
         let dst_tid = self.find_or_create_table(new_arch, alloc)?;
-        let _ = self.table_mut(src_tid)?.remove_edges.try_insert(id, dst_tid, alloc).map_err(|r| EcsError::Alloc(r.why))?;
-        let _ = self.table_mut(dst_tid)?.add_edges.try_insert(id, src_tid, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        let _ = self.table_mut(src_tid)?.remove_edges.try_insert(id, dst_tid).map_err(|r| EcsError::Alloc(r.why))?;
+        let _ = self.table_mut(dst_tid)?.add_edges.try_insert(id, src_tid).map_err(|r| EcsError::Alloc(r.why))?;
         Ok(dst_tid)
     }
 
@@ -5024,9 +5011,9 @@ impl<'a> World<'a> {
         }
         let raw_tid = usize_to_u32(self.tables.len()).ok_or(EcsError::EntityCapacityExceeded)?;
         let tid = TableId(raw_tid);
-        let key = guard(ArchetypeKey::from_slice(arch.0.as_slice(), alloc)?, alloc);
+        let key = guard(ArchetypeKey::from_slice(arch.0.as_slice())?, alloc);
         let table = Table::new(tid, dismiss(arch), self.components.as_slice(), alloc)?;
-        push_linear_in(&mut self.tables, table, alloc)?;
+        push_linear_in(&mut self.tables, table)?;
         if let Err(err) = insert_linear_key(&mut self.table_by_archetype, dismiss(key), tid, alloc) {
             if let Some(table) = self.tables.pop() {
                 table.drop_with(alloc);
@@ -5044,7 +5031,7 @@ impl<'a> World<'a> {
         dst_row: usize,
         moved_in_src: Option<Entity>,
     ) {
-        if let Some(slot) = self.slots.get_mut_at(u32_to_usize(entity.slot())) {
+        if let Some(slot) = self.slots.get_mut(u32_to_usize(entity.slot())) {
             slot.table_id = dst_tid;
             slot.row = dst_row;
         }
@@ -5057,8 +5044,7 @@ impl<'a> World<'a> {
         &mut self,
         src_tid: TableId,
         src_row: usize,
-        dst_tid: TableId,
-        alloc: Alloc<'_>,
+        dst_tid: TableId
     ) -> Result<(usize, Option<Entity>), EcsError>
 {
         if src_tid == dst_tid {
@@ -5074,7 +5060,7 @@ impl<'a> World<'a> {
                 .ok_or(EcsError::InvalidTable(src_tid))?;
             (src, dst)
         };
-        let res = move_row_between_tables(src, src_row, dst, alloc);
+        let res = move_row_between_tables(src, src_row, dst);
         if res.is_ok() {
             self.archetype_moves = self.archetype_moves.saturating_add(1);
         }
@@ -5104,15 +5090,15 @@ impl<'a> World<'a> {
         // Copy the registry, including erased codec factories, without moving
         // any live values or sharing ownership of the component names.
         for meta in self.components.as_slice() {
-            let name = CapString::try_from_str(meta.name(), alloc)?;
-            push_linear(&mut dst.components, ComponentMeta { name, ..*meta }, alloc)?;
-            let _ = dst.component_by_type.try_insert(meta.type_id, meta.id, alloc)
+            let name = blaze_own::cap::try_to_owned(meta.name())?;
+            push_linear(&mut dst.components, ComponentMeta { name, ..*meta })?;
+            let _ = dst.component_by_type.try_insert(meta.type_id, meta.id)
                 .map_err(|r| EcsError::Alloc(r.why))?;
         }
-        dst.components_by_name.try_extend_from_slice(self.components_by_name.as_slice(), alloc)?;
+        dst.components_by_name.try_extend_from_slice(self.components_by_name.as_slice())?;
         // Cached queries retain an append-only prefix of table IDs.
         for table in self.tables.as_slice().iter().skip(dst.tables.len()) {
-            let ArchetypeKey(ids) = ArchetypeKey::from_slice(table.archetype(), alloc)?;
+            let ArchetypeKey(ids) = ArchetypeKey::from_slice(table.archetype())?;
             dst.find_or_create_table(ids, alloc)?;
         }
         // Retire old handles just as despawn would. Keep synthetic relation
@@ -5128,10 +5114,9 @@ impl<'a> World<'a> {
             push_linear(&mut dst.slots, EntitySlot {
                 generation, state: SlotState::Dead,
                 table_id: TableId(0), row: 0, name: None,
-            },
-            alloc)?;
+            })?;
             if slot.generation != u32::MAX || pair_component.is_some() {
-                dst.free_slots.try_push(index, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                dst.free_slots.push(index);
             }
             if let Some(cid) = pair_component {
                 dst.pair_relation_entity_for_comp(cid, alloc)?;
@@ -5161,7 +5146,7 @@ impl<'a> World<'a> {
         // events stay with the destination and never observe partial replay.
         for mon in self.monitors.as_slice() {
             let mut spec = guard(QuerySpec::new(), alloc);
-            spec.0.terms.try_extend_from_slice(mon.terms.as_slice(), alloc)?;
+            spec.0.terms.try_extend_from_slice(mon.terms.as_slice())?;
             spec.0.include_prefabs = mon.include_prefabs;
             dst.monitor(dismiss(spec), alloc)?;
         }
@@ -5211,11 +5196,10 @@ impl<'a> World<'a> {
         src_tid: TableId,
         src_row: usize,
         dst_tid: TableId,
-        cid: ComponentId,
-        alloc: Alloc<'_>,
+        cid: ComponentId
     ) -> Result<(), EcsError>
 {
-        match self.move_entity_tables(src_tid, src_row, dst_tid, alloc) {
+        match self.move_entity_tables(src_tid, src_row, dst_tid) {
             Ok((dst_row, moved)) => {
                 self.record_move(entity, src_row, dst_tid, dst_row, moved);
                 Ok(())
@@ -5224,7 +5208,7 @@ impl<'a> World<'a> {
                 let dst = self.table_mut(dst_tid)?;
                 let row = dst.entities.len();
                 let idx = dst.column_index(cid).ok_or(EcsError::MissingComponent(cid))?;
-                let entry = dst.columns.get_mut_at(idx).ok_or(EcsError::MissingComponent(cid))?;
+                let entry = dst.columns.get_mut(idx).ok_or(EcsError::MissingComponent(cid))?;
                 entry.col.swap_remove_drop(dst_tid, row)?;
                 Err(err)
             }
@@ -5251,7 +5235,7 @@ impl<'a> World<'a> {
             let table = self.table_mut(dst_tid)?;
             let col_idx = table.column_index(cid).ok_or(EcsError::MissingComponent(cid))?;
             let entry =
-                table.columns.get_mut_at(col_idx).ok_or(EcsError::MissingComponent(cid))?;
+                table.columns.get_mut(col_idx).ok_or(EcsError::MissingComponent(cid))?;
             entry.col.push_decoded_row(cid, payload, tick, enabled, alloc)?
         };
         if !decoded {
@@ -5259,7 +5243,7 @@ impl<'a> World<'a> {
                 reason: "component has no registered SnapshotCodec or ReflectComponent",
             });
         }
-        self.commit_staged_component(entity, src_tid, src_row, dst_tid, cid, alloc)
+        self.commit_staged_component(entity, src_tid, src_row, dst_tid, cid)
     }
 
     pub(crate) fn restore_sparse_component_bytes(
@@ -5281,7 +5265,7 @@ impl<'a> World<'a> {
                     .ok_or(EcsError::UnknownComponent(cid))?;
                 meta.create_sparse_column(alloc)?
             };
-            let _ = self.sparse_components.try_insert(cid, col, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+            let _ = self.sparse_components.try_insert(cid, col).map_err(|r| EcsError::Alloc(r.why))?;
         }
         let col = self.sparse_components.get_mut(&cid).ok_or(EcsError::UnknownComponent(cid))?;
         let decoded = col.decode_and_insert(entity, cid, payload, tick, enabled, alloc)?;
@@ -5315,7 +5299,7 @@ impl<'a> World<'a> {
                     .ok_or(EcsError::UnknownComponent(cid))?;
                 meta.create_sparse_column(alloc)?
             };
-            let _ = self.pair_data.try_insert(key, col, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+            let _ = self.pair_data.try_insert(key, col).map_err(|r| EcsError::Alloc(r.why))?;
         }
         let col = self.pair_data.get_mut(&key).ok_or(EcsError::UnknownComponent(cid))?;
         let decoded = col.decode_and_insert(entity, cid, payload, tick, enabled, alloc)?;
@@ -5390,7 +5374,7 @@ impl<'a> World<'a> {
         let table = self.table_mut(tid)?;
         table.patch_row_from_value(comp, row, patch, alloc)?;
         table.mark_row_changed(comp, row, tick);
-        self.emit_event(EventKind::OnSet, entity, Id::Component(comp), alloc)?;
+        self.emit_event(EventKind::OnSet, entity, Id::Component(comp))?;
         Ok(())
     }
 
@@ -5440,7 +5424,7 @@ impl<'a> World<'a> {
         if self.table(src_tid)?.has_id(id) {
             self.table_mut(src_tid)?.patch_row_from_value(cid, src_row, val, alloc)?;
             self.table_mut(src_tid)?.mark_row_changed(cid, src_row, tick);
-            self.emit_event(EventKind::OnSet, entity, id, alloc)?;
+            self.emit_event(EventKind::OnSet, entity, id)?;
             return Ok(());
         }
 
@@ -5451,10 +5435,10 @@ impl<'a> World<'a> {
         self.table_mut(dst_tid)?.push_component_from_value(cid, val, alloc)?;
 
         self.table_mut(dst_tid)?.mark_row_changed(cid, dst_row, tick);
-        self.commit_staged_component(entity, src_tid, src_row, dst_tid, cid, alloc)?;
+        self.commit_staged_component(entity, src_tid, src_row, dst_tid, cid)?;
 
-        self.emit_event(EventKind::OnAdd, entity, id, alloc)?;
-        self.emit_event(EventKind::OnSet, entity, id, alloc)?;
+        self.emit_event(EventKind::OnAdd, entity, id)?;
+        self.emit_event(EventKind::OnSet, entity, id)?;
         self.evaluate_monitors_for(entity, alloc)?;
         Ok(())
     }
@@ -5495,15 +5479,15 @@ impl<'a> World<'a> {
             }
             return Ok(());
         }
-        memberships.0.try_reserve(rows, alloc)?;
+        memberships.0.try_reserve(rows).map_err(blaze_own::AllocFailure::from)?;
         for (&cid, col) in self.sparse_component_entries() {
             for &entity in col.entities() {
-                memberships.0.try_push((entity, Id::Component(cid)), alloc).map_err(|r| r.why)?;
+                memberships.0.push((entity, Id::Component(cid)));
             }
         }
         for (&tag, set) in self.sparse_tag_entries() {
             for &entity in set.as_slice() {
-                memberships.0.try_push((entity, Id::Tag(tag)), alloc).map_err(|r| r.why)?;
+                memberships.0.push((entity, Id::Tag(tag)));
             }
         }
         memberships.0.as_mut_slice().sort_unstable();
@@ -5649,7 +5633,7 @@ impl<'a> World<'a> {
         }
 
         let child_entities = guard(self.children_of(entity, alloc)?, alloc);
-        let mut children = OwnVec::try_with_capacity_in(child_entities.0.len(), alloc)?;
+        let mut children = OwnVec::try_with_capacity_in(child_entities.0.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
         for &c in child_entities.0.as_slice() {
             children
                 .try_push(Value::Int(Int::from_u64(u64::from(c.slot()))))
@@ -5670,7 +5654,7 @@ impl<'a> World<'a> {
 
     pub fn world_to_value<'b>(&self, alloc: Alloc<'b>) -> Result<Value<Alloc<'b>>, ReflectError>
 {
-        let mut live = guard(cap::Vec::<Entity>::try_with_capacity(self.live_count, alloc)?, alloc);
+        let mut live = guard(<cap::Vec::<Entity> as blaze_own::cap::TryAlloc>::try_reserved(self.live_count).map_err(blaze_own::AllocFailure::from)?, alloc);
         let mut prefabs = OwnVec::new_in(alloc);
 
         for (slot_idx, slot) in self.slots.as_slice().iter().enumerate() {
@@ -5679,9 +5663,9 @@ impl<'a> World<'a> {
             }
             let raw_slot = usize_to_u32(slot_idx).ok_or(EcsError::EntityCapacityExceeded)?;
             let ent = Entity::from_parts(raw_slot, slot.generation);
-            live.0.try_push(ent, alloc).map_err(|r| r.why)?;
+            live.0.push(ent);
         }
-        let mut entities = OwnVec::try_with_capacity_in(live.0.len(), alloc)?;
+        let mut entities = OwnVec::try_with_capacity_in(live.0.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
         self.for_each_entity_value(live.0.as_slice(), |ent_val| {
             if ent_val.get("is_prefab").and_then(|v| v.as_bool()) == Some(true) {
                 prefabs
@@ -5714,7 +5698,7 @@ impl<'a> World<'a> {
             Value::Int(Int::from_u64(u64::try_from(self.observers.len()).unwrap_or(u64::MAX))),
         );
 
-        let mut comps = OwnVec::try_with_capacity_in(self.components.len(), alloc)?;
+        let mut comps = OwnVec::try_with_capacity_in(self.components.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
         for meta in self.components.as_slice() {
             let mut cobj = Map::new_in(alloc);
             let _: Option<_> = cobj.insert(
@@ -5753,7 +5737,7 @@ impl<'a> World<'a> {
             comps.try_push(Value::Map(cobj)).map_err(|r| ReflectError::Alloc(r.why))?;
         }
 
-        let mut archetypes = OwnVec::try_with_capacity_in(self.tables.len(), alloc)?;
+        let mut archetypes = OwnVec::try_with_capacity_in(self.tables.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
         let mut label = guard(CapString::new(), alloc);
         for table in self.tables.as_slice() {
             let mut aobj = Map::new_in(alloc);
@@ -5761,7 +5745,7 @@ impl<'a> World<'a> {
                 OwnString::try_from_str_in("id", alloc)?,
                 Value::Int(Int::from_u64(u64::from(table.id().0))),
             );
-            let mut id_labels = OwnVec::try_with_capacity_in(table.archetype().len(), alloc)?;
+            let mut id_labels = OwnVec::try_with_capacity_in(table.archetype().len(), alloc).map_err(blaze_own::AllocFailure::from)?;
             for &id in table.archetype() {
                 label.0.clear();
                 let mut writer = CapStringWriter::new(&mut label.0, alloc);

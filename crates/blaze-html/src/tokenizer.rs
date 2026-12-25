@@ -1,6 +1,7 @@
 //! Pure `#![no_std]` bounded HTML5 tokenizer: zero-copy attribute & tag slices, comment &
 //! DOCTYPE handling, and raw-text element scanning (`<script>`, `<style>`, `<textarea>`, `<title>`).
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard};
 
@@ -57,7 +58,7 @@ impl<'src> Tokenizer<'src> {
     /// Advance and return the next token, allocating attribute lists in `alloc`.
     pub fn next_token(&mut self, max_attrs: usize, alloc: Alloc<'_>) -> Option<Token<'src>> {
         match self.next_with(max_attrs, |attrs, attr| {
-            attrs.push(attr, alloc);
+            attrs.push(attr);
             Ok::<(), core::convert::Infallible>(())
         },
         alloc) {
@@ -67,7 +68,7 @@ impl<'src> Tokenizer<'src> {
     }
 
     pub(crate) fn try_next_token(&mut self, max_attrs: usize, alloc: Alloc<'_>) -> Result<Option<Token<'src>>, AllocFailure> {
-        self.next_with(max_attrs, |attrs, attr| attrs.try_push(attr, alloc).map_err(|e| e.why), alloc)
+        self.next_with(max_attrs, |attrs, attr| Ok(attrs.push(attr)), alloc)
     }
 
     fn next_with<E>(

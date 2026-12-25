@@ -131,13 +131,13 @@ impl<'a> SourceIndexes<'a> {
                 body: Vec::new(),
                 params: Vec::new(),
             }, alloc);
-            emit_indexes(call.input(), &mut columns.0.input, alloc);
+            emit_indexes(call.input(), &mut columns.0.input);
             if let Some(args) = call.attr_args() {
-                emit_indexes(args, &mut columns.0.attr_args, alloc);
+                emit_indexes(args, &mut columns.0.attr_args);
             }
-            emit_indexes(def.body(), &mut columns.0.body, alloc);
+            emit_indexes(def.body(), &mut columns.0.body);
             if let Some(params) = def.params() {
-                emit_indexes(params, &mut columns.0.params, alloc);
+                emit_indexes(params, &mut columns.0.params);
             }
             SourceIndexes { columns }
         }
@@ -161,13 +161,13 @@ impl<'a> SourceIndexes<'a> {
 /// count: the `word_at` of the one conversion ([`crate::parser_words`]).
 pub fn record_indexes<'a>(stream: &TokenStream<'_>, alloc: Alloc<'a>) -> GuardedVec<'a, u32> {
     let mut indexes = guard(Vec::new(), alloc);
-    emit_indexes(stream, &mut indexes.0, alloc);
+    emit_indexes(stream, &mut indexes.0);
     GuardedVec::new(indexes)
 }
 
-fn emit_indexes(stream: &TokenStream<'_>, indexes: &mut Vec<u32>, alloc: Alloc<'_>) {
-    indexes.reserve(stream.len().min(4095) + 1, alloc);
-    emit_words(stream, |_| {}, |at| indexes.push(at, alloc));
+fn emit_indexes(stream: &TokenStream<'_>, indexes: &mut Vec<u32>) {
+    indexes.reserve(stream.len().min(4095) + 1);
+    emit_words(stream, |_| {}, |at| indexes.push(at));
 }
 
 /// Why an expansion's tokens are not a token record.
@@ -282,7 +282,7 @@ fn token_record_in<'b>(
         })?;
     }
     for group in groups.0.iter() {
-        out.group(arena, *group)?;
+        out.group(*group)?;
     }
     let record: &'b [u8] = out.finish(arena)?;
     Ok(record)
@@ -307,7 +307,7 @@ fn record_groups<'a>(
             return;
         };
         if token.kind == TokenKind::Open(Delim::Invisible) {
-            groups.0.push(TokenRange::new(start, end), alloc);
+            groups.0.push(TokenRange::new(start, end));
         }
     });
     if let Some(token) = invalid {
@@ -393,7 +393,7 @@ pub(crate) fn verify_projection(
         let stored = record.origin(k);
         let mut observe = |at: u32, word: u32| {
             // Group by the low three source bits of TokenOrigin::to_word.
-            observed.0.push((source.to_word() & 7, at, word), alloc);
+            observed.0.push((source.to_word() & 7, at, word));
             at < u32::MAX && word <= at
         };
         let agrees = match maps {

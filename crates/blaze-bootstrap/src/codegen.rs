@@ -270,7 +270,7 @@ impl BootstrapDeclares<'_, '_> {
             TargetSpec::LinuxX86_64 => TargetAbi::SysV64,
         };
         let mut taken = LinearGuard::new(
-            cap::Vec::from_elem(false, self.program.functions.len(), alloc),
+            cap::Vec::from_iter(core::iter::repeat_n(false, self.program.functions.len())),
             move |v| v.drop_with(alloc),
         );
         for data in self.program.statics.iter() {
@@ -2076,9 +2076,9 @@ pub fn emit_and_link<'a, R: ExportRunner>(
             let layout_error = |why: &'static str| BootstrapError::Export(fmt_msg(format_args!("{why}"), alloc));
             match target {
                 TargetSpec::MacosArm64 => {
-                    let text = macho_data_symbols(&mut out_bytes, &rows, &exported.identity, bin_name, alloc)
+                    let text = macho_data_symbols(&mut out_bytes, &rows, &exported.identity, bin_name)
                         .map_err(layout_error)?;
-                    match blaze_export::sign::sign_par(&mut out_bytes, bin_name, text, true, runner, alloc) {
+                    match blaze_export::sign::sign_par(&mut out_bytes, bin_name, text, true, runner) {
                         Ok(true) => {}
                         Ok(false) => return Err(layout_error("Mach-O signing identifier or image size is unrepresentable")),
                         Err(err) => return Err(BootstrapError::Export(fmt_msg(
@@ -2160,8 +2160,7 @@ fn elf_section(
     image: &mut cap::Vec<u8>,
     names_at: usize,
     name: &[u8],
-    kind: u32,
-    alloc: Alloc<'_>,
+    kind: u32
 ) -> Result<u16, &'static str> {
     let at = headers.len();
     if image.len() < names_at || name.len() >= MAX_IMAGE_LEN - image.len() {
@@ -2170,8 +2169,8 @@ fn elf_section(
     headers.resize_with(at + 64, || 0);
     image_offset(headers, at, image.len() - names_at)?;
     write_field(headers, at + 4, &kind.to_le_bytes())?;
-    image.extend_from_slice(name, alloc);
-    image.push(0, alloc);
+    image.extend_from_slice(name);
+    image.push(0);
     u16::try_from(at / 64).map_err(|_| "ELF section index overflow")
 }
 
@@ -2226,11 +2225,11 @@ fn elf_data_symbols(
         let writable = index != 0;
         if rows.iter().any(|row| row.writable == writable) {
             let name: &[u8] = if writable { b".data" } else { b".rodata" };
-            *slot = elf_section(&mut headers, image, names_at, name, 1, alloc)?;
+            *slot = elf_section(&mut headers, image, names_at, name, 1)?;
         }
     }
-    let strings = elf_section(&mut headers, image, names_at, b".strtab", 3, alloc)?;
-    let symbols = elf_section(&mut headers, image, names_at, b".symtab", 2, alloc)?;
+    let strings = elf_section(&mut headers, image, names_at, b".strtab", 3)?;
+    let symbols = elf_section(&mut headers, image, names_at, b".symtab", 2)?;
     let names_len = crate::len64(image.len() - names_at);
     write_field(&mut headers, names + 32, &names_len.to_le_bytes())?;
 
@@ -2260,7 +2259,7 @@ fn elf_data_symbols(
     let sym_size = (rows.len() + 1).checked_mul(24).ok_or("ELF symbol table size overflow")?;
     let str_at = sym_at.checked_add(sym_size).ok_or("ELF string offset overflow")?;
     if str_at >= MAX_IMAGE_LEN { return Err("ELF symbol table too large"); }
-    image.resize(str_at + 1, 0, alloc);
+    image.resize(str_at + 1, 0);
     for (i, row) in rows.iter().enumerate() {
         let at = sym_at + (i + 1) * 24;
         let name_offset = image.len() - str_at;
@@ -2273,8 +2272,8 @@ fn elf_data_symbols(
         if row.name.len() >= MAX_IMAGE_LEN - image.len() {
             return Err("native symbol name exceeds image capacity");
         }
-        image.extend_from_slice(row.name.as_bytes(), alloc);
-        image.push(0, alloc);
+        image.extend_from_slice(row.name.as_bytes());
+        image.push(0);
     }
     let sym = usize::from(symbols) * 64;
     write_field(&mut headers, sym + 40, &u32::from(strings).to_le_bytes())?;
@@ -2291,10 +2290,10 @@ fn elf_data_symbols(
     }
     let new_shoff = aligned_offset(image.len(), 8).ok_or("ELF section alignment overflow")?;
     if new_shoff > MAX_IMAGE_LEN - headers.len() { return Err("ELF section directory too large"); }
-    image.resize(new_shoff, 0, alloc);
+    image.resize(new_shoff, 0);
     write_field(image, 40, &crate::len64(new_shoff).to_le_bytes())?;
     write_field(image, 60, &(symbols + 1).to_le_bytes())?;
-    image.extend_from_slice(&headers, alloc);
+    image.extend_from_slice(&headers);
     Ok(())
 }
 
@@ -2305,8 +2304,7 @@ fn macho_data_symbols(
     image: &mut cap::Vec<u8>,
     rows: &[DataSymbol<'_>],
     identity: &[u8; 16],
-    identifier: &str,
-    alloc: Alloc<'_>,
+    identifier: &str
 ) -> Result<u64, &'static str> {
     use blaze_export::{macho, sign};
 
@@ -2413,7 +2411,7 @@ fn macho_data_symbols(
     image_offset(image, dysym + 20, rows.len())?;
     image_offset(image, dysym + 24, undef + rows.len())?;
     image_offset(image, dysym + 56, indirect + shift)?;
-    image.resize(strings_end + shift, 0, alloc);
+    image.resize(strings_end + shift, 0);
     image.as_mut_slice().copy_within(insert..strings_end, insert + shift);
     for i in 0..indirect_count {
         let at = indirect + shift + i * 4;
@@ -2442,15 +2440,15 @@ fn macho_data_symbols(
         if row.name.len() >= MAX_IMAGE_LEN - image.len() {
             return Err("native symbol name exceeds image capacity");
         }
-        image.extend_from_slice(row.name.as_bytes(), alloc);
-        image.push(0, alloc);
+        image.extend_from_slice(row.name.as_bytes());
+        image.push(0);
     }
     let end = aligned_offset(image.len(), 8).ok_or("Mach-O string alignment overflow")?;
     let limit = aligned_offset(end, 16).ok_or("Mach-O signature alignment overflow")?;
     image_offset(image, sym + 20, end - new_strings)?;
     image_offset(image, sig + 8, limit)?;
     if limit > MAX_IMAGE_LEN { return Err("Mach-O image too large"); }
-    image.resize(limit, 0, alloc);
+    image.resize(limit, 0);
     let limit = crate::len64(limit);
     let signature_len = sign::len(identifier, limit);
     let size = usize::try_from(signature_len).map_err(|_| "Mach-O signature too large")?;

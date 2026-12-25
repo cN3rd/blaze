@@ -1,3 +1,4 @@
+use blaze_own::cap::VecInCompat;
 use blaze_columns::{Batch, Column, Field, Scalar, Texts, Type, Values};
 use blaze_own::{Inline, Vec};
 

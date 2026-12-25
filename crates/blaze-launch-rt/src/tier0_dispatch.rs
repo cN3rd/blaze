@@ -20,6 +20,7 @@
 //!    calls observe the native address via 1 `Ordering::Acquire` load and jump directly to native
 //!    machine code.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
@@ -332,9 +333,9 @@ pub struct Tier0DispatchRuntime<'a> {
 
 impl Drop for Tier0DispatchRuntime<'_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc.local();
-            self.slot_words.clear_and_free(alloc);
-            self.slot_meta.clear_and_free(alloc);
+        { 
+            self.slot_words.clear(); self.slot_words.shrink_to_fit();
+            self.slot_meta.clear(); self.slot_meta.shrink_to_fit();
         }
     }
 }
@@ -380,14 +381,14 @@ impl<'a> Tier0DispatchRuntime<'a> {
             slot_meta: Vec::new(),
             metrics: DispatchMetrics::new(),
         };
-        { let alloc = alloc.local();
-            runtime.slot_words.try_reserve_exact(slot_count, alloc)
+        { 
+            runtime.slot_words.try_reserve_exact(slot_count)
                 .map_err(|_| DispatchInitError::Allocation { what: "dispatch words", slots: slot_count })?;
-            runtime.slot_meta.try_reserve_exact(slot_count, alloc)
+            runtime.slot_meta.try_reserve_exact(slot_count)
                 .map_err(|_| DispatchInitError::Allocation { what: "promotion metadata", slots: slot_count })?;
             for _ in 0..slot_count {
-                runtime.slot_words.push(AtomicUsize::new(0), alloc);
-                runtime.slot_meta.push(SlotPromoteMeta::cold(), alloc);
+                runtime.slot_words.push(AtomicUsize::new(0));
+                runtime.slot_meta.push(SlotPromoteMeta::cold());
             }
         }
         Ok(runtime)

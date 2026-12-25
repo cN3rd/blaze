@@ -667,7 +667,8 @@ impl<T, A: Allocator> fmt::Debug for Batch<'_, '_, T, A> {
 /// On one thread, with no pool: the depth cap and the loop's order.
 #[cfg(all(test, not(blaze_check)))]
 mod tests {
-    use super::{Depth, HelpPlant, Helped, Joining, drive};
+    use blaze_own::cap::VecCompat;
+use super::{Depth, HelpPlant, Helped, Joining, drive};
     use blaze_own::{Vec, testing::TestHeap};
 
     /// Prints `test task::help::tests::the_depth_cap_refuses_the_frame_past_it ... ok`.

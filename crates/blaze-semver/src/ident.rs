@@ -2,6 +2,7 @@
 //! place and longer in the caller's allocator; [`Prerelease`] and [`BuildMetadata`] order it as
 //! SemVer and the `semver` crate do.
 
+use core::str::FromStr;
 use core::{
     alloc::Allocator,
     cmp::Ordering,
@@ -50,8 +51,7 @@ impl<A: Allocator> Ident<A> {
         match inline.try_push_str(text) {
             Ok(()) => Ident { repr: Repr::Inline(inline) },
             Err(full) => {
-                let erased = Erased::new(&storage);
-                let text = { let alloc = erased.handle(); cap::String::from_str(full.value, alloc) };
+                let text = {  cap::String::from(full.value) };
                 Ident { repr: Repr::Heap { text, storage } }
             }
         }

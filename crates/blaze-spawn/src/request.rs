@@ -1,6 +1,8 @@
 //! `SpawnRequest`: a spawned command as a canonical record keyed from text (READINESS.md 1a, S1;
 //! 1d's time zone, locale and `SOURCE_DATE_EPOCH` rows).
 
+use blaze_own::cap::VecCompat;
+use core::str::FromStr;
 use core::fmt;
 
 use blaze_ids::{ContentId, Hasher};
@@ -218,10 +220,10 @@ impl DropWith<Alloc<'_>> for RequestError {
 }
 
 /// Sorts by key and copies only the key needed for a duplicate diagnostic.
-fn sort_once<T>(items: &mut [T], key: fn(&T) -> &str, alloc: Alloc<'_>) -> Option<String> {
+fn sort_once<T>(items: &mut [T], key: fn(&T) -> &str) -> Option<String> {
     items.sort_unstable_by(|a, b| key(a).cmp(key(b)));
     let (_, duplicate) = items.iter().zip(items.iter().skip(1)).find(|&(a, b)| key(a) == key(b))?;
-    Some(String::from_str(key(duplicate), alloc))
+    Some(String::from(key(duplicate)))
 }
 
 /// Whether `items` is strictly increasing by `key` (so sorted, and each key once).
@@ -256,35 +258,35 @@ impl SpawnRequest {
         if !request.machine.is_valid() {
             return Err(RequestError::Path {
                 what: "machine",
-                path: String::from_str("requires at least one CPU, a power-of-two page size and at least one page of memory", alloc),
+                path: String::from("requires at least one CPU, a power-of-two page size and at least one page of memory"),
             });
         }
         if !valid_tool_name(request.program.name.as_str()) {
             return Err(RequestError::Path {
                 what: "program name",
-                path: String::from_str("must be nonempty and contain no NUL", alloc),
+                path: String::from("must be nonempty and contain no NUL"),
             });
         }
         if request.tools.iter().any(|tool| !valid_tool_name(tool.name.as_str())) {
             return Err(RequestError::Path {
                 what: "tool name",
-                path: String::from_str("must be nonempty and contain no NUL", alloc),
+                path: String::from("must be nonempty and contain no NUL"),
             });
         }
         if request.args.iter().any(|arg| arg.as_str().contains('\0')) {
             return Err(RequestError::Path {
                 what: "args",
-                path: String::from_str("arguments must contain no NUL", alloc),
+                path: String::from("arguments must contain no NUL"),
             });
         }
         let env = &mut request.env;
         if env.iter().any(|(name, value)| !valid_env_entry(name.as_str(), value.as_str())) {
             return Err(RequestError::Path {
                 what: "env",
-                path: String::from_str("names must be nonempty without `=`, and neither names nor values may contain NUL", alloc),
+                path: String::from("names must be nonempty without `=`, and neither names nor values may contain NUL"),
             });
         }
-        if let Some(name) = sort_once(env.as_mut_slice(), |(name, _)| name.as_str(), alloc) {
+        if let Some(name) = sort_once(env.as_mut_slice(), |(name, _)| name.as_str()) {
             return Err(RequestError::EnvTwice { name });
         }
         for (name, value) in fixed_env() {
@@ -294,23 +296,23 @@ impl SpawnRequest {
                         return Err(RequestError::FixedEnv { name });
                     }
                 }
-                Err(at) => env.insert_shift(at, (String::from_str(name, alloc), String::from_str(value, alloc)), alloc),
+                Err(at) => env.insert(at, (String::from(name), String::from(value))),
             }
         }
-        if let Some(name) = sort_once(request.tools.as_mut_slice(), |tool| tool.name.as_str(), alloc) {
+        if let Some(name) = sort_once(request.tools.as_mut_slice(), |tool| tool.name.as_str()) {
             return Err(RequestError::ToolTwice { name });
         }
-        if let Some(path) = sort_once(request.reads.as_mut_slice(), |input| input.path(), alloc) {
+        if let Some(path) = sort_once(request.reads.as_mut_slice(), |input| input.path()) {
             return Err(RequestError::ReadTwice { path });
         }
-        if let Some(path) = sort_once(request.writes.as_mut_slice(), |path| path.as_str(), alloc) {
+        if let Some(path) = sort_once(request.writes.as_mut_slice(), |path| path.as_str()) {
             return Err(RequestError::WriteTwice { path });
         }
-        if let Some(path) = sort_once(request.present.as_mut_slice(), |(path, _)| path.as_str(), alloc) {
+        if let Some(path) = sort_once(request.present.as_mut_slice(), |(path, _)| path.as_str()) {
             return Err(RequestError::PresentTwice { path });
         }
         if let Some((what, path)) = request.ill_formed_path() {
-            return Err(RequestError::Path { what, path: String::from_str(path, alloc) });
+            return Err(RequestError::Path { what, path: String::from(path) });
         }
         Ok(LinearGuard::dismiss(request))
     }
@@ -420,15 +422,14 @@ impl SpawnRequest {
             },
             |request| request.drop_with(alloc),
         );
-        take.record_list(&mut request.tools, |take| { take_tool(take, "tools", alloc) }, alloc)?;
+        take.record_list(&mut request.tools, |take| { take_tool(take, "tools", alloc) })?;
         take.record_list(&mut request.args, |take| {
             let arg = take.str("args")?;
             if arg.contains('\0') {
                 return Err(Malformed::NotCanonical { field: "args" });
             }
-            String::try_from_str(arg, alloc).map_err(Malformed::Allocation)
-        },
-        alloc)?;
+            blaze_own::cap::try_to_owned(arg).map_err(Malformed::Allocation)
+        })?;
         take.record_list(&mut request.env, |take| {
             let name = take.str("env")?;
             let value = take.str("env")?;
@@ -436,31 +437,27 @@ impl SpawnRequest {
                 return Err(Malformed::NotCanonical { field: "env" });
             }
             decode_pair(name, value, alloc)
-        },
-        alloc)?;
-        request.cwd.try_push_str(take.str("cwd")?, alloc).map_err(Malformed::Allocation)?;
-        request.stdin.try_extend_from_slice(take.bytes()?, alloc).map_err(Malformed::Allocation)?;
+        })?;
+        Ok::<_, blaze_own::AllocFailure>(request.cwd.push_str(take.str("cwd")?)).map_err(Malformed::Allocation)?;
+        request.stdin.try_extend_from_slice(take.bytes()?).map_err(Malformed::Allocation)?;
         take.record_list(&mut request.reads, |take| {
             let tag = take.u8()?;
             let path = take.str("reads")?;
             let digest = take.id()?;
             match tag {
-                1 => Ok(Input::File { path: String::try_from_str(path, alloc).map_err(Malformed::Allocation)?, digest }),
-                2 => Ok(Input::Tree { path: String::try_from_str(path, alloc).map_err(Malformed::Allocation)?, digest }),
+                1 => Ok(Input::File { path: blaze_own::cap::try_to_owned(path).map_err(Malformed::Allocation)?, digest }),
+                2 => Ok(Input::Tree { path: blaze_own::cap::try_to_owned(path).map_err(Malformed::Allocation)?, digest }),
                 0 | 3..=u8::MAX => Err(Malformed::NotCanonical { field: "reads" }),
             }
-        },
-        alloc)?;
+        })?;
         take.record_list(&mut request.writes, |take| {
-            String::try_from_str(take.str("writes")?, alloc).map_err(Malformed::Allocation)
-        },
-        alloc)?;
+            blaze_own::cap::try_to_owned(take.str("writes")?).map_err(Malformed::Allocation)
+        })?;
         take.record_list(&mut request.present, |take| {
             let path = take.str("present")?;
             let digest = take.id()?;
-            Ok((String::try_from_str(path, alloc).map_err(Malformed::Allocation)?, digest))
-        },
-        alloc)?;
+            Ok((blaze_own::cap::try_to_owned(path).map_err(Malformed::Allocation)?, digest))
+        })?;
         take.end()?;
 
         if !strictly_sorted(&request.tools, |tool| tool.name.as_str()) {
@@ -500,10 +497,10 @@ fn put_tool(put: &mut Put<'_, impl RecordBytes>, tool: &Tool) {
 
 fn decode_pair(first: &str, second: &str, alloc: Alloc<'_>) -> Result<(String, String), Malformed> {
     let first = LinearGuard::new(
-        String::try_from_str(first, alloc).map_err(Malformed::Allocation)?,
+        blaze_own::cap::try_to_owned(first).map_err(Malformed::Allocation)?,
         |text| text.drop_with(alloc),
     );
-    let second = String::try_from_str(second, alloc).map_err(Malformed::Allocation)?;
+    let second = blaze_own::cap::try_to_owned(second).map_err(Malformed::Allocation)?;
     Ok((LinearGuard::dismiss(first), second))
 }
 
@@ -541,7 +538,7 @@ impl DropWith<Alloc<'_>> for SpawnRequest {
         self.program.drop_with(alloc);
         self.tools.drop_with_alloc_elems(alloc);
         self.args.drop_with_alloc_elems(alloc);
-        self.env.drop_with_fn(alloc, |(name, value)| {
+        self.env.into_iter().rev().for_each(|(name, value)| {
             name.drop_with(alloc);
             value.drop_with(alloc);
         });
@@ -549,7 +546,7 @@ impl DropWith<Alloc<'_>> for SpawnRequest {
         self.stdin.drop_with(alloc);
         self.reads.drop_with_alloc_elems(alloc);
         self.writes.drop_with_alloc_elems(alloc);
-        self.present.drop_with_fn(alloc, |(path, _)| path.drop_with(alloc));
+        self.present.into_iter().rev().for_each(|(path, _)| path.drop_with(alloc));
     }
 }
 

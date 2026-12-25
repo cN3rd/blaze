@@ -1,3 +1,4 @@
+use core::str::FromStr;
 use core::fmt::Write;
 
 use blaze_own::FixedString;
@@ -87,15 +88,15 @@ fn long_star_runs_and_recursive_components_miss_without_backtracking() {
     let mut recursive = LinearGuard::new(cap::String::new(), move |s| s.drop_with(a));
     let mut text = LinearGuard::new(cap::String::new(), move |s| s.drop_with(a));
     let mut path = LinearGuard::new(cap::String::new(), move |s| s.drop_with(a));
-    { let alloc = a;
+    { 
         for _ in 0..8_192 {
-            stars.push_str("a*", alloc);
-            recursive.push_str("**/", alloc);
-            text.push_str("aa", alloc);
-            path.push_str("a/", alloc);
+            stars.push_str("a*");
+            recursive.push_str("**/");
+            text.push_str("aa");
+            path.push_str("a/");
         }
-        stars.push_str("b*", alloc);
-        recursive.push('x', alloc);
+        stars.push_str("b*");
+        recursive.push('x');
     };
     for (pattern, input, last) in [
         (stars.as_str(), &mut *text, 'b'),
@@ -105,7 +106,7 @@ fn long_star_runs_and_recursive_components_miss_without_backtracking() {
         let segments = PathPattern::new(pattern).unwrap();
         assert!(!parsed.matches(input.as_str()));
         assert!(!segments.matches(input.as_str()));
-        { let alloc = a; input.push(last, alloc) };
+        {  input.push(last) };
         assert!(parsed.matches(input.as_str()));
         assert!(segments.matches(input.as_str()));
     }
@@ -265,12 +266,11 @@ impl Tree for Mem {
             let child = entry.trim_end_matches('/');
             let Some((parent, name)) = child.rsplit_once('/') else { continue };
             if parent == path.trim_end_matches('/') {
-                out.reserve(1, alloc);
+                out.reserve(1);
                 out.push(DirEntry {
-                    name: cap::String::from_str(name, alloc),
+                    name: cap::String::from(name),
                     dir: entry.ends_with('/') && self.dir_link != Some(child),
-                },
-                alloc);
+                });
             }
         }
         Ok(LinearGuard::dismiss(out))
@@ -354,9 +354,9 @@ fn deep_literal_walk_uses_the_worklist() {
     let storage = Erased::new(Root::default());
     let a = storage.handle();
     let mut pattern = LinearGuard::new(cap::String::new(), move |s| s.drop_with(a));
-    { let alloc = a;
+    { 
         for _ in 0..16_384 {
-            pattern.push_str("./", alloc);
+            pattern.push_str("./");
         }
     };
     assert_walk(&tree, &pattern, &["."]);
@@ -405,11 +405,11 @@ fn fixed_ends_and_single_stars_scale_with_characters() {
     let a = storage.handle();
     let mut suffix = LinearGuard::new(cap::String::new(), move |s| s.drop_with(a));
     let mut text = LinearGuard::new(cap::String::new(), move |s| s.drop_with(a));
-    { let alloc = a;
-        suffix.push('*', alloc);
+    { 
+        suffix.push('*');
         for _ in 0..16_384 {
-            suffix.push('?', alloc);
-            text.push('é', alloc);
+            suffix.push('?');
+            text.push('é');
         }
     };
     let fixed = suffix.strip_prefix('*').unwrap();

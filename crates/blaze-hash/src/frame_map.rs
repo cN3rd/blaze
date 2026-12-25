@@ -8,12 +8,11 @@
 //! and walked by its [`raw::Live`]. Placing an entry, the removal rule (a slot is left [`blaze_swiss::EMPTY`]
 //! only if its group has an empty slot, else [`blaze_swiss::DEAD`]), the growth plan (the same size again
 //! when at most half the limit is live, else at least twice) and the move into a grown table
-//! are `raw`'s allocator-free core (`fill`, `removal`, `growth_plan`, `rehash`), the functions
-//! `RawTable` calls too. What differs is only where the memory goes: growth is a fresh table
-//! from the arena and a rehash into it, the old table left to the arena, never freed (`Arena`'s
-//! point 1); dropping the map drops its entries and frees nothing. `RawTable` is not reused as
-//! a value: it stores its allocator and frees what it replaces, and its `usize` counts and
-//! slots pointer would make the map 40 bytes, not 24.
+//! are `raw`'s allocator-free core (`fill`, `removal`, `growth_plan`, `rehash`).
+//! Growth is a fresh table from the arena and a rehash into it, the old table
+//! left to the arena, never freed (`Arena`'s point 1); dropping the map drops
+//! its entries and frees nothing. Unlike the allocator-carrying `HashTable`,
+//! this map stores no allocator and keeps compact `u32` counts.
 //!
 //! **Size.** 24 bytes with a zero-sized hasher (`FixedState`, `BuildKeyHasher`): the control
 //! words' pointer and three `u32`s (groups, entries, room left); the slots follow the control
@@ -564,7 +563,34 @@ mod tests {
         FrameMap,
         plant::{self, FrameMapPlant},
     };
-    use crate::{FixedState, cap::{Entry, Map, Set}, raw_tests::Clustered};
+    use crate::{FixedState, cap::{Entry, Map, Set}};
+    use core::hash::{BuildHasher, Hasher};
+
+    #[derive(Clone, Copy, Default)]
+    struct Clustered;
+
+    #[derive(Default)]
+    struct ClusteredHasher(u64);
+
+    impl Hasher for ClusteredHasher {
+        fn write(&mut self, bytes: &[u8]) {
+            for &byte in bytes {
+                self.0 = self.0 << 8 | u64::from(byte);
+            }
+        }
+
+        fn finish(&self) -> u64 {
+            (self.0 & 1) | (self.0 << 40)
+        }
+    }
+
+    impl BuildHasher for Clustered {
+        type Hasher = ClusteredHasher;
+
+        fn build_hasher(&self) -> ClusteredHasher {
+            ClusteredHasher::default()
+        }
+    }
 
     fn cases(n: u32) -> Config {
         Config::cases(if cfg!(miri) { n.min(16) } else { n })

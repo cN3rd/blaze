@@ -1,6 +1,7 @@
 //! A worker keeps one aligned slab and lends it to one function at a time.
 //! Reset only after the function's scratch borrowers have finished.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::{AllocError, Allocator, Layout};
 use core::cell::{Cell, RefCell};
 use core::ptr::NonNull;
@@ -101,9 +102,8 @@ impl L1TileArena {
         )?;
         let block = slab.take(layout).ok_or(AllocError)?;
         // Metadata must live outside the arena it describes, even across resets.
-        let heap = Erased::new(Global);
-        { let alloc = heap.handle();
-            slabs.try_push(slab, alloc).map_err(|_| AllocError)?;
+        { 
+            slabs.push(slab);
         }
         Ok(block)
     }
@@ -120,9 +120,8 @@ impl L1TileArena {
 
 impl Drop for L1TileArena {
     fn drop(&mut self) {
-        let heap = Erased::new(Global);
-        { let alloc = heap.handle();
-            self.overflow.get_mut().clear_and_free(alloc);
+        { 
+            self.overflow.get_mut().clear(); self.overflow.get_mut().shrink_to_fit();
         }
     }
 }
@@ -156,6 +155,8 @@ unsafe impl Allocator for L1TileArena {
     #[expect(unsafe_code, reason = "Allocator requires a deallocation method")]
     unsafe fn deallocate(&self, _ptr: NonNull<u8>, _layout: Layout) {}
 }
+
+impl core::alloc::AllocatorNightly for L1TileArena {}
 
 #[cfg(test)]
 mod tests {

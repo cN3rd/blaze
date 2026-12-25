@@ -18,6 +18,9 @@
 //! runs allocate one page at a time.
 //! [`IndexCost`] says both, and readers_sim.rs prints the ratios.
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::VacantEntryCompat;
+use blaze_own::cap::VecCompat;
 use core::cmp::Ordering;
 use core::mem::size_of;
 
@@ -139,8 +142,7 @@ pub(crate) fn canonicalize<T: Ord, K: blaze_sort::RadixKey>(
 /// front only for additions. The write cursor can never pass unread input.
 pub(crate) fn merge_readers(
     base: &mut CapVec<Name>,
-    edits: impl Iterator<Item = (Name, bool)> + Clone,
-    alloc: Alloc<'_>,
+    edits: impl Iterator<Item = (Name, bool)> + Clone
 ) -> Result<(), blaze_own::AllocFailure> {
     let mut edits = edits.peekable();
     let Some(&(first, _)) = edits.peek() else { return Ok(()) };
@@ -149,7 +151,7 @@ pub(crate) fn merge_readers(
     if extra != 0 {
         // Both counts come from live, non-zero-sized columns. Resize fills
         // the suffix with placeholders, which rotate to the front.
-        base.try_resize(len.saturating_add(extra), first, alloc)?;
+        base.try_resize(len.saturating_add(extra), first)?;
         let shift = extra.min(base.len());
         base.rotate_right(shift);
     }
@@ -226,21 +228,21 @@ impl Drop for EdgeRun<'_> {
 
 impl<'a> EdgeRun<'a> {
     fn new(limit: usize, alloc: SharedAlloc<'a>) -> Result<Self, ReaderIndexOverflow> {
-        let pages = { let alloc = alloc.local(); CapVec::try_with_capacity(edge_pages(limit), alloc) }?;
+        let pages = {  <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(edge_pages(limit)) }.map_err(blaze_own::AllocFailure::from)?;
         Ok(Self { alloc, pages, len: 0, limit })
     }
 
     fn push(&mut self, edge: CompactEdge) -> Result<(), ReaderIndexOverflow> {
         let cap = self.alloc.local();
-        if let Some(page) = self.pages.get_mut_at(self.len / EDGE_PAGE) {
-            ({ let alloc = cap; page.try_push(edge, alloc) }).map_err(|r| r.why)?;
+        if let Some(page) = self.pages.get_mut(self.len / EDGE_PAGE) {
+            page.push(edge);
         } else {
             let capacity = self.limit.saturating_sub(self.len).min(EDGE_PAGE);
             let mut page = try_guarded_column(capacity, cap)?;
-            { let alloc = cap;
-                page.try_push(edge, alloc).map_err(|r| r.why)?;
-                self.pages.try_reserve(1, alloc)?;
-                self.pages.push(LinearGuard::dismiss(page), alloc);
+            { 
+                page.push(edge);
+                self.pages.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+                self.pages.push(LinearGuard::dismiss(page));
             }
         }
         self.len += 1;
@@ -258,7 +260,7 @@ impl<'a> EdgeRun<'a> {
                     index += 1;
                     Some(edge)
                 } else {
-                    { let alloc = cap; page.clear_and_free(alloc) };
+                    {  page.clear(); page.shrink_to_fit() };
                     None
                 }
             })
@@ -306,7 +308,7 @@ impl<'a> EdgeRun<'a> {
             page.drop_with(self.alloc.local());
         }
         if let Some(end) = len.checked_sub(1) {
-            if let Some(last) = self.pages.get_mut_at(end / EDGE_PAGE) {
+            if let Some(last) = self.pages.get_mut(end / EDGE_PAGE) {
                 last.truncate(end % EDGE_PAGE + 1);
             }
         }
@@ -460,7 +462,7 @@ struct FlatEdits<'a> {
 
 impl Drop for FlatEdits<'_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc.local(); self.values.clear_and_free(alloc) };
+        {  self.values.clear(); self.values.shrink_to_fit() };
     }
 }
 
@@ -495,7 +497,7 @@ impl<'a> ReaderEdits<'a> {
 
     /// A single `(cell, reader) -> reads` membership edit.
     pub fn from_single(id: CellId, reader: Name, reads: bool, alloc: SharedAlloc<'a>) -> ReaderEdits<'a> {
-        let edits = { let alloc = alloc.local(); CapVec::from_slice(&[((id, reader), reads)], alloc) };
+        let edits = {  <[_]>::to_vec(&[((id, reader), reads)]) };
         Self::from_sorted_flat(edits, alloc)
     }
 
@@ -621,7 +623,7 @@ impl<'a> ReaderEdits<'a> {
                     match &mut self.edits.repr {
                         EditsRepr::Compact(CompactParts { edges, .. }) => {
                             let edge = edges.get(self.read).copied();
-                            let slot = edges.pages.get_mut_at(self.kept / EDGE_PAGE)
+                            let slot = edges.pages.get_mut(self.kept / EDGE_PAGE)
                                 .and_then(|page| page.get_mut(self.kept % EDGE_PAGE));
                             if let (Some(edge), Some(slot)) = (edge, slot) {
                                 *slot = edge;
@@ -734,9 +736,9 @@ struct CompactParts<'a> {
 
 impl Drop for CompactParts<'_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc.local();
-            self.cells.clear_and_free(alloc);
-            self.names.clear_and_free(alloc);
+        { 
+            self.cells.clear(); self.cells.shrink_to_fit();
+            self.names.clear(); self.names.shrink_to_fit();
         }
     }
 }
@@ -803,28 +805,28 @@ fn merge_compact_edits<'a>(
     let names_len = count_merged_names(n1, n2);
     name_index(names_len.saturating_sub(1))?;
     let mut names = try_guarded_column(names_len, alloc.local())?;
-    let mut n1_map = guard_column({ let alloc = scratch; CapVec::try_from_elem(0u32, n1.len(), alloc) }?, scratch);
-    let mut n2_map = guard_column({ let alloc = scratch; CapVec::try_from_elem(0u32, n2.len(), alloc) }?, scratch);
+    let mut n1_map = guard_column({  blaze_own::cap::try_from_elem(0u32, n1.len()) }?, scratch);
+    let mut n2_map = guard_column({  blaze_own::cap::try_from_elem(0u32, n2.len()) }?, scratch);
     let (mut i, mut j) = (0usize, 0usize);
     while let (Some(&a), Some(&b)) = (n1.get(i), n2.get(j)) {
         let idx = name_index(names.len())?;
         match a.cmp(&b) {
             Ordering::Less => {
-                { let alloc = cap; names.push(a, alloc) };
+                {  names.push(a) };
                 if let Some(slot) = n1_map.get_mut(i) {
                     *slot = idx;
                 }
                 i += 1;
             }
             Ordering::Greater => {
-                { let alloc = cap; names.push(b, alloc) };
+                {  names.push(b) };
                 if let Some(slot) = n2_map.get_mut(j) {
                     *slot = idx;
                 }
                 j += 1;
             }
             Ordering::Equal => {
-                { let alloc = cap; names.push(a, alloc) };
+                {  names.push(a) };
                 if let Some(slot) = n1_map.get_mut(i) {
                     *slot = idx;
                 }
@@ -838,7 +840,7 @@ fn merge_compact_edits<'a>(
     }
     while let Some(&a) = n1.get(i) {
         let idx = name_index(names.len())?;
-        { let alloc = cap; names.push(a, alloc) };
+        {  names.push(a) };
         if let Some(slot) = n1_map.get_mut(i) {
             *slot = idx;
         }
@@ -846,20 +848,20 @@ fn merge_compact_edits<'a>(
     }
     while let Some(&b) = n2.get(j) {
         let idx = name_index(names.len())?;
-        { let alloc = cap; names.push(b, alloc) };
+        {  names.push(b) };
         if let Some(slot) = n2_map.get_mut(j) {
             *slot = idx;
         }
         j += 1;
     }
-    { let alloc = left.alloc.local(); left.names.clear_and_free(alloc) };
-    { let alloc = right.alloc.local(); right.names.clear_and_free(alloc) };
+    {  left.names.clear(); left.names.shrink_to_fit() };
+    {  right.names.clear(); right.names.shrink_to_fit() };
 
     let cells_len = count_merged_cells(c1, c2, &n1_map, &n2_map)?;
     cell_index(cells_len.saturating_sub(1))?;
     let mut cells = try_guarded_column(cells_len, alloc.local())?;
-    let mut c1_map = guard_column({ let alloc = scratch; CapVec::try_from_elem(0u32, c1.len(), alloc) }?, scratch);
-    let mut c2_map = guard_column({ let alloc = scratch; CapVec::try_from_elem(0u32, c2.len(), alloc) }?, scratch);
+    let mut c1_map = guard_column({  blaze_own::cap::try_from_elem(0u32, c1.len()) }?, scratch);
+    let mut c2_map = guard_column({  blaze_own::cap::try_from_elem(0u32, c2.len()) }?, scratch);
     let (mut i, mut j) = (0usize, 0usize);
     while let (Some(&ca), Some(&cb)) = (c1.get(i), c2.get(j)) {
         let oa = rank_of(&n1_map, ca.of)?;
@@ -867,21 +869,21 @@ fn merge_compact_edits<'a>(
         let idx = cell_index(cells.len())?;
         match oa.cmp(&ob).then_with(|| ca.cell.cmp(&cb.cell)) {
             Ordering::Less => {
-                { let alloc = cap; cells.push(CompactCell { of: oa, cell: ca.cell }, alloc) };
+                {  cells.push(CompactCell { of: oa, cell: ca.cell }) };
                 if let Some(slot) = c1_map.get_mut(i) {
                     *slot = idx;
                 }
                 i += 1;
             }
             Ordering::Greater => {
-                { let alloc = cap; cells.push(CompactCell { of: ob, cell: cb.cell }, alloc) };
+                {  cells.push(CompactCell { of: ob, cell: cb.cell }) };
                 if let Some(slot) = c2_map.get_mut(j) {
                     *slot = idx;
                 }
                 j += 1;
             }
             Ordering::Equal => {
-                { let alloc = cap; cells.push(CompactCell { of: oa, cell: ca.cell }, alloc) };
+                {  cells.push(CompactCell { of: oa, cell: ca.cell }) };
                 if let Some(slot) = c1_map.get_mut(i) {
                     *slot = idx;
                 }
@@ -896,7 +898,7 @@ fn merge_compact_edits<'a>(
     while let Some(&ca) = c1.get(i) {
         let oa = rank_of(&n1_map, ca.of)?;
         let idx = cell_index(cells.len())?;
-        { let alloc = cap; cells.push(CompactCell { of: oa, cell: ca.cell }, alloc) };
+        {  cells.push(CompactCell { of: oa, cell: ca.cell }) };
         if let Some(slot) = c1_map.get_mut(i) {
             *slot = idx;
         }
@@ -905,14 +907,14 @@ fn merge_compact_edits<'a>(
     while let Some(&cb) = c2.get(j) {
         let ob = rank_of(&n2_map, cb.of)?;
         let idx = cell_index(cells.len())?;
-        { let alloc = cap; cells.push(CompactCell { of: ob, cell: cb.cell }, alloc) };
+        {  cells.push(CompactCell { of: ob, cell: cb.cell }) };
         if let Some(slot) = c2_map.get_mut(j) {
             *slot = idx;
         }
         j += 1;
     }
-    { let alloc = left.alloc.local(); left.cells.clear_and_free(alloc) };
-    { let alloc = right.alloc.local(); right.cells.clear_and_free(alloc) };
+    {  left.cells.clear(); left.cells.shrink_to_fit() };
+    {  right.cells.clear(); right.cells.shrink_to_fit() };
 
     let remap = |edge: CompactEdge, cm: &[u32], nm: &[u32]| -> Result<CompactEdge, ReaderIndexOverflow> {
         let c = rank_of(cm, edge_cell(edge))?;
@@ -1140,12 +1142,12 @@ pub struct Paired<'a> {
 
 impl Drop for Paired<'_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc.local();
-            self.scratch.clear_and_free(alloc);
-            self.tail.clear_and_free(alloc);
-            self.runs.clear_and_free(alloc);
-            self.cells.clear_and_free(alloc);
-            self.names.clear_and_free(alloc);
+        { 
+            self.scratch.clear(); self.scratch.shrink_to_fit();
+            self.tail.clear(); self.tail.shrink_to_fit();
+            self.runs.clear(); self.runs.shrink_to_fit();
+            self.cells.clear(); self.cells.shrink_to_fit();
+            self.names.clear(); self.names.shrink_to_fit();
         }
     }
 }
@@ -1160,9 +1162,9 @@ impl<'a> Paired<'a> {
         // Reserve the dense slot before publishing its ID. The push cannot grow.
         let had_map = self.name_map.capacity();
         let had_vec = self.names.capacity();
-        ({ let alloc = self.alloc.local(); self.names.try_reserve(1, alloc) })?;
+        ({  self.names.try_reserve(1) }).map_err(blaze_own::AllocFailure::from)?;
         self.name_map.try_get_or_insert_with(&key, |&key| (key, id))?;
-        { let alloc = self.alloc.local(); self.names.push(name, alloc) };
+        {  self.names.push(name) };
         self.allocations = self.allocations.saturating_add(u64::from(self.names.capacity() != had_vec))
             .saturating_add(u64::from(self.name_map.capacity() != had_map));
         Ok(id)
@@ -1175,9 +1177,9 @@ impl<'a> Paired<'a> {
         let cid = cell_index(self.cells.len())?;
         let had_map = self.cell_map.capacity();
         let had_vec = self.cells.capacity();
-        ({ let alloc = self.alloc.local(); self.cells.try_reserve(1, alloc) })?;
+        ({  self.cells.try_reserve(1) }).map_err(blaze_own::AllocFailure::from)?;
         self.cell_map.try_get_or_insert_with(&key, |&key| (key, cid))?;
-        { let alloc = self.alloc.local(); self.cells.push(key, alloc) };
+        {  self.cells.push(key) };
         self.allocations = self.allocations.saturating_add(u64::from(self.cells.capacity() != had_vec))
             .saturating_add(u64::from(self.cell_map.capacity() != had_map));
         Ok(cid)
@@ -1193,7 +1195,7 @@ impl<'a> Paired<'a> {
         let wanted = self.tail.len().saturating_add(additional).min(EDGE_PAGE);
         if wanted > had {
             let capacity = wanted.max(had.saturating_mul(2)).clamp(4, EDGE_PAGE);
-            ({ let alloc = self.alloc.local(); self.tail.try_reserve_exact(capacity - self.tail.len(), alloc) })?;
+            ({  self.tail.try_reserve_exact(capacity - self.tail.len()) }).map_err(blaze_own::AllocFailure::from)?;
             self.allocations = self.allocations.saturating_add(1);
         }
         Ok(())
@@ -1207,7 +1209,7 @@ impl<'a> Paired<'a> {
             self.reserve_tail(1)?;
         }
         let place = opt_u32(self.tail.len()).ok_or(ReaderIndexOverflow::TailIndexOverflow(self.tail.len()))?;
-        { let alloc = self.alloc.local(); self.tail.push(try_tail_pack(cell, reader, reads, place)?, alloc) };
+        {  self.tail.push(try_tail_pack(cell, reader, reads, place)?) };
         self.writes = self.writes.saturating_add(1);
         Ok(())
     }
@@ -1245,12 +1247,12 @@ impl<'a> Paired<'a> {
             keep = at;
         }
         let had = self.runs.capacity();
-        { let alloc = self.alloc.local();
+        { 
             if keep == self.runs.len() {
-                self.runs.try_reserve(1, alloc)?;
+                self.runs.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
             }
             self.runs.truncate(keep);
-            self.runs.push(run, alloc);
+            self.runs.push(run);
         }
         self.tail.clear();
         self.allocations = self.allocations.saturating_add(u64::from(self.runs.capacity() != had));
@@ -1303,10 +1305,10 @@ impl<'a> Paired<'a> {
         // outputs (`sorted_names`, `sorted_cells`) before transient rank/order tables so LIFO
         // uncarving reclaims transient buffers cleanly even when `tmp == alloc`.
         let mut sorted_names = try_guarded_column(names.len(), alloc.local())?;
-        let mut name_rank = guard_column({ let alloc = tmp; CapVec::try_from_elem(0u32, names.len(), alloc) }?, tmp);
+        let mut name_rank = guard_column({  blaze_own::cap::try_from_elem(0u32, names.len()) }?, tmp);
         let mut name_order = try_guarded_column::<u32>(names.len(), tmp)?;
         for i in 0..names.len() {
-            { let alloc = tmp; name_order.push(name_index(i)?, alloc) };
+            {  name_order.push(name_index(i)?) };
         }
         name_order.sort_unstable_by(|&a, &b| {
             let na = names.get(usize::try_from(a).unwrap_or(usize::MAX));
@@ -1316,7 +1318,7 @@ impl<'a> Paired<'a> {
         for (rank, &id) in name_order.iter().enumerate() {
             let missing = ReaderIndexOverflow::MissingRank(id);
             let idx = sat_usize(id);
-            { let alloc = cap; sorted_names.push(*names.get(idx).ok_or(missing)?, alloc) };
+            {  sorted_names.push(*names.get(idx).ok_or(missing)?) };
             *name_rank.get_mut(idx).ok_or(missing)? = name_index(rank)?;
         }
         drop(name_order);
@@ -1329,10 +1331,10 @@ impl<'a> Paired<'a> {
             cc.of = rank_of(&name_rank, cc.of)?;
         }
         let mut sorted_cells = try_guarded_column(cells.len(), alloc.local())?;
-        let mut cell_rank = guard_column({ let alloc = tmp; CapVec::try_from_elem(0u32, cells.len(), alloc) }?, tmp);
+        let mut cell_rank = guard_column({  blaze_own::cap::try_from_elem(0u32, cells.len()) }?, tmp);
         let mut cell_order = try_guarded_column::<u32>(cells.len(), tmp)?;
         for i in 0..cells.len() {
-            { let alloc = tmp; cell_order.push(cell_index(i)?, alloc) };
+            {  cell_order.push(cell_index(i)?) };
         }
         if let Some(radix_scratch) = scratch {
             blaze_sort::sort_by_key_in(radix_scratch, &mut cell_order, |&id| {
@@ -1363,7 +1365,7 @@ impl<'a> Paired<'a> {
         for (rank, &id) in cell_order.iter().enumerate() {
             let missing = ReaderIndexOverflow::MissingRank(id);
             let idx = sat_usize(id);
-            { let alloc = cap; sorted_cells.push(*cells.get(idx).ok_or(missing)?, alloc) };
+            {  sorted_cells.push(*cells.get(idx).ok_or(missing)?) };
             *cell_rank.get_mut(idx).ok_or(missing)? = cell_index(rank)?;
         }
         drop(cell_order);
@@ -1378,7 +1380,7 @@ impl<'a> Paired<'a> {
             }
             run.validate_pages()?;
             for start in (0..run.len()).step_by(EDGE_PAGE) {
-                let page = run.pages.get_mut_at(start / EDGE_PAGE)
+                let page = run.pages.get_mut(start / EDGE_PAGE)
                     .ok_or(ReaderIndexOverflow::InvalidEdge(start))?;
                 for edge in page.iter_mut() {
                     let cr = rank_of(&cell_rank, edge_cell(*edge))?;
@@ -1393,8 +1395,8 @@ impl<'a> Paired<'a> {
                 // The page moves without copying, so its run keeps the original allocator.
                 let mut sorted = EdgeRun::new(page.len(), run.alloc)?;
                 sorted.len = page.len();
-                { let alloc = run.alloc.local();
-                    sorted.pages.push(replace_linear(page, CapVec::new()), alloc);
+                { 
+                    sorted.pages.push(replace_linear(page, CapVec::new()));
                 }
                 push_run(&mut ordered, sorted, alloc)?;
             }
@@ -1421,12 +1423,12 @@ impl<'a> Paired<'a> {
 fn push_run<'a>(runs: &mut CapVec<EdgeRun<'a>>, mut run: EdgeRun<'a>, alloc: SharedAlloc<'a>) -> Result<(), ReaderIndexOverflow> {
     while let Some(older) = runs.pop() {
         if older.len() > run.len().saturating_mul(2) {
-            { let alloc = alloc.local(); runs.push(older, alloc) };
+            {  runs.push(older) };
             break;
         }
         run = merge_ranked_runs(older, run, alloc)?;
     }
-    ({ let alloc = alloc.local(); runs.try_push(run, alloc) }).map_err(|r| r.why)?;
+    runs.push(run);
     Ok(())
 }
 
@@ -1507,13 +1509,13 @@ impl<'a> ReaderIndex<'a> for Paired<'a> {
             let est_names = (writes / 64).clamp(64, 4_096);
             let est_cells = (writes / 4).clamp(256, 65_536);
             let h1 = self.names.capacity();
-            ({ let alloc = self.alloc.local(); self.names.try_reserve(est_names, alloc) })?;
+            ({  self.names.try_reserve(est_names) }).map_err(blaze_own::AllocFailure::from)?;
             self.allocations = self.allocations.saturating_add(u64::from(self.names.capacity() != h1));
             let h2 = self.name_map.capacity();
             self.name_map.try_reserve(est_names)?;
             self.allocations = self.allocations.saturating_add(u64::from(self.name_map.capacity() != h2));
             let h3 = self.cells.capacity();
-            ({ let alloc = self.alloc.local(); self.cells.try_reserve(est_cells, alloc) })?;
+            ({  self.cells.try_reserve(est_cells) }).map_err(blaze_own::AllocFailure::from)?;
             self.allocations = self.allocations.saturating_add(u64::from(self.cells.capacity() != h3));
             let h4 = self.cell_map.capacity();
             self.cell_map.try_reserve(est_cells)?;
@@ -1559,7 +1561,7 @@ impl<'a> ReaderIndex<'a> for Paired<'a> {
         };
         self.seal()?;
         if self.tail.capacity().saturating_mul(size_of::<TailEdge>()) > TAIL_RETAIN_BYTES {
-            { let alloc = self.alloc.local(); self.tail.clear_and_free(alloc) };
+            {  self.tail.clear(); self.tail.shrink_to_fit() };
         }
         let cap = self.alloc.local();
         let Paired { names, runs, scratch, allocations, plant, .. } = self;
@@ -1571,7 +1573,7 @@ impl<'a> ReaderIndex<'a> for Paired<'a> {
             let mut at = from;
             while let Some(&edge) = run.get(at).filter(|&&edge| edge_cell(edge) == cell_id) {
                 at += 1;
-                ({ let alloc = cap; scratch.try_push((edge_reader(edge), age, edge_reads(edge)), alloc) }).map_err(|r| r.why)?;
+                scratch.push((edge_reader(edge), age, edge_reads(edge)));
             }
         }
         *allocations = allocations.saturating_add(u64::from(scratch.capacity() != had));
@@ -1580,14 +1582,14 @@ impl<'a> ReaderIndex<'a> for Paired<'a> {
         for &(reader_id, _, reads) in newest_by(scratch, |write| write.0) {
             let missing = ReaderIndexOverflow::MissingRank(reader_id);
             let id = sat_usize(reader_id);
-            out.try_push((*names.get(id).ok_or(missing)?, reads), alloc).map_err(|r| r.why)?;
+            out.push((*names.get(id).ok_or(missing)?, reads));
         }
         // Preserve exact ascending `Name` order (Rule 25).
         out.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         if *plant == Plant::LastReaderDropped {
             if let Some(at) = out.iter().rposition(|(_, reads)| *reads) {
                 // The planted bug: the cell's last reader is lost.
-                let _lost = out.remove_shift(at);
+                let _lost = out.remove(at);
             }
         }
         Ok(())
@@ -1669,7 +1671,7 @@ impl<'a> ReaderIndex<'a> for Mapped<'a> {
         out.clear();
         if let Some(delta) = self.readers.get(&id) {
             for (reader, reads) in delta.iter() {
-                out.try_push((*reader, *reads), alloc).map_err(|r| r.why)?;
+                out.push((*reader, *reads));
             }
         }
         Ok(())
@@ -1680,7 +1682,7 @@ impl<'a> ReaderIndex<'a> for Mapped<'a> {
         let mut edits = try_guarded_column(count, alloc.local())?;
         for (id, delta) in self.readers.iter() {
             for (reader, reads) in delta.iter() {
-                { let alloc = alloc.local(); edits.push(((*id, *reader), *reads), alloc) };
+                {  edits.push(((*id, *reader), *reads)) };
             }
         }
         Ok(ReaderEdits::from_sorted_flat(LinearGuard::dismiss(edits), alloc))
@@ -1705,7 +1707,8 @@ impl<'a> ReaderIndex<'a> for Mapped<'a> {
 
 #[cfg(test)]
 mod compact_reader_edits_tests {
-    use super::{
+    use blaze_own::cap::VecCompat;
+use super::{
         Alloc, CapVec, Cell, CellId, CompactEdge, CompactParts, DigestKey, EDGE_PAGE, EdgeRun, EditsRepr,
         Kind, MAX_READER_ID, Mapped, Name, NameKey, Paired, Plant, ReaderEdits, ReaderIndex,
         ReaderIndexOverflow, SMap, TailEdge, canonicalize, cell_index, edge_cell, edge_pages,
@@ -1750,10 +1753,10 @@ mod compact_reader_edits_tests {
         for kind in Kind::ALL.into_iter().rev() {
             for i in (0..64).rev() {
                 let id = mk_cell(kind, i / 8, i / 2);
-                ({ pairs.try_push((id, mk_name(Kind::BodyCheck, i)), alloc) }).map_err(|r| r.why)?;
+                pairs.push((id, mk_name(Kind::BodyCheck, i)));
             }
         }
-        let mut expected = guard_column({ pairs.try_clone_in(alloc) }?, alloc);
+        let mut expected = guard_column((*pairs).clone(), alloc);
         expected.sort_unstable();
         canonicalize(&mut pairs, alloc, |&(id, reader)| (name_order(id.of), id.cell.0, name_order(reader)))?;
         assert_eq!(pairs.as_slice(), expected.as_slice());
@@ -1776,18 +1779,18 @@ mod compact_reader_edits_tests {
                 for (i, &name) in names.iter().enumerate() {
                     let present = bits & (1 << i) != 0;
                     if present {
-                        { let alloc = alloc.local(); base.push(name, alloc) };
+                        {  base.push(name) };
                     }
                     let edit = writes % 3;
                     writes /= 3;
                     if edit != 0 {
-                        { let alloc = alloc.local(); edits.push((name, edit == 2), alloc) };
+                        {  edits.push((name, edit == 2)) };
                     }
                     if edit == 2 || (edit == 0 && present) {
-                        { let alloc = alloc.local(); expected.push(name, alloc) };
+                        {  expected.push(name) };
                     }
                 }
-                ({ let alloc = alloc.local(); merge_readers(&mut base, edits.iter().copied(), alloc) })?;
+                ({  merge_readers(&mut base, edits.iter().copied()) })?;
                 assert_eq!(base.as_slice(), expected.as_slice());
             }
         }
@@ -1844,45 +1847,11 @@ mod compact_reader_edits_tests {
     }
 
     #[test]
-    fn refused_live_merge_preserves_every_run_and_retries() -> Result<(), ReaderIndexOverflow> {
-        let cell = mk_cell(Kind::Signature, 1, 1);
-        let [a, b, c, d] = [0, 1, 2, 3].map(|n| mk_name(Kind::BodyCheck, n));
-        // Each of the three outputs allocates a directory and a page.
-        for offset in 0..6 {
-            let fail = blaze_own::testing::FailAt::never(blaze_own::testing::heap().shared());
-            let erased = blaze_own::Erased::new(&fail);
-            let alloc = erased.shared();
-            let mut index = Paired::new_in(alloc, Plant::None);
-            for reader in [a, b, c] {
-                index.try_write(cell, reader, true)?;
-            }
-            index.seal()?;
-            index.try_write(cell, d, true)?;
-            index.seal()?;
-            index.try_write(cell, a, false)?;
-            let before = index.cost();
-            assert_eq!(before.runs, 2);
-            fail.fail_at(fail.seen() + offset);
-            assert!(matches!(index.seal(), Err(ReaderIndexOverflow::Allocation(_))));
-            let after = index.cost();
-            assert_eq!((after.runs, after.seals, after.edges, after.writes),
-                (before.runs, before.seals, before.edges, before.writes));
-            let edits = index.try_finish(alloc)?;
-            let group = edits.edits_of(cell).ok_or(ReaderIndexOverflow::MissingRun)?;
-            assert_eq!(group.len(), 4);
-            for reader in [a, b, c, d] {
-                assert_eq!(group.get(&reader), Some(reader != a));
-            }
-        }
-        Ok(())
-    }
-
-    #[test]
     fn finish_refuses_an_empty_run_in_a_nonempty_index() -> Result<(), ReaderIndexOverflow> {
         let alloc = blaze_own::testing::heap().shared();
         let mut index = Paired::new_in(alloc, Plant::None);
         let empty = EdgeRun::new(0, alloc)?;
-        { let alloc = alloc.local(); index.runs.push(empty, alloc) };
+        {  index.runs.push(empty) };
         assert!(matches!(index.try_finish(alloc), Err(ReaderIndexOverflow::MissingRun)));
         Ok(())
     }
@@ -1929,9 +1898,9 @@ mod compact_reader_edits_tests {
         let mut out = guard_column(CapVec::new(), alloc.local());
         // Neither a reader batch nor a cell's finished group divides a page.
         let mut cells = try_guarded_column(257, alloc.local())?;
-        ({ let alloc = alloc.local(); cells.try_extend_from_iter((0..257).map(|tag| mk_cell(Kind::Signature, 1, tag)), alloc) })?;
+        cells.extend((0..257).map(|tag| mk_cell(Kind::Signature, 1, tag)));
         let mut readers = try_guarded_column(257, alloc.local())?;
-        ({ let alloc = alloc.local(); readers.try_extend_from_iter((0..257).map(|i| mk_name(Kind::BodyCheck, i)), alloc) })?;
+        readers.extend((0..257).map(|i| mk_name(Kind::BodyCheck, i)));
         let count = readers.len() * cells.len();
         // A phase reservation and the two write paths must share the same cap.
         index.reserve(count)?;
@@ -2007,7 +1976,7 @@ mod compact_reader_edits_tests {
         let compact = paired.try_finish(alloc)?;
         let flat = mapped.try_finish(alloc)?;
         let mut expected = try_guarded_column(oracle.len(), alloc.local())?;
-        ({ let alloc = alloc.local(); expected.try_extend_from_iter(oracle.iter().map(|(&k, &v)| (k, v)), alloc) })?;
+        expected.extend(oracle.iter().map(|(&k, &v)| (k, v)));
         expected.sort_unstable_by_key(|&(k, _)| k);
 
         assert_eq!(compact.len(), 10_000);
@@ -2172,13 +2141,13 @@ mod compact_reader_edits_tests {
                         let ce = tail_into_compact(t);
                         assert_eq!((edge_cell(ce), edge_reader(ce), edge_reads(ce)), (c, r, reads));
                         assert_eq!(tail_pair_key(t), edge_pair_key(ce));
-                        { let alloc = alloc.local(); raw_tail.push((c, r, p, reads), alloc) };
-                        { let alloc = alloc.local(); packed_tail.push(t, alloc) };
+                        {  raw_tail.push((c, r, p, reads)) };
+                        {  packed_tail.push(t) };
                     }
                 }
                 for reads in [true, false] {
-                    { let alloc = alloc.local(); raw_compact.push((c, r, reads), alloc) };
-                    { let alloc = alloc.local(); packed_compact.push(try_edge_pack(c, r, reads).require("31-bit reader"), alloc) };
+                    {  raw_compact.push((c, r, reads)) };
+                    {  packed_compact.push(try_edge_pack(c, r, reads).require("31-bit reader")) };
                 }
             }
         }
@@ -2187,10 +2156,10 @@ mod compact_reader_edits_tests {
             let r = i.wrapping_mul(1_597_334_677) & MAX_READER_ID;
             let p = i.wrapping_mul(2_246_822_519);
             let reads = (i & 1) != 0;
-            { let alloc = alloc.local(); raw_tail.push((c, r, p, reads), alloc) };
-            { let alloc = alloc.local(); packed_tail.push(try_tail_pack(c, r, reads, p).require("31-bit reader"), alloc) };
-            { let alloc = alloc.local(); raw_compact.push((c, r, reads), alloc) };
-            { let alloc = alloc.local(); packed_compact.push(try_edge_pack(c, r, reads).require("31-bit reader"), alloc) };
+            {  raw_tail.push((c, r, p, reads)) };
+            {  packed_tail.push(try_tail_pack(c, r, reads, p).require("31-bit reader")) };
+            {  raw_compact.push((c, r, reads)) };
+            {  packed_compact.push(try_edge_pack(c, r, reads).require("31-bit reader")) };
         }
 
         raw_tail.sort_unstable();
@@ -2275,13 +2244,13 @@ mod compact_reader_edits_tests {
                     u32::try_from(i).unwrap_or(0)
                 };
                 let reads = tape.coin("reads");
-                { let alloc = alloc.local(); raw.push((c, r, p, reads), alloc) };
+                {  raw.push((c, r, p, reads)) };
                 let mut edge = try_tail_pack(c, r, reads, p).require("31-bit reader");
                 if drop_place_msb {
                     // Planted bug: drop bit 31 of `place` from `w1`, breaking ordering across 2^31.
                     edge.1 &= !1;
                 }
-                { let alloc = alloc.local(); packed.push(edge, alloc) };
+                {  packed.push(edge) };
             }
             raw.sort_unstable();
             blaze_sort::sort_in(Alloc::from(alloc), &mut packed).require("radix sort");

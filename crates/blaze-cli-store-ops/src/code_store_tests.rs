@@ -6,6 +6,7 @@
 //! caught by the store's two-values refusal. The oracle is the model `entry(n)` under its key
 //! (rule 8), never another store's answer.
 
+use blaze_own::cap::VecCompat;
 use blaze_cas::Key as CasKey;
 use blaze_cas::plain::{
     Driven, Lent, LentError, Liveness, LockStep, Namespace, PlainConfig, Settings as StoreSettings,
@@ -143,7 +144,7 @@ fn parts(n: u32) -> KeyParts {
 fn entry(n: u32) -> Scratch<'static, u8> {
     { let alloc = blaze_own::testing::heap().alloc();
         let mut out = Scratch::new(alloc);
-        out.extend_from_iter((0..1 + (bstd::int::idx(n) * 41) % 300).map(|i| bstd::int::idx(n).wrapping_mul(151).wrapping_add(i).to_le_bytes()[0]), alloc);
+        out.extend((0..1 + (bstd::int::idx(n) * 41) % 300).map(|i| bstd::int::idx(n).wrapping_mul(151).wrapping_add(i).to_le_bytes()[0]));
         out
     }
 }
@@ -402,7 +403,7 @@ fn run_lease_rearm_manifest_adoption_and_gc_dst(alloc: blaze_own::Alloc<'static>
         let big_entry = |id: u32| -> Scratch<'static, u8> {
             {
                 let mut out = Scratch::with_capacity(4096, alloc);
-                out.extend_from_iter((0..4096).map(|i| bstd::int::idx(id).wrapping_mul(67).wrapping_add(i).wrapping_mul(13).to_le_bytes()[0]), alloc);
+                out.extend((0..4096).map(|i| bstd::int::idx(id).wrapping_mul(67).wrapping_add(i).wrapping_mul(13).to_le_bytes()[0]));
                 out
             }
         };
@@ -467,13 +468,13 @@ fn run_lease_rearm_manifest_adoption_and_gc_dst(alloc: blaze_own::Alloc<'static>
             if got != big_entry(id).as_slice() {
                 return Err(format_scratch(alloc, format_args!("seed content {id} mismatch")));
             }
-            stepped.push((id, true), alloc);
+            stepped.push((id, true));
         }
         for id in 2..4u32 {
             let bytes = big_entry(id);
             codes.put(CodeClass::Program, content_key(id), &bytes).map_err(|e| format_scratch(alloc, format_args!("put same {id}: {e}")))?;
             codes.point(CodeClass::Program, ptr_key(id), content_key(id)).map_err(|e| format_scratch(alloc, format_args!("point same {id}: {e}")))?;
-            stepped.push((id, true), alloc);
+            stepped.push((id, true));
         }
 
         // Randomized interleaving loop: PutNew (program & toolchain), MidCommit, ConcurrentGc.
@@ -494,7 +495,7 @@ fn run_lease_rearm_manifest_adoption_and_gc_dst(alloc: blaze_own::Alloc<'static>
                 let bytes = big_entry(id);
                 codes.put(class, content_key(id), &bytes).map_err(|e| format_scratch(alloc, format_args!("put new {id}: {e}")))?;
                 codes.point(class, ptr_key(id), content_key(id)).map_err(|e| format_scratch(alloc, format_args!("point new {id}: {e}")))?;
-                stepped.push((id, true), alloc);
+                stepped.push((id, true));
                 lent_build.commit().map_err(|e| told(alloc, format_scratch(alloc, format_args!("mid-walk commit step {step}")).0.as_str(), e))?;
                 mid_commits += 1;
                 if lent_build.leases_len() == 0 {
@@ -507,7 +508,7 @@ fn run_lease_rearm_manifest_adoption_and_gc_dst(alloc: blaze_own::Alloc<'static>
                 let bytes = big_entry(id);
                 codes.put(class, content_key(id), &bytes).map_err(|e| format_scratch(alloc, format_args!("put new {id}: {e}")))?;
                 codes.point(class, ptr_key(id), content_key(id)).map_err(|e| format_scratch(alloc, format_args!("point new {id}: {e}")))?;
-                stepped.push((id, true), alloc);
+                stepped.push((id, true));
             }
         }
 
@@ -523,7 +524,7 @@ fn run_lease_rearm_manifest_adoption_and_gc_dst(alloc: blaze_own::Alloc<'static>
             let bytes = big_entry(id);
             codes.put(CodeClass::Program, content_key(id), &bytes).map_err(|e| format_scratch(alloc, format_args!("put tail {id}: {e}")))?;
             codes.point(CodeClass::Program, ptr_key(id), content_key(id)).map_err(|e| format_scratch(alloc, format_args!("point tail {id}: {e}")))?;
-            stepped.push((id, true), alloc);
+            stepped.push((id, true));
             lent_build.commit().map_err(|e| told(alloc, "tail mid-walk commit", e))?;
         }
 

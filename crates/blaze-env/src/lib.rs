@@ -27,6 +27,7 @@
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 #[cfg(any(feature = "commands", test))]
 pub mod direnv;
 #[cfg(any(feature = "commands", test))]
@@ -154,8 +155,8 @@ impl<'a, T: Copy> ArenaGuard<'a, T> {
     }
 
     #[cfg(any(feature = "commands", test))]
-    fn try_from_slice(items: &[T], alloc: Alloc<'a>) -> Result<Self, EnvError> {
-        let rows = CompactVec::try_from_slice(items, alloc)?;
+    fn try_from_slice(items: &[T]) -> Result<Self, EnvError> {
+        let rows = blaze_own::cap::try_to_vec(items)?;
         Ok(Self { rows, lifetime: PhantomData })
     }
 
@@ -176,8 +177,8 @@ impl<'a, T: Copy> ArenaGuard<'a, T> {
         self.rows.as_mut_slice()
     }
 
-    fn append(&mut self, value: T, alloc: Alloc<'a>) -> Result<(), EnvError> {
-        self.rows.try_push(value, alloc).map_err(|refused| EnvError::from(refused.why))
+    fn append(&mut self, value: T) -> Result<(), EnvError> {
+        Ok(self.rows.push(value))
     }
 }
 
@@ -189,6 +190,6 @@ impl<T: Copy> Default for ArenaGuard<'_, T> {
 
 impl<T: Copy> Drop for ArenaGuard<'_, T> {
     fn drop(&mut self) {
-        replace_linear(&mut self.rows, CompactVec::new()).drop_in_bump();
+        drop(replace_linear(&mut self.rows, CompactVec::new()));
     }
 }

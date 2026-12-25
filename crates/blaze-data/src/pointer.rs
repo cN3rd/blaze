@@ -17,6 +17,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::cmp::Ordering;
 use core::fmt;
@@ -592,7 +593,7 @@ fn unescape_token_to_string<A: Allocator + Copy>(
 // RFC 7396 JSON Merge Patch (100% iterative, bounded depth)
 // ------------------------------------------------------------------------------------------------
 
-struct MergeFrame<A: Allocator> {
+struct MergeFrame<A: Allocator + core::alloc::AllocatorClone> {
     parent_key: Option<String<A>>,
     target_map: MapBuilder<A>,
     pending_start: usize,
@@ -600,23 +601,21 @@ struct MergeFrame<A: Allocator> {
 
 // Partition the target in one pass. Scalar replacements keep their position,
 // nested maps rejoin in patch order, and deletions never shift the remaining keys.
-fn merge_frame<A: Allocator + Copy>(
+fn merge_frame<A: Allocator + Copy + core::alloc::AllocatorClone>(
     parent_key: Option<String<A>>,
     target: Map<A>,
     mut patch: Map<A>,
     pending: &mut CapVec<(String<A>, Value<A>, Value<A>)>,
-    storage: A,
-    alloc: Alloc<'_>,
+    storage: A
 ) -> Result<MergeFrame<A>, PointerError> {
     let mut target_map = MapBuilder::new(target.len(), storage)?;
     // Keep the patch keys in place for lookup until the partition is complete.
     // Each active frame owns a suffix until its child starts.
     let pending_start = pending.len();
-    pending.try_reserve(patch.len().min(INITIAL_ITEMS), alloc)?;
+    pending.try_reserve(patch.len().min(INITIAL_ITEMS)).map_err(blaze_own::AllocFailure::from)?;
     for (_, value) in patch.values_mut() {
         let patch_val = core::mem::replace(value, Value::Null);
-        pending.try_push((String::new_in(storage), patch_val, Value::Null), alloc)
-            .map_err(|r| PointerError::Alloc(r.why))?;
+        pending.push((String::new_in(storage), patch_val, Value::Null));
     }
     let pending = pending.as_mut_slice().get_mut(pending_start..).ok_or(PointerError::InvalidArrayIndex)?;
     for (key, value) in target.into_entries() {
@@ -641,7 +640,7 @@ fn merge_frame<A: Allocator + Copy>(
 /// - Non-map patches replace `target` wholesale (including `Value::Null` and `Value::List`).
 /// - Inside map patches, `Value::Null` deletes the corresponding key from the target map; nested
 ///   maps merge recursively via an explicit stack; arrays and other scalars replace wholesale.
-pub fn merge_patch<A: Allocator + Copy>(
+pub fn merge_patch<A: Allocator + Copy + core::alloc::AllocatorClone>(
     target: Value<A>,
     patch: Value<A>,
     max_depth: usize,
@@ -677,7 +676,7 @@ pub fn merge_patch<A: Allocator + Copy>(
     }
 }
 
-fn merge_maps<A: Allocator + Copy>(
+fn merge_maps<A: Allocator + Copy + core::alloc::AllocatorClone>(
     root_target_map: Map<A>,
     root_patch_map: Map<A>,
     max_depth: usize,
@@ -686,9 +685,7 @@ fn merge_maps<A: Allocator + Copy>(
 ) -> Result<Value<A>, PointerError> {
     let mut stack = LinearGuard::new(CapVec::<MergeFrame<A>>::new(), move |v| v.drop_with(alloc));
     let mut pending = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
-    stack
-        .try_push(merge_frame(None, root_target_map, root_patch_map, &mut pending, storage, alloc)?, alloc)
-        .map_err(|r| PointerError::Alloc(r.why))?;
+    stack.push(merge_frame(None, root_target_map, root_patch_map, &mut pending, storage)?);
 
     loop {
         let depth = stack.len();
@@ -711,9 +708,7 @@ fn merge_maps<A: Allocator + Copy>(
                         Some(m) => m,
                         None => Map::new_in(storage),
                     };
-                    stack
-                        .try_push(merge_frame(Some(key), child_target_map, child_patch_map, &mut pending, storage, alloc)?, alloc)
-                        .map_err(|r| PointerError::Alloc(r.why))?;
+                    stack.push(merge_frame(Some(key), child_target_map, child_patch_map, &mut pending, storage)?);
                 }
                 Value::Bool(_)
                 | Value::Int(_)
@@ -794,7 +789,7 @@ pub fn query<'a, A: Allocator + Copy>(
     let scratch = erased.handle();
     { let alloc = scratch;
         let mut steps = LinearGuard::new(CapVec::new(), move |v| v.drop_with(scratch));
-        parse_jsonpath_into(expr, limits.most_segments, &mut steps, alloc)?;
+        parse_jsonpath_into(expr, limits.most_segments, &mut steps)?;
         eval_parsed_path(root, steps.as_slice(), expr, limits, out_alloc, alloc)
     }
 }
@@ -823,7 +818,7 @@ fn eval_parsed_path<'a, A: Allocator + Copy>(
     if in_result {
         result.try_push(root).map_err(|r| PointerError::Alloc(r.why))?;
     } else {
-        scratch.try_push(root, alloc).map_err(|r| PointerError::Alloc(r.why))?;
+        scratch.push(root);
     }
     let mut steps_used = 0usize;
 
@@ -845,13 +840,10 @@ fn eval_parsed_path<'a, A: Allocator + Copy>(
                     &mut next,
                     &mut steps_used,
                     limits,
-                    alloc,
                 )?;
             } else {
                 worklist.clear();
-                worklist
-                    .try_push(node, alloc)
-                    .map_err(|r| PointerError::Alloc(r.why))?;
+                worklist.push(node);
                 while let Some(v) = worklist.pop() {
                     tick_step(&mut steps_used, limits.most_steps)?;
                     apply_selector(
@@ -861,7 +853,6 @@ fn eval_parsed_path<'a, A: Allocator + Copy>(
                         &mut next,
                         &mut steps_used,
                         limits,
-                        alloc,
                     )?;
                     // Every pending node still needs a visit. Check the whole fanout
                     // before allocating worklist space, even for a selector with no hits.
@@ -875,9 +866,7 @@ fn eval_parsed_path<'a, A: Allocator + Copy>(
                             while idx > 0 {
                                 idx -= 1;
                                 if let Some(child) = items.get(idx) {
-                                    worklist
-                                        .try_push(child, alloc)
-                                        .map_err(|r| PointerError::Alloc(r.why))?;
+                                    worklist.push(child);
                                 }
                             }
                         }
@@ -889,9 +878,7 @@ fn eval_parsed_path<'a, A: Allocator + Copy>(
                             while idx > 0 {
                                 idx -= 1;
                                 if let Some((_, child)) = map.entry_at(idx) {
-                                    worklist
-                                        .try_push(child, alloc)
-                                        .map_err(|r| PointerError::Alloc(r.why))?;
+                                    worklist.push(child);
                                 }
                             }
                         }
@@ -929,8 +916,7 @@ fn tick_step(steps_used: &mut usize, limit: usize) -> Result<(), PointerError> {
 fn push_match<'a, A: Allocator>(
     out: &mut Matches<'_, 'a, A>,
     val: &'a Value<A>,
-    most_matches: usize,
-    alloc: Alloc<'_>,
+    most_matches: usize
 ) -> Result<(), PointerError> {
     let len = match out {
         Matches::Result(v) => v.len(),
@@ -941,7 +927,7 @@ fn push_match<'a, A: Allocator>(
     }
     match out {
         Matches::Result(v) => v.try_push(val),
-        Matches::Scratch(v) => v.try_push(val, alloc),
+        Matches::Scratch(v) => Ok(v.push(val)),
     }
     .map_err(|r| PointerError::Alloc(r.why))
 }
@@ -952,8 +938,7 @@ fn apply_selector<'a, A: Allocator>(
     expr: &str,
     out: &mut Matches<'_, 'a, A>,
     steps_used: &mut usize,
-    limits: PathLimits,
-    alloc: Alloc<'_>,
+    limits: PathLimits
 ) -> Result<(), PointerError> {
     match selector {
         Selector::Field { start, end, escape_quote } => match node {
@@ -964,7 +949,7 @@ fn apply_selector<'a, A: Allocator>(
                     Some(quote) => find_in_map_by(map, |key| compare_quoted(key, name, quote))?,
                 };
                 if let Some(v) = found {
-                    push_match(out, v, limits.most_matches, alloc)?;
+                    push_match(out, v, limits.most_matches)?;
                 }
                 Ok(())
             }
@@ -980,14 +965,14 @@ fn apply_selector<'a, A: Allocator>(
             Value::List(items) => {
                 for item in items.as_slice() {
                     tick_step(steps_used, limits.most_steps)?;
-                    push_match(out, item, limits.most_matches, alloc)?;
+                    push_match(out, item, limits.most_matches)?;
                 }
                 Ok(())
             }
             Value::Map(map) => {
                 for (_, val) in map.iter() {
                     tick_step(steps_used, limits.most_steps)?;
-                    push_match(out, val, limits.most_matches, alloc)?;
+                    push_match(out, val, limits.most_matches)?;
                 }
                 Ok(())
             }
@@ -1001,7 +986,7 @@ fn apply_selector<'a, A: Allocator>(
         Selector::Index(idx) => match node {
             Value::List(items) => {
                 if let Some(item) = resolve_list_index(items.len(), idx).and_then(|target| items.get(target)) {
-                    push_match(out, item, limits.most_matches, alloc)?;
+                    push_match(out, item, limits.most_matches)?;
                 }
                 Ok(())
             }
@@ -1015,7 +1000,7 @@ fn apply_selector<'a, A: Allocator>(
         },
         Selector::Slice { start, end, step } => match node {
             Value::List(items) => {
-                apply_slice(items.as_slice(), start, end, step, out, steps_used, limits, alloc)
+                apply_slice(items.as_slice(), start, end, step, out, steps_used, limits)
             }
             Value::Null
             | Value::Bool(_)
@@ -1053,8 +1038,7 @@ fn apply_slice<'a, A: Allocator>(
     step: isize,
     out: &mut Matches<'_, 'a, A>,
     steps_used: &mut usize,
-    limits: PathLimits,
-    alloc: Alloc<'_>,
+    limits: PathLimits
 ) -> Result<(), PointerError> {
     if step == 0 || items.is_empty() {
         return Ok(());
@@ -1076,7 +1060,7 @@ fn apply_slice<'a, A: Allocator>(
                 return Err(PointerError::InvalidArrayIndex);
             };
             let item = items.get(u).ok_or(PointerError::IndexOutOfBounds { index: u, len: items.len() })?;
-            push_match(out, item, limits.most_matches, alloc)?;
+            push_match(out, item, limits.most_matches)?;
             i += step_i;
         }
     } else {
@@ -1089,7 +1073,7 @@ fn apply_slice<'a, A: Allocator>(
                 return Err(PointerError::InvalidArrayIndex);
             };
             let item = items.get(u).ok_or(PointerError::IndexOutOfBounds { index: u, len: items.len() })?;
-            push_match(out, item, limits.most_matches, alloc)?;
+            push_match(out, item, limits.most_matches)?;
             i += step_i;
         }
     }
@@ -1099,8 +1083,7 @@ fn apply_slice<'a, A: Allocator>(
 fn parse_jsonpath_into(
     expr: &str,
     most_segments: usize,
-    steps: &mut CapVec<PathStep>,
-    alloc: Alloc<'_>,
+    steps: &mut CapVec<PathStep>
 ) -> Result<(), PointerError> {
     let bytes = expr.as_bytes();
     if bytes.first() != Some(&b'$') {
@@ -1137,15 +1120,11 @@ fn parse_jsonpath_into(
                     parse_bare_field(expr, &mut pos)?
                 };
 
-                steps
-                    .try_push(PathStep { descendant, selector }, alloc)
-                    .map_err(|r| PointerError::Alloc(r.why))?;
+                steps.push(PathStep { descendant, selector });
             }
             b'[' => {
                 let selector = parse_bracket_selector(expr, &mut pos)?;
-                steps
-                    .try_push(PathStep { descendant: false, selector }, alloc)
-                    .map_err(|r| PointerError::Alloc(r.why))?;
+                steps.push(PathStep { descendant: false, selector });
             }
             _ => return Err(PointerError::InvalidPathSyntax { offset: pos }),
         }
@@ -1818,7 +1797,7 @@ mod tests {
         out
     }
 
-    fn check_pointer_and_merge_invariant<A: Allocator + Copy>(
+    fn check_pointer_and_merge_invariant<A: Allocator + Copy + core::alloc::AllocatorClone>(
         key: &str,
         plant_wrong_unescape_order: bool,
         alloc: A,

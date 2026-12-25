@@ -25,6 +25,7 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::VecCompat;
 use blaze_ids::ContentId;
 use blaze_int::Int;
 use blaze_own::{Alloc, AllocFailure, DropWith, cap::{CompactVec, Vec}};
@@ -103,27 +104,27 @@ impl StartupImage {
 
     /// Its bytes in the caller's buffer. Leave the optional hint empty if the
     /// row count or the encoded buffer cannot be represented.
-    pub fn encode_into(&self, out: &mut Vec<u8>, alloc: Alloc<'_>) {
+    pub fn encode_into(&self, out: &mut Vec<u8>) {
         out.clear();
         let Ok(count) = u32::try_from(self.placed.len()) else { return };
         let Some(size) = ROW.checked_mul(self.placed.len()).and_then(|rows| HEADER.checked_add(rows)) else { return };
-        if out.try_reserve_exact(size, alloc).is_err() {
+        if out.try_reserve_exact(size).is_err() {
             return;
         }
-        out.extend_from_slice(&MAGIC, alloc);
-        out.extend_from_slice(&FORMAT.to_le_bytes(), alloc);
-        out.extend_from_slice(&self.manifest.0, alloc);
-        out.extend_from_slice(&count.to_le_bytes(), alloc);
-        out.extend_from_slice(&[0u8; 4], alloc);
+        out.extend_from_slice(&MAGIC);
+        out.extend_from_slice(&FORMAT.to_le_bytes());
+        out.extend_from_slice(&self.manifest.0);
+        out.extend_from_slice(&count.to_le_bytes());
+        out.extend_from_slice(&[0u8; 4]);
         for it in self.placed.iter() {
-            out.extend_from_slice(&it.slot.to_le_bytes(), alloc);
-            out.extend_from_slice(&[0u8; 4], alloc);
-            out.extend_from_slice(&it.code.0, alloc);
+            out.extend_from_slice(&it.slot.to_le_bytes());
+            out.extend_from_slice(&[0u8; 4]);
+            out.extend_from_slice(&it.code.0);
         }
     }
 
     /// The image `bytes` hold for the program `manifest` names, its rows in `alloc`.
-    pub fn decode_in(bytes: &[u8], manifest: &ContentId, alloc: Alloc<'_>) -> Result<Self, ImageError> {
+    pub fn decode_in(bytes: &[u8], manifest: &ContentId) -> Result<Self, ImageError> {
         let short = || ImageError::Short { len: bytes.len().widen_to::<u64>(), wanted: HEADER.widen_to::<u64>() };
         let u32_at = |at: usize| {
             bytes.get(at..).and_then(crate::prefix::<4>).copied().map(u32::from_le_bytes).ok_or_else(short)
@@ -154,14 +155,14 @@ impl StartupImage {
             return Err(ImageError::Short { len: bytes.len().widen_to::<u64>(), wanted });
         }
         let mut placed = CompactVec::new();
-        placed.try_reserve_exact(n, alloc).map_err(|why| ImageError::Alloc { rows: n, why })?;
+        placed.try_reserve_exact(n).map_err(|why| ImageError::Alloc { rows: n, why: why.into() })?;
         for i in 0..n {
             let at = HEADER + ROW * i;
             if u32_at(at + 4)? != 0 {
                 return Err(ImageError::NotZero { at: (at + 4).widen_to::<u64>() });
             }
             let row = Placement { slot: u32_at(at)?, code: id_at(at + 8)? };
-            placed.try_push(row, alloc).map_err(|err| ImageError::Alloc { rows: n, why: err.why })?;
+            placed.push(row);
         }
         Ok(StartupImage { manifest: *manifest, placed })
     }
@@ -172,17 +173,14 @@ impl StartupImage {
     /// beside each. Rows the store does not hold are left out: the child asks for them as it
     /// would with no image. Into `out`, cleared first (the caller's frame).
     /// An unencodable row count yields no hint.
-    pub fn read_order(&self, mut locate: impl FnMut(&Key) -> Option<Placed>, out: &mut Vec<(u32, Placed)>, alloc: Alloc<'_>)
+    pub fn read_order(&self, mut locate: impl FnMut(&Key) -> Option<Placed>, out: &mut Vec<(u32, Placed)>)
         -> Result<(), AllocFailure>
     {
         out.clear();
         let Ok(count) = u32::try_from(self.placed.len()) else { return Ok(()) };
         for (i, it) in (0..count).zip(self.placed.iter()) {
             if let Some(placed) = locate(&Key(it.code)) {
-                if let Err(err) = out.try_push((i, placed), alloc) {
-                    out.clear();
-                    return Err(err.why);
-                }
+                out.push((i, placed));
             }
         }
         // Equal places (a record placed in two slots) keep the image's order: the row's index

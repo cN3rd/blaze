@@ -13,6 +13,7 @@
 //! back-edge (to a later row). A violation is a [`FormatError`] naming the row; nothing in
 //! this module panics on any input.
 
+use blaze_own::cap::VecCompat;
 use blaze_int::{Int, idx, len32};
 use blaze_own::cap::Vec as CapVec;
 use blaze_own::Alloc;
@@ -151,9 +152,9 @@ impl<'d> Words<'d> {
     }
 
     /// Appends every word to `out` (the decoder takes `&[u32]`; the bytes need not be aligned).
-    pub fn copy_into(&self, out: &mut CapVec<u32>, alloc: Alloc<'_>) {
+    pub fn copy_into(&self, out: &mut CapVec<u32>) {
         // The view's offsets are in whole words, even for an empty range.
-        out.extend_from_iter(self.bytes.chunks_exact(4).map_while(|b| le32(b, 0)), alloc);
+        out.extend(self.bytes.chunks_exact(4).map_while(|b| le32(b, 0)));
     }
 }
 
@@ -415,20 +416,20 @@ impl<'a> Builder<'a> {
             By::AliasBound { bound } => bound,
         };
         // Every check passed (the caps bound each length below `u32::MAX`): commit.
-        { let alloc = self.goal_words.allocator();
+        { 
             if let Some(d) = def {
-                self.defs.get_mut().push(d, alloc);
+                self.defs.get_mut().push(d);
             }
-            self.goal_words.get_mut().extend_from_slice(goal_words, alloc);
-            self.arg_words.get_mut().extend_from_slice(arg_words, alloc);
+            self.goal_words.get_mut().extend_from_slice(goal_words);
+            self.arg_words.get_mut().extend_from_slice(arg_words);
             for &c in nested {
-                self.nested.get_mut().push(c.0, alloc);
+                self.nested.get_mut().push(c.0);
             }
-            self.goal_end.get_mut().push(len_u32(self.goal_words.len(), Table::GoalWords, MAX_GOAL_WORDS)?, alloc);
-            self.arg_end.get_mut().push(len_u32(self.arg_words.len(), Table::ArgWords, MAX_ARG_WORDS)?, alloc);
-            self.nested_end.get_mut().push(len_u32(self.nested.len(), Table::Nested, MAX_NESTED)?, alloc);
-            self.payload.get_mut().push(payload, alloc);
-            self.tag.get_mut().push(tag, alloc);
+            self.goal_end.get_mut().push(len_u32(self.goal_words.len(), Table::GoalWords, MAX_GOAL_WORDS)?);
+            self.arg_end.get_mut().push(len_u32(self.arg_words.len(), Table::ArgWords, MAX_ARG_WORDS)?);
+            self.nested_end.get_mut().push(len_u32(self.nested.len(), Table::Nested, MAX_NESTED)?);
+            self.payload.get_mut().push(payload);
+            self.tag.get_mut().push(tag);
         }
         Ok(StepId(row))
     }
@@ -449,7 +450,7 @@ impl<'a> Builder<'a> {
 
     /// Writes the certificate's bytes to `out` (cleared first): the same steps give the same
     /// bytes on every machine (rule 25).
-    pub fn finish(&self, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), BuildError> {
+    pub fn finish(&self, out: &mut CapVec<u8>) -> Result<(), BuildError> {
         if let Some(e) = self.spent {
             return Err(e);
         }
@@ -462,7 +463,7 @@ impl<'a> Builder<'a> {
             }
         }
         out.clear();
-        out.extend_from_slice(&MAGIC, alloc);
+        out.extend_from_slice(&MAGIC);
         let counts = [
             VERSION,
             len_u32(self.rows(), Table::Rows, MAX_ROWS)?,
@@ -472,21 +473,21 @@ impl<'a> Builder<'a> {
             len_u32(self.defs.len(), Table::Defs, MAX_DEFS)?,
         ];
         for c in counts {
-            out.extend_from_slice(&c.to_le_bytes(), alloc);
+            out.extend_from_slice(&c.to_le_bytes());
         }
         for col in [self.goal_end.as_slice(), self.arg_end.as_slice(), self.nested_end.as_slice(), self.payload.as_slice()] {
             for &w in col.iter() {
-                out.extend_from_slice(&w.to_le_bytes(), alloc);
+                out.extend_from_slice(&w.to_le_bytes());
             }
         }
-        out.extend_from_slice(self.tag.as_slice(), alloc);
+        out.extend_from_slice(self.tag.as_slice());
         for col in [self.goal_words.as_slice(), self.arg_words.as_slice(), self.nested.as_slice()] {
             for &w in col.iter() {
-                out.extend_from_slice(&w.to_le_bytes(), alloc);
+                out.extend_from_slice(&w.to_le_bytes());
             }
         }
         for d in self.defs.iter() {
-            out.extend_from_slice(&d.0.to_le_bytes(), alloc);
+            out.extend_from_slice(&d.0.to_le_bytes());
         }
         Ok(())
     }

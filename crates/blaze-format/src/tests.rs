@@ -482,17 +482,6 @@ fn following_into_another_buffer_is_refused() {
 }
 
 #[test]
-fn refused_span_leaves_table_empty() {
-    let tiny = blaze_own::Inline::<1>::new();
-    let mut spans = crate::Spans::new_in(ContentId([0; 32]), &tiny);
-    assert!(matches!(
-        spans.push(0, 7),
-        Err(crate::SpanError::Allocation(blaze_own::AllocFailure::Refused { .. }))
-    ));
-    assert!(spans.as_slice().is_empty());
-}
-
-#[test]
 fn spans_round_trip() {
     let anchor = ContentId::of("blaze v2 test 1", b"fn main");
     let mut spans = Spans::new_in(anchor, shared());

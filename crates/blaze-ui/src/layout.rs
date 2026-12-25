@@ -7,6 +7,7 @@
 //!   [`ScrollOffset`], registers rounded GPU clip regions in [`DrawList`], and writes
 //!   [`ComputedRect`] back onto every visible UI entity.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_ecs::{Entity, World};
@@ -56,15 +57,14 @@ pub struct LayoutEngine<A: Allocator + Copy> {
 }
 
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
-const _: () = assert!(core::mem::size_of::<LayoutEngine<Alloc<'static>>>() == 72);
+const _: () = assert!(core::mem::size_of::<LayoutEngine<Alloc<'static>>>() == 80);
 
 impl<A: Allocator + Copy> Drop for LayoutEngine<A> {
     fn drop(&mut self) {
-        let storage = Erased::new(self.alloc);
-        { let alloc = storage.handle();
-            self.nodes.clear_and_free(alloc);
-            self.order.clear_and_free(alloc);
-            self.paint_order.clear_and_free(alloc);
+        { 
+            self.nodes.clear(); self.nodes.shrink_to_fit();
+            self.order.clear(); self.order.shrink_to_fit();
+            self.paint_order.clear(); self.paint_order.shrink_to_fit();
         }
     }
 }
@@ -120,7 +120,6 @@ impl<A: Allocator + Copy + 'static> LayoutEngine<A> {
         alloc: Alloc<'a>,
     ) -> Result<u32, UiError>
 {
-        let storage = Erased::new(self.alloc);
         self.nodes.clear();
         self.paint_order.clear();
 
@@ -136,8 +135,7 @@ impl<A: Allocator + Copy + 'static> LayoutEngine<A> {
         // A local pass may start below the overlay owner, outside this subtree.
         let inherited_overlay = !draw.full_upload
             && world.get::<ComputedRect>(root)?.map_or(false, |cr| cr.layer == 1);
-        ({ let alloc = storage.handle();
-            self.nodes.try_push(LayoutNode {
+        self.nodes.push(LayoutNode {
                 entity: root,
                 parent_idx: None,
                 first_child: 0,
@@ -149,9 +147,7 @@ impl<A: Allocator + Copy + 'static> LayoutEngine<A> {
                 clip_id: root_clip_id,
                 child_clip_id: root_clip_id,
                 layer: if root_style.overlay || inherited_overlay { 1 } else { 0 },
-            },
-            alloc)
-        }).map_err(|r| UiError::Alloc(r.why))?;
+            });
 
         let live = world.live_count();
         let mut cursor: usize = 0;
@@ -175,8 +171,7 @@ impl<A: Allocator + Copy + 'static> LayoutEngine<A> {
                 }
                 prev_ord = ord;
                 let index = u32::try_from(index)?;
-                ({ let alloc = storage.handle(); self.order.try_push((ord, index), alloc) })
-                    .map_err(|r| UiError::Alloc(r.why))?;
+                self.order.push((ord, index));
             }
             if needs_sort {
                 self.order.as_mut_slice().sort_unstable();
@@ -192,8 +187,7 @@ impl<A: Allocator + Copy + 'static> LayoutEngine<A> {
                 let &ch = children.get(blaze_int::idx(index)).ok_or(UiError::InvalidEntity(parent_entity))?;
                 let st = get_layout_style(world, ch, alloc)?;
                 let layer = if st.overlay || parent_layer > 0 { 1 } else { 0 };
-                ({ let alloc = storage.handle();
-                    self.nodes.try_push(LayoutNode {
+                self.nodes.push(LayoutNode {
                         entity: ch,
                         parent_idx: Some(cursor),
                         first_child: 0,
@@ -205,9 +199,7 @@ impl<A: Allocator + Copy + 'static> LayoutEngine<A> {
                         clip_id: 0,
                         child_clip_id: 0,
                         layer,
-                    },
-                    alloc)
-                }).map_err(|r| UiError::Alloc(r.why))?;
+                    });
             }
             if let Some(p) = self.nodes.get_mut(cursor) {
                 p.first_child = first_child;
@@ -342,8 +334,7 @@ impl<A: Allocator + Copy + 'static> LayoutEngine<A> {
                 let node = self.nodes.get(ni).ok_or(UiError::InvalidEntity(root))?;
                 if node.layer == pass_layer {
                     let paint_seq = u32::try_from(self.paint_order.len())?;
-                    ({ let alloc = storage.handle(); self.paint_order.try_push(node.entity, alloc) })
-                        .map_err(|r| UiError::Alloc(r.why))?;
+                    self.paint_order.push(node.entity);
                     let paint_order = if draw.full_upload {
                         paint_seq
                     } else {

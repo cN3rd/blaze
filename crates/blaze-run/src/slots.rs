@@ -45,6 +45,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_hash::cap::Set;
@@ -379,14 +380,7 @@ impl<'id> Slots<'id> {
         }
         let body = Body(next);
         let raw = *alloc.alloc();
-        self.bodies.try_push(Placed { slot, tier, code, life: Life::Bound, on_stack: false }, raw)
-            .map_err(|refused| Error::Config {
-                what: match refused.why {
-                    AllocFailure::CapacityOverflow { .. } => "body table exceeds address space",
-                    AllocFailure::Refused { .. } => "allocator refused body table growth",
-                },
-                value: u64::from(next),
-            })?;
+        self.bodies.push(Placed { slot, tier, code, life: Life::Bound, on_stack: false });
         let word = Word::of(body, tier);
         *body_word = word;
         #[cfg(test)]
@@ -425,13 +419,13 @@ impl<'id> Slots<'id> {
 
     fn retire(&mut self, stamp: u64, body: Body, alloc: Alloc<'_>) {
         // Reserve before taking ownership of the linear wait list.
-        self.batches.reserve(1, alloc);
+        self.batches.reserve(1);
         // A clone preserves capacity. Avoid copying a past thread peak into every batch.
         if self.threads.capacity() / 2 > self.threads.len() {
             self.threads.shrink_to_fit(alloc);
         }
         let waiting = self.threads.clone_in(alloc);
-        self.batches.push(Batch { stamp, body, waiting }, alloc);
+        self.batches.push(Batch { stamp, body, waiting });
     }
 
     /// Turns `watch` on for `slot`: its slot word becomes the stub for the slot's whole watch.
@@ -499,7 +493,7 @@ impl<'id> Slots<'id> {
             return Err(Error::NoThread { thread });
         }
         let mut at = 0;
-        while let Some(batch) = self.batches.get_mut_at(at) {
+        while let Some(batch) = self.batches.get_mut(at) {
             batch.waiting.remove(&thread);
             at += 1;
         }
@@ -532,7 +526,7 @@ impl<'id> Slots<'id> {
             self.bodies.get_mut(idx(body.0)).ok_or(Error::NoBody { thread, body: *body })?.on_stack = true;
         }
         let mut at = 0;
-        while let Some(batch) = self.batches.get_mut_at(at) {
+        while let Some(batch) = self.batches.get_mut(at) {
             if batch.stamp > epoch {
                 break;
             }
@@ -581,7 +575,7 @@ impl<'id> Slots<'id> {
         let freed = self.batches.len() - kept;
         while self.batches.len() > kept {
             let last = self.batches.len() - 1;
-            self.batches.remove_swap(last).drop_with(*alloc.alloc());
+            self.batches.swap_remove(last).drop_with(*alloc.alloc());
         }
         freed
     }

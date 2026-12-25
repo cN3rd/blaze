@@ -28,6 +28,7 @@
 //! `harness = false` target is given the same words as its own arguments ([`TestArgs::passed`]),
 //! which are in its result's key.
 
+use blaze_own::cap::VecCompat;
 use blaze_cli_core::env::format_usage_text;
 use blaze_own::Alloc;
 use blaze_own::fixed::FixedString;
@@ -132,14 +133,8 @@ pub fn parse_pre_dash_selection(
     }
     let erased = blaze_own::Erased::new(frame);
     let mut argv = { let alloc = erased.handle(); Scratch::new(alloc) };
-    { let alloc = erased.handle();
-        argv.try_extend_from_iter(args.each().skip(1).take_while(|word| *word != "--"), alloc)
-            .map_err(|why| TestArgsError::Text {
-                what: match why {
-                    blaze_own::AllocFailure::CapacityOverflow { .. } => "the test selection argument count exceeds the address space",
-                    blaze_own::AllocFailure::Refused { .. } => "the test selection arguments exceeded the command frame",
-                },
-            })?;
+    { 
+        argv.extend(args.each().skip(1).take_while(|word| *word != "--"));
     }
     let parsed = bstd::cli::parse_in(
         &blaze_cli_spec::blaze_app::BLAZE_APP,
@@ -379,7 +374,7 @@ pub fn parse<'w, 'a>(words: &'w [&'w str], alloc: Alloc<'a>) -> Result<TestArgs<
                         return Err(TestWordError::MissingValue { flag: "--skip" });
                     }
                     {
-                        skip.push(text, alloc);
+                        skip.push(text);
                     }
                 } else if let Some(text) = value(&mut rest, word, "--format")? {
                     let chosen = match text {

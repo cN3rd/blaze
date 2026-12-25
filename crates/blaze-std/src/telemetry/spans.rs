@@ -169,7 +169,7 @@ impl<A: Allocator + Copy> Spans<A> {
     pub(super) fn new(keeps: bool, alloc: A) -> Result<Spans<A>, TelemetryError> {
         let slots = if keeps { SPAN_ROWS } else { 0 };
         let mut rows = Vec::try_with_capacity_in(slots, alloc)
-            .map_err(|cause| TelemetryError::reservation::<Option<SpanRow>>("the span table", cause))?;
+            .map_err(|cause| TelemetryError::reservation::<Option<SpanRow>>("the span table", blaze_own::AllocFailure::from(cause)))?;
         for _ in 0..slots {
             rows.push(None);
         }

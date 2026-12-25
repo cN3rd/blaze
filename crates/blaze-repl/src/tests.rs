@@ -8,7 +8,9 @@
 //! - `EvalResponse` strict JSON round-trip,
 //! - deterministic randomized multi-turn state-machine property test.
 
-use core::mem::size_of;
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
+use core::str::FromStr;
 
 use blaze_api::DiagnosticSeverity;
 use blaze_own::cap::{CompactString, CompactVec};
@@ -17,7 +19,7 @@ use blaze_own::{Alloc, DropWith, Erased, LinearGuard, replace_linear};
 
 use crate::{
     DropFnAddr, EvalDiagnostic, EvalResponse, EvictReason, ItemKind, MetaCommand, RenderOpts,
-    ReplDefKey, ReplEdition, ReplError, ReplSession, ReplStateTable, SlotAddr, Snippet,
+    ReplEdition, ReplError, ReplSession, SlotAddr, Snippet,
     StagedCell, StateError, VarAccess, classify_snippet, compute_type_layout_hash,
     decode_eval_response_json, encode_eval_response_json, infer_rhs_type_hint,
     needs_continuation, render_session_main_rs, split_repl_output, split_snippet_units,
@@ -60,7 +62,7 @@ fn stage_ok(
     match session.stage(snippet, RenderOpts::default(), alloc) {
         Ok(staged) => staged,
         Err(err) => {
-            err.free(alloc);
+            err.free();
             panic!("expected stage Ok for `{snippet}`");
         }
     }
@@ -81,14 +83,6 @@ fn stage_err(
 }
 
 #[test]
-fn zero_stored_allocator_hardware_floor_layouts() {
-    assert_eq!(size_of::<ReplDefKey>(), 24);
-    assert_eq!(size_of::<ReplStateTable>(), 16);
-    assert_eq!(size_of::<Option<ReplStateTable>>(), 16);
-    assert_eq!(size_of::<ReplSession>(), 56);
-}
-
-#[test]
 fn multi_turn_variable_survival_and_zero_reexecution() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
@@ -104,7 +98,7 @@ fn multi_turn_variable_survival_and_zero_reexecution() {
             matches!(st1.snippet, Snippet::Item { ref key, .. } if key.kind == ItemKind::Struct)
         );
         let defs_after_t1 = LinearGuard::new(
-            CompactString::from_str(some(st1.rendered.as_ref(), "rendered cell").defs_rs.as_str(), alloc),
+            CompactString::from(some(st1.rendered.as_ref(), "rendered cell").defs_rs.as_str()),
             |s| s.drop_with(alloc),
         );
         let out1 = session.commit(st1, alloc);
@@ -327,10 +321,10 @@ fn struct_redefinition_evicts_direct_and_transitive_stale_vars() {
 
         // Before commit, old state is still untouched!
         assert_eq!(session.vars().len(), 3);
-        match session.state_table().check_slot("p", old_point_hash, alloc) {
+        match session.state_table().check_slot("p", old_point_hash) {
             Ok(_) => {}
             Err(err) => {
-                err.free(alloc);
+                err.free();
                 panic!("expected check_slot Ok");
             }
         }
@@ -357,7 +351,7 @@ fn struct_redefinition_evicts_direct_and_transitive_stale_vars() {
         assert_eq!(session.vars()[0].layout_hash, old_tag_hash);
 
         let wrong_hash = [0xFFu8; 32];
-        let err = match session.state_table().check_slot("t", wrong_hash, alloc) {
+        let err = match session.state_table().check_slot("t", wrong_hash) {
             Ok(_) => panic!("must reject stale hash"),
             Err(err) => err,
         };
@@ -449,13 +443,13 @@ fn meta_commands_and_unknown_refusal() {
             s.drop_with(alloc)
         });
 
-        let s_help = classify_snippet(":help", alloc);
+        let s_help = classify_snippet(":help");
         let expected_help = Snippet::Meta(MetaCommand::Help);
         assert_eq!(s_help, expected_help);
         expected_help.free(alloc);
         s_help.drop_with(alloc);
 
-        let s_ed = classify_snippet(":edition 2024", alloc);
+        let s_ed = classify_snippet(":edition 2024");
         let expected_ed = Snippet::Meta(MetaCommand::Edition(ReplEdition::Rust2024));
         assert_eq!(s_ed, expected_ed);
         expected_ed.free(alloc);
@@ -498,13 +492,12 @@ fn eval_response_json_round_trip_and_strict_refusal() {
         let mut diags = CompactVec::new();
         diags.push(EvalDiagnostic {
             severity: DiagnosticSeverity::Error,
-            code: Some(CompactString::from_str("E0425", alloc)),
-            message: CompactString::from_str("cannot find value `z` in this scope", alloc),
-            file: Some(CompactString::from_str("src/cell.rs", alloc)),
+            code: Some(CompactString::from("E0425")),
+            message: CompactString::from("cannot find value `z` in this scope"),
+            file: Some(CompactString::from("src/cell.rs")),
             line: Some(12),
             column: Some(9),
-        },
-        alloc);
+        });
 
         let err_resp = LinearGuard::new(
             EvalResponse {
@@ -512,7 +505,7 @@ fn eval_response_json_round_trip_and_strict_refusal() {
                 turn: 4,
                 value: None,
                 stdout: CompactString::new(),
-                stderr: CompactString::from_str("error[E0425]\n", alloc),
+                stderr: CompactString::from("error[E0425]\n"),
                 diagnostics: diags,
                 wall_ms: 17,
             },
@@ -533,8 +526,8 @@ fn eval_response_json_round_trip_and_strict_refusal() {
         let ok_resp = LinearGuard::new(
             EvalResponse::ok(
                 5,
-                Some(CompactString::from_str("42", alloc)),
-                CompactString::from_str("hello\n", alloc),
+                Some(CompactString::from("42")),
+                CompactString::from("hello\n"),
                 CompactString::new(),
                 3,
             ),
@@ -557,30 +550,30 @@ fn eval_response_json_round_trip_and_strict_refusal() {
         assert_eq!(*ok_back, *ok_resp);
 
         // Reject extra fields both inside the response and after building the nested reply.
-        let mut bad = CompactString::from_str(json.as_str(), alloc);
+        let mut bad = CompactString::from(json.as_str());
         bad.truncate(bad.len() - 1);
-        bad.push_str(r#","extra":1}"#, alloc);
+        bad.push_str(r#","extra":1}"#);
         require_err(
             decode_eval_response_json(bad.as_str(), alloc)
                 .map(|response| response.drop_with(alloc)),
             "unknown response field must be refused",
         );
-        bad.free(alloc);
+        drop(bad);
 
-        let mut frame = CompactString::from_str(r#"{"kind":"eval","response":"#, alloc);
-        frame.push_str(json.as_str(), alloc);
-        frame.push('}', alloc);
+        let mut frame = CompactString::from(r#"{"kind":"eval","response":"#);
+        frame.push_str(json.as_str());
+        frame.push('}');
         crate::decode_session_reply(frame.as_bytes(), alloc)
             .unwrap_or_else(|err| unexpected(err, "valid nested reply", alloc))
             .free(alloc);
         frame.truncate(frame.len() - 1);
-        frame.push_str(r#","extra":1}"#, alloc);
-        require_err(
+        frame.push_str(r#","extra":1}"#);
+        drop(require_err(
             crate::decode_session_reply(frame.as_bytes(), alloc)
                 .map(|reply| reply.free(alloc)),
             "unknown outer field must tear down the nested reply",
-        ).free(alloc);
-        frame.free(alloc);
+        ));
+        drop(frame);
     }
     counting.assert_empty();
 }
@@ -640,39 +633,39 @@ fn property_multi_turn_session_invariants_across_500_random_ops() {
             let op = rng.range(7);
             let mut snippet = CompactString::new();
             match op {
-                0 => snippet.push_str(struct_defs[rng.range(struct_defs.len())], alloc),
+                0 => snippet.push_str(struct_defs[rng.range(struct_defs.len())]),
                 1 => {
                     let vn = var_names[rng.range(var_names.len())];
                     let ty = types[rng.range(types.len())];
-                    snippet.push_str("let mut ", alloc);
-                    snippet.push_str(vn, alloc);
-                    snippet.push_str(": ", alloc);
-                    snippet.push_str(ty, alloc);
-                    snippet.push_str(" = Default::default();", alloc);
+                    snippet.push_str("let mut ");
+                    snippet.push_str(vn);
+                    snippet.push_str(": ");
+                    snippet.push_str(ty);
+                    snippet.push_str(" = Default::default();");
                 }
                 2 => {
                     let vn = var_names[rng.range(var_names.len())];
-                    snippet.push_str("println!(\"{:?}\", ", alloc);
-                    snippet.push_str(vn, alloc);
-                    snippet.push_str(")", alloc);
+                    snippet.push_str("println!(\"{:?}\", ");
+                    snippet.push_str(vn);
+                    snippet.push_str(")");
                 }
                 3 => {
                     let vn = var_names[rng.range(var_names.len())];
-                    snippet.push_str(vn, alloc);
-                    snippet.push_str(".set_val(1);", alloc);
+                    snippet.push_str(vn);
+                    snippet.push_str(".set_val(1);");
                 }
                 4 => {
                     let vn = var_names[rng.range(var_names.len())];
-                    snippet.push_str("drop(", alloc);
-                    snippet.push_str(vn, alloc);
-                    snippet.push_str(");", alloc);
+                    snippet.push_str("drop(");
+                    snippet.push_str(vn);
+                    snippet.push_str(");");
                 }
-                5 => snippet.push_str("1 + 2", alloc),
-                _ => snippet.push_str(":reset", alloc),
+                5 => snippet.push_str("1 + 2"),
+                _ => snippet.push_str(":reset"),
             };
 
             let staged = stage_ok(&session, snippet.as_str(), alloc);
-            snippet.free(alloc);
+            drop(snippet);
 
             let simulate_failure = op != 6 && rng.range(4) == 0;
             if simulate_failure {
@@ -737,13 +730,12 @@ fn comptime_functions_wait_for_bodies_and_invalidate_dependent_slots_on_commit()
         ] {
             let err = stage_err(&session, raw, alloc);
             assert!(matches!(&err, ReplError::Incomplete), "{raw}");
-            err.free(alloc);
+            err.free();
         }
         assert!(!needs_continuation("fn view<'a>(x: &'a str) {}"));
         assert!(!needs_continuation("let c = '!';"));
         let units = split_snippet_units(
             "pub comptime fn Id(T: type) -> type { T }\nx |> f.match { _ => 0 }",
-            alloc,
         );
         assert_eq!(units.len(), 2);
         let item = stage_ok(&session, some(units.first(), "definition").as_str(), alloc);
@@ -796,7 +788,7 @@ fn split_snippet_units_and_session_main_helpers() {
     let alloc = erased.handle();
     {
 
-        let u1 = split_snippet_units("let x: i64 = 40 + 2;\nx", alloc);
+        let u1 = split_snippet_units("let x: i64 = 40 + 2;\nx");
         assert_eq!(u1.len(), 2);
         assert_eq!(u1[0].as_str(), "let x: i64 = 40 + 2;");
         assert_eq!(u1[1].as_str(), "x");
@@ -804,7 +796,6 @@ fn split_snippet_units_and_session_main_helpers() {
 
         let u2 = split_snippet_units(
             "pub struct Pair { pub a: i64 }\nlet p = Pair { a: 7 };\nif p.a > 0 { p.a } else { 0 }",
-            alloc,
         );
         assert_eq!(u2.len(), 3);
         assert_eq!(u2[0].as_str(), "pub struct Pair { pub a: i64 }");
@@ -812,7 +803,7 @@ fn split_snippet_units_and_session_main_helpers() {
         assert_eq!(u2[2].as_str(), "if p.a > 0 { p.a } else { 0 }");
         u2.drop_with_alloc_elems(alloc);
 
-        let u_meta = split_snippet_units("  :reset  ", alloc);
+        let u_meta = split_snippet_units("  :reset  ");
         assert_eq!(u_meta.len(), 1);
         assert_eq!(u_meta[0].as_str(), ":reset");
         u_meta.drop_with_alloc_elems(alloc);
@@ -821,7 +812,7 @@ fn split_snippet_units_and_session_main_helpers() {
         for raw in ["x |>", "x.match", "let y = x.match {"] {
             let error = stage_err(&session, raw, alloc);
             assert!(matches!(&error, ReplError::Incomplete));
-            error.free(alloc);
+            error.free();
         }
         for raw in [
             "x |> f", "x |> f(_, 2)", "x |> f |> g", "x\n  |> f\n  |> g",
@@ -829,7 +820,7 @@ fn split_snippet_units_and_session_main_helpers() {
             "(x |> f).match { Some(v) => v, None => 0 }", "x.match { a => a } |> g",
             "x |> match { _ => 1 }", "x |> f // done",
         ] {
-            let units = split_snippet_units(raw, alloc);
+            let units = split_snippet_units(raw);
             assert_eq!(units.len(), 1, "{raw}");
             units.drop_with_alloc_elems(alloc);
             let staged = stage_ok(&session, raw, alloc);
@@ -858,13 +849,13 @@ fn split_snippet_units_and_session_main_helpers() {
         }
         session.free(alloc);
 
-        let hint_int = infer_rhs_type_hint("40 + 2", &[], alloc);
+        let hint_int = infer_rhs_type_hint("40 + 2", &[]);
         assert_eq!(hint_int.as_str(), "i64");
-        hint_int.free(alloc);
+        drop(hint_int);
 
-        let hint_float = infer_rhs_type_hint("1.5 * 2.0", &[], alloc);
+        let hint_float = infer_rhs_type_hint("1.5 * 2.0", &[]);
         assert_eq!(hint_float.as_str(), "f64");
-        hint_float.free(alloc);
+        drop(hint_float);
 
         for (rhs, expected) in [
             ("1.25f32", "f32"),
@@ -879,12 +870,12 @@ fn split_snippet_units_and_session_main_helpers() {
             ("Thing::new() |> f", "_"),
             ("Thing(x |> f)", "Thing"),
         ] {
-            let hint = infer_rhs_type_hint(rhs, &[], alloc);
+            let hint = infer_rhs_type_hint(rhs, &[]);
             assert_eq!(hint.as_str(), expected);
-            hint.free(alloc);
+            drop(hint);
         }
 
-        let units = split_snippet_units("#[cfg(test)] fn f() {} let x=π; x==東京", alloc);
+        let units = split_snippet_units("#[cfg(test)] fn f() {} let x=π; x==東京");
         assert_eq!(units.len(), 3);
         assert_eq!(units[1].as_str(), "let x=π;");
         assert_eq!(units[2].as_str(), "x==東京");
@@ -903,7 +894,7 @@ fn split_snippet_units_and_session_main_helpers() {
         assert!(tail.ends_with("    use ::core::concat as print;\n    return ..\n"));
         assert!(tail.contains("Bound::Excluded(text) => emit(text)?"));
         assert!(!main_rs.as_str().contains("macro_rules!"));
-        main_rs.free(alloc);
+        drop(main_rs);
 
         assert_eq!(
             split_repl_output("old noise<<TURN>>hello\n<<VAL>>84", "<<TURN>>", "<<VAL>>"),
@@ -941,7 +932,7 @@ fn user_prelude_names_do_not_shadow_generated_cell_results() {
         assert!(cell.contains("::core::option::Option::Some(::alloc::fmt::format(::core::format_args!("));
         let main = render_session_main_rs(&[], &[5], "TURN", "VALUE", alloc);
         assert!(main.as_str().contains("core::option::Option<::alloc::string::String> = ::core::option::Option::None"));
-        main.free(alloc);
+        drop(main);
         session.rollback(expr, alloc);
         session.free(alloc);
     }
@@ -967,7 +958,7 @@ fn staged_definitions_reserve_cell_module_names_for_both_harnesses() {
             assert!(source.contains("::core::include!(\"defs.rs\");\n    const _: () = {"));
             assert!(source.contains("impl crate::Runner {"));
         }
-        main.free(alloc);
+        drop(main);
         session.rollback(second, alloc);
         session.free(alloc);
     }
@@ -997,7 +988,7 @@ fn private_definitions_are_ancestors_of_isolated_replayed_and_active_cells() {
         assert!(main.as_str().contains(mount));
         assert!(main.as_str().contains("#[path = \"cell_2.rs\"] mod cell_2;"));
         assert!(main.as_str().contains("#[path = \"cell_3.rs\"] mod cell_3;"));
-        main.free(alloc);
+        drop(main);
         session.rollback(read, alloc);
         session.free(alloc);
     }
@@ -1069,7 +1060,7 @@ impl RecordingHost {
         self.profile_txt.drop_with(alloc);
         self.start_txt.drop_with(alloc);
         self.kpis_tab.drop_with(alloc);
-        self.ab_obs.free(alloc);
+        drop(self.ab_obs);
     }
 }
 
@@ -1079,9 +1070,9 @@ impl crate::PipelineHost for RecordingHost {
         _git_ref: Option<&str>,
         alloc: Alloc<'_>,
     ) -> Result<CompactVec<CompactString>, CompactString> {
-        let mut out = CompactVec::with_capacity(self.changed.len(), alloc);
+        let mut out = CompactVec::with_capacity(self.changed.len());
         for f in self.changed.iter() {
-            out.push(CompactString::from_str(f.as_str(), alloc), alloc);
+            out.push(CompactString::from(f.as_str()));
         }
         Ok(out)
     }
@@ -1094,7 +1085,7 @@ impl crate::PipelineHost for RecordingHost {
         self.check_calls += 1;
         self.last_check_certify = Some(spec.certify);
         self.last_check_matrix = Some(spec.matrix);
-        crate::ActionExecution::ok_in("checked ok", 5, alloc)
+        crate::ActionExecution::ok_in("checked ok", 5)
     }
 
     fn execute_build(
@@ -1104,17 +1095,17 @@ impl crate::PipelineHost for RecordingHost {
     ) -> crate::ActionExecution {
         self.build_calls += 1;
         while let Some(s) = self.last_build_packages.pop() {
-            s.free(alloc);
+            drop(s);
         }
         for p in spec.packages.iter() {
-            self.last_build_packages.push(CompactString::from_str(p.as_str(), alloc), alloc);
+            self.last_build_packages.push(CompactString::from(p.as_str()));
         }
         self.last_build_emit = Some(spec.emit);
         self.last_build_profile = Some(spec.profile);
         if self.fail_build {
-            crate::ActionExecution::err_in(73, "build failed", 12, alloc)
+            crate::ActionExecution::err_in(73, "build failed", 12)
         } else {
-            crate::ActionExecution::ok_in("built batch ok", 18, alloc)
+            crate::ActionExecution::ok_in("built batch ok", 18)
         }
     }
 
@@ -1125,17 +1116,17 @@ impl crate::PipelineHost for RecordingHost {
     ) -> crate::ActionExecution {
         self.test_calls += 1;
         while let Some(s) = self.last_test_packages.pop() {
-            s.free(alloc);
+            drop(s);
         }
         for p in spec.packages.iter() {
-            self.last_test_packages.push(CompactString::from_str(p.as_str(), alloc), alloc);
+            self.last_test_packages.push(CompactString::from(p.as_str()));
         }
         let filter = spec
             .filter
             .as_ref()
-            .map(|f| CompactString::from_str(f.as_str(), alloc));
+            .map(|f| CompactString::from(f.as_str()));
         replace_linear(&mut self.last_test_filter, filter).drop_with(alloc);
-        crate::ActionExecution::ok_in("all dst tests passed", 9, alloc)
+        crate::ActionExecution::ok_in("all dst tests passed", 9)
     }
 
     fn store_usage(
@@ -1148,9 +1139,9 @@ impl crate::PipelineHost for RecordingHost {
         self.last_store_query = Some(*query);
 
         let cols = ["path", "kind", "bytes", "human", "pct", "records", "reclaimable_bytes"];
-        let mut columns = CompactVec::with_capacity(cols.len(), alloc);
+        let mut columns = CompactVec::with_capacity(cols.len());
         for c in cols {
-            columns.push(CompactString::from_str(c, alloc), alloc);
+            columns.push(CompactString::from(c));
         }
 
         let seed_rows: &[(&str, &str, i64, &str, i64, i64, i64)] = &[
@@ -1160,24 +1151,21 @@ impl crate::PipelineHost for RecordingHost {
             ("bin", "dir", 20_000, "20K", 10, 2, 0),
             ("repl", "dir", 0, "0B", 0, 0, 0),
         ];
-        let mut rows = CompactVec::with_capacity(seed_rows.len(), alloc);
+        let mut rows = CompactVec::with_capacity(seed_rows.len());
         for &(path, kind, bytes, human, pct, records, reclaimable) in seed_rows {
-            let mut row = CompactVec::with_capacity(cols.len(), alloc);
-            row.push(crate::CellValue::Text(CompactString::from_str(path, alloc)), alloc);
-            row.push(crate::CellValue::Text(CompactString::from_str(kind, alloc)), alloc);
-            row.push(crate::CellValue::Int(bytes), alloc);
-            row.push(crate::CellValue::Text(CompactString::from_str(human, alloc)), alloc);
-            row.push(crate::CellValue::Int(pct), alloc);
-            row.push(crate::CellValue::Int(records), alloc);
-            row.push(crate::CellValue::Int(reclaimable), alloc);
-            rows.push(row, alloc);
+            let mut row = CompactVec::with_capacity(cols.len());
+            row.push(crate::CellValue::Text(CompactString::from(path)));
+            row.push(crate::CellValue::Text(CompactString::from(kind)));
+            row.push(crate::CellValue::Int(bytes));
+            row.push(crate::CellValue::Text(CompactString::from(human)));
+            row.push(crate::CellValue::Int(pct));
+            row.push(crate::CellValue::Int(records));
+            row.push(crate::CellValue::Int(reclaimable));
+            rows.push(row);
         }
 
         let tty_view = (format == crate::OutputFormat::Tty).then(|| {
-            CompactString::from_str(
-                " 117K ┌── CodeRecord │████████████▒▒▒▒▒▒▒▒│  60%\n 195K └── ~/.blaze   │████████████████████│ 100%",
-                alloc,
-            )
+            CompactString::from(" 117K ┌── CodeRecord │████████████▒▒▒▒▒▒▒▒│  60%\n 195K └── ~/.blaze   │████████████████████│ 100%")
         });
         Ok(crate::TableValue::with_tty_view(columns, rows, tty_view))
     }
@@ -1188,8 +1176,8 @@ impl crate::PipelineHost for RecordingHost {
     ) -> Result<crate::RunTelemetry, CompactString> {
         self.telemetry_calls += 1;
         Ok(crate::RunTelemetry {
-            profile_txt: self.profile_txt.as_ref().map(|s| CompactString::from_str(s.as_str(), alloc)),
-            start_txt: self.start_txt.as_ref().map(|s| CompactString::from_str(s.as_str(), alloc)),
+            profile_txt: self.profile_txt.as_ref().map(|s| CompactString::from(s.as_str())),
+            start_txt: self.start_txt.as_ref().map(|s| CompactString::from(s.as_str())),
             logical_cores: 16,
         })
     }
@@ -1200,7 +1188,7 @@ impl crate::PipelineHost for RecordingHost {
     ) -> Result<crate::KpiLedger, CompactString> {
         self.kpi_calls += 1;
         Ok(crate::KpiLedger {
-            repo_tab: self.kpis_tab.as_ref().map(|s| CompactString::from_str(s.as_str(), alloc)),
+            repo_tab: self.kpis_tab.as_ref().map(|s| CompactString::from(s.as_str())),
             local_tab: None,
         })
     }
@@ -1211,9 +1199,9 @@ impl crate::PipelineHost for RecordingHost {
         alloc: Alloc<'_>,
     ) -> Result<CompactVec<crate::AbPairObs>, CompactString> {
         self.ab_calls += 1;
-        let mut out = CompactVec::with_capacity(self.ab_obs.len(), alloc);
+        let mut out = CompactVec::with_capacity(self.ab_obs.len());
         for &o in self.ab_obs.iter() {
-            out.push(o, alloc);
+            out.push(o);
         }
         Ok(out)
     }
@@ -1230,27 +1218,21 @@ fn sample_workspace(alloc: Alloc<'_>) -> crate::WorkspaceCatalog {
     let mut crates = CompactVec::new();
     crates.push(
         crate::CrateRecord::new_in("blaze-anchor", "crates/blaze-anchor", "2024", false, false, true, &[], alloc),
-        alloc,
     );
     crates.push(
         crate::CrateRecord::new_in("blaze-lir", "crates/blaze-lir", "2024", false, false, true, &["blaze-anchor"], alloc),
-        alloc,
     );
     crates.push(
         crate::CrateRecord::new_in("blaze-macros", "crates/blaze-macros", "2024", true, false, true, &["blaze-anchor"], alloc),
-        alloc,
     );
     crates.push(
         crate::CrateRecord::new_in("blaze-app", "crates/blaze-app", "2024", false, true, true, &["blaze-macros"], alloc),
-        alloc,
     );
     crates.push(
         crate::CrateRecord::new_in("blaze-cli", "crates/blaze-cli", "2024", false, true, true, &["blaze-lir", "blaze-macros"], alloc),
-        alloc,
     );
     crates.push(
         crate::CrateRecord::new_in("blaze-solo", "crates/blaze-solo", "2024", false, false, true, &[], alloc),
-        alloc,
     );
     crate::WorkspaceCatalog::from_crates(crates, alloc)
 }
@@ -1453,7 +1435,7 @@ fn pipeline_rdeps_where_build_test_dispatches_single_parallel_batch() {
             "invalid lto string must be refused",
         );
         assert!(bad_lto.message.as_str().contains("invalid `lto` mode"), "{}", bad_lto.message.as_str());
-        bad_lto.free(alloc);
+        bad_lto.free();
 
         let bad_qual = require_err(
             crate::eval_pipeline(
@@ -1472,7 +1454,7 @@ fn pipeline_rdeps_where_build_test_dispatches_single_parallel_batch() {
             "{}",
             bad_qual.message.as_str()
         );
-        bad_qual.free(alloc);
+        bad_qual.free();
 
         host.free(alloc);
         env.free(alloc);
@@ -1558,9 +1540,9 @@ fn datalog_fixpoint_reachable_from_sccs_and_dual_tab_vs_tty_rendering() {
 
         // 4. Iterative Tarjan SCC + cycle detection on a cyclic graph.
         let mut cyc_crates = CompactVec::new();
-        cyc_crates.push(crate::CrateRecord::new_in("a", "crates/a", "2024", false, false, true, &["b"], alloc), alloc);
-        cyc_crates.push(crate::CrateRecord::new_in("b", "crates/b", "2024", false, false, true, &["a"], alloc), alloc);
-        cyc_crates.push(crate::CrateRecord::new_in("c", "crates/c", "2024", false, false, true, &["a"], alloc), alloc);
+        cyc_crates.push(crate::CrateRecord::new_in("a", "crates/a", "2024", false, false, true, &["b"], alloc));
+        cyc_crates.push(crate::CrateRecord::new_in("b", "crates/b", "2024", false, false, true, &["a"], alloc));
+        cyc_crates.push(crate::CrateRecord::new_in("c", "crates/c", "2024", false, false, true, &["a"], alloc));
         let cyc_cat = crate::WorkspaceCatalog::from_crates(cyc_crates, alloc);
 
         let cycles = crate::eval_pipeline(
@@ -1592,7 +1574,7 @@ fn datalog_fixpoint_reachable_from_sccs_and_dual_tab_vs_tty_rendering() {
             "unknown BuildSpec field must be refused",
         );
         assert!(bad.message.as_str().contains("bogus"), "{}", bad.message.as_str());
-        bad.free(alloc);
+        bad.free();
 
         cyc_cat.free(alloc);
         host.free(alloc);
@@ -1650,21 +1632,20 @@ fn blzrepl_orthogonal_persistence_round_trip_reloads_bindings_closures_and_skips
 
             // Attach a relocatable compiled closure (CodeId + env_bytes + base_offset + using_caps).
             let mut comp_params = CompactVec::new();
-            comp_params.push(CompactString::from_str("c", alloc), alloc);
+            comp_params.push(CompactString::from("c"));
             let mut comp_using = CompactVec::new();
-            comp_using.push(CompactString::from_str("fs:ro", alloc), alloc);
+            comp_using.push(CompactString::from("fs:ro"));
             let compiled_ref = crate::CompiledClosureRef::new_in(
                 [0xAB; 32],
                 &[0x10, 0x20, 0x30, 0x40],
                 0x80,
                 &["fs:ro", "clock"],
-                alloc,
             );
             env_a.set(
                 "compiled_fn",
                 crate::PipelineValue::Closure(crate::PersistedClosure {
                     params: comp_params,
-                    body_src: CompactString::from_str("c.has_lib", alloc),
+                    body_src: CompactString::from("c.has_lib"),
                     captures: CompactVec::new(),
                     using_caps: comp_using,
                     compiled: Some(compiled_ref),
@@ -1676,8 +1657,8 @@ fn blzrepl_orthogonal_persistence_round_trip_reloads_bindings_closures_and_skips
             env_a.set(
                 "live_job",
                 crate::PipelineValue::EphemeralHandle {
-                    kind: CompactString::from_str("BuildJob", alloc),
-                    label: CompactString::from_str("pid-9999", alloc),
+                    kind: CompactString::from("BuildJob"),
+                    label: CompactString::from("pid-9999"),
                 },
                 alloc,
             );
@@ -1700,7 +1681,7 @@ fn blzrepl_orthogonal_persistence_round_trip_reloads_bindings_closures_and_skips
         let mut restored =
             crate::decode_session_snapshot_json(snapshot_text.as_str(), &catalog, alloc)
                 .unwrap_or_else(|err| unexpected(err.message, "decode snapshot into fresh session", alloc));
-        snapshot_text.free(alloc);
+        drop(snapshot_text);
 
         assert_eq!(restored.edition, ReplEdition::Rust2024);
         assert_eq!(restored.turn, 4);
@@ -1757,47 +1738,47 @@ fn session_wire_validates_names_paths_and_round_trips_frames() {
         assert!(crate::validate_session_name("has space").is_err());
 
         let ws = crate::workspace_hash_hex("/Volumes/Projects/blaze");
-        let snap_rel = ok(crate::session_snapshot_rel(&ws, "dev", alloc), "valid snapshot rel");
-        let sock_rel = ok(crate::session_socket_rel(&ws, "dev", alloc), "valid socket rel");
+        let snap_rel = ok(crate::session_snapshot_rel(&ws, "dev"), "valid snapshot rel");
+        let sock_rel = ok(crate::session_socket_rel(&ws, "dev"), "valid socket rel");
         assert!(snap_rel.as_str().starts_with("repl/"));
         assert!(snap_rel.as_str().ends_with("-dev.blzrepl"));
         assert!(sock_rel.as_str().ends_with("-dev.sock"));
-        snap_rel.free(alloc);
-        sock_rel.free(alloc);
+        drop(snap_rel);
+        drop(sock_rel);
         require_err(
-            crate::session_snapshot_rel(&ws, "../bad", alloc)
-                .map(|path| path.free(alloc)),
+            crate::session_snapshot_rel(&ws, "../bad")
+                .map(|path| drop(path)),
             "invalid session path must be refused",
         );
         require_err(
-            crate::session_socket_rel(b"NOTHEX123456", "dev", alloc)
-                .map(|path| path.free(alloc)),
+            crate::session_socket_rel(b"NOTHEX123456", "dev")
+                .map(|path| drop(path)),
             "invalid session path must be refused",
         );
 
         let req = crate::SessionRequest::Eval {
-            code: CompactString::from_str("crates.count()", alloc),
+            code: CompactString::from("crates.count()"),
             reset: false,
             edition: Some(ReplEdition::Rust2024),
             format: crate::OutputFormat::Tab,
         };
         let encoded = crate::encode_session_request(&req, alloc)
             .unwrap_or_else(|err| unexpected(err, "encode req", alloc));
-        req.free(alloc);
+        req.free();
         let decoded = crate::decode_session_request(encoded.as_bytes(), alloc)
             .unwrap_or_else(|err| unexpected(err, "decode req", alloc));
-        encoded.free(alloc);
+        drop(encoded);
         match decoded {
             crate::SessionRequest::Eval { code, reset, edition, format } => {
                 assert_eq!(code.as_str(), "crates.count()");
                 assert!(!reset);
                 assert_eq!(edition, Some(ReplEdition::Rust2024));
                 assert_eq!(format, crate::OutputFormat::Tab);
-                code.free(alloc);
+                drop(code);
             }
             other @ (crate::SessionRequest::Reset | crate::SessionRequest::Close
                 | crate::SessionRequest::Ping) => {
-                other.free(alloc);
+                other.free();
                 panic!("expected Eval");
             }
         }
@@ -1811,7 +1792,7 @@ fn session_wire_validates_names_paths_and_round_trips_frames() {
             .map(|value| value.drop_with(alloc)),
             "unknown field in session request must be refused",
         );
-        bad_req.free(alloc);
+        drop(bad_req);
 
         let pong = crate::SessionReply::Pong { turn: 3, bindings: 2, items: 1, idle_secs: 42 };
         let enc_pong = crate::encode_session_reply(&pong, alloc)
@@ -1819,7 +1800,7 @@ fn session_wire_validates_names_paths_and_round_trips_frames() {
         pong.free(alloc);
         let dec_pong = crate::decode_session_reply(enc_pong.as_bytes(), alloc)
             .unwrap_or_else(|err| unexpected(err, "decode pong", alloc));
-        enc_pong.free(alloc);
+        drop(enc_pong);
         assert!(matches!(
             dec_pong,
             crate::SessionReply::Pong { turn: 3, bindings: 2, items: 1, idle_secs: 42 }
@@ -1938,7 +1919,7 @@ fn pipeline_store_usage_options_filter_sort_and_dual_rendering() {
             "unknown option key must fail",
         );
         assert!(bad_key.message.as_str().contains("bogus"));
-        bad_key.free(alloc);
+        bad_key.free();
 
         let bad_by = require_err(
             crate::eval_pipeline(
@@ -1953,7 +1934,7 @@ fn pipeline_store_usage_options_filter_sort_and_dual_rendering() {
             "invalid by mode must fail",
         );
         assert!(bad_by.message.as_str().contains("by"));
-        bad_by.free(alloc);
+        bad_by.free();
 
         host.free(alloc);
         env.free(alloc);
@@ -2047,7 +2028,7 @@ fn pipeline_check_certify_and_cfg_matrix_options_default_zero_overhead() {
             "invalid matrix variant must fail",
         );
         assert!(bad_matrix.message.as_str().contains("matrix"));
-        bad_matrix.free(alloc);
+        bad_matrix.free();
 
         let bad_certify = require_err(
             crate::eval_pipeline(
@@ -2062,7 +2043,7 @@ fn pipeline_check_certify_and_cfg_matrix_options_default_zero_overhead() {
             "non-bool certify must fail",
         );
         assert!(bad_certify.message.as_str().contains("certify"));
-        bad_certify.free(alloc);
+        bad_certify.free();
 
         host.free(alloc);
         env.free(alloc);
@@ -2080,15 +2061,12 @@ fn pipeline_runs_last_bottlenecks_filter_sort_and_explain() {
         let catalog = sample_workspace(alloc);
         let mut env = crate::PipelineEnv::new();
         let mut host = RecordingHost::new();
-        let profile = CompactString::from_str(
-            "phases       process start to runtime start 1000000 · runtime start to main 2000000 · open_store 15000000 · in main 950000000 (ns)\n\
+        let profile = CompactString::from("phases       process start to runtime start 1000000 · runtime start to main 2000000 · open_store 15000000 · in main 950000000 (ns)\n\
              phase used   front: user 180ms sys 20ms\n\
              phase used   lto: user 720ms sys 30ms\n\
              build phases mode=aot front=120ms walk=90ms (verify=35ms) lto=600ms assemble=45ms link=80ms io=25ms (compiled=120 cached=40 edge_hits=30 unkeyed=0 stubs=0)\n\
              lto phases   bfs=15ms pgo=5ms inline=180ms prep=20ms emit=380ms (lir_hit=90/100 emit_hit=80/100 lto_thin_cache_hits=80 lto_thin_recompiled=20 hot_opt=0 mid_opt=10 cold_fast=240 direct_isel=50/100 lir_dedup=12)\n\
-             link phases  assemble=45ms eh_room=2ms order=5ms fold=8ms reloc=15ms fixups=3ms eh=2ms write=25ms uuid=1ms sign=14ms io=5ms\n",
-            alloc,
-        );
+             link phases  assemble=45ms eh_room=2ms order=5ms fold=8ms reloc=15ms fixups=3ms eh=2ms write=25ms uuid=1ms sign=14ms io=5ms\n");
         replace_linear(&mut host.profile_txt, Some(profile)).drop_with(alloc);
 
         assert!(crate::is_pipeline_snippet("runs.last().bottlenecks()", &env, alloc));
@@ -2201,8 +2179,7 @@ fn pipeline_runs_kpis_bocpd_changepoints_and_ab_bayes_factor() {
 
         // 6 stable baseline observations (~2000ms) followed by a sharp +65% regression (~3300ms)
         // in the exact same confounder stratum (`cold:c16:idle`).
-        let kpis = CompactString::from_str(
-            "[[revision_id crate cold_ms warm_ms inc_ms rss_mb binary_bytes fsyncs inlines parallelism brier_score cores cpu_load_milli warm_vs_cold thermal ts_epoch_s];\n\
+        let kpis = CompactString::from("[[revision_id crate cold_ms warm_ms inc_ms rss_mb binary_bytes fsyncs inlines parallelism brier_score cores cpu_load_milli warm_vs_cold thermal ts_epoch_s];\n\
               [r01 blaze_cli 2000.0 180.0 42.0 1800.0 48000000 96 590000 11.2 0.08 16 140 cold nominal 1796790001]\n\
               [r02 blaze_cli 2010.0 182.0 43.0 1805.0 48000000 96 590500 11.1 0.08 16 145 cold nominal 1796790002]\n\
               [r03 blaze_cli 1995.0 179.0 41.0 1798.0 48000000 96 590200 11.3 0.08 16 135 cold nominal 1796790003]\n\
@@ -2212,9 +2189,7 @@ fn pipeline_runs_kpis_bocpd_changepoints_and_ab_bayes_factor() {
               [r07 blaze_cli 3300.0 181.0 42.0 1850.0 48200000 96 595000 10.5 0.08 16 140 cold nominal 1796790007]\n\
               [r08 blaze_cli 3320.0 182.0 43.0 1855.0 48200000 96 595100 10.4 0.08 16 145 cold nominal 1796790008]\n\
               [r09 blaze_cli 3290.0 180.0 41.0 1848.0 48200000 96 595200 10.6 0.08 16 141 cold nominal 1796790009]\n\
-              [r01 hello_world 21000.0 140.0 135.0 110.0 3479552 17 1432 5.6 0.03 16 120 warm nominal 1796790001]]\n",
-            alloc,
-        );
+              [r01 hello_world 21000.0 140.0 135.0 110.0 3479552 17 1432 5.6 0.03 16 120 warm nominal 1796790001]]\n");
         replace_linear(&mut host.kpis_tab, Some(kpis)).drop_with(alloc);
 
         // 1. `runs.kpis("blaze-cli").changepoints()` normalizes `-` to `_`, filters out hello_world,
@@ -2256,7 +2231,6 @@ fn pipeline_runs_kpis_bocpd_changepoints_and_ab_bayes_factor() {
                     a_wall_ms: a,
                     b_wall_ms: b,
                 },
-                alloc,
             );
         }
 
@@ -2291,7 +2265,7 @@ fn pipeline_runs_kpis_bocpd_changepoints_and_ab_bayes_factor() {
             "unknown ab option must fail",
         );
         assert!(bad_ab.message.as_str().contains("bogus"));
-        bad_ab.free(alloc);
+        bad_ab.free();
 
         host.free(alloc);
         env.free(alloc);
@@ -2323,7 +2297,7 @@ fn pipeline_rejects_reinterpreted_cli_arguments_before_dispatch() {
                 "invalid arguments reached the host",
             );
             assert!(err.message.as_str().contains(reason), "{err}");
-            err.free(alloc);
+            err.free();
         }
         assert_eq!((host.check_calls, host.build_calls, host.test_calls), (0, 0, 0));
         env.free(alloc);
@@ -2342,15 +2316,14 @@ fn pipeline_tab_preserves_scalar_types_and_empty_table_keys() {
         let catalog = sample_workspace(alloc);
         let mut items = CompactVec::new();
         for text in ["null", "two words", "a] [b", "λ\n\x1b"] {
-            items.push(crate::PipelineValue::Text(CompactString::from_str(text, alloc)), alloc);
+            items.push(crate::PipelineValue::Text(CompactString::from(text)));
         }
-        items.push(crate::PipelineValue::Float(1.0), alloc);
+        items.push(crate::PipelineValue::Float(1.0));
         let mut fields = CompactVec::new();
         fields.push(crate::RecordField {
-            key: CompactString::from_str("true", alloc),
+            key: CompactString::from("true"),
             value: crate::PipelineValue::List(items),
-        },
-        alloc);
+        });
         let record = crate::PipelineValue::Record { type_tag: None, fields };
         let text = crate::render_pipeline_value(&record, &catalog, crate::OutputFormat::Tab, alloc);
         let parsed = ok(
@@ -2365,14 +2338,14 @@ fn pipeline_tab_preserves_scalar_types_and_empty_table_keys() {
         assert_eq!(list[2].as_str(), Some("a] [b"));
         assert_eq!(list[3].as_str(), Some("λ\n\x1b"));
         assert!(matches!(&list[4], blaze_data::Value::Float(f) if *f == 1.0));
-        text.free(alloc);
+        drop(text);
         record.free(alloc);
         catalog.free(alloc);
 
         for keys in [&[][..], &["true", "_", "9id", "-x", "a:b", "λ\0\x1b"][..]] {
             let mut columns = CompactVec::new();
             for &key in keys {
-                columns.push(CompactString::from_str(key, alloc), alloc);
+                columns.push(CompactString::from(key));
             }
             let table = crate::TableValue::new(columns, CompactVec::new());
             let text = table.render_tab_in(alloc);
@@ -2382,7 +2355,7 @@ fn pipeline_tab_preserves_scalar_types_and_empty_table_keys() {
             );
             assert!(some(rows.as_list(), "empty table rows").is_empty());
             assert_eq!(text.as_str().starts_with("[["), !keys.is_empty());
-            text.free(alloc);
+            drop(text);
             table.free(alloc);
         }
     }
@@ -2430,17 +2403,17 @@ fn snapshot_never_substitutes_zero_for_nonfinite_values() {
         let mut env = crate::PipelineEnv::new();
         env.set("scalar", crate::PipelineValue::Float(f64::NAN), alloc);
         let mut columns = CompactVec::new();
-        columns.push(CompactString::from_str("x", alloc), alloc);
+        columns.push(CompactString::from("x"));
         let mut row = CompactVec::new();
-        row.push(crate::CellValue::Float(f64::INFINITY), alloc);
+        row.push(crate::CellValue::Float(f64::INFINITY));
         let mut rows = CompactVec::new();
-        rows.push(row, alloc);
+        rows.push(row);
         env.set("table", crate::PipelineValue::Table(crate::TableValue::new(columns, rows)), alloc);
         let (json, stats) =
             crate::encode_session_snapshot_json(&env, &catalog, ReplEdition::Rust2024, 1, alloc);
         assert_eq!(stats.persisted_bindings, 0);
         assert_eq!(stats.skipped_ephemeral, 2);
-        json.free(alloc);
+        drop(json);
         env.free(alloc);
         catalog.free(alloc);
     }
@@ -2463,7 +2436,7 @@ fn snapshot_reports_duplicate_json_key_at_its_byte_offset() {
             err.message.as_str(),
             "corrupt `.blzrepl` snapshot: a key the object already has at byte 8",
         );
-        err.free(alloc);
+        err.free();
         catalog.free(alloc);
     }
     counting.assert_empty();
@@ -2485,20 +2458,17 @@ fn snapshot_refuses_ambiguous_tables_and_partial_crate_sets() {
             (r#"{"kind":"crate_set","packages":["blaze-anchor","missing"]}"#, "unknown or duplicate"),
             (r#"{"kind":"crate_set","packages":["blaze-anchor","blaze-anchor"]}"#, "unknown or duplicate"),
         ] {
-            let mut json = CompactString::from_str(
-                r#"{"magic":"BLZREPL1","version":1,"edition":"2024","turn":0,"workspace_fingerprint":"0000000000000000000000000000000000000000000000000000000000000000","bindings":[{"name":"x","value":"#,
-                alloc,
-            );
-            json.push_str(value, alloc);
-            json.push_str("}]}", alloc);
+            let mut json = CompactString::from(r#"{"magic":"BLZREPL1","version":1,"edition":"2024","turn":0,"workspace_fingerprint":"0000000000000000000000000000000000000000000000000000000000000000","bindings":[{"name":"x","value":"#);
+            json.push_str(value);
+            json.push_str("}]}");
             let err = require_err(
                 crate::decode_session_snapshot_json(json.as_str(), &catalog, alloc)
                     .map(|snapshot| snapshot.free(alloc)),
                 "ambiguous snapshot",
             );
             assert!(err.message.as_str().contains(cause), "{}", err.message.as_str());
-            err.free(alloc);
-            json.free(alloc);
+            err.free();
+            drop(json);
         }
         catalog.free(alloc);
     }
@@ -2518,17 +2488,17 @@ fn session_json_entry_points_refuse_oversized_valid_input() {
         let padding = [b' '; 1024];
         let spaces = ok(core::str::from_utf8(&padding), "UTF-8 padding");
         while json.len() <= crate::MAX_SESSION_FRAME_BYTES {
-            json.push_str(spaces, alloc);
+            json.push_str(spaces);
         }
         require_err(
             crate::decode_session_snapshot_json(json.as_str(), &catalog, alloc)
                 .map(|snapshot| snapshot.free(alloc)),
             "oversized snapshot",
-        ).free(alloc);
+        ).free();
         json.truncate(0);
-        json.push_str(r#"{"ok":true,"turn":1,"stdout":"","stderr":"","wall_ms":0}"#, alloc);
+        json.push_str(r#"{"ok":true,"turn":1,"stdout":"","stderr":"","wall_ms":0}"#);
         while json.len() <= crate::MAX_SESSION_FRAME_BYTES {
-            json.push_str(spaces, alloc);
+            json.push_str(spaces);
         }
         require_err(
             decode_eval_response_json(json.as_str(), alloc)
@@ -2541,12 +2511,12 @@ fn session_json_entry_points_refuse_oversized_valid_input() {
             edition: None,
             format: crate::OutputFormat::Tab,
         };
-        require_err(
+        drop(require_err(
             crate::encode_session_request(&req, alloc)
-                .map(|s| s.free(alloc)),
+                .map(|s| drop(s)),
             "oversized code",
-        ).free(alloc);
-        req.free(alloc);
+        ));
+        req.free();
         env.free(alloc);
         catalog.free(alloc);
     }
@@ -2566,11 +2536,11 @@ fn pipeline_detection_walks_nested_let_prefixes_iteratively() {
         assert!(crate::is_pipeline_snippet(r#"crates.package("|>") /* .match */"#, &env, alloc));
         let mut src = CompactString::new();
         for _ in 0..8192 {
-            src.push_str("let x = ", alloc);
+            src.push_str("let x = ");
         }
-        src.push_str("crates", alloc);
+        src.push_str("crates");
         assert!(crate::is_pipeline_snippet(src.as_str(), &env, alloc));
-        src.free(alloc);
+        drop(src);
         env.free(alloc);
     }
     counting.assert_empty();
@@ -2586,13 +2556,13 @@ fn stale_crate_set_never_dispatches_an_empty_package_list() {
         let empty = crate::WorkspaceCatalog::from_crates(CompactVec::new(), alloc);
         let mut env = crate::PipelineEnv::new();
         let mut host = RecordingHost::new();
-        env.set("old", crate::PipelineValue::CrateSet(crate::CrateSet::all(&catalog, alloc)), alloc);
+        env.set("old", crate::PipelineValue::CrateSet(crate::CrateSet::all(&catalog)), alloc);
         for src in ["old.check()", "old.build()", "old.test()"] {
             require_err(
                 crate::eval_pipeline(src, &empty, &mut env, &mut host, crate::OutputFormat::Tab, alloc)
                     .map(|out| out.free(alloc)),
                 "missing package must stop dispatch",
-            ).free(alloc);
+            ).free();
         }
         assert_eq!((host.check_calls, host.build_calls, host.test_calls), (0, 0, 0));
         env.set("keep", crate::PipelineValue::Int(7), alloc);
@@ -2605,7 +2575,7 @@ fn stale_crate_set_never_dispatches_an_empty_package_list() {
         assert!(restored.env.get("old").is_none());
         assert!(matches!(restored.env.get("keep"), Some(crate::PipelineValue::Int(7))));
         restored.free(alloc);
-        json.free(alloc);
+        drop(json);
         host.free(alloc);
         env.free(alloc);
         empty.free(alloc);
@@ -2640,8 +2610,7 @@ fn runs_ab_skips_dead_branches_and_refuses_invalid_observations() {
                 order_ab: true,
                 a_wall_ms: if pair_index == 0 { f64::NAN } else { 1.0 },
                 b_wall_ms: 2.0,
-            },
-            alloc);
+            });
             require_err(
                 crate::eval_pipeline(
                     r#"runs.ab(.{ a: "a", b: "b", cmd: "true", pairs: 1 })"#,
@@ -2653,7 +2622,7 @@ fn runs_ab_skips_dead_branches_and_refuses_invalid_observations() {
                 )
                 .map(|out| out.free(alloc)),
                 "invalid observation",
-            ).free(alloc);
+            ).free();
             let _ = host.ab_obs.pop();
         }
         assert_eq!(host.ab_calls, 2);
@@ -2676,19 +2645,16 @@ fn invalid_metrics_never_become_zero_or_rounded_samples() {
             "[[crate cold_ms]; [app invalid]]",
             "[[crate cold_ms]; [app 9007199254740993]]",
         ] {
-            let ledger = crate::KpiLedger { repo_tab: Some(CompactString::from_str(text, alloc)), local_tab: None };
-            require_err(
+            let ledger = crate::KpiLedger { repo_tab: Some(CompactString::from(text)), local_tab: None };
+            drop(require_err(
                 crate::parse_kpis_table(&ledger, None, alloc)
                     .map(|table| table.free(alloc)),
                 "invalid KPI ledger",
-            ).free(alloc);
+            ));
             ledger.free(alloc);
         }
         let ledger = crate::KpiLedger {
-            repo_tab: Some(CompactString::from_str(
-                "[[crate cold_ms warm_ms inc_ms rss_mb]; [app 0.125 0.0625 0.03125 1.75]]",
-                alloc,
-            )),
+            repo_tab: Some(CompactString::from("[[crate cold_ms warm_ms inc_ms rss_mb]; [app 0.125 0.0625 0.03125 1.75]]")),
             local_tab: None,
         };
         let samples = crate::parse_kpis_table(&ledger, None, alloc)
@@ -2705,24 +2671,24 @@ fn invalid_metrics_never_become_zero_or_rounded_samples() {
         samples.free(alloc);
         ledger.free(alloc);
         let mut columns = CompactVec::new();
-        columns.push(CompactString::from_str("phase", alloc), alloc);
-        columns.push(CompactString::from_str("wall_ms", alloc), alloc);
+        columns.push(CompactString::from("phase"));
+        columns.push(CompactString::from("wall_ms"));
         let mut row = CompactVec::new();
-        row.push(crate::CellValue::Text(CompactString::from_str("link", alloc)), alloc);
-        row.push(crate::CellValue::Int(i64::MAX), alloc);
+        row.push(crate::CellValue::Text(CompactString::from("link")));
+        row.push(crate::CellValue::Int(i64::MAX));
         let mut rows = CompactVec::new();
-        rows.push(row, alloc);
+        rows.push(row);
         let table = crate::TableValue::new(columns, rows);
-        require_err(
+        drop(require_err(
             crate::rank_bottlenecks_table(&table, alloc)
                 .map(|out| out.free(alloc)),
             "lossy bottleneck metric",
-        ).free(alloc);
-        require_err(
+        ));
+        drop(require_err(
             crate::detect_changepoints_table(&table, Some("wall_ms"), alloc)
                 .map(|out| out.free(alloc)),
             "lossy change point metric",
-        ).free(alloc);
+        ));
         table.free(alloc);
     }
     counting.assert_empty();
@@ -2746,14 +2712,14 @@ fn rejected_stage_preserves_bindings_and_reset_drops_newest_first() {
         let block = [b' '; 1024];
         let text = ok(core::str::from_utf8(&block), "UTF-8 padding");
         for _ in 0..64 {
-            oversized.push_str(text, alloc);
+            oversized.push_str(text);
         }
         stage_ok(&session, oversized.as_str(), alloc).free(alloc);
-        oversized.push('x', alloc);
-        stage_err(&session, oversized.as_str(), alloc).free(alloc);
-        oversized.free(alloc);
+        oversized.push('x');
+        stage_err(&session, oversized.as_str(), alloc).free();
+        drop(oversized);
         assert_eq!(session.turn(), 3);
-        let slots = session.reset(alloc);
+        let slots = session.reset();
         assert_eq!(slots.len(), 2);
         assert_eq!(slots[0].name.as_str(), "a");
         assert_eq!(slots[1].name.as_str(), "b");
@@ -2762,11 +2728,11 @@ fn rejected_stage_preserves_bindings_and_reset_drops_newest_first() {
         let mut staged = stage_ok(&session, "let a = 1;", alloc);
         staged.next_turn = 4096;
         session.commit(staged, alloc).free(alloc);
-        stage_err(&session, "let b = 2;", alloc).free(alloc);
+        stage_err(&session, "let b = 2;", alloc).free();
         let mut staged = stage_ok(&session, "1 + 1", alloc);
         staged.next_turn = u64::MAX;
         session.commit(staged, alloc).free(alloc);
-        stage_err(&session, "1 + 1", alloc).free(alloc);
+        stage_err(&session, "1 + 1", alloc).free();
         let reset = stage_ok(&session, ":reset", alloc);
         session.commit(reset, alloc).free(alloc);
         assert_eq!(session.turn(), 0);
@@ -2793,7 +2759,7 @@ fn malformed_pipeline_input_cannot_dispatch_or_replace_a_binding() {
                 crate::eval_pipeline(src, &catalog, &mut env, &mut host, crate::OutputFormat::Tab, alloc)
                     .map(|out| out.free(alloc)),
                 "malformed input",
-            ).free(alloc);
+            ).free();
             assert!(matches!(env.get("x"), Some(crate::PipelineValue::Int(7))));
         }
         assert_eq!(host.check_calls, 0);
@@ -2819,25 +2785,25 @@ fn pipeline_limits_refuse_nested_expressions_and_rebinding_growth() {
         let mut env = crate::PipelineEnv::new();
         let mut src = CompactString::new();
         for _ in 0..256 {
-            src.push('(', alloc);
+            src.push('(');
         }
-        src.push_str("true", alloc);
+        src.push_str("true");
         for _ in 0..256 {
-            src.push(')', alloc);
+            src.push(')');
         }
         require_err(
             crate::eval_pipeline(src.as_str(), &catalog, &mut env, &mut host, crate::OutputFormat::Tab, alloc)
                 .map(|out| out.free(alloc)),
             "expression depth",
-        ).free(alloc);
-        src.free(alloc);
+        ).free();
+        drop(src);
         env.set("x", crate::PipelineValue::Int(1), alloc);
         let mut refused = false;
         for _ in 0..64 {
             match crate::eval_pipeline("let x = [x]", &catalog, &mut env, &mut host, crate::OutputFormat::Tab, alloc) {
                 Ok(out) => out.free(alloc),
                 Err(err) => {
-                    err.free(alloc);
+                    err.free();
                     refused = true;
                     break;
                 }
@@ -2850,41 +2816,41 @@ fn pipeline_limits_refuse_nested_expressions_and_rebinding_growth() {
         let block = [0u8; 1024];
         let mut text = CompactString::new();
         for _ in 0..1024 {
-            text.push_str(ok(core::str::from_utf8(&block), "UTF-8 padding"), alloc);
+            text.push_str(ok(core::str::from_utf8(&block), "UTF-8 padding"));
         }
         env.set("source", crate::PipelineValue::Text(text), alloc);
         require_err(
             crate::eval_pipeline("let copy = source", &catalog, &mut env, &mut host, crate::OutputFormat::Tab, alloc)
                 .map(|out| out.free(alloc)),
             "oversized persistent JSON",
-        ).free(alloc);
+        ).free();
         assert!(env.get("copy").is_none());
         env.clear(alloc);
         env.set("min_integer", crate::PipelineValue::Int(i64::MIN), alloc);
         let mut huge = CompactString::new();
         for _ in 0..400 {
-            huge.push('9', alloc);
+            huge.push('9');
         }
-        huge.push_str(".0", alloc);
+        huge.push_str(".0");
         for input in ["-min_integer", huge.as_str()] {
             require_err(
                 crate::eval_pipeline(input, &catalog, &mut env, &mut host, crate::OutputFormat::Tab, alloc)
                     .map(|out| out.free(alloc)),
                 "numeric overflow",
-            ).free(alloc);
+            ).free();
         }
-        huge.free(alloc);
+        drop(huge);
         let mut unary = CompactString::new();
         for _ in 0..8192 {
-            unary.push('!', alloc);
+            unary.push('!');
         }
-        unary.push_str("true", alloc);
+        unary.push_str("true");
         let out = crate::eval_pipeline(unary.as_str(), &catalog, &mut env, &mut host, crate::OutputFormat::Tab, alloc)
             .unwrap_or_else(|err| unexpected(err.message, "iterative unary chain", alloc));
         assert_eq!(out.rendered.as_str(), "true");
         out.free(alloc);
         for _ in 0..8192 {
-            unary.push_str("!!!!!!!!", alloc);
+            unary.push_str("!!!!!!!!");
         }
         let err = require_err(
             crate::eval_pipeline(unary.as_str(), &catalog, &mut env, &mut host, crate::OutputFormat::Tab, alloc)
@@ -2892,8 +2858,8 @@ fn pipeline_limits_refuse_nested_expressions_and_rebinding_growth() {
             "token budget",
         );
         assert!(err.message.as_str().contains("token limit"));
-        err.free(alloc);
-        unary.free(alloc);
+        err.free();
+        drop(unary);
         host.free(alloc);
         env.free(alloc);
         catalog.free(alloc);
@@ -2908,19 +2874,19 @@ fn session_frames_reject_prefixes_and_excess_diagnostics() {
     let alloc = erased.handle();
     {
         let ping = br#"{"op":"ping"}"#;
-        let mut line = CompactVec::from_elem(b' ', crate::MAX_SESSION_FRAME_BYTES - ping.len(), alloc);
-        line.extend_from_slice(ping, alloc);
-        line.push(b'\r', alloc);
-        require_err(
+        let mut line = CompactVec::from_iter(core::iter::repeat_n(b' ', crate::MAX_SESSION_FRAME_BYTES - ping.len()));
+        line.extend_from_slice(ping);
+        line.push(b'\r');
+        drop(require_err(
             crate::decode_session_request(line.as_slice(), alloc)
-                .map(|req| req.free(alloc)),
+                .map(|req| req.free()),
             "a lone CR cannot extend the frame budget",
-        ).free(alloc);
-        line.push(b'\n', alloc);
+        ));
+        line.push(b'\n');
         crate::decode_session_request(line.as_slice(), alloc)
             .unwrap_or_else(|err| unexpected(err, "exact cap plus CRLF", alloc))
-            .free(alloc);
-        line.free(alloc);
+            .free();
+        drop(line);
         for bad in [
             br#"{"op":"eval","code":"x\u0000","reset":true}"#.as_slice(),
             br#"{"op":"ping","o\u0070":"reset"}"#,
@@ -2929,36 +2895,36 @@ fn session_frames_reject_prefixes_and_excess_diagnostics() {
             b"{\"op\":\n\"reset\"}",
             b"{\"op\":\"close\"}\n\n",
         ] {
-            require_err(
+            drop(require_err(
                 crate::decode_session_request(bad, alloc)
-                    .map(|req| req.free(alloc)),
+                    .map(|req| req.free()),
                 "malformed request must not reach dispatch",
-            ).free(alloc);
+            ));
         }
         crate::decode_session_request(br#"{"op":"eval","code":"x\r\n\ty"}"#, alloc)
             .unwrap_or_else(|err| unexpected(err, "escaped source whitespace", alloc))
-            .free(alloc);
+            .free();
         let frame = br#"{"op":"eval","code":"x"}"#;
         crate::decode_session_request(frame, alloc)
             .unwrap_or_else(|err| unexpected(err, "complete frame", alloc))
-            .free(alloc);
+            .free();
         for end in 0..frame.len() {
-            require_err(
+            drop(require_err(
                 crate::decode_session_request(&frame[..end], alloc)
-                    .map(|req| req.free(alloc)),
+                    .map(|req| req.free()),
                 "incomplete frame",
-            ).free(alloc);
+            ));
         }
-        let mut reply = CompactString::from_str(r#"{"kind":"eval","response":"#, alloc);
+        let mut reply = CompactString::from(r#"{"kind":"eval","response":"#);
         let start = reply.len();
-        reply.push_str(r#"{"ok":false,"turn":1,"stdout":"","stderr":"","wall_ms":1,"diagnostics":["#, alloc);
+        reply.push_str(r#"{"ok":false,"turn":1,"stdout":"","stderr":"","wall_ms":1,"diagnostics":["#);
         for i in 0..=crate::session_wire::MAX_SESSION_DIAGNOSTICS {
             if i != 0 {
-                reply.push(',', alloc);
+                reply.push(',');
             }
-            reply.push_str(r#"{"severity":"error","message":"x"}"#, alloc);
+            reply.push_str(r#"{"severity":"error","message":"x"}"#);
         }
-        reply.push_str("]}", alloc);
+        reply.push_str("]}");
         let bare_err = require_err(
             decode_eval_response_json(&reply.as_str()[start..], alloc)
                 .map(|response| response.drop_with(alloc)),
@@ -2966,15 +2932,15 @@ fn session_frames_reject_prefixes_and_excess_diagnostics() {
         );
         let reason = blaze_own::text::format(alloc, core::format_args!("{bare_err}"));
         assert!(reason.as_str().contains("too many session diagnostics"));
-        reply.push('}', alloc);
+        reply.push('}');
         let err = require_err(
             crate::decode_session_reply(reply.as_bytes(), alloc)
                 .map(|r| r.free(alloc)),
             "too many diagnostics",
         );
         assert!(err.as_str().contains("too many session diagnostics"));
-        err.free(alloc);
-        reply.free(alloc);
+        drop(err);
+        drop(reply);
     }
     counting.assert_empty();
 }
@@ -2986,30 +2952,30 @@ fn join_refuses_products_that_amplify_duplicated_text() {
     let alloc = erased.handle();
     {
         let mut columns = CompactVec::new();
-        columns.push(CompactString::from_str("id", alloc), alloc);
-        columns.push(CompactString::from_str("text", alloc), alloc);
+        columns.push(CompactString::from("id"));
+        columns.push(CompactString::from("text"));
         let block = [b'a'; 1024];
         let text = ok(core::str::from_utf8(&block), "UTF-8 padding");
         let mut rows = CompactVec::new();
         for _ in 0..256 {
             let mut row = CompactVec::new();
-            row.push(crate::CellValue::Int(1), alloc);
-            row.push(crate::CellValue::Text(CompactString::from_str(text, alloc)), alloc);
-            rows.push(row, alloc);
+            row.push(crate::CellValue::Int(1));
+            row.push(crate::CellValue::Text(CompactString::from(text)));
+            rows.push(row);
         }
         let table = crate::TableValue::new(columns, rows);
         assert!(table.equi_join(&table, "id", "id", alloc).map(|t| t.free(alloc)).is_none());
         table.free(alloc);
 
         let mut columns = CompactVec::new();
-        columns.push(CompactString::from_str(text, alloc), alloc);
-        columns.push(CompactString::from_str("id", alloc), alloc);
+        columns.push(CompactString::from(text));
+        columns.push(CompactString::from("id"));
         let mut rows = CompactVec::new();
         for i in (0..16).rev() {
             let mut row = CompactVec::new();
-            row.push(crate::CellValue::Int(i), alloc);
-            row.push(crate::CellValue::Int(1), alloc);
-            rows.push(row, alloc);
+            row.push(crate::CellValue::Int(i));
+            row.push(crate::CellValue::Int(1));
+            rows.push(row);
         }
         let mut wide = crate::TableValue::new(columns, rows);
         assert!(wide.sort_by_col("id", true));
@@ -3017,23 +2983,23 @@ fn join_refuses_products_that_amplify_duplicated_text() {
         let tty = wide.render_tty_table_in(alloc);
         assert!(tty.as_str().contains(text));
         assert!(tty.len() < 5000);
-        tty.free(alloc);
+        drop(tty);
         wide.free(alloc);
 
         let mut plan = crate::TableValue::new(CompactVec::new(), CompactVec::new());
         for _ in 0..512 {
-            plan.push_plan_step("Limit(1)", alloc);
+            plan.push_plan_step("Limit(1)");
         }
-        let explanation = plan.explain_in(alloc);
+        let explanation = plan.explain_in();
         assert_eq!(explanation.as_str().matches("Limit(1)").count(), 1024);
         assert!(explanation.len() < 80 * 1024);
-        explanation.free(alloc);
+        drop(explanation);
         plan.free(alloc);
 
         let mut columns = CompactVec::new();
-        columns.push(CompactString::from_str("id", alloc), alloc);
+        columns.push(CompactString::from("id"));
         let mut rows = CompactVec::new();
-        rows.push(CompactVec::new(), alloc);
+        rows.push(CompactVec::new());
         let ragged = crate::TableValue::new(columns, rows);
         assert!(ragged.equi_join(&ragged, "id", "id", alloc).map(|t| t.free(alloc)).is_none());
         ragged.free(alloc);
@@ -3051,7 +3017,7 @@ fn table_numbers_keep_small_fractions_and_nonfinite_values() {
         let mut text = CompactString::new();
         small.format_plain_in(&mut text, alloc);
         assert_eq!(text.as_str(), "0.00125");
-        text.free(alloc);
+        drop(text);
         small.free(alloc);
         let infinite = crate::CellValue::Float(f64::INFINITY);
         assert!(matches!(infinite.to_data_value(alloc), blaze_data::Value::Float(n) if n == f64::INFINITY));

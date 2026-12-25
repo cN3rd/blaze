@@ -1,6 +1,6 @@
 [package]
 name = "blaze-tar"
-description = "blaze's own tar: a sans-IO reader fed in pieces (ustar, pax and GNU long names, as crates.io `.crate` files hold them) that refuses every path, link and device escaping its destination, and a deterministic ustar writer; `no_std`, every buffer in the allocator passed in"
+description = "blaze's own tar: a sans-IO reader fed in pieces (ustar, pax and GNU long names, as crates.io `.crate` files hold them) that refuses every path, link and device escaping its destination, and a deterministic ustar writer; `no_std`, its buffers std vectors grown with `try_reserve` where the archive sizes them"
 publish = false
 
 version.workspace = true
@@ -14,12 +14,10 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
-# The reader's names and its record of links, in the caller's allocator.
+# `planted` (the plant seam) and `Int` (checked widening).
 blaze-own.workspace = true
 
 [dev-dependencies]
-# The tests' root allocator capability (`testing::heap()`, D102) in place of `Global`.
-blaze-own = { workspace = true, features = ["testing"] }
 # Property tests and planted-bug controls.
 blaze-sim.workspace = true
 # The reference the tests compare against in both directions; a dev-dependency only.

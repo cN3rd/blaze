@@ -146,14 +146,14 @@ impl TelemetryError {
 }
 
 fn grow<T, A: Allocator>(rows: &mut Vec<T, A>, more: usize, what: &'static str) -> Result<(), TelemetryError> {
-    rows.try_reserve(more).map_err(|cause| TelemetryError::reservation::<T>(what, cause))
+    rows.try_reserve(more).map_err(|cause| TelemetryError::reservation::<T>(what, blaze_own::AllocFailure::from(cause)))
 }
 
 impl<A: Allocator + Copy> Report<A> {
     /// An empty report; its scratch and rows are in `alloc` (the exit's).
     pub fn new(opts: ReportOpts, alloc: A) -> Result<Report<A>, TelemetryError> {
         let most = idx(opts.most_workers);
-        let mut merged = Vec::try_with_capacity_in(most, alloc).map_err(|cause| TelemetryError::reservation::<bool>("the report's merge marks", cause))?;
+        let mut merged = Vec::try_with_capacity_in(most, alloc).map_err(|cause| TelemetryError::reservation::<bool>("the report's merge marks", blaze_own::AllocFailure::from(cause)))?;
         for _ in 0..most {
             merged.push(false);
         }
@@ -432,13 +432,13 @@ impl<A: Allocator + Copy> Report<A> {
     }
 
     /// The last [`DEPTH_SAMPLES`] ready-queue samples of all workers, by time then worker.
-    pub fn depth_samples(&self, into: &mut cap::Vec<DepthSample>, alloc: Alloc<'_>) -> Result<(), TelemetryError> {
+    pub fn depth_samples(&self, into: &mut cap::Vec<DepthSample>) -> Result<(), TelemetryError> {
         into.clear();
         let all: usize = self.workers.iter().fold(0usize, |sum, row| sum.saturating_add(row.pool.samples().count()));
-        into.try_reserve(all, alloc).map_err(|cause| TelemetryError::reservation::<DepthSample>("the report's depth samples", cause))?;
+        into.try_reserve(all).map_err(|cause| TelemetryError::reservation::<DepthSample>("the report's depth samples", cause.into()))?;
         for row in self.workers.iter() {
             for sample in row.pool.samples() {
-                into.push(*sample, alloc);
+                into.push(*sample);
             }
         }
         into.sort_unstable_by(|a, b| a.at_ns.cmp(&b.at_ns).then(a.worker.cmp(&b.worker)));

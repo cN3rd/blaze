@@ -19,6 +19,7 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, deterministic (Rule 25), explicit allocator only.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_hash::{FixedState, Set, SetOpts};
@@ -263,7 +264,7 @@ pub fn insert_software_prefetch<A: Allocator + Copy>(
 
     let mut plans = blaze_own::LinearGuard::new(
         { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<LoopPrefetchPlan<'_>>| { let alloc = wave_alloc; v.free(alloc) },
+        move |v: blaze_own::cap::Vec<LoopPrefetchPlan<'_>>| {  drop(v) },
     );
     let mut planned_body = scratch_filled(blocks, usize::MAX, wave_alloc);
 
@@ -441,14 +442,13 @@ pub fn insert_software_prefetch<A: Allocator + Copy>(
         }
 
         set_at(&mut planned_body, body_i, plans.len());
-        { let alloc = wave_alloc; plans.push(LoopPrefetchPlan {
+        {  plans.push(LoopPrefetchPlan {
             iv,
             bound,
             lookahead_delta: lookahead.saturating_mul(step),
             strided,
             links,
-        },
-        alloc) };
+        }) };
     }
 
     if plans.is_empty() {

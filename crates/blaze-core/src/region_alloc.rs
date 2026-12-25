@@ -1,5 +1,6 @@
 //! One fixed address per I/O column. Only the committed prefix grows, even while
-//! the kernel holds pointers into earlier entries.
+//! the kernel holds pointers into earlier entries. The columns are arena vectors
+//! (`cap::VecIdx`): a std `Vec` would grow on the global heap and move them.
 
 use core::{
     alloc::{AllocError, Allocator, Layout},
@@ -48,7 +49,7 @@ impl RegionAlloc {
         Ok(NonNull::slice_from_raw_parts(self.region.base(), layout.size()))
     }
 
-    pub(crate) fn reserve<T>(&self, column: &mut cap::Vec<T>, additional: usize) -> Result<(), AllocFailure> {
+    pub(crate) fn reserve<T>(&self, column: &mut cap::VecIdx<T, usize>, additional: usize) -> Result<(), AllocFailure> {
         if additional <= column.capacity() - column.len() {
             return Ok(());
         }
@@ -63,7 +64,7 @@ impl RegionAlloc {
         }
     }
 
-    pub(crate) fn push<T>(&self, column: &mut cap::Vec<T>, value: T) -> Result<(), AllocFailure> {
+    pub(crate) fn push<T>(&self, column: &mut cap::VecIdx<T, usize>, value: T) -> Result<(), AllocFailure> {
         self.reserve(column, 1)?;
         let erased = Erased::new(self);
         { let alloc = erased.handle();
@@ -72,7 +73,7 @@ impl RegionAlloc {
     }
 
     /// Infallible like the slab insertion that already assigned this slot.
-    pub(crate) fn push_or_fail<T>(&self, column: &mut cap::Vec<T>, value: T) {
+    pub(crate) fn push_or_fail<T>(&self, column: &mut cap::VecIdx<T, usize>, value: T) {
         let erased = Erased::new(self);
         { let alloc = erased.handle();
             if column.try_reserve(1, alloc).is_err() {
@@ -82,7 +83,7 @@ impl RegionAlloc {
         }
     }
 
-    pub(crate) fn extend(&self, column: &mut cap::Vec<u8>, bytes: &[u8]) -> Result<(), AllocFailure> {
+    pub(crate) fn extend(&self, column: &mut cap::VecIdx<u8, usize>, bytes: &[u8]) -> Result<(), AllocFailure> {
         self.reserve(column, bytes.len())?;
         let erased = Erased::new(self);
         { let alloc = erased.handle();
@@ -90,9 +91,9 @@ impl RegionAlloc {
         }
     }
 
-    pub(crate) fn release<T>(&self, column: &mut cap::Vec<T>) {
+    pub(crate) fn release<T>(&self, column: &mut cap::VecIdx<T, usize>) {
         let erased = Erased::new(self);
-        replace_linear(column, cap::Vec::new()).drop_with(erased.handle());
+        replace_linear(column, cap::VecIdx::new()).drop_with(erased.handle());
     }
 }
 
@@ -150,3 +151,5 @@ unsafe impl Allocator for RegionAlloc {
         // Region unmaps the reservation when the owner drops.
     }
 }
+
+impl core::alloc::AllocatorNightly for RegionAlloc {}

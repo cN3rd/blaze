@@ -32,6 +32,8 @@
 //! every answer, in the machines' allocator `'a`. The tickets file's codec ([`encode_tickets`],
 //! [`decode_tickets`]) and [`origin`] are pure and allocate only in what they are handed.
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::VecCompat;
 use core::{fmt, net::SocketAddr, time::Duration};
 
 use blaze_http::h3::{
@@ -489,11 +491,9 @@ impl<'a, 's, W: Wire> H3Bucket<'a, 's, W> {
                     return;
                 }
                 {
-                    if let Err(error) = came.try_extend_from_slice(bytes, alloc) {
+                    if let Err(error) = came.try_extend_from_slice(bytes) {
                         refused = Some(error);
-                    } else if let Err(error) = came_ends.try_push((from, came.len()), alloc) {
-                        refused = Some(error.why);
-                    }
+                    } else { came_ends.push((from, came.len())); }
                 };
             });
             if let Some(why) = refused {
@@ -661,7 +661,7 @@ impl<'a, W: Wire, S: Ready<'a>> Bucket<'a> for Routed<'a, '_, W, S> {
 
 /// Append a tickets file to `out`, taking at most the [`TICKETS_KEPT`] newest of
 /// those within the bounds [`decode_tickets`] holds a file to.
-pub fn encode_tickets(tickets: &[h3::Ticket<'_>], out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
+pub fn encode_tickets(tickets: &[h3::Ticket<'_>], out: &mut cap::Vec<u8>) -> Result<(), AllocFailure> {
     let fitting = tickets.iter().filter_map(|ticket| {
         if ticket.server_name.len() > TICKET_NAME_MOST || ticket.bytes.len() > TICKET_BYTES_MOST {
             return None;
@@ -677,16 +677,16 @@ pub fn encode_tickets(tickets: &[h3::Ticket<'_>], out: &mut cap::Vec<u8>, alloc:
     let len = selected.clone().fold(TICKETS_MAGIC.len() + 2, |len, (ticket, _, _)| {
         len + 2 + ticket.server_name.len() + 8 + 4 + 4 + ticket.bytes.len()
     });
-    out.try_reserve(len, alloc)?;
-    out.try_extend_from_slice(TICKETS_MAGIC, alloc)?;
-    out.try_extend_from_slice(&[TICKETS_LAYOUT, kept], alloc)?;
+    out.try_reserve(len)?;
+    out.try_extend_from_slice(TICKETS_MAGIC)?;
+    out.try_extend_from_slice(&[TICKETS_LAYOUT, kept])?;
     for (ticket, name_len, bytes_len) in selected {
-        out.try_extend_from_slice(&name_len.to_le_bytes(), alloc)?;
-        out.try_extend_from_slice(ticket.server_name.as_bytes(), alloc)?;
-        out.try_extend_from_slice(&ticket.issued_unix_s.to_le_bytes(), alloc)?;
-        out.try_extend_from_slice(&ticket.lifetime_s.to_le_bytes(), alloc)?;
-        out.try_extend_from_slice(&bytes_len.to_le_bytes(), alloc)?;
-        out.try_extend_from_slice(&ticket.bytes, alloc)?;
+        out.try_extend_from_slice(&name_len.to_le_bytes())?;
+        out.try_extend_from_slice(ticket.server_name.as_bytes())?;
+        out.try_extend_from_slice(&ticket.issued_unix_s.to_le_bytes())?;
+        out.try_extend_from_slice(&ticket.lifetime_s.to_le_bytes())?;
+        out.try_extend_from_slice(&bytes_len.to_le_bytes())?;
+        out.try_extend_from_slice(&ticket.bytes)?;
     }
     Ok(())
 }

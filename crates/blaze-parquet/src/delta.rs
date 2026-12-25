@@ -12,6 +12,7 @@
 //! DELTA_BYTE_ARRAY is each text's prefix shared with the one before (its length, delta-packed)
 //! then the rest as DELTA_LENGTH_BYTE_ARRAY: sorted paths and names cost their new suffix.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_columns::enc::bits;

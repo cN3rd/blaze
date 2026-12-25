@@ -2701,6 +2701,8 @@ unsafe impl Allocator for Root {
     }
 }
 
+impl core::alloc::AllocatorNightly for Root {}
+
 // SAFETY: `#[repr(C)]` with the header its first field, made by `Header::of::<Root>()` in
 // `Root::new_as`, the only constructor, and never written after (the field is private).
 unsafe impl Headed for Root {}
@@ -2865,6 +2867,8 @@ unsafe impl Allocator for SharedBump {
         unsafe { self.root.shrink(ptr, old, new) }
     }
 }
+
+impl core::alloc::AllocatorNightly for SharedBump {}
 
 // SAFETY: `#[repr(C)]` with `header: Header::of::<SharedBump>()` as its first field, immutable
 // after construction.
@@ -3033,7 +3037,7 @@ mod magazine_tests {
             for tid in 0..WORKERS {
                 scope.spawn(move || {
                     let local = shared.local();
-                    let items = { let alloc = local; cap::Vec::with_capacity(96, alloc) };
+                    let items = {  cap::Vec::with_capacity(96) };
                     let mut held = LinearGuard::new(items, |items| items.drop_with(local));
                     for round in 0..5usize {
                         let sz = [16usize, 64, 256, 512, 1024, 2048, 4096][(tid + round) % 7];
@@ -3047,7 +3051,7 @@ mod magazine_tests {
                                 // SAFETY: the guard owns this allocation from shared, even on unwind.
                                 unsafe { shared.deallocate(ptr, layout) };
                             });
-                            { let alloc = local; held.push(item, alloc); }
+                            {  held.push(item); }
                         }
                         for item in held.as_slice() {
                             let (ptr, layout, fill) = **item;

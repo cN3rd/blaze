@@ -120,7 +120,8 @@ pub(crate) use without_sandbox::{ProcRunner, make};
 
 #[cfg(feature = "sandbox")]
 mod with_sandbox {
-    use super::{
+    use blaze_own::cap::VecCompat;
+use super::{
         Alloc, CrateItemKey, Edition, HostAsk, HostError, HostWhy, MacroDefinition, MacroSide,
         MakeError, ProcCall, Produced,
     };
@@ -180,30 +181,29 @@ mod with_sandbox {
         ) -> Result<LazyCallers, MakeError> {
             let graph = names.graph();
             let world = names.world();
-            { let alloc = heap.alloc();
-                let mut slots = heap_owner(Vec::try_with_capacity(list.len(), alloc)
-                    .map_err(|why| MakeError::Allocation("callers table", why))?, heap);
-                slots.0.extend_from_iter((0..list.len()).map(|_| bstd::sync::PublishOnce::new()), alloc);
-                let mut package_of = heap_owner(Vec::try_with_capacity(world.crates.len(), alloc)
-                    .map_err(|why| MakeError::Allocation("caller packages", why))?, heap);
-                package_of.0.extend_from_iter(world.crates.iter().map(|krate| match krate.origin {
+            { 
+                let mut slots = heap_owner(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(list.len())
+                    .map_err(|why| MakeError::Allocation("callers table", blaze_own::AllocFailure::from(why)))?, heap);
+                slots.0.extend((0..list.len()).map(|_| bstd::sync::PublishOnce::new()));
+                let mut package_of = heap_owner(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(world.crates.len())
+                    .map_err(|why| MakeError::Allocation("caller packages", blaze_own::AllocFailure::from(why)))?, heap);
+                package_of.0.extend(world.crates.iter().map(|krate| match krate.origin {
                     blaze_world::Origin::Unit(unit) => graph.units.get(unit.index()).map(|u| u.package),
                     blaze_world::Origin::Toolchain(_) => None,
-                }),
-                alloc);
-                let checkout = heap_owner(String::try_from_str(checkout, alloc)
+                }));
+                let checkout = heap_owner(blaze_own::cap::try_to_owned(checkout)
                     .map_err(|why| MakeError::Allocation("checkout path", why))?, heap);
                 let places = names.proc_places(heap.shared());
-                let mut placed = heap_owner(Vec::try_with_capacity(places.len(), alloc)
-                    .map_err(|why| MakeError::Allocation("caller package locations", why))?, heap);
-                placed.0.extend_from_iter(places, alloc);
+                let mut placed = heap_owner(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(places.len())
+                    .map_err(|why| MakeError::Allocation("caller package locations", blaze_own::AllocFailure::from(why)))?, heap);
+                placed.0.extend(places);
                 Ok(LazyCallers { slots, list, placed, package_of, checkout, heap })
             }
         }
 
         fn keep_err(&self, words: &str) -> CallerError {
-            { let alloc = self.heap.alloc();
-                CallerError(heap_owner(String::from_str(words, alloc), self.heap))
+            { 
+                CallerError(heap_owner(str::to_owned(words), self.heap))
             }
         }
 
@@ -442,9 +442,9 @@ mod with_sandbox {
             let mut crate_names = heap_owner(Vec::new(), self.heap);
             for (at, key, name, module) in entries {
                 procs.add_crate(key, name, "0.1.0", module);
-                { let alloc = self.heap.alloc(); keys.0.push((at, key), alloc); }
-                { let alloc = self.heap.alloc();
-                    crate_names.0.push((key, heap_owner(String::from_str(name, alloc), self.heap)), alloc);
+                {  keys.0.push((at, key)); }
+                { 
+                    crate_names.0.push((key, heap_owner(str::to_owned(name), self.heap)));
                 }
             }
             keys.0.as_mut_slice().sort_unstable_by_key(|(at, _)| *at);
@@ -490,10 +490,9 @@ mod with_sandbox {
         let mut keys = heap_owner(Vec::new(), side.heap);
         let mut crate_names = heap_owner(Vec::new(), side.heap);
         let mut register_name = |key, name: &str| -> Result<(), MakeError> {
-            { let alloc = side.heap.alloc();
-                let name = String::try_from_str(name, alloc).map_err(|why| MakeError::Allocation("crate name", why))?;
-                crate_names.0.try_push((key, heap_owner(name, side.heap)), alloc)
-                    .map_err(|err| MakeError::Allocation("crate names", err.why))
+            { 
+                let name = blaze_own::cap::try_to_owned(name).map_err(|why| MakeError::Allocation("crate name", why))?;
+                Ok(crate_names.0.push((key, heap_owner(name, side.heap))))
             }
         };
         let callers = LazyCallers::new(list, names, side.place.checkout, side.heap)?;
@@ -525,8 +524,7 @@ mod with_sandbox {
                     }
                     register_name(key, name)?;
                 }
-                ({ keys.0.try_push((at, key), alloc) })
-                    .map_err(|err| MakeError::Allocation("keys", err.why))?;
+                keys.0.push((at, key));
                 continue;
             }
             let identity = identify(side.lock.lock, &locked, &folders, graph, unit, compiler_id.as_str(), |id| Ok(side.place.member_files(id)), side.heap.alloc()).map_err(|e| MakeError::Store(e.to_string()))?;
@@ -558,8 +556,7 @@ mod with_sandbox {
             if check_elision {
                 registered.0.insert(key, alloc);
             }
-            ({ keys.0.try_push((at, key), alloc) })
-                .map_err(|err| MakeError::Allocation("keys", err.why))?;
+            keys.0.push((at, key));
             register_name(key, identity.package.as_str())?;
         }
         sort_crate_names(&mut crate_names.0);

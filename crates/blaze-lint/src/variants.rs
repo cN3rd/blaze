@@ -28,6 +28,7 @@
 //! The message names each matching enum, never its line: a line is a position of the file, which
 //! no record holds (rule 71), and the record would move with every line added above the enum.
 
+use blaze_own::cap::VecCompat;
 use blaze_lex::{Cpu, FrontmatterAllowed, TokenKind, tokenize};
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
 
@@ -113,9 +114,9 @@ type TablesGuard<'a> = LinearGuard<(VariantTables, Alloc<'a>), fn((VariantTables
 impl VariantTables {
     fn release(#[blaze::consumes] owned: (Self, Alloc<'_>)) {
         let (Self { enums, names, sites }, alloc) = owned;
-        enums.free(alloc);
-        names.free(alloc);
-        sites.free(alloc);
+        drop(enums);
+        drop(names);
+        drop(sites);
     }
 }
 
@@ -259,7 +260,7 @@ impl<'a> Variants<'a> {
             return Ok(made);
         }
         let mut toks = LinearGuard::new(Vec::<T>::new(), move |toks| toks.drop_with(alloc));
-        lex(text, &mut toks, alloc)?;
+        lex(text, &mut toks)?;
         let mut frames = LinearGuard::new(Vec::<Frame>::new(), move |frames| frames.drop_with(alloc));
         let mut open = LinearGuard::new(Vec::<Open>::new(), move |open| open.drop_with(alloc));
         let mut pending = Pending::None;
@@ -293,7 +294,7 @@ impl<'a> Variants<'a> {
                         if count(made.tables.0.sites.len())? >= MAX_SITES {
                             return Err(LintError::Capped { what: "variant-count sites in one file", cap: MAX_SITES });
                         }
-                        made.tables.0.sites.try_push(site, alloc)?;
+                        made.tables.0.sites.push(site);
                     }
                 }
                 G::P(b';') => pending = Pending::None,
@@ -348,7 +349,7 @@ impl<'a> Variants<'a> {
                                 },
                                 Pending::Enum(name, generic) => {
                                     let at = count(open.len())?;
-                                    open.try_push(Open {
+                                    open.push(Open {
                                         name,
                                         generic,
                                         count: 0,
@@ -357,8 +358,7 @@ impl<'a> Variants<'a> {
                                         skip: top.quiet,
                                         module: top.module,
                                         in_block: top.in_block,
-                                    },
-                                    alloc)?;
+                                    });
                                     Frame { f: F::Enum(at), module: top.module, in_block: top.in_block, quiet: true }
                                 }
                                 Pending::Macro => Frame { f: F::Macro, module: top.module, in_block: true, quiet: true },
@@ -388,7 +388,7 @@ impl<'a> Variants<'a> {
                             }
                         }
                     };
-                    frames.try_push(frame, alloc)?;
+                    frames.push(frame);
                 }
                 G::P(b'}' | b')' | b']') => {
                     // A closer with nothing open is a syntax error the outline reports; this
@@ -402,17 +402,16 @@ impl<'a> Variants<'a> {
                                 return Err(LintError::Capped { what: "variant-count enums in one file", cap: MAX_ENUMS });
                             }
                             let from = count(made.tables.0.names.len())?;
-                            made.tables.0.names.try_extend_from_slice(e.name.of(text).as_bytes(), alloc)?;
+                            made.tables.0.names.try_extend_from_slice(e.name.of(text).as_bytes())?;
                             let name = Run { from, to: count(made.tables.0.names.len())? };
-                            made.tables.0.enums.try_push(EnumFact {
+                            made.tables.0.enums.push(EnumFact {
                                 name,
                                 count: total,
                                 match_bytes: 0,
                                 module: e.module,
                                 in_block: e.in_block,
                                 generic: e.generic,
-                            },
-                            alloc)?;
+                            });
                             if total < 64 {
                                 made.count_mask |= 1u64 << total;
                             } else {
@@ -600,7 +599,7 @@ impl<'a> VariantsView<'a> {
         if self.enums.is_empty() {
             return Ok(());
         }
-        { let alloc = out.allocator();
+        { 
             let out = out.columns_mut();
             for (range, site) in self.sites_of(base, len, holes) {
                 if !self.may_match(site.value) {
@@ -624,27 +623,27 @@ impl<'a> VariantsView<'a> {
                     FIXED
                 };
                 let args_from = count(out.args.len())?;
-                out.args.try_push(Arg::Int(reason), alloc)?;
+                out.args.push(Arg::Int(reason));
                 for e in matching {
                     let from = count(out.text.len())?;
-                    out.text.try_extend_from_slice(self.name(e), alloc)?;
-                    out.args.try_push(Arg::Text(Run { from, to: count(out.text.len())? }), alloc)?;
+                    out.text.try_extend_from_slice(self.name(e))?;
+                    out.args.push(Arg::Text(Run { from, to: count(out.text.len())? }));
                 }
                 let args = Run { from: args_from, to: count(out.args.len())? };
                 let fixes_from = count(out.fixes.len())?;
                 if !many && reason == FIXED {
                     let from = count(out.text.len())?;
-                    out.text.try_extend_from_slice(b"core::mem::variant_count::<", alloc)?;
-                    out.text.try_extend_from_slice(self.name(first), alloc)?;
-                    out.text.try_extend_from_slice(b">()", alloc)?;
+                    out.text.try_extend_from_slice(b"core::mem::variant_count::<")?;
+                    out.text.try_extend_from_slice(self.name(first))?;
+                    out.text.try_extend_from_slice(b">()")?;
                     let text = Run { from, to: count(out.text.len())? };
                     let edits_from = count(out.edits.len())?;
-                    out.edits.try_push(Edit { range, text }, alloc)?;
-                    out.fixes.try_push(Fix { edits: Run { from: edits_from, to: count(out.edits.len())? } }, alloc)?;
+                    out.edits.push(Edit { range, text });
+                    out.fixes.push(Fix { edits: Run { from: edits_from, to: count(out.edits.len())? } });
                 }
                 let fixes = Run { from: fixes_from, to: count(out.fixes.len())? };
                 let template = if many { Template::VariantCountMany } else { Template::VariantCount };
-                out.list.try_push(Finding { template, range, args, fixes }, alloc)?;
+                out.list.push(Finding { template, range, args, fixes });
             }
         }
         Ok(())
@@ -652,8 +651,8 @@ impl<'a> VariantsView<'a> {
 }
 
 /// The significant tokens of `text`: no whitespace, no comment.
-fn lex(text: &str, toks: &mut Vec<T>, alloc: Alloc<'_>) -> Result<(), LintError> {
-    toks.try_reserve((text.len() / 5 + 8).min(64 * 1024), alloc)?;
+fn lex(text: &str, toks: &mut Vec<T>) -> Result<(), LintError> {
+    toks.try_reserve((text.len() / 5 + 8).min(64 * 1024)).map_err(blaze_own::AllocFailure::from)?;
     let mut pos = 0u32;
     for token in tokenize(text, FrontmatterAllowed::No, Cpu::BASELINE) {
         let (start, end) = (pos, pos + token.len);
@@ -671,7 +670,7 @@ fn lex(text: &str, toks: &mut Vec<T>, alloc: Alloc<'_>) -> Result<(), LintError>
             K::P(b'@' | b'~' | b'?' | b'$') | K::Life | K::Float | K::Lit | K::Hole | K::Other => G::Other,
             K::P(byte) => G::P(byte),
         };
-        toks.try_push(T { start, end, g }, alloc)?;
+        toks.push(T { start, end, g });
     }
     Ok(())
 }
@@ -774,7 +773,7 @@ fn reject_excessive_variant_name_expansion_before_emitting() {
     {
         let mut src = LinearGuard::new(blaze_own::cap::String::new(), move |src| src.drop_with(alloc));
         for _ in 0..2048 {
-            assert!(src.try_push_str("enum E { A, B, C } const N: usize = 3;\n", alloc).is_ok());
+            src.push_str("enum E { A, B, C } const N: usize = 3;\n");
         }
         assert!(matches!(Variants::gather(src.as_str(), alloc), Err(LintError::Capped { cap: MAX_MATCH_BYTES, .. })));
     }

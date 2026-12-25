@@ -30,6 +30,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_pack::{Cut, Mode, PackRefused, PackView, SourceId, plan};
@@ -421,7 +422,7 @@ fn locate_inner<'l, 'b, 'a>(
                     core::format_args!("{name}: source index omitted Git commit {commit} at position {position}"),
                 ),
             })?;
-            let state = commits.values.get_mut_at(at).ok_or_else(|| SourceError::Plan {
+            let state = commits.values.get_mut(at).ok_or_else(|| SourceError::Plan {
                 why: blaze_own::text::format(
                     alloc,
                     core::format_args!("{name}: invalid source index for Git commit {commit}"),

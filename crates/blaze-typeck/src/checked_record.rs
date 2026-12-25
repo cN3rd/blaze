@@ -1318,7 +1318,7 @@ fn encode_rows<'b>(c: &Checked<'_>, stalled_proved: bool, alloc: Alloc<'b>) -> R
             return Err(full);
         }
     }
-    let mut out = Vec::try_with_capacity_in(size, alloc).map_err(|cause| E::Allocation { column: "record", cause })?;
+    let mut out = Vec::try_with_capacity_in(size, alloc).map_err(|cause| E::Allocation { column: "record", cause: blaze_own::AllocFailure::from(cause) })?;
     out.extend_from_slice(&CHECKED_RECORD_MAGIC);
     out.extend_from_slice(&rows_u32(COLS.len(), "columns")?.to_le_bytes());
     for (col, count) in COLS.into_iter().zip(rows) {
@@ -1922,19 +1922,19 @@ impl<'r> CheckedRecord<'r> {
             return Err(E::Tag { column: Col::NeedFirst.name(), row: 1, tag: 0 });
         }
         let mut entries = crate::scratch_vec::<PTy>(alloc);
-        ({ entries.try_reserve_exact(u32_to_usize(lists), alloc) })
-            .map_err(|cause| E::Allocation { column: Col::TyLists.name(), cause })?;
+        ({ entries.try_reserve_exact(u32_to_usize(lists)) })
+            .map_err(|cause| E::Allocation { column: Col::TyLists.name(), cause: cause.into() })?;
         let mut list_bounds = crate::scratch_vec::<(u32, u32)>(alloc);
-        ({ list_bounds.try_reserve_exact(u32_to_usize(lists), alloc) })
-            .map_err(|cause| E::Allocation { column: Col::TyLists.name(), cause })?;
+        ({ list_bounds.try_reserve_exact(u32_to_usize(lists)) })
+            .map_err(|cause| E::Allocation { column: Col::TyLists.name(), cause: cause.into() })?;
         self.each(Col::TyLists, |g| {
             let t = g.raw_ty()?;
             if t.0 >= nodes {
                 return Err(E::TypeOrder { column: g.col.name(), row: g.n, ty: t.0 });
             }
             {
-                entries.push(t, alloc);
-                list_bounds.push((0u32, 0u32), alloc);
+                entries.push(t);
+                list_bounds.push((0u32, 0u32));
             };
             Ok(())
         })?;
@@ -1994,11 +1994,11 @@ impl<'r> CheckedRecord<'r> {
         })?;
         let n_rnames = u32_to_usize(self.rows(Col::TyRecordNames));
         let mut record_names = crate::scratch_vec::<Name>(alloc);
-        ({ record_names.try_reserve_exact(n_rnames, alloc) })
-            .map_err(|cause| E::Allocation { column: Col::TyRecordNames.name(), cause })?;
+        ({ record_names.try_reserve_exact(n_rnames) })
+            .map_err(|cause| E::Allocation { column: Col::TyRecordNames.name(), cause: cause.into() })?;
         self.each(Col::TyRecordNames, |g| {
             let name = Name(g.u64()?);
-            record_names.push(name, alloc);
+            record_names.push(name);
             Ok(())
         })?;
         let n_record_names = u64::from(self.rows(Col::TyRecordNames));
@@ -2029,7 +2029,7 @@ impl<'r> CheckedRecord<'r> {
         }
         let tys = |col: Col| -> Result<Vec<PTy, Alloc<'a>>, E> {
             let n = u32_to_usize(self.rows(col));
-            let mut v = Vec::try_with_capacity_in(n, alloc).map_err(|cause| E::Allocation { column: col.name(), cause })?;
+            let mut v = Vec::try_with_capacity_in(n, alloc).map_err(|cause| E::Allocation { column: col.name(), cause: blaze_own::AllocFailure::from(cause) })?;
             self.each(col, |g| {
                 v.push(b.ty(g, u32::MAX)?);
                 Ok(())
@@ -2038,7 +2038,7 @@ impl<'r> CheckedRecord<'r> {
         };
         let exprs = |col: Col| -> Result<Vec<ExprId, Alloc<'a>>, E> {
             let n = u32_to_usize(self.rows(col));
-            let mut v = Vec::try_with_capacity_in(n, alloc).map_err(|cause| E::Allocation { column: col.name(), cause })?;
+            let mut v = Vec::try_with_capacity_in(n, alloc).map_err(|cause| E::Allocation { column: col.name(), cause: blaze_own::AllocFailure::from(cause) })?;
             self.each(col, |g| {
                 v.push(ExprId(g.u32()?));
                 Ok(())
@@ -2047,7 +2047,7 @@ impl<'r> CheckedRecord<'r> {
         };
         let questions = |col: Col| -> Result<Vec<Question, Alloc<'a>>, E> {
             let n = u32_to_usize(self.rows(col));
-            let mut v = Vec::try_with_capacity_in(n, alloc).map_err(|cause| E::Allocation { column: col.name(), cause })?;
+            let mut v = Vec::try_with_capacity_in(n, alloc).map_err(|cause| E::Allocation { column: col.name(), cause: blaze_own::AllocFailure::from(cause) })?;
             self.each(col, |g| {
                 v.push(get_question(g)?);
                 Ok(())
@@ -2246,7 +2246,7 @@ impl<'r> CheckedRecord<'r> {
             Ok(())
         })?;
         let mut hidden = Vec::try_with_capacity_in(u32_to_usize(self.rows(Col::Hidden)), alloc)
-            .map_err(|cause| E::Allocation { column: Col::Hidden.name(), cause })?;
+            .map_err(|cause| E::Allocation { column: Col::Hidden.name(), cause: blaze_own::AllocFailure::from(cause) })?;
         self.each(Col::Hidden, |g| {
             let k = g.key()?;
             hidden.push((k, b.ty(g, u32::MAX)?));
@@ -2254,7 +2254,7 @@ impl<'r> CheckedRecord<'r> {
         })?;
         let promoted = exprs(Col::Promoted)?;
         let mut coroutine_witnesses = Vec::try_with_capacity_in(u32_to_usize(self.rows(Col::CoroutineWitnesses)), alloc)
-            .map_err(|cause| E::Allocation { column: Col::CoroutineWitnesses.name(), cause })?;
+            .map_err(|cause| E::Allocation { column: Col::CoroutineWitnesses.name(), cause: blaze_own::AllocFailure::from(cause) })?;
         self.each(Col::CoroutineWitnesses, |g| {
             let e = ExprId(g.u32()?);
             let t = g.u8()?;
@@ -2268,14 +2268,14 @@ impl<'r> CheckedRecord<'r> {
             Ok(())
         })?;
         let mut awaited = Vec::try_with_capacity_in(u32_to_usize(self.rows(Col::Awaited)), alloc)
-            .map_err(|cause| E::Allocation { column: Col::Awaited.name(), cause })?;
+            .map_err(|cause| E::Allocation { column: Col::Awaited.name(), cause: blaze_own::AllocFailure::from(cause) })?;
         self.each(Col::Awaited, |g| {
             let e = ExprId(g.u32()?);
             awaited.push((e, b.ty(g, u32::MAX)?));
             Ok(())
         })?;
         let mut selected: Vec<Projected, Alloc<'a>> = Vec::try_with_capacity_in(u32_to_usize(self.rows(Col::Selected)), alloc)
-            .map_err(|cause| E::Allocation { column: Col::Selected.name(), cause })?;
+            .map_err(|cause| E::Allocation { column: Col::Selected.name(), cause: blaze_own::AllocFailure::from(cause) })?;
         self.each(Col::Selected, |g| {
             let expr = ExprId(g.u32()?);
             let at = g.u32()?;
@@ -2330,7 +2330,7 @@ impl<'r> CheckedRecord<'r> {
         let index_mut = exprs(Col::IndexMut)?;
         let bounds_elided = exprs(Col::BoundsElided)?;
         let mut call_using_args = Vec::try_with_capacity_in(u32_to_usize(self.rows(Col::CallUsingArgs)), alloc)
-            .map_err(|cause| E::Allocation { column: Col::CallUsingArgs.name(), cause })?;
+            .map_err(|cause| E::Allocation { column: Col::CallUsingArgs.name(), cause: blaze_own::AllocFailure::from(cause) })?;
         self.each(Col::CallUsingArgs, |g| {
             let call = ExprId(g.u32()?);
             let ordinal = g.u32()?;
@@ -2359,7 +2359,7 @@ impl<'r> CheckedRecord<'r> {
             Ok(())
         })?;
         let mut local_region_owners = Vec::try_with_capacity_in(u32_to_usize(self.rows(Col::LocalRegionOwners)), alloc)
-            .map_err(|cause| E::Allocation { column: Col::LocalRegionOwners.name(), cause })?;
+            .map_err(|cause| E::Allocation { column: Col::LocalRegionOwners.name(), cause: blaze_own::AllocFailure::from(cause) })?;
         self.each(Col::LocalRegionOwners, |g| {
             local_region_owners.push((PatId(g.u32()?), PatId(g.u32()?)));
             Ok(())

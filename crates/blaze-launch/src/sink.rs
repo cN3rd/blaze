@@ -34,7 +34,7 @@ pub trait Bytes {
 
 impl<T> Items<T> for (&mut CapVec<T>, Alloc<'_>) {
     fn push(&mut self, value: T) {
-        { let alloc = self.1; self.0.push(value, alloc); }
+        {  self.0.push(value); }
     }
 }
 
@@ -44,15 +44,15 @@ impl Bytes for (&mut CapVec<u8>, Alloc<'_>) {
     }
 
     fn reserve(&mut self, additional: usize) {
-        { let alloc = self.1; self.0.reserve(additional, alloc); }
+        {  self.0.reserve(additional); }
     }
 
     fn push(&mut self, byte: u8) {
-        { let alloc = self.1; self.0.push(byte, alloc); }
+        {  self.0.push(byte); }
     }
 
     fn extend_from_slice(&mut self, bytes: &[u8]) {
-        { let alloc = self.1; self.0.extend_from_slice(bytes, alloc); }
+        {  self.0.extend_from_slice(bytes); }
     }
 
     fn truncate(&mut self, len: usize) {
@@ -64,7 +64,7 @@ impl Bytes for (&mut CapVec<u8>, Alloc<'_>) {
     }
 
     fn resize(&mut self, len: usize, byte: u8) {
-        { let alloc = self.1; self.0.resize(len, byte, alloc); }
+        {  self.0.resize(len, byte); }
     }
 }
 
@@ -104,42 +104,4 @@ impl<A: Allocator> Bytes for blaze_own::Vec<u8, A> {
     }
 }
 
-// The switch's old side: `alloc`'s vector, for the drivers not yet ported (module docs). Each
-// call below names the vector's inherent method, which a type path takes before the trait's.
-use alloc::vec::Vec as AllocVec;
 
-impl<T, A: Allocator> Items<T> for AllocVec<T, A> {
-    fn push(&mut self, value: T) {
-        AllocVec::push(self, value);
-    }
-}
-
-impl<A: Allocator> Bytes for AllocVec<u8, A> {
-    fn reserve(&mut self, additional: usize) {
-        AllocVec::reserve(self, additional);
-    }
-
-    fn as_mut_slice(&mut self) -> &mut [u8] {
-        AllocVec::as_mut_slice(self)
-    }
-
-    fn push(&mut self, byte: u8) {
-        AllocVec::push(self, byte);
-    }
-
-    fn extend_from_slice(&mut self, bytes: &[u8]) {
-        AllocVec::extend_from_slice(self, bytes);
-    }
-
-    fn truncate(&mut self, len: usize) {
-        AllocVec::truncate(self, len);
-    }
-
-    fn clear(&mut self) {
-        AllocVec::clear(self);
-    }
-
-    fn resize(&mut self, len: usize, byte: u8) {
-        AllocVec::resize(self, len, byte);
-    }
-}

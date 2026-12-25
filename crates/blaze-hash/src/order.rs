@@ -29,11 +29,13 @@
 //! insert appends; iteration is a walk of a vector. [`OrderMap::with_capacity_in`] makes two
 //! allocations (the entries, the table) and none after while the map stays within it.
 
+use blaze_own::cap::VecCompat;
 use core::{alloc::Allocator, fmt, ops::Index};
 
 use blaze_own::{AllocFailure, Erased, cap::Vec};
 
-use crate::{DropGuard, Equivalent, KeyHash, cap::u32_usize, raw::RawTable};
+use crate::{DropGuard, Equivalent, KeyHash, cap::u32_usize, hash_map::{bucket, bucket_mut, failure}};
+use hashbrown::HashTable;
 
 /// One entry: the key's hash, kept so that the table is rebuilt and searched without the key.
 #[derive(Clone)]
@@ -65,7 +67,7 @@ impl<K, V> Slot<K, V> {
 pub struct OrderMap<K, V, S, A: Allocator + Clone> {
     entries: Vec<Slot<K, V>>,
     /// The index in `entries` of each entry, found by the entry's hash.
-    table: RawTable<u32, A>,
+    table: HashTable<u32, A>,
     hasher: S,
 }
 
@@ -73,8 +75,7 @@ impl<K: Clone, V: Clone, S: Clone, A: Allocator + Clone> Clone for OrderMap<K, V
     fn clone(&self) -> Self {
         let hasher = self.hasher.clone();
         let table = self.table.clone();
-        let erased = Erased::new(table.allocator());
-        let entries = { let alloc = erased.handle(); self.entries.clone_in(alloc) };
+        let entries = {  self.entries.clone() };
         Self { entries, table, hasher }
     }
 }
@@ -83,8 +84,7 @@ impl<K: Clone, V: Clone, S: Clone, A: Allocator + Clone> Clone for OrderMap<K, V
 // table's allocator stays live throughout teardown, including on unwind.
 unsafe impl<#[may_dangle] K, #[may_dangle] V, S, A: Allocator + Clone> Drop for OrderMap<K, V, S, A> {
     fn drop(&mut self) {
-        let erased = Erased::new(self.table.allocator());
-        { let alloc = erased.handle(); self.entries.clear_and_free(alloc) }
+        { self.entries.clear(); self.entries.shrink_to_fit(); }
     }
 }
 
@@ -143,9 +143,11 @@ impl<K, V, S, A: Allocator + Clone> OrderMap<K, V, S, A> {
     pub fn new(opts: OrderMapOpts<S, A>) -> Self {
         let capacity = opts.capacity.unwrap_or(0);
         check_room(0, capacity);
-        let table = RawTable::with_capacity_in(capacity, opts.alloc);
-        let erased = Erased::new(table.allocator());
-        let entries = { let alloc = erased.handle(); Vec::with_capacity(capacity, alloc) };
+        let mut table = HashTable::new_in(opts.alloc);
+        if let Err(error) = table.try_reserve(capacity, |_| 0) {
+            crate::raw::fail(failure(error, 0, capacity));
+        }
+        let entries = {  Vec::with_capacity(capacity) };
         OrderMap { entries, table, hasher: opts.hasher }
     }
 }
@@ -229,17 +231,11 @@ impl<K, V, S, A: Allocator + Clone> OrderMap<K, V, S, A> {
     pub fn reserve(&mut self, additional: usize) {
         let OrderMap { entries, table, .. } = self;
         check_room(entries.len(), additional);
-        // Keep the replacement index private until the entries also have room.
-        if let Err(failure) = table.try_reserve_before(
-            additional,
-            entries,
-            |entries, &at| linked(entries.get(u32_usize(at))).hash,
-            |entries, allocator| {
-                let erased = Erased::new(allocator);
-                { let alloc = erased.handle(); entries.try_reserve(additional, alloc) }
-            },
-        ) {
-            crate::raw::fail(failure);
+        if let Err(error) = table.try_reserve(additional, |&at| linked(entries.get(u32_usize(at))).hash) {
+            crate::raw::fail(failure(error, entries.len(), additional));
+        }
+        if let Err(error) = entries.try_reserve(additional) {
+            crate::raw::fail(AllocFailure::from(error));
         }
     }
 
@@ -315,10 +311,10 @@ impl<K, V, S, A: Allocator + Clone> OrderMap<K, V, S, A> {
             return if index == last { self.pop() } else { None };
         }
         let was = held(last);
-        let slot = self.table.find(self.entries.last()?.hash, |&at| at == was)?;
+        let slot = self.table.find_bucket_index(self.entries.last()?.hash, |&at| at == was)?;
         self.unlink(index)?;
-        let removed = self.entries.remove_swap(index);
-        *self.table.get_mut(slot) = held(index);
+        let removed = self.entries.swap_remove(index);
+        *bucket_mut(&mut self.table, slot) = held(index);
         Some(removed.into_pair())
     }
 
@@ -326,7 +322,7 @@ impl<K, V, S, A: Allocator + Clone> OrderMap<K, V, S, A> {
     /// order of the entries left is as it was.
     pub fn shift_remove_index(&mut self, index: usize) -> Option<(K, V)> {
         self.unlink(index)?;
-        let removed = self.entries.remove_shift(index);
+        let removed = self.entries.remove(index);
         let from = held(index);
         for at in self.table.iter_mut() {
             if *at > from {
@@ -352,8 +348,8 @@ impl<K, V, S, A: Allocator + Clone> OrderMap<K, V, S, A> {
     fn unlink(&mut self, index: usize) -> Option<()> {
         let hash = self.entries.get(index)?.hash;
         let at = held(index);
-        let slot = self.table.find(hash, |&it| it == at)?;
-        self.table.remove(slot);
+        let entry = self.table.find_entry(hash, |&it| it == at).ok()?;
+        let _ = entry.remove();
         Some(())
     }
 
@@ -379,10 +375,10 @@ impl<K: Eq, V, S: KeyHash<K>, A: Allocator + Clone> OrderMap<K, V, S, A> {
         // Named, as `S` is `KeyHash` of both `K` and `Q` here.
         let hash = <S as KeyHash<Q>>::hash_for::<K>(&self.hasher, key);
         let entries = &self.entries;
-        let slot = self.table.find(hash, |&at| {
+        let slot = self.table.find_bucket_index(hash, |&at| {
             entries.get(u32_usize(at)).is_some_and(|entry| key.equivalent(&entry.key))
         });
-        (hash, slot.map(|slot| u32_usize(*self.table.get(slot))))
+        (hash, slot.map(|slot| u32_usize(*bucket(&self.table, slot))))
     }
 
     /// `value` under `key`, at the end when the key is new; a key already held keeps its
@@ -421,8 +417,7 @@ impl<K: Eq, V, S: KeyHash<K>, A: Allocator + Clone> OrderMap<K, V, S, A> {
         let at = entries.len();
         let index = held(at);
         table.insert_unique(hash, index, |&it| linked(entries.get(u32_usize(it))).hash);
-        let erased = Erased::new(table.allocator());
-        { let alloc = erased.handle(); entries.push(Slot { hash, key, value }, alloc); }
+        {  entries.push(Slot { hash, key, value }); }
         at
     }
 
@@ -516,7 +511,7 @@ impl<K, V> Clone for Iter<'_, K, V> {
 pub struct IterMut<'a, K, V>(core::slice::IterMut<'a, Slot<K, V>>);
 
 /// The entries of an [`OrderMap`] taken by value, in insertion order.
-pub struct IntoIter<K, V, A: Allocator>(blaze_own::vec::IntoIter<Slot<K, V>, A>);
+pub struct IntoIter<K, V, A: Allocator>(<Vec<Slot<K, V>> as IntoIterator>::IntoIter, core::marker::PhantomData<A>);
 
 // Both directions expose the same entry without its cached hash.
 impl<'a, K, V> Iterator for Iter<'a, K, V> {
@@ -594,14 +589,10 @@ impl<K, V, S, A: Allocator + Clone> IntoIterator for OrderMap<K, V, S, A> {
 
     #[inline]
     fn into_iter(mut self) -> IntoIter<K, V, A> {
-        let alloc = self.table.take_index_allocator();
-        let entries = blaze_own::replace_linear(&mut self.entries, Vec::new());
-        let (ptr, len, cap) = entries.into_raw_parts();
-        // SAFETY: Erased forwarded every request to this exact allocator.
-        // Transfer all initialized slots and the unchanged capacity once to
-        // the owning iterator, which frees the block even on partial walks.
-        let owned = unsafe { blaze_own::Vec::from_raw_parts_in(ptr, len, cap, alloc) };
-        IntoIter(owned.into_iter())
+        self.table.clear();
+        // The entries are a std vector on the global heap: its own iterator frees them.
+        let entries = core::mem::take(&mut self.entries);
+        IntoIter(entries.into_iter(), core::marker::PhantomData)
     }
 }
 
@@ -824,7 +815,7 @@ impl<T, S, A: Allocator + Clone> OrderSet<T, S, A> {
         let mut drain = DropGuard::new(entries, |rest| {
             // Restore ownership before invoking any remaining destructors.
             // The exclusive borrow kept the placeholder empty and unallocated.
-            blaze_own::replace_linear(home, rest).drop_in_bump();
+            drop(blaze_own::replace_linear(home, rest));
             home.reverse();
             home.clear();
         });

@@ -520,10 +520,10 @@ impl Trap {
             name_slot(&mut function.0, paths, slot, alloc);
             format_into(&mut line.0, format_args!("the program trapped ({code}) in `{}` +{offset:#x}", function.0.as_str()), alloc);
             for (n, frame) in callers.frames().iter().enumerate() {
-                line.0.push_str(if n == 0 { ", called from " } else { ", " }, alloc);
+                line.0.push_str(if n == 0 { ", called from " } else { ", " });
                 match *frame {
                     Located::Body { slot, offset } => {
-                        line.0.push('`', alloc);
+                        line.0.push('`');
                         name_slot(&mut line.0, paths, slot, alloc);
                         format_into(&mut line.0, format_args!("` +{offset:#x}"), alloc);
                     }
@@ -534,7 +534,7 @@ impl Trap {
             }
             match callers.end() {
                 WalkEnd::Entered => {}
-                WalkEnd::Null => line.0.push_str("; the frame chain ended at a null frame pointer inside the placed code", alloc),
+                WalkEnd::Null => line.0.push_str("; the frame chain ended at a null frame pointer inside the placed code"),
                 WalkEnd::Outside { fp } => {
                     format_into(&mut line.0, format_args!("; the next frame pointer, {fp:#x}, is outside the thread's stack and was not read"), alloc);
                 }
@@ -583,7 +583,7 @@ impl core::fmt::Debug for Trap {
 /// slots than the build named: said as such, never guessed).
 fn name_slot(out: &mut String, paths: &[Box<str>], slot: u32, alloc: Alloc<'_>) {
     match paths.get(blaze_own::blaze_int::idx(slot)) {
-        Some(path) => out.push_str(path, alloc),
+        Some(path) => out.push_str(path),
         None => {
             format_into(out, format_args!("slot {slot}, which the build gave no path"), alloc);
         }

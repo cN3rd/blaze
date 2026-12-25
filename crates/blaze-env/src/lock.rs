@@ -3,6 +3,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::StringCompat;
 use blaze_own::{Arena, LinearGuard, cap::String};
 use blaze_text::{Put, Writes};
 
@@ -134,14 +135,13 @@ impl<'a> LockedPkg<'a> {
 impl<'a> ArenaGuard<'a, LockedPkg<'a>> {
     /// Reserve the known package count before the host verifies individual artifacts.
     pub fn try_reserve_exact(&mut self, arena: &Arena<'a>, additional: usize) -> Result<(), EnvError> {
-        { let alloc = arena.alloc();
-            self.rows.try_reserve_exact(additional, alloc).map_err(EnvError::from)
-        }
+        let _ = arena;
+        self.rows.try_reserve_exact(additional).map_err(blaze_own::AllocFailure::from).map_err(EnvError::from)
     }
 
     /// Add a package from the host's artifact verification loop.
-    pub fn try_push(&mut self, arena: &Arena<'a>, pkg: LockedPkg<'a>) -> Result<(), EnvError> {
-        { let alloc = arena.alloc(); self.append(pkg, alloc) }
+    pub fn try_push(&mut self, pkg: LockedPkg<'a>) -> Result<(), EnvError> {
+        {  self.append(pkg) }
     }
 }
 
@@ -376,7 +376,7 @@ fn unescape_field<'a>(raw: &'a str, line: u32, arena: Arena<'a>) -> Result<&'a s
     if !raw.contains('\\') {
         return Ok(raw);
     }
-    let mut out = LinearGuard::new(String::new(), String::drop_in_bump);
+    let mut out = LinearGuard::new(String::new(), drop);
     let mut chars = raw.chars();
     while let Some(next) = chars.next() {
         let ch = if next == '\\' {
@@ -397,7 +397,7 @@ fn unescape_field<'a>(raw: &'a str, line: u32, arena: Arena<'a>) -> Result<&'a s
         } else {
             next
         };
-        ({ let alloc = arena.alloc(); out.try_push(ch, alloc) })?;
+        out.push(ch);
     }
     arena.try_put_str(out.as_str()).map_err(EnvError::from)
 }
@@ -488,7 +488,7 @@ pub fn verify_and_decode_lock<'a>(
                 });
             }
             let pkg = parse_pkg_row(row, line_no)?;
-            ({ let alloc = arena.alloc(); packages.append(pkg, alloc) })?;
+            ({  packages.append(pkg) })?;
         } else if let Some(rest) = raw_line.strip_prefix("var=") {
             if vars.len() >= MAX_LOCK_VARS {
                 return Err(EnvError::BoundsExceeded {
@@ -503,7 +503,7 @@ pub fn verify_and_decode_lock<'a>(
                 });
             };
             let v = unescape_field(raw_v, line_no, arena)?;
-            ({ let alloc = arena.alloc(); vars.append(EnvVar { key: k, value: v }, alloc) })?;
+            ({  vars.append(EnvVar { key: k, value: v }) })?;
         } else {
             return Err(EnvError::MalformedWireLine {
                 line: line_no,

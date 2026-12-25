@@ -194,7 +194,7 @@ impl Frame {
         let bump = SharedBump::new_as(lease.bytes, tag, lease.who)?;
         // On refusal the returned bump drops its reservation before the lease
         // restores the parent's share.
-        let bump = Box::try_new_in(bump, boxed_in).map_err(|refused| {
+        let bump = blaze_own::try_box_in(bump, boxed_in).map_err(|refused| {
             let bytes = match refused.why {
                 blaze_own::AllocFailure::Refused { layout, .. } => layout.size(),
                 blaze_own::AllocFailure::CapacityOverflow { what, len, additional } => {

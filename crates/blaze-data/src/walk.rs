@@ -6,6 +6,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -69,8 +70,8 @@ pub struct Walk<'v, A: Allocator, S: Allocator + Clone> {
 
 impl<A: Allocator, S: Allocator + Clone> Drop for Walk<'_, A, S> {
     fn drop(&mut self) {
-        replace_linear(&mut self.stack, cap::Vec::new()).drop_with_fn(&self.scratch, drop);
-        replace_linear(&mut self.indices, cap::Vec::new()).drop_with_fn(&self.scratch, drop);
+        drop(replace_linear(&mut self.stack, cap::Vec::new()));
+        drop(replace_linear(&mut self.indices, cap::Vec::new()));
     }
 }
 
@@ -123,24 +124,23 @@ impl<'v, A: Allocator, S: Allocator + Clone> Walk<'v, A, S> {
     }
 
     fn open(&mut self, value: &'v Value<A>) -> Visit<'v, A> {
-        let storage = Erased::new(&self.scratch);
         match value {
             Value::List(list) => {
-                { let alloc = storage.handle();
-                    self.stack.push(Frame { container: Container::List(list.as_slice()), next: 0 }, alloc);
+                { 
+                    self.stack.push(Frame { container: Container::List(list.as_slice()), next: 0 });
                 }
                 Visit::StartList(list.as_slice())
             }
             Value::Map(map) => {
                 let perm = self.indices.len();
-                { let alloc = storage.handle();
+                { 
                     if self.order == Order::LengthFirst {
-                        self.indices.extend_from_iter(0..map.len(), alloc);
+                        self.indices.extend(0..map.len());
                         // Sort only the newly appended indices, preserving the parent maps.
                         let (_, indices) = self.indices.as_mut_slice().split_at_mut(perm);
                         indices.sort_unstable_by_key(|&i| map.entry_at(i).map(|(key, _)| (key.len(), key)));
                     }
-                    self.stack.push(Frame { container: Container::Map(map), next: 0 }, alloc);
+                    self.stack.push(Frame { container: Container::Map(map), next: 0 });
                 }
                 Visit::StartMap(map)
             }
@@ -203,7 +203,7 @@ impl<'v, A: Allocator, S: Allocator + Clone> Iterator for Walk<'v, A, S> {
     }
 }
 
-enum Open<A: Allocator + Clone> {
+enum Open<A: core::alloc::AllocatorClone> {
     List(ArrayBuilder<A>),
     /// A map and the key whose value is due, if one is.
     Map(MapBuilder<A>, Option<String<A>>),
@@ -227,20 +227,20 @@ impl<A: Allocator> From<MapBuildError> for Root<A> {
 
 /// A value made from events, its open containers on a stack in `S`. Malformed events or
 /// refused allocations invalidate the build. Its `finish` then returns None.
-pub struct Build<A: Allocator + Clone, S: Allocator> {
+pub struct Build<A: core::alloc::AllocatorClone, S: Allocator> {
     open: cap::Vec<Open<A>>,
     scratch: S,
     root: Root<A>,
     alloc: A,
 }
 
-impl<A: Allocator + Clone, S: Allocator> Drop for Build<A, S> {
+impl<A: core::alloc::AllocatorClone, S: Allocator> Drop for Build<A, S> {
     fn drop(&mut self) {
-        replace_linear(&mut self.open, cap::Vec::new()).drop_with_fn(&self.scratch, drop);
+        drop(replace_linear(&mut self.open, cap::Vec::new()));
     }
 }
 
-impl<A: Allocator + Clone, S: Allocator> Build<A, S> {
+impl<A: core::alloc::AllocatorClone, S: Allocator> Build<A, S> {
     /// A build of a value in `alloc`, its stack in `scratch`.
     pub fn new_in(alloc: A, scratch: S) -> Build<A, S> {
         Build { open: cap::Vec::new(), scratch, root: Root::Pending, alloc }
@@ -300,9 +300,8 @@ impl<A: Allocator + Clone, S: Allocator> Build<A, S> {
     }
 
     fn start(&mut self, frame: Result<Open<A>, blaze_own::AllocFailure>) {
-        let storage = Erased::new(&self.scratch);
         let pushed = frame.and_then(|frame| {
-            { let alloc = storage.handle(); self.open.try_push(frame, alloc).map_err(|r| r.why) }
+            {  Ok(self.open.push(frame)) }
         });
         if pushed.is_err() {
             self.root = Root::AllocFailed;

@@ -98,13 +98,13 @@ fn ends<'a>(strs: &[&[u8]], alloc: Alloc<'a>) -> Result<(LinearGuard<Vec<u64>, i
 {
     let mut ends = super::scratch(offset_count(strs.len())?, alloc)?;
     let mut at = 0u64;
-    ends.push(0, alloc);
+    ends.push(0);
     for s in strs {
         at = at.checked_add(s.len().widen_to::<u64>()).ok_or(EncError::TooLong {
             what: "a string column's bytes",
             len: usize::MAX,
         })?;
-        ends.push(at, alloc);
+        ends.push(at);
     }
     Ok((ends, usize::try_from(at).unwrap_or(usize::MAX)))
 }
@@ -131,14 +131,14 @@ fn fsst_estimate(strs: &[&[u8]], alloc: Alloc<'_>) -> Result<(Table, usize), Enc
         if s.is_empty() {
             continue;
         }
-        sample.try_reserve(1, alloc)?;
-        sample.push(s, alloc);
+        sample.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+        sample.push(s);
         raw += s.len();
     }
     let table = Table::build(&sample, alloc)?;
     let mut codes = super::scratch(0, alloc)?;
     for s in sample.iter() {
-        table.encode(s, &mut codes, alloc)?;
+        table.encode(s, &mut codes)?;
     }
     // Repeated references can make the product overflow even when the
     // estimated size after division fits. Preserve the chooser's exact ratio.
@@ -160,14 +160,14 @@ fn write_plain(
     alloc: Alloc<'_>,
 ) -> Result<(), EncError> {
     let (ends, _) = ends(strs, alloc)?;
-    out.put(&[KIND_PLAIN], alloc)?;
-    out.put(&len32(strs.len(), "a string column")?.to_le_bytes(), alloc)?;
+    out.put(&[KIND_PLAIN])?;
+    out.put(&len32(strs.len(), "a string column")?.to_le_bytes())?;
     let size_at = out.len();
-    out.put(&[0; 4], alloc)?;
+    out.put(&[0; 4])?;
     let offsets = encode_ints(&ends, IntPolicy::CONSTANT, out, alloc)?;
     patch32(out, size_at, len32(offsets.bytes, "a string column's offsets")?)?;
     for s in strs {
-        out.put(s, alloc)?;
+        out.put(s)?;
     }
     Ok(())
 }
@@ -180,20 +180,20 @@ fn write_fsst(
 ) -> Result<(), EncError> {
     let mut ends = super::scratch(offset_count(strs.len())?, alloc)?;
     let mut codes = super::scratch(0, alloc)?;
-    ends.push(0u64, alloc);
+    ends.push(0u64);
     for s in strs {
-        table.encode(s, &mut codes, alloc)?;
-        ends.push(codes.len().widen_to::<u64>(), alloc);
+        table.encode(s, &mut codes)?;
+        ends.push(codes.len().widen_to::<u64>());
     }
-    out.put(&[KIND_FSST], alloc)?;
-    out.put(&len32(strs.len(), "a string column")?.to_le_bytes(), alloc)?;
-    out.put(&len32(table.size(), "a symbol table")?.to_le_bytes(), alloc)?;
+    out.put(&[KIND_FSST])?;
+    out.put(&len32(strs.len(), "a string column")?.to_le_bytes())?;
+    out.put(&len32(table.size(), "a symbol table")?.to_le_bytes())?;
     let size_at = out.len();
-    out.put(&[0; 4], alloc)?;
+    out.put(&[0; 4])?;
     table.write(out.zeros(table.size(), alloc)?);
     let offsets = encode_ints(&ends, IntPolicy::CONSTANT, out, alloc)?;
     patch32(out, size_at, len32(offsets.bytes, "a string column's offsets")?)?;
-    out.put(&codes, alloc)
+    out.put(&codes)
 }
 
 /// Appends `strs` as a column under `policy`. Supply the allocator of `out` for both
@@ -222,7 +222,7 @@ pub fn encode_strs(
         None => {
             let mut codes = super::scratch(strs.len(), alloc)?;
             for &c in dict.codes() {
-                codes.push(u64::from(c), alloc);
+                codes.push(u64::from(c));
             }
             let codes_size = ints_size(&codes, codes_policy, alloc)?.saturating_add(9);
             let (table, fsst_size) = fsst_estimate(strs, alloc)?;
@@ -253,10 +253,10 @@ pub fn encode_strs(
             write_fsst(strs, &table, out, alloc)?;
         }
         StrScheme::DictPlain | StrScheme::DictFsst => {
-            out.put(&[KIND_DICT], alloc)?;
-            out.put(&count.to_le_bytes(), alloc)?;
+            out.put(&[KIND_DICT])?;
+            out.put(&count.to_le_bytes())?;
             let size_at = out.len();
-            out.put(&[0; 4], alloc)?;
+            out.put(&[0; 4])?;
             let inner_at = out.len();
             if scheme == StrScheme::DictFsst {
                 let table = match dict_table {
@@ -272,7 +272,7 @@ pub fn encode_strs(
             patch32(out, size_at, size)?;
             let mut codes = super::scratch(strs.len(), alloc)?;
             for &c in dict.codes() {
-                codes.push(u64::from(c), alloc);
+                codes.push(u64::from(c));
             }
             let _ = encode_ints(&codes, codes_policy, out, alloc)?;
         }

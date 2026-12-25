@@ -1064,6 +1064,8 @@ unsafe impl<O: OversizePolicy> Allocator for SizeClassAlloc<'_, O> {
     }
 }
 
+impl<O: OversizePolicy> core::alloc::AllocatorNightly for SizeClassAlloc<'_, O> {}
+
 // ---------------------------------------------------------------------------
 // 2. DualStackAlloc: Split Output-vs-Scratch Double-Ended Arena
 // ---------------------------------------------------------------------------
@@ -1486,6 +1488,8 @@ unsafe impl Allocator for DualStackAlloc<'_> {
     }
 }
 
+impl core::alloc::AllocatorNightly for DualStackAlloc<'_> {}
+
 /// `Copy` handle to the bottom **output** stack of a [`DualStackAlloc`] (grows upward from base).
 ///
 /// Survives across [`DualStackAlloc::with_scratch`] scopes with zero copying.
@@ -1639,6 +1643,8 @@ unsafe impl Allocator for DualOutput<'_, '_> {
         unsafe { self.alloc.shrink(ptr, old_layout, new_layout) }
     }
 }
+
+impl core::alloc::AllocatorNightly for DualOutput<'_, '_> {}
 
 // SAFETY: all copies of `DualOutput` refer to the exact same `DualStackAlloc` output stack.
 #[expect(unsafe_code, reason = "all `DualOutput` copies share one `DualStackAlloc` output stack")]
@@ -1854,6 +1860,8 @@ unsafe impl Allocator for DualScratch<'_, '_> {
         Ok(NonNull::slice_from_raw_parts(ptr, new_layout.size()))
     }
 }
+
+impl core::alloc::AllocatorNightly for DualScratch<'_, '_> {}
 
 /// RAII scope guard for [`DualStackAlloc`]'s top scratch stack.
 ///
@@ -2644,13 +2652,16 @@ unsafe impl<D: VirtualPageDriver> Allocator for VirtualStackAlloc<D> {
     }
 }
 
+impl<D: VirtualPageDriver> core::alloc::AllocatorNightly for VirtualStackAlloc<D> {}
+
 // ---------------------------------------------------------------------------
 // Unit & causal tests (Rule 23 + Rule 43)
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
 mod tests {
-    use core::alloc::{Allocator, Layout};
+    use blaze_own::cap::VecCompat;
+use core::alloc::{Allocator, Layout};
     use core::{mem::MaybeUninit, ptr::NonNull};
 
     use blaze_mem::Tag;
@@ -3120,14 +3131,14 @@ mod tests {
         assert_eq!(vstack.committed_bytes(), 0, "fresh OS reservation commits 0 pages");
 
         // Growth commits pages in the virtual stack. Reset reclaims them together.
-        { let alloc = vstack.arena().alloc();
+        { 
             let mut items = Vec::<u64>::new();
             for i in 0u64..128 {
-                items.push(i * 3, alloc);
+                items.push(i * 3);
             }
             assert_eq!(items.len(), 128);
             assert_eq!(items[127], 381);
-            items.drop_in_bump();
+            drop(items);
         }
         assert!(vstack.committed_bytes() > 0, "allocating commits OS pages on demand");
 

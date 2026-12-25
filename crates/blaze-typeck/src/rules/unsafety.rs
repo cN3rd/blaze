@@ -43,6 +43,7 @@
 //! raw pointer, a union) is unknown at an error type, and the errors are the program's to fix
 //! first.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, cap::Vec};
 use blaze_ty::unsafe_cap::UnsafeCapSet;
 use blaze_zir::UnsafeHazards;
@@ -161,35 +162,31 @@ pub(crate) fn check_body_unsafe_policy(
     owner_is_unsafe_fn: bool,
     policy: UnsafePolicy,
     is_blessed: bool,
-    out: &mut Vec<UnsafeDisallowedDiag>,
-    alloc: Alloc<'_>,
+    out: &mut Vec<UnsafeDisallowedDiag>
 ) -> Result<(), CheckError> {
     if !policy.forbids_non_blessed() || is_blessed {
         return Ok(());
     }
     if owner_is_unsafe_fn {
-        out.try_push(UnsafeDisallowedDiag {
+        out.push(UnsafeDisallowedDiag {
             kind: UnsafeDisallowedKind::UnsafeFn,
             at: Range::default(),
-        },
-        alloc).map_err(|r| table_alloc(r.why))?;
+        });
     }
     for (idx, expr) in body.exprs.iter().enumerate() {
         // Only representable IDs can appear in the block table. Assembly is
         // carried by the expression itself and must be checked even past it.
         if u32::try_from(idx).is_ok_and(|raw| body.is_unsafe_block(ExprId(raw))) {
-            out.try_push(UnsafeDisallowedDiag {
+            out.push(UnsafeDisallowedDiag {
                 kind: UnsafeDisallowedKind::UnsafeBlock,
                 at: body.expr_ranges.get(idx).copied().unwrap_or_default(),
-            },
-            alloc).map_err(|r| table_alloc(r.why))?;
+            });
         }
         if matches!(expr, Expr::Asm { .. }) {
-            out.try_push(UnsafeDisallowedDiag {
+            out.push(UnsafeDisallowedDiag {
                 kind: UnsafeDisallowedKind::InlineAsm,
                 at: body.expr_ranges.get(idx).copied().unwrap_or_default(),
-            },
-            alloc).map_err(|r| table_alloc(r.why))?;
+            });
         }
     }
     Ok(())
@@ -413,13 +410,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         };
         // The settled facts, each sorted by expression for a binary search.
         let mut union_fields = crate::scratch_vec::<ExprId>(alloc);
-        ({ let alloc = self.alloc; union_fields.try_extend_from_slice(&self.union_fields, alloc) }).map_err(table_alloc)?;
+        ({  union_fields.try_extend_from_slice(&self.union_fields) }).map_err(table_alloc)?;
         union_fields.sort_unstable();
         union_fields.dedup();
         let mut statics = crate::scratch_vec::<(ExprId, ItemKey, Mutbl)>(alloc);
         for &(at, def) in self.defs.iter() {
             if let (At::Expr(e), Def::Static(k, m)) = (at, def) {
-                ({ let alloc = self.alloc; statics.try_push((e, k, m), alloc) }).map_err(|r| table_alloc(r.why))?;
+                statics.push((e, k, m));
             }
         }
         statics.sort_unstable_by_key(|s| s.0);
@@ -439,7 +436,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         for &p in body.params {
             self.union_pats(p, owner, &mut pats)?;
         }
-        ({ let alloc = self.alloc; stack.try_push(Visit { e: body.root, ctx: owner, assigned: false }, alloc) }).map_err(|r| table_alloc(r.why))?;
+        stack.push(Visit { e: body.root, ctx: owner, assigned: false });
         let mut remaining = body.exprs.len().saturating_mul(4).saturating_add(64);
         while let Some(Visit { e, ctx, assigned }) = stack.pop() {
             // Each node is under one parent, so the walk meets it once; the bound is the
@@ -561,7 +558,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 | Expr::OffsetOf { .. } | Expr::RawRef { .. } | Expr::OutRef { .. } | Expr::Asm { .. } => {}
             }
             kids.clear();
-            body.children(x, &mut kids, alloc)?;
+            body.children(x, &mut kids)?;
             if kids.len() > remaining.saturating_sub(stack.len()) {
                 return Err(CheckError::Limit(Limit::Steps).into());
             }
@@ -583,7 +580,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     | Expr::OffsetOf { .. } | Expr::RawRef { .. } | Expr::OutRef { .. } | Expr::ConstBlock { .. }
                     | Expr::Asm { .. } => false,
                 };
-                ({ let alloc = self.alloc; stack.try_push(Visit { e: k, ctx, assigned }, alloc) }).map_err(|r| table_alloc(r.why))?;
+                stack.push(Visit { e: k, ctx, assigned });
             }
         }
         Ok(())
@@ -669,11 +666,11 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             match self.body.expr(e)? {
                 Expr::Paren(inner) => e = inner,
                 Expr::Field { base, .. } | Expr::TupleField { base, .. } if union_fields.binary_search(&e).is_ok() => {
-                    ({ let alloc = self.alloc; out.try_push(e, alloc) }).map_err(|r| table_alloc(r.why))?;
+                    out.push(e);
                     e = base;
                 }
                 Expr::Unary { op: UnOp::Deref, .. } | Expr::Path(_) => {
-                    ({ let alloc = self.alloc; out.try_push(e, alloc) }).map_err(|r| table_alloc(r.why))?;
+                    out.push(e);
                     return Ok(());
                 }
                 Expr::Missing | Expr::Lit(..) | Expr::Local(..) | Expr::Block { .. } | Expr::If { .. }
@@ -700,21 +697,21 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
         let body = self.body;
         stack.clear();
-        ({ let alloc = self.alloc; stack.try_push(p, alloc) }).map_err(|r| table_alloc(r.why))?;
+        stack.push(p);
         let mut remaining = body.pats.len().saturating_mul(4).saturating_add(64);
         while let Some(p) = stack.pop() {
             remaining = remaining.checked_sub(1).ok_or(CheckError::Limit(Limit::Steps))?;
             let available = remaining.saturating_sub(stack.len());
             match body.pat(p)? {
                 Pat::Missing | Pat::Wild | Pat::Lit(_) | Pat::NegLit(_) | Pat::Path(_) | Pat::Range { .. } | Pat::Regex { .. } => {}
-                Pat::Bind { sub, .. } => { let alloc = self.alloc; stack.try_extend_from_iter(sub, alloc) }.map_err(table_alloc)?,
-                Pat::Ref { inner, .. } => { let alloc = self.alloc; stack.try_push(inner, alloc) }.map_err(|r| table_alloc(r.why))?,
+                Pat::Bind { sub, .. } => stack.extend(sub),
+                Pat::Ref { inner, .. } => stack.push(inner),
                 Pat::Tuple { elems, .. } | Pat::TupleStruct { elems, .. } | Pat::Slice { elems, .. } | Pat::Or { alts: elems } => {
                     let children = body.pat_list(elems)?;
                     if children.len() > available {
                         return Err(CheckError::Limit(Limit::Steps).into());
                     }
-                    ({ let alloc = self.alloc; stack.try_extend_from_slice(children, alloc) }).map_err(table_alloc)?;
+                    ({  stack.try_extend_from_slice(children) }).map_err(table_alloc)?;
                 }
                 Pat::Struct { fields, .. } => {
                     let fields = body.field_pat_list(fields)?;
@@ -730,7 +727,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         if fields.len() > available {
                             return Err(CheckError::Limit(Limit::Steps).into());
                         }
-                        ({ let alloc = self.alloc; stack.try_extend_from_iter(fields.iter().map(|f| f.pat), alloc) }).map_err(table_alloc)?;
+                        stack.extend(fields.iter().map(|f| f.pat));
                     }
                 }
                 Pat::Record { fields, .. } => {
@@ -738,7 +735,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     if fields.len() > available {
                         return Err(CheckError::Limit(Limit::Steps).into());
                     }
-                    ({ let alloc = self.alloc; stack.try_extend_from_iter(fields.iter().map(|f| f.pat), alloc) }).map_err(table_alloc)?;
+                    stack.extend(fields.iter().map(|f| f.pat));
                 }
             }
         }
@@ -943,7 +940,7 @@ mod tests {
         let clean_ranges = [Range { start: 0, end: 2 }];
         let clean_body = body_with(&clean_exprs, &clean_ranges, &[]);
         let mut out = crate::scratch_vec(alloc);
-        assert!({ check_body_unsafe_policy(&clean_body, false, UnsafePolicy::ForbidNonBlessed, false, &mut out, alloc) }.is_ok());
+        assert!({ check_body_unsafe_policy(&clean_body, false, UnsafePolicy::ForbidNonBlessed, false, &mut out) }.is_ok());
         assert!(out.is_empty());
         assert_eq!(
             first_body_unsafe_violation(&clean_body, false, UnsafePolicy::ForbidNonBlessed, false),
@@ -960,7 +957,7 @@ mod tests {
         let unsafe_blocks = [ExprId(0)];
         let mixed_body = body_with(&mixed_exprs, &mixed_ranges, &unsafe_blocks);
 
-        assert!({ check_body_unsafe_policy(&mixed_body, true, UnsafePolicy::ForbidNonBlessed, false, &mut out, alloc) }.is_ok());
+        assert!({ check_body_unsafe_policy(&mixed_body, true, UnsafePolicy::ForbidNonBlessed, false, &mut out) }.is_ok());
         assert_eq!(
             out.as_slice(),
             &[
@@ -990,8 +987,8 @@ mod tests {
 
         // 4. Blessed crate or UnsafePolicy::Allow produces zero diagnostics.
         out.clear();
-        assert!({ check_body_unsafe_policy(&mixed_body, true, UnsafePolicy::ForbidNonBlessed, true, &mut out, alloc) }.is_ok());
-        assert!({ check_body_unsafe_policy(&mixed_body, true, UnsafePolicy::Allow, false, &mut out, alloc) }.is_ok());
+        assert!({ check_body_unsafe_policy(&mixed_body, true, UnsafePolicy::ForbidNonBlessed, true, &mut out) }.is_ok());
+        assert!({ check_body_unsafe_policy(&mixed_body, true, UnsafePolicy::Allow, false, &mut out) }.is_ok());
         assert!(out.is_empty());
         assert_eq!(
             first_body_unsafe_violation(&mixed_body, true, UnsafePolicy::ForbidNonBlessed, true),

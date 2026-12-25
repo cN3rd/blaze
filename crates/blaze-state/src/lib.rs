@@ -15,7 +15,9 @@
 #![deny(blaze::implicit_allocator)]
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
+#![feature(allocator_ext)]
 
+use blaze_own::cap::VecCompat;
 pub mod diff;
 pub mod layout;
 #[cfg(not(blaze_stage0_rustc))]
@@ -44,8 +46,8 @@ fn scratch<'a, T>(alloc: Alloc<'a>) -> LinearGuard<cap::Vec<T>, impl FnOnce(cap:
     LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc))
 }
 
-fn push_scratch<T>(storage: Alloc<'_>, items: &mut cap::Vec<T>, item: T) -> Result<(), StateError> {
-    ({ let alloc = storage; items.try_push(item, alloc) }).map_err(|refused| StateError::Alloc(refused.why))
+fn push_scratch<T>(items: &mut cap::Vec<T>, item: T) -> Result<(), StateError> {
+    Ok(items.push(item))
 }
 
 pub use diff::{

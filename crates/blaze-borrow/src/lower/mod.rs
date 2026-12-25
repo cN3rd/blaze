@@ -15,6 +15,9 @@
 
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::VacantEntryCompat;
+use blaze_own::cap::VecCompat;
 use blaze_flow::ScratchVec;
 use blaze_own::{BTreeMap, Vec};
 use core::alloc::Allocator;
@@ -680,7 +683,7 @@ struct Laid<'r> {
 /// Whether two `FnPtr` region slices agree up to alpha-renaming of their own `Region::Late`
 /// binder/variable pairs (e.g. `(&str, fn(&mut Fx, &Objs) -> PTy, fn(&mut Fx, &Objs) -> PTy)`
 /// where the two identical `fn` pointer fields receive distinct binder numbers `1` and `2`).
-fn fn_ptr_slots_alpha_eq<A: Allocator + Copy>(a: &[Region], b: &[Region], alloc: A) -> bool {
+fn fn_ptr_slots_alpha_eq<A: Allocator + Copy + core::alloc::AllocatorClone>(a: &[Region], b: &[Region], alloc: A) -> bool {
     if a.len() != b.len() {
         return false;
     }
@@ -900,7 +903,7 @@ pub trait LowerFacts: Facts {
 }
 
 /// Lowers one checked body.
-pub fn lower<A: Allocator + Copy, F: LowerFacts>(
+pub fn lower<A: Allocator + Copy + core::alloc::AllocatorClone, F: LowerFacts>(
     body: &BodyView<'_>,
     ck: &Checked<'_>,
     facts: &F,
@@ -910,7 +913,7 @@ pub fn lower<A: Allocator + Copy, F: LowerFacts>(
 }
 
 #[doc(hidden)]
-pub fn lower_planted<A: Allocator + Copy, F: LowerFacts>(
+pub fn lower_planted<A: Allocator + Copy + core::alloc::AllocatorClone, F: LowerFacts>(
     body: &BodyView<'_>,
     ck: &Checked<'_>,
     facts: &F,
@@ -923,7 +926,7 @@ pub fn lower_planted<A: Allocator + Copy, F: LowerFacts>(
 
 /// Lower with the successful source-to-parameter plans from type checking.
 /// Call and argument IDs must refer to this body, including after erasure.
-pub fn lower_with_bindings<A: Allocator + Copy, F: LowerFacts>(
+pub fn lower_with_bindings<A: Allocator + Copy + core::alloc::AllocatorClone, F: LowerFacts>(
     body: &BodyView<'_>,
     ck: &Checked<'_>,
     facts: &F,
@@ -936,7 +939,7 @@ pub fn lower_with_bindings<A: Allocator + Copy, F: LowerFacts>(
 /// Lower with the source argument metadata supplied to type checking. BodyView
 /// and Checked omit labels, so callers with named arguments must pass the specs
 /// alongside the plans, using expression IDs from the same projected body.
-pub fn lower_with_arg_specs<A: Allocator + Copy, F: LowerFacts>(
+pub fn lower_with_arg_specs<A: Allocator + Copy + core::alloc::AllocatorClone, F: LowerFacts>(
     body: &BodyView<'_>,
     ck: &Checked<'_>,
     facts: &F,
@@ -952,7 +955,7 @@ pub fn lower_with_arg_specs<A: Allocator + Copy, F: LowerFacts>(
     lower_body(body, ck, facts, Plant::None, bindings, specs, alloc)
 }
 
-fn lower_body<A: Allocator + Copy, F: LowerFacts>(
+fn lower_body<A: Allocator + Copy + core::alloc::AllocatorClone, F: LowerFacts>(
     body: &BodyView<'_>,
     ck: &Checked<'_>,
     facts: &F,
@@ -1390,12 +1393,12 @@ fn first_row<K: Ord>(col: &[K], key: K) -> Option<usize> {
 /// Per-pattern binding local (`u32::MAX` = unbound). Top-level bodies use a dense `Vec`; nested
 /// closure/async bodies use a sparse `BTreeMap` so lowering `K` closures in a large enclosing
 /// function never allocates `O(K * body.pats.len())` bytes in the bump frame.
-enum PatLocals<A: Allocator> {
+enum PatLocals<A: core::alloc::AllocatorClone> {
     Dense(ScratchVec<u32, A>),
     Sparse(blaze_own::BTreeMap<PatId, u32, A>),
 }
 
-impl<A: Allocator> PatLocals<A> {
+impl<A: core::alloc::AllocatorClone> PatLocals<A> {
     fn dense(n_pats: usize, alloc: A) -> Self {
         let mut v = ScratchVec::new_in(alloc);
         v.resize(n_pats, u32::MAX);
@@ -1693,7 +1696,7 @@ impl<A: Allocator> PayloadCoverage<A> {
                     let first = touching.first_mut().ok_or_else(bound)?;
                     *first = (lo.min(first.0), hi.max(upper));
                     if start + 1 < end {
-                        drop(runs.drain(start + 1..end));
+                        runs.remove_range(start + 1..end);
                     }
                 }
                 runs.as_slice() == [(0, last)]
@@ -1728,7 +1731,7 @@ type CallableState<A> = BTreeMap<u32, Vec<CallableEnv<A>, A>, A>;
 
 /// One body's lowering. `R` is the call rule (rule 78, D156: one_call.rs); a lowering named
 /// without it is production's ([`one_call::Production`]).
-struct Lower<'b, 'c, F: Facts, A: Allocator + Copy, R: one_call::CallRule = one_call::Production> {
+struct Lower<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one_call::CallRule = one_call::Production> {
     body: &'b BodyView<'b>,
     ck: &'c Checked<'c>,
     tys: PTys<'c>,
@@ -2004,7 +2007,7 @@ struct ClosureSite {
     receiver: Option<ExprId>,
 }
 
-struct CallableIndex<A: Allocator> {
+struct CallableIndex<A: core::alloc::AllocatorClone> {
     pats: ScratchVec<PatSources, A>,
     invalid: BTreeMap<PatId, PatSources, A>,
     roots: ScratchVec<BindingRoot, A>,
@@ -2015,7 +2018,7 @@ struct CallableIndex<A: Allocator> {
     call_error: Option<Refusal>,
 }
 
-impl<A: Allocator> CallableIndex<A> {
+impl<A: core::alloc::AllocatorClone> CallableIndex<A> {
     fn closure(&self, p: PatId) -> Result<Option<(&BindingRoot, &ClosureSite)>, Refusal> {
         let at = self.row(p).closure;
         self.closures.check(0, at.unwrap_or(usize::MAX))?;
@@ -2062,7 +2065,7 @@ struct OriginGraph<A: Allocator> {
     inner: usize,
 }
 
-impl<A: Allocator + Copy> OriginGraph<A> {
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> OriginGraph<A> {
     fn new_in(alloc: A) -> Self {
         Self {
             rows: ScratchVec::new_in(alloc),
@@ -2154,7 +2157,7 @@ impl<A: Allocator + Copy> OriginGraph<A> {
 
 /// Binder ordinals are keys, not lengths. An isolated high ordinal needs one
 /// rigid origin, shared by calls and closure requirements in the same flow.
-fn dyn_placeholder_origin<A: Allocator + Copy>(
+fn dyn_placeholder_origin<A: Allocator + Copy + core::alloc::AllocatorClone>(
     placeholders: &mut BTreeMap<u32, Origin, A>,
     builder: &mut FlowBuilder<A>,
     static_o: Origin,
@@ -2213,7 +2216,7 @@ impl<A: Allocator> TypeWalk<A> {
     }
 }
 
-impl<'b, 'c, F: Facts, A: Allocator + Copy, R: one_call::CallRule> Lower<'b, 'c, F, A, R> {
+impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one_call::CallRule> Lower<'b, 'c, F, A, R> {
     fn take_flow(&mut self, range: Range) -> Result<Flow<A>, Refusal> {
         use blaze_flow::FlowError;
 
@@ -13425,12 +13428,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy, R: one_call::CallRule> Lower<'b, 'c,
             let mut pending = LinearGuard::new(cap::Vec::new(), move |rows: cap::Vec<(PatId, Coverage)>| {
                 rows.drop_with(cap)
             });
-            let push = |this: &Self, work: &mut cap::Vec<(PatId, Coverage)>, p, state| {
-                let result = { let alloc = cap; work.try_push((p, state), alloc) };
-                result.map_err(|err| Refusal::failure(
-                    this.body.owner, this.pat_range(p), LowerCause::UnionTags { source: source.ty, cause: err.why },
-                ))
-            };
+            let push = |_this: &Self, work: &mut cap::Vec<(PatId, Coverage)>, p, state| work.push((p, state));
             for arm in arms {
                 let pat = arm.pat;
                 let kind = self.ck.union_pat_of(pat);
@@ -13459,7 +13457,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy, R: one_call::CallRule> Lower<'b, 'c,
                 if arm.guard.is_none() {
                     // Carry the original tag through @ and | across unguarded arms.
                     let mut remaining = self.body.pats.len();
-                    push(self, &mut pending, pat, Coverage::Union(source.ty))?;
+                    push(self, &mut pending, pat, Coverage::Union(source.ty));
                     while let Some((p, state)) = pending.pop() {
                         let Some(left) = remaining.checked_sub(1) else { return self.refuse_pat(Form::Bound, p) };
                         remaining = left;
@@ -13471,7 +13469,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy, R: one_call::CallRule> Lower<'b, 'c,
                                 return self.refuse_pat(Form::Bound, p);
                             }
                             for &alt in alternatives {
-                                push(self, &mut pending, alt, state)?;
+                                push(self, &mut pending, alt, state);
                             }
                             continue;
                         }
@@ -13508,7 +13506,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy, R: one_call::CallRule> Lower<'b, 'c,
                             (state, None, matches!((union, pattern), (None, Pat::Wild)))
                         };
                         if let Some(inner) = sub {
-                            push(self, &mut pending, inner, state)?;
+                            push(self, &mut pending, inner, state);
                         } else if let Coverage::Payload { tag, member } = state {
                             use blaze_own::btree::Entry;
                             let range = self.pat_range(p);
@@ -13996,7 +13994,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy, R: one_call::CallRule> Lower<'b, 'c,
         let mut alias = LinearGuard::new(cap::Vec::new(), move |rows: cap::Vec<(PatId, PatId, usize)>| {
             rows.drop_with(cap)
         });
-        let (binds, no_peel) = { let alloc = cap; self.first_binds(p, &mut alias, alloc) }?;
+        let (binds, no_peel) = {  self.first_binds(p, &mut alias) }?;
         // Traversal order breaks ties for malformed patterns that repeat an ID.
         alias.sort_unstable_by_key(|&(id, _, order)| (id, order));
         let first_binding = |p: PatId| {

@@ -13,6 +13,7 @@
 //! `Pack::unpack`, a safe function. A `Pack` impl that reads back another length than it
 //! wrote is a bug that stops with an error naming the type, never a read out of bounds.
 
+use crate::cap::VecInCompat;
 use core::{alloc::Allocator, any::type_name, fmt, iter::FusedIterator, marker::PhantomData, mem::DropGuard};
 
 use crate::{

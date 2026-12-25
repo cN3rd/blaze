@@ -20,6 +20,7 @@
 
 #![blaze::host_glue]
 
+use blaze_own::cap::VecCompat;
 use std::fs::{File, read_dir};
 use std::io::{Error as IoError, ErrorKind, Read};
 use std::path::{Path, PathBuf};
@@ -124,7 +125,7 @@ impl<'l, 'a> LockedPackages<'l, 'a> {
     }
 }
 
-impl<'l, 'a, A: core::alloc::Allocator + Copy> LockedPackages<'l, 'a, A> {
+impl<'l, 'a, A: core::alloc::Allocator + Copy + core::alloc::AllocatorClone> LockedPackages<'l, 'a, A> {
     /// The packages of `lock`, under the checked-in source corrections read into `alloc`.
     pub fn of_in(lock: &'l Lock<'a>, alloc: A) -> LockedPackages<'l, 'a, A> {
         LockedPackages::of_with(lock, blaze_fetch::correct::Table::checked_in(alloc), alloc)
@@ -186,14 +187,14 @@ impl<'l, 'a, A: core::alloc::Allocator + Copy> LockedPackages<'l, 'a, A> {
             let mut seen = blaze_own::BTreeSet::new_in(self.alloc);
             seen.insert(root);
             let mut stack = crate::guarded::Scratch::new(alloc);
-            stack.push(root, alloc);
+            stack.push(root);
             while let Some(at) = stack.pop() {
                 let Some(package) = lock.packages.get(at.index()) else {
                     return Ok(Err(ClosureError::NotLocked { name: format!("lock index {}", at.index()), version: String::new() }));
                 };
                 for dep in package.deps.iter() {
                     if seen.insert(*dep) {
-                        stack.push(*dep, alloc);
+                        stack.push(*dep);
                     }
                 }
             }
@@ -222,7 +223,7 @@ impl<'l, 'a, A: core::alloc::Allocator + Copy> LockedPackages<'l, 'a, A> {
         let digest = { let alloc = scratch_alloc;
             // Preserve lock order for path_pin without scanning unrelated packages.
             let mut deps = Scratch::new(alloc);
-            deps.extend_from_iter(dep_packages, alloc);
+            deps.extend(dep_packages);
             deps.sort_unstable();
             deps.dedup();
             let mut lines = Scratch::new(alloc);
@@ -258,19 +259,19 @@ impl<'l, 'a, A: core::alloc::Allocator + Copy> LockedPackages<'l, 'a, A> {
                     (Checksum::Absent, LockSource::Registry { .. } | LockSource::Git { .. }) => package.source_text.as_str(),
                 };
                 let pin = self.corrections.pin(package.name.as_str(), version.0.as_str(), pin);
-                lines.push(format_scratch(scratch_alloc, format_args!("{} {} {pin}", package.name, version.0.as_str())), alloc);
+                lines.push(format_scratch(scratch_alloc, format_args!("{} {} {pin}", package.name, version.0.as_str())));
             }
             lines.sort_unstable_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
             let mut joined = guard(CapString::new(), scratch_alloc);
             for (i, line) in lines.iter().enumerate() {
                 if i > 0 {
-                    joined.0.push('\n', alloc);
+                    joined.0.push('\n');
                 }
-                joined.0.push_str(line.0.as_str(), alloc);
+                joined.0.push_str(line.0.as_str());
             }
             blaze_sha256::digest(joined.0.as_bytes())
         };
-        Ok(Ok(blaze_hex::encode_in(&digest, alloc)))
+        Ok(Ok(blaze_own::String::from_str_in(&blaze_hex::encode(&digest), alloc)))
     }
 }
 
@@ -347,7 +348,7 @@ impl FilesHasher {
     }
 
     pub fn finish_hex_in<A: core::alloc::Allocator>(self, alloc: A) -> blaze_own::String<A> {
-        blaze_hex::encode_in(&self.hasher.finish(), alloc)
+        blaze_own::String::from_str_in(&blaze_hex::encode(&self.hasher.finish()), alloc)
     }
 }
 
@@ -379,7 +380,7 @@ fn walk_package_entries<'a>(
 ) -> Result<Scratch<'a, (Scratch<'a, u8>, PathBuf)>, ModuleError> {
     let mut files = Scratch::new(alloc);
     let mut folders = Scratch::new(alloc);
-    folders.push((Scratch::new(alloc), PathBuf::from(dir)), alloc);
+    folders.push((Scratch::new(alloc), PathBuf::from(dir)));
     while let Some((relative, folder)) = folders.pop() {
         for entry in read_dir(&folder).map_err(|e| io_err(&folder, e))? {
             let entry = entry.map_err(|e| io_err(&folder, e))?;
@@ -393,14 +394,14 @@ fn walk_package_entries<'a>(
             }
             let mut at = Scratch::with_capacity(relative.len() + usize::from(!relative.is_empty()) + raw_name.len(), alloc);
             if !relative.is_empty() {
-                at.extend_from_slice(relative.as_slice(), alloc);
-                at.push(b'/', alloc);
+                at.extend_from_slice(relative.as_slice());
+                at.push(b'/');
             }
-            at.extend_from_slice(raw_name, alloc);
+            at.extend_from_slice(raw_name);
             if kind.is_dir() {
-                folders.push((at, path), alloc);
+                folders.push((at, path));
             } else if kind.is_file() {
-                files.push((at, path), alloc);
+                files.push((at, path));
             }
         }
     }
@@ -576,7 +577,7 @@ pub(crate) fn sorted_unit_features<'u, 'a>(
     alloc: Alloc<'a>,
 ) -> Scratch<'a, &'u str> {
     let mut features = Scratch::with_capacity(unit.features.len(), alloc);
-    features.extend_from_iter(unit.features.iter().map(|feature| feature.as_str()), alloc);
+    features.extend(unit.features.iter().map(|feature| feature.as_str()));
     features.sort_unstable();
     features.dedup();
     features
@@ -595,7 +596,7 @@ pub(crate) fn sorted_unit_features<'u, 'a>(
 /// `LockSource::Path` dependency whose digest cannot be supplied ([`ClosureError::Unpinned`],
 /// rule 3).
 #[cfg(feature = "runtime")]
-pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::Allocator + Copy>(
+pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::Allocator + Copy + core::alloc::AllocatorClone>(
     lock_deps: &str,
     lock: &Lock<'_>,
     unit_graph: &blaze_unit_graph::UnitGraph<'_>,
@@ -612,7 +613,7 @@ pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::All
     let mut path_cache = blaze_own::BTreeMap::new_in(alloc);
     let digest = { let alloc = scratch_alloc;
         let mut want_feats = Scratch::with_capacity(features.len(), alloc);
-        want_feats.extend_from_iter(features.iter().map(|f| f.as_ref()), alloc);
+        want_feats.extend(features.iter().map(|f| f.as_ref()));
         want_feats.sort_unstable();
         want_feats.dedup();
         let mut exact_idx: Option<usize> = None;
@@ -654,12 +655,12 @@ pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::All
             MatchedRoot::Exact(i) | MatchedRoot::Superset(i) => i,
         };
         let mut visited = Scratch::with_capacity(unit_graph.units.len(), alloc);
-        visited.resize(unit_graph.units.len(), false, alloc);
+        visited.resize(unit_graph.units.len(), false);
         let mut stack = Scratch::new(alloc);
         let push_deps = |u: &blaze_unit_graph::Unit<'_>,
                          visited: &mut [bool],
                          stack: &mut CapVec<usize>| -> Result<(), ClosureError> {
-            { let alloc = scratch_alloc;
+            { 
                 for dep in u.deps.iter() {
                     let didx = dep.unit.index();
                     let du = unit_graph.units.get(didx).ok_or_else(missing_root)?;
@@ -668,7 +669,7 @@ pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::All
                         && !*seen
                     {
                         *seen = true;
-                        stack.push(didx, alloc);
+                        stack.push(didx);
                     }
                 }
             }
@@ -703,8 +704,8 @@ pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::All
             push_deps(u, visited, stack)?;
             if let Some(id) = u.build_script {
                 let script = unit_graph.units.get(id.index()).ok_or_else(missing_root)?;
-                { let alloc = scratch_alloc;
-                    row.push_str(" build-script-edition:", alloc);
+                { 
+                    row.push_str(" build-script-edition:");
                 }
                 append_inputs(row, script);
                 { let alloc = scratch_alloc;
@@ -720,19 +721,19 @@ pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::All
             }
             Ok(())
         };
-        let mut edition = guard(CapString::from_str("root-unit-edition ", alloc), scratch_alloc);
+        let mut edition = guard(CapString::from("root-unit-edition "), scratch_alloc);
         visit_unit(&mut edition.0, root_u, &mut visited, &mut stack)?;
-        rows.push(edition, alloc);
+        rows.push(edition);
         if matches!(matched_root, MatchedRoot::Superset(_)) {
             let rfeats = sorted_unit_features(root_u, alloc);
-            let mut row = guard(CapString::from_str("root-unit-features ", alloc), scratch_alloc);
+            let mut row = guard(CapString::from("root-unit-features "), scratch_alloc);
             for (i, f) in rfeats.iter().enumerate() {
                 if i > 0 {
-                    row.0.push(',', alloc);
+                    row.0.push(',');
                 }
-                row.0.push_str(f, alloc);
+                row.0.push_str(f);
             }
-            rows.push(row, alloc);
+            rows.push(row);
         }
         while let Some(idx) = stack.pop() {
             let u = unit_graph.units.get(idx).ok_or_else(missing_root)?;
@@ -747,7 +748,7 @@ pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::All
             let pkg = lock.packages.get(u.package.index()).ok_or_else(missing_root)?;
             let mut row = format_scratch(scratch_alloc, format_args!("{} {} {} edition:", u.name.as_str(), u.version.as_str(), kind_word));
             visit_unit(&mut row.0, u, &mut visited, &mut stack)?;
-            row.0.push(' ', alloc);
+            row.0.push(' ');
             match (&pkg.checksum, &pkg.source) {
                 (Checksum::Sha256(sum), LockSource::Path | LockSource::Registry { .. } | LockSource::Git { .. }) => {
                     format_into(&mut row.0, format_args!("checksum:{} {}", sum.as_str(), pkg.source_text.as_str()), alloc);
@@ -774,19 +775,19 @@ pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::All
                     format_into(&mut row.0, format_args!("source:{}", pkg.source_text.as_str()), alloc);
                 }
             }
-            row.0.push(' ', alloc);
+            row.0.push(' ');
             for (i, f) in ufeats.iter().enumerate() {
                 if i > 0 {
-                row.0.push(',', alloc);
+                row.0.push(',');
                 }
-                row.0.push_str(f, alloc);
+                row.0.push_str(f);
             }
-            rows.push(row, alloc);
+            rows.push(row);
         }
         rows.sort_unstable_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
         let mut joined = guard(CapString::new(), scratch_alloc);
-        joined.0.push_str(lock_deps, alloc);
-        joined.0.push_str("\nproc-macro-dep-features\n", alloc);
+        joined.0.push_str(lock_deps);
+        joined.0.push_str("\nproc-macro-dep-features\n");
         let mut previous = None;
         for row in rows.iter() {
             let row = row.0.as_str();
@@ -794,14 +795,14 @@ pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::All
                 continue;
             }
             if previous.is_some() {
-                joined.0.push('\n', alloc);
+                joined.0.push('\n');
             }
-            joined.0.push_str(row, alloc);
+            joined.0.push_str(row);
             previous = Some(row);
         }
         blaze_sha256::digest(joined.0.as_bytes())
     };
-    Ok(blaze_hex::encode_in(&digest, alloc))
+    Ok(blaze_own::String::from_str_in(&blaze_hex::encode(&digest), alloc))
 }
 
 /// The crate's identity as text: what the module key is the digest of.
@@ -1107,7 +1108,8 @@ mod lock_tests;
 
 #[cfg(test)]
 mod header_tests {
-    #[cfg(feature = "runtime")]
+    use bstd::cap::VecCompat;
+#[cfg(feature = "runtime")]
     use blaze_unit_graph::scratch as graph_column;
     use std::{env, fs, process};
     #[cfg(unix)]
@@ -1608,10 +1610,10 @@ mod header_tests {
         let wire = {
             let mut wire = crate::guarded::Scratch::new(alloc);
             for (path, bytes) in &expected_entries {
-                wire.extend_from_slice(path.as_bytes(), alloc);
-                wire.push(0, alloc);
-                wire.extend_from_slice(&u64::try_from(bytes.len()).required("fixture byte count").to_le_bytes(), alloc);
-                wire.extend_from_slice(bytes, alloc);
+                wire.extend_from_slice(path.as_bytes());
+                wire.push(0);
+                wire.extend_from_slice(&u64::try_from(bytes.len()).required("fixture byte count").to_le_bytes());
+                wire.extend_from_slice(bytes);
             }
             wire
         };
@@ -1656,10 +1658,10 @@ mod header_tests {
         let wire = {
             let mut wire = crate::guarded::Scratch::new(alloc);
             for (rel, bytes) in [(&b"bad_\xfe.rs"[..], &b"fe-bytes"[..]), (&b"bad_\xff.rs"[..], &b"ff-bytes"[..])] {
-                wire.extend_from_slice(rel, alloc);
-                wire.push(0, alloc);
-                wire.extend_from_slice(&u64::try_from(bytes.len()).required("fixture byte count").to_le_bytes(), alloc);
-                wire.extend_from_slice(bytes, alloc);
+                wire.extend_from_slice(rel);
+                wire.push(0);
+                wire.extend_from_slice(&u64::try_from(bytes.len()).required("fixture byte count").to_le_bytes());
+                wire.extend_from_slice(bytes);
             }
             wire
         };
@@ -1679,7 +1681,7 @@ mod header_tests {
         let alloc = blaze_own::testing::heap().alloc();
         let payload = {
             let mut payload = crate::guarded::Scratch::with_capacity(200_000, alloc);
-            payload.extend_from_iter((0..200_000usize).map(|i| i.wrapping_mul(31).to_le_bytes()[0]), alloc);
+            payload.extend((0..200_000usize).map(|i| i.wrapping_mul(31).to_le_bytes()[0]));
             payload
         };
         let payload_len = u64::try_from(payload.len()).required("fixture byte count");

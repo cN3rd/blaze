@@ -11,6 +11,7 @@
 //! `#[allow(blaze::dyn_dispatch_in_hot_loop)]` / `#[expect(blaze::dyn_dispatch_in_hot_loop)]` /
 //! `#![allow(blaze::dyn_dispatch_in_hot_loop)]`.
 
+use blaze_own::cap::VecCompat;
 use crate::engine::K;
 use blaze_hash::cap::Map;
 use blaze_own::{Alloc, DropWith, cap::Vec};
@@ -117,7 +118,7 @@ impl<'u> Stream<'u> {
                                 {
                                     { let alloc = sink.alloc;
                                         let bounds = (open, close.min(frame.close));
-                                        let Some(_previous) = sink.record(self.loops.try_insert(key, bounds, alloc)) else { return };
+                                        let Some(_previous) = sink.record(self.loops.try_put(key, bounds, alloc)) else { return };
                                     }
                                 }
                             }
@@ -157,9 +158,9 @@ impl<'u> Stream<'u> {
             let gpu = fn_has_gpu_attr(view, i, &["kernel", "fragment", "vertex"]);
             let mut vars = [""; MAX_DYN_VARS];
             let vars_len = if gpu { 0 } else { collect_dyn_params(view, params_open + 1, params_close, &mut vars) };
-            { let alloc = sink.alloc;
+            { 
                 let frame = Frame { sig_from: params_open + 1, open, close, skip_to: 0, gpu, vars, vars_len };
-                let _recorded = sink.record(self.frames.try_push(frame, alloc));
+                self.frames.push(frame);
             }
         }
     }

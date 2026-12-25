@@ -5,6 +5,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -55,7 +56,7 @@ impl<A: Allocator> fmt::Debug for MigratedSnapshot<A> {
 /// Verifies `v1_cbor`'s schema hash matches `plan.from_hash`, executes every [`AutoOp`]
 /// iteratively, preserves dropped fields in `preserved_unknown` when requested, and emits a
 /// canonical CBOR [`StateSnapshot`] stamped with `plan.to_hash`.
-pub fn migrate_auto<A: Allocator + Copy>(
+pub fn migrate_auto<A: Allocator + Copy + core::alloc::AllocatorClone>(
     v1_cbor: &[u8],
     plan: &AutoPlan<A>,
     limits: CborLimits,
@@ -65,7 +66,7 @@ pub fn migrate_auto<A: Allocator + Copy>(
 }
 
 /// [`migrate_auto`] with a planted-bug control seam (rule 43 `dst-not-review`).
-pub fn migrate_auto_planted<A: Allocator + Copy>(
+pub fn migrate_auto_planted<A: Allocator + Copy + core::alloc::AllocatorClone>(
     v1_cbor: &[u8],
     plan: &AutoPlan<A>,
     limits: CborLimits,
@@ -109,7 +110,7 @@ pub fn migrate_auto_planted<A: Allocator + Copy>(
     Ok(MigratedSnapshot { snapshot, applied_ops, preserved_unknown_count })
 }
 
-fn apply_auto_op<A: Allocator + Copy>(
+fn apply_auto_op<A: Allocator + Copy + core::alloc::AllocatorClone>(
     root: &mut Value<A>,
     preserved_unknown: &mut Map<A>,
     op: &AutoOp<A>,
@@ -231,7 +232,7 @@ fn navigate_map_mut<'a, A: Allocator>(
         .ok_or_else(|| StateError::migration_failed(dotted_path, "target container is not a map"))
 }
 
-fn ensure_unknown_map_mut<'a, A: Allocator + Copy>(
+fn ensure_unknown_map_mut<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
     root: &'a mut Map<A>,
     dotted_path: &str,
     alloc: A,
@@ -261,7 +262,7 @@ fn ensure_unknown_map_mut<'a, A: Allocator + Copy>(
     Ok(cur)
 }
 
-fn widen_at_path<A: Allocator + Copy>(
+fn widen_at_path<A: Allocator + Copy + core::alloc::AllocatorClone>(
     root: &mut Value<A>,
     path: &str,
     cast: WideningCast,
@@ -285,10 +286,10 @@ fn widen_at_path<A: Allocator + Copy>(
             return Err(StateError::WalkLimitExceeded { limit: MAX_SEGMENTS });
         }
         if !prefix.is_empty() {
-            push_scratch(storage, &mut segments, prefix)?;
+            push_scratch(&mut segments, prefix)?;
         }
         for _ in 0..selectors {
-            push_scratch(storage, &mut segments, "[*]")?;
+            push_scratch(&mut segments, "[*]")?;
         }
     }
 
@@ -299,19 +300,19 @@ fn widen_at_path<A: Allocator + Copy>(
         Map(I),
     }
     let mut work = scratch(storage);
-    push_scratch(storage, &mut work, (Work::Node(root), 0usize))?;
+    push_scratch(&mut work, (Work::Node(root), 0usize))?;
 
     while let Some((task, idx)) = work.pop() {
         let node: &mut Value<A> = match task {
             Work::Node(node) => node,
             Work::List(mut items) => {
                 let Some(item) = items.next() else { continue };
-                push_scratch(storage, &mut work, (Work::List(items), idx))?;
+                push_scratch(&mut work, (Work::List(items), idx))?;
                 item
             }
             Work::Map(mut entries) => {
                 let Some((_, item)) = Iterator::next(&mut entries) else { continue };
-                push_scratch(storage, &mut work, (Work::Map(entries), idx))?;
+                push_scratch(&mut work, (Work::Map(entries), idx))?;
                 item
             }
         };
@@ -321,18 +322,18 @@ fn widen_at_path<A: Allocator + Copy>(
         };
         if seg == "?" {
             if !node.is_null() {
-                push_scratch(storage, &mut work, (Work::Node(node), idx + 1))?;
+                push_scratch(&mut work, (Work::Node(node), idx + 1))?;
             }
         } else if seg == "[*]" {
             let Some(list) = node.as_list_mut() else {
                 return Err(StateError::migration_failed(path, "expected list for [*] widening"));
             };
-            push_scratch(storage, &mut work, (Work::List(list.as_mut_slice().iter_mut()), idx + 1))?;
+            push_scratch(&mut work, (Work::List(list.as_mut_slice().iter_mut()), idx + 1))?;
         } else if seg == "*" {
             let Some(map) = node.as_map_mut() else {
                 return Err(StateError::migration_failed(path, "expected map for .* widening"));
             };
-            push_scratch(storage, &mut work, (Work::Map(map.values_mut()), idx + 1))?;
+            push_scratch(&mut work, (Work::Map(map.values_mut()), idx + 1))?;
         } else {
             let Some(map) = node.as_map_mut() else {
                 return Err(StateError::migration_failed(path, "expected map while navigating path"));
@@ -340,13 +341,13 @@ fn widen_at_path<A: Allocator + Copy>(
             let Some(child) = map.get_mut(seg) else {
                 return Err(StateError::migration_failed(path, "missing field for widening"));
             };
-            push_scratch(storage, &mut work, (Work::Node(child), idx + 1))?;
+            push_scratch(&mut work, (Work::Node(child), idx + 1))?;
         }
     }
     Ok(())
 }
 
-fn apply_widening_cast<A: Allocator + Copy>(
+fn apply_widening_cast<A: Allocator + Copy + core::alloc::AllocatorClone>(
     val: &mut Value<A>,
     cast: WideningCast,
     path: &str,
@@ -420,7 +421,7 @@ fn validate_int_fits_prim<A: Allocator>(
 /// Build a compact, token-efficient `blaze-tab` prompt payload containing old schema, new schema,
 /// exact breaking diff table, and bounded sample rows from `live_sample` so an LLM can synthesize
 /// `#[blaze::pure] fn migrate(old: V1) -> Result<V2, StateError>`.
-pub fn build_migration_prompt_tab<A: Allocator + Copy>(
+pub fn build_migration_prompt_tab<A: Allocator + Copy + core::alloc::AllocatorClone>(
     spec: &MigrationPromptSpec<A>,
     live_sample: &Value<A>,
     max_sample_rows: usize,
@@ -450,7 +451,7 @@ pub fn build_migration_prompt_tab<A: Allocator + Copy>(
     );
 
     let mut steps = 0usize;
-    let mut breaking_rows = OwnVec::try_with_capacity_in(spec.breaking().len().min(64), data_alloc)?;
+    let mut breaking_rows = OwnVec::try_with_capacity_in(spec.breaking().len().min(64), data_alloc).map_err(blaze_own::AllocFailure::from)?;
     for delta in spec.breaking() {
         let mut row = Map::new_in(data_alloc);
         match delta {
@@ -558,7 +559,7 @@ enum SampleFrame<'a, A: Allocator> {
 }
 
 /// Iteratively copy `value` while capping every list to at most `max_rows` items (zero recursion).
-fn truncate_sample_value<A: Allocator + Copy>(
+fn truncate_sample_value<A: Allocator + Copy + core::alloc::AllocatorClone>(
     value: &Value<A>,
     max_rows: usize,
     alloc: A,
@@ -586,15 +587,15 @@ fn truncate_sample_value<A: Allocator + Copy>(
                 }
                 Value::List(items) => {
                     let take = items.len().min(max_rows);
-                    push_scratch(storage, &mut stack, SampleFrame::List {
+                    push_scratch(&mut stack, SampleFrame::List {
                         src: items.as_slice(),
                         next: 0,
-                        out: OwnVec::try_with_capacity_in(take.min(64), alloc)?,
+                        out: OwnVec::try_with_capacity_in(take.min(64), alloc).map_err(blaze_own::AllocFailure::from)?,
                         limit: take,
                     })?;
                 }
                 Value::Map(map) => {
-                    push_scratch(storage, &mut stack, SampleFrame::Map {
+                    push_scratch(&mut stack, SampleFrame::Map {
                         src: map,
                         next: 0,
                         out: Map::with_capacity_in(map.len().min(64), alloc),
@@ -675,7 +676,7 @@ impl<V2: StateSchema + fmt::Debug, A: Allocator> fmt::Debug for VerifiedMigratio
 /// 4. Executes a second independent invocation of `migrate_fn` and re-encodes `V2` twice as
 ///    canonical CBOR, refusing any non-determinism or non-canonical bytes with
 ///    [`StateError::NonDeterministicMigration`].
-pub fn verify_synthesized_migration<V2: StateSchema, A: Allocator + Copy>(
+pub fn verify_synthesized_migration<V2: StateSchema, A: Allocator + Copy + core::alloc::AllocatorClone>(
     v1_cbor: &[u8],
     migrate_fn: impl FnMut(&[u8], A) -> Result<StateSnapshot<A>, StateError>,
     limits: CborLimits,
@@ -685,7 +686,7 @@ pub fn verify_synthesized_migration<V2: StateSchema, A: Allocator + Copy>(
 }
 
 /// [`verify_synthesized_migration`] with a planted-bug control seam (rule 43 `dst-not-review`).
-pub fn verify_synthesized_migration_planted<V2: StateSchema, A: Allocator + Copy>(
+pub fn verify_synthesized_migration_planted<V2: StateSchema, A: Allocator + Copy + core::alloc::AllocatorClone>(
     v1_cbor: &[u8],
     mut migrate_fn: impl FnMut(&[u8], A) -> Result<StateSnapshot<A>, StateError>,
     limits: CborLimits,

@@ -10,6 +10,8 @@
 //! also `AsRef<OsStr>` and `AsRef<Path>` (impls only this crate may write, by the orphan rule),
 //! so it is passed where std takes a path or an argument.
 
+use crate::cap::VecCompat;
+use crate::cap::VecInCompat;
 use core::{
     alloc::Allocator,
     borrow::{Borrow, BorrowMut},
@@ -100,7 +102,7 @@ impl<A: Allocator> String<A> {
     /// [`String::reserve`], or why there is no room; the string is as it was.
     #[inline]
     pub fn try_reserve(&mut self, additional: usize) -> Result<(), AllocFailure> {
-        self.bytes.try_reserve(additional)
+        self.bytes.try_reserve(additional).map_err(crate::AllocFailure::from)
     }
 
     utf8_buffer_methods!();

@@ -1,6 +1,7 @@
 //! Bounded late checks: each witness uses only a fixed number of immediate children.
 //! Library methods are checked against resolved inherent/trait items, never ADT names.
 
+use blaze_own::cap::VecCompat;
 use crate::body::{BinOp, Expr, Lit, Pat, Stmt, StructBase, UnOp};
 use crate::error::{CheckError, Limit, Stop};
 use crate::ids::{Edition, ExprId, FloatTy, IntTy, ItemKey, LangItem, List, Mutbl, Name, PatId, Range, Safety, StmtId, UintTy};
@@ -688,7 +689,7 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, '_, W, C> {
         {
             return Ok(());
         }
-        ({ let alloc = self.machine.alloc; self.raw_ptr_params.try_resize(body.pats.len(), false, alloc) })
+        ({  self.raw_ptr_params.try_resize(body.pats.len(), false) })
             .map_err(crate::error::table_alloc)?;
         for &param in body.params {
             let slot = self.raw_ptr_params.get_mut(param.ix())

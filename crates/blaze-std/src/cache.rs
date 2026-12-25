@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use core::{convert::Infallible, fmt};
 
 use blaze_ids::b3;
@@ -197,20 +198,20 @@ pub struct CacheEnvelope<'a> {
     pub payload: &'a [u8],
 }
 
-pub fn encode_envelope(entry: CacheEnvelope<'_>, alloc: Alloc<'_>) -> Result<Vec<u8>, EnvelopeError> {
+pub fn encode_envelope(entry: CacheEnvelope<'_>) -> Result<Vec<u8>, EnvelopeError> {
     let len = entry.payload.len();
     let length = u32::try_from(len).map_err(|_| EnvelopeError::TooLong(len))?;
     let capacity = HEADER_LEN.checked_add(len).ok_or(EnvelopeError::TooLong(len))?;
-    let mut out = Vec::try_with_capacity(capacity, alloc).map_err(EnvelopeError::Allocation)?;
-    out.extend_from_slice(&MAGIC, alloc);
-    out.extend_from_slice(&entry.hashes.code_hash, alloc);
-    out.extend_from_slice(&entry.hashes.key_schema_hash, alloc);
-    out.extend_from_slice(&entry.hashes.val_schema_hash, alloc);
-    out.extend_from_slice(&entry.stored_at_s.to_le_bytes(), alloc);
-    out.extend_from_slice(&entry.expires_at_s.to_le_bytes(), alloc);
-    out.extend_from_slice(&length.to_le_bytes(), alloc);
-    out.extend_from_slice(&b3::hash(entry.payload), alloc);
-    out.extend_from_slice(entry.payload, alloc);
+    let mut out = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity).map_err(blaze_own::AllocFailure::from).map_err(EnvelopeError::Allocation)?;
+    out.extend_from_slice(&MAGIC);
+    out.extend_from_slice(&entry.hashes.code_hash);
+    out.extend_from_slice(&entry.hashes.key_schema_hash);
+    out.extend_from_slice(&entry.hashes.val_schema_hash);
+    out.extend_from_slice(&entry.stored_at_s.to_le_bytes());
+    out.extend_from_slice(&entry.expires_at_s.to_le_bytes());
+    out.extend_from_slice(&length.to_le_bytes());
+    out.extend_from_slice(&b3::hash(entry.payload));
+    out.extend_from_slice(entry.payload);
     Ok(out)
 }
 
@@ -280,11 +281,10 @@ impl<#[blaze::linear] R: Rights> Cache<R> {
     }
 
     pub fn get_bytes(
-        &mut self, cx: &Cx, hashes: CacheIdentity, key_bytes: &[u8], now_unix_s: u64, policy: CachePolicy,
-        alloc: Alloc<'_>,
+        &mut self, cx: &Cx, hashes: CacheIdentity, key_bytes: &[u8], now_unix_s: u64, policy: CachePolicy
     ) -> Result<CacheLookup<Vec<u8>>, CacheError> {
         let key = CacheKey::key(hashes, key_bytes)?;
-        self.read(cx, hashes, &key, now_unix_s, policy, |bytes| { copy_bytes(bytes, alloc) })
+        self.read(cx, hashes, &key, now_unix_s, policy, |bytes| { copy_bytes(bytes) })
     }
 
     // Decode directly from Kv's read buffer. Only get_bytes needs a second owned copy.
@@ -315,16 +315,14 @@ impl<#[blaze::linear] R: Rights> Cache<R> {
 impl Cache<ReadWrite> {
     pub fn put_bytes(
         &mut self, cx: &Cx, hashes: CacheIdentity, key_bytes: &[u8], val_bytes: &[u8],
-        now_unix_s: u64, policy: CachePolicy,
-        alloc: Alloc<'_>,
+        now_unix_s: u64, policy: CachePolicy
     ) -> Result<(), CacheError> {
         let key = CacheKey::key(hashes, key_bytes)?;
-        self.write(cx, hashes, &key, val_bytes, now_unix_s, policy, alloc)
+        self.write(cx, hashes, &key, val_bytes, now_unix_s, policy)
     }
 
     fn write<E>(
-        &mut self, cx: &Cx, hashes: CacheIdentity, key: &Key, payload: &[u8], stored_at_s: u64, policy: CachePolicy,
-        alloc: Alloc<'_>,
+        &mut self, cx: &Cx, hashes: CacheIdentity, key: &Key, payload: &[u8], stored_at_s: u64, policy: CachePolicy
     ) -> Result<(), CacheError<E>> {
         let expires_at_s = match policy.ttl {
             CacheTtl::Forever => 0,
@@ -332,10 +330,10 @@ impl Cache<ReadWrite> {
                 .filter(|expiry| *expiry != 0)
                 .ok_or(CacheError::Envelope(EnvelopeError::UnrepresentableExpiry { stored_at_s, seconds }))?,
         };
-        let raw = encode_envelope(CacheEnvelope { hashes, stored_at_s, expires_at_s, payload }, alloc)
+        let raw = encode_envelope(CacheEnvelope { hashes, stored_at_s, expires_at_s, payload })
             .map_err(CacheError::Envelope)?;
         let result = self.kv.put(cx, key, raw.as_slice(), policy.durability);
-        raw.free(alloc);
+        drop(raw);
         result.map_err(CacheError::Kv)?;
         self.stats.writes = self.stats.writes.saturating_add(1);
         Ok(())
@@ -346,8 +344,7 @@ impl Cache<ReadWrite> {
     /// Computation errors and codec errors leave the previous record untouched.
     pub fn get_or_try_with_hashes<K, V, E, EncK, EncV, DecV, Compute>(
         &mut self, cx: &Cx, hashes: CacheIdentity, key: &K, now_unix_s: u64, policy: CachePolicy,
-        encode_key: EncK, encode_value: EncV, decode_value: DecV, compute: Compute,
-        alloc: Alloc<'_>,
+        encode_key: EncK, encode_value: EncV, decode_value: DecV, compute: Compute
     ) -> Result<V, CacheError<E>>
     where
         EncK: FnOnce(&K) -> Result<Vec<u8>, CodecError>,
@@ -357,15 +354,15 @@ impl Cache<ReadWrite> {
     {
         let encoded_key = encode_key(key).map_err(CacheError::EncodeKey)?;
         let derived = CacheKey::key(hashes, encoded_key.as_slice());
-        encoded_key.free(alloc);
+        drop(encoded_key);
         let derived = derived?;
         match self.read(cx, hashes, &derived, now_unix_s, policy, decode_value)? {
             CacheLookup::Hit(value) => Ok(value),
             CacheLookup::Miss(_) => {
                 let value = compute(key).map_err(CacheError::Compute)?;
                 let bytes = encode_value(&value).map_err(CacheError::EncodeValue)?;
-                let result = self.write(cx, hashes, &derived, bytes.as_slice(), now_unix_s, policy, alloc);
-                bytes.free(alloc);
+                let result = self.write(cx, hashes, &derived, bytes.as_slice(), now_unix_s, policy);
+                drop(bytes);
                 result?;
                 Ok(value)
             }
@@ -424,34 +421,34 @@ pub trait CacheCodec: Sized {
     fn decode_cache_bytes(raw: &[u8], alloc: Alloc<'_>) -> Result<Self, CodecError>;
 }
 
-fn copy_bytes(raw: &[u8], alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
-    Vec::try_from_slice(raw, alloc).map_err(CodecError::Allocation)
+fn copy_bytes(raw: &[u8]) -> Result<Vec<u8>, CodecError> {
+    blaze_own::cap::try_to_vec(raw).map_err(CodecError::Allocation)
 }
 
 impl CacheCodec for Vec<u8> {
     fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
-        copy_bytes(self.as_slice(), alloc)
+        copy_bytes(self.as_slice())
     }
 
     fn decode_cache_bytes(raw: &[u8], alloc: Alloc<'_>) -> Result<Self, CodecError> {
-        copy_bytes(raw, alloc)
+        copy_bytes(raw)
     }
 }
 
 impl CacheCodec for String {
     fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
-        copy_bytes(self.as_str().as_bytes(), alloc)
+        copy_bytes(self.as_str().as_bytes())
     }
 
     fn decode_cache_bytes(raw: &[u8], alloc: Alloc<'_>) -> Result<Self, CodecError> {
         let text = core::str::from_utf8(raw).map_err(CodecError::Utf8)?;
-        String::try_from_str(text, alloc).map_err(CodecError::Allocation)
+        blaze_own::cap::try_to_owned(text).map_err(CodecError::Allocation)
     }
 }
 
 impl<const N: usize> CacheCodec for [u8; N] {
     fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
-        copy_bytes(self, alloc)
+        copy_bytes(self)
     }
 
     fn decode_cache_bytes(raw: &[u8], _alloc: Alloc<'_>) -> Result<Self, CodecError> {
@@ -551,7 +548,7 @@ impl CacheNumber for f64 {
 
 impl CacheCodec for bool {
     fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
-        copy_bytes(&[u8::from(*self)], alloc)
+        copy_bytes(&[u8::from(*self)])
     }
 
     fn decode_cache_bytes(raw: &[u8], alloc: Alloc<'_>) -> Result<Self, CodecError> {
@@ -566,13 +563,13 @@ impl CacheCodec for bool {
 impl<T: CacheCodec> CacheCodec for Option<T> {
     fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
         match self {
-            None => copy_bytes(&[0], alloc),
+            None => copy_bytes(&[0]),
             Some(value) => {
                 let body = LinearGuard::new(value.encode_cache_bytes(alloc)?, move |v| v.drop_with(alloc));
                 let capacity = body.len().checked_add(1).ok_or(CodecError::TooLong(body.len()))?;
-                let mut out = Vec::try_with_capacity(capacity, alloc).map_err(CodecError::Allocation)?;
-                out.extend_from_slice(&[1], alloc);
-                out.extend_from_slice(body.as_slice(), alloc);
+                let mut out = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity).map_err(blaze_own::AllocFailure::from).map_err(CodecError::Allocation)?;
+                out.extend_from_slice(&[1]);
+                out.extend_from_slice(body.as_slice());
                 Ok(out)
             }
         }
@@ -622,8 +619,8 @@ fn append_field<T: CacheCodec>(
     let Ok(len) = u32::try_from(body.len()) else {
         return Err(CodecError::TooLong(body.len()));
     };
-    out.try_extend_from_slice(&len.to_le_bytes(), alloc).map_err(CodecError::Allocation)?;
-    out.try_extend_from_slice(body.as_slice(), alloc).map_err(CodecError::Allocation)
+    out.try_extend_from_slice(&len.to_le_bytes()).map_err(CodecError::Allocation)?;
+    out.try_extend_from_slice(body.as_slice()).map_err(CodecError::Allocation)
 }
 
 fn decode_field<T: CacheCodec>(raw: &mut &[u8], alloc: Alloc<'_>) -> Result<T, CodecError> {
@@ -758,7 +755,8 @@ impl<A: CacheCodec, B: CacheCodec, C: CacheCodec, D: CacheCodec, E: CacheCodec, 
 
 #[cfg(test)]
 mod tests {
-    use core::time::Duration;
+    use blaze_own::cap::VecCompat;
+use core::time::Duration;
 
     use blaze_own::testing::heap;
 
@@ -785,13 +783,12 @@ mod tests {
     }
 
     fn read(
-        cache: &mut Cache<ReadWrite>, cx: &Cx, id: CacheIdentity, now: u64, policy: CachePolicy,
-        alloc: Alloc<'_>,
+        cache: &mut Cache<ReadWrite>, cx: &Cx, id: CacheIdentity, now: u64, policy: CachePolicy
     ) -> CacheLookup<[u8; 4]> {
-        match cache.get_bytes(cx, id, b"k", now, policy, alloc).expect("lookup") {
+        match cache.get_bytes(cx, id, b"k", now, policy).expect("lookup") {
             CacheLookup::Hit(bytes) => {
                 let value = bytes.as_slice().try_into().expect("whole value");
-                bytes.free(alloc);
+                drop(bytes);
                 CacheLookup::Hit(value)
             }
             CacheLookup::Miss(reason) => CacheLookup::Miss(reason),
@@ -837,9 +834,9 @@ mod tests {
             let pair = (Some(true), [1u8, 2]);
             let mut raw = pair.encode_cache_bytes(alloc).expect("tuple");
             assert_eq!(Pair::decode_cache_bytes(raw.as_slice(), alloc), Ok(pair));
-            raw.push(0, alloc);
+            raw.push(0);
             assert!(Pair::decode_cache_bytes(raw.as_slice(), alloc).is_err());
-            raw.free(alloc);
+            drop(raw);
             assert_eq!(bool::decode_cache_bytes(&[2], alloc), Err(CodecError::InvalidTag(2)));
             assert_eq!(Option::<u8>::decode_cache_bytes(&[3], alloc), Err(CodecError::InvalidTag(3)));
         }
@@ -848,10 +845,10 @@ mod tests {
     #[test]
     fn impossible_expiries_never_turn_into_forever() {
         let (cx, mut cache) = open(&Io::sim(12));
-        { let alloc = heap().alloc();
+        { 
             for (stored_at_s, seconds) in [(0, 0), (u64::MAX, 1)] {
                 assert_eq!(
-                    cache.put_bytes(&cx, ID, b"k", b"held", stored_at_s, CachePolicy::ttl(seconds), alloc),
+                    cache.put_bytes(&cx, ID, b"k", b"held", stored_at_s, CachePolicy::ttl(seconds)),
                     Err(CacheError::Envelope(EnvelopeError::UnrepresentableExpiry { stored_at_s, seconds })),
                 );
             }
@@ -865,19 +862,18 @@ mod tests {
         let ttl = CachePolicy::ttl(60);
         let forever = CachePolicy::forever();
         let refresh = forever.with_refresh(true);
-        let alloc = heap().alloc();
-        assert_eq!(read(&mut cache, &cx, ID, 100, ttl, alloc), CacheLookup::Miss(MissReason::Absent));
-        cache.put_bytes(&cx, ID, b"k", b"warm", 100, ttl, alloc).expect("put");
-        assert_eq!(read(&mut cache, &cx, ID, 159, ttl, alloc), CacheLookup::Hit(*b"warm"));
+        assert_eq!(read(&mut cache, &cx, ID, 100, ttl), CacheLookup::Miss(MissReason::Absent));
+        cache.put_bytes(&cx, ID, b"k", b"warm", 100, ttl).expect("put");
+        assert_eq!(read(&mut cache, &cx, ID, 159, ttl), CacheLookup::Hit(*b"warm"));
         assert_eq!(
-            read(&mut cache, &cx, ID, 160, ttl, alloc),
+            read(&mut cache, &cx, ID, 160, ttl),
             CacheLookup::Miss(MissReason::Expired { stored_at_s: 100, expires_at_s: 160, now_unix_s: 160 }),
         );
-        cache.put_bytes(&cx, ID, b"k", b"keep", 160, forever, alloc).expect("replace");
-        assert_eq!(read(&mut cache, &cx, ID, u64::MAX, forever, alloc), CacheLookup::Hit(*b"keep"));
-        assert_eq!(read(&mut cache, &cx, ID, 161, refresh, alloc), CacheLookup::Miss(MissReason::ForcedRefresh));
-        cache.put_bytes(&cx, ID, b"k", b"next", 161, refresh, alloc).expect("refresh");
-        assert_eq!(read(&mut cache, &cx, ID, 162, forever, alloc), CacheLookup::Hit(*b"next"));
+        cache.put_bytes(&cx, ID, b"k", b"keep", 160, forever).expect("replace");
+        assert_eq!(read(&mut cache, &cx, ID, u64::MAX, forever), CacheLookup::Hit(*b"keep"));
+        assert_eq!(read(&mut cache, &cx, ID, 161, refresh), CacheLookup::Miss(MissReason::ForcedRefresh));
+        cache.put_bytes(&cx, ID, b"k", b"next", 161, refresh).expect("refresh");
+        assert_eq!(read(&mut cache, &cx, ID, 162, forever), CacheLookup::Hit(*b"next"));
         let stats = cache.stats();
         assert_eq!((stats.hits, stats.writes), (3, 3));
         assert_eq!((stats.misses_absent, stats.misses_expired), (1, 1));
@@ -890,9 +886,8 @@ mod tests {
     fn each_identity_component_is_checked_in_both_key_and_value() {
         let (cx, mut cache) = open(&Io::sim(17));
         let policy = CachePolicy::forever();
-        let alloc = heap().alloc();
         {
-            cache.put_bytes(&cx, ID, b"k", b"held", 0, policy, alloc).expect("put");
+            cache.put_bytes(&cx, ID, b"k", b"held", 0, policy).expect("put");
             let mut raw = cx.bytes();
             assert_eq!(cache.kv().get(&cx, &key(ID), &mut raw).expect("raw"), Some(HEADER_LEN + 4));
             for other in [
@@ -901,9 +896,9 @@ mod tests {
                 CacheIdentity { val_schema_hash: [9; 32], ..ID },
             ] {
                 assert_ne!(key(ID), key(other));
-                assert_eq!(read(&mut cache, &cx, other, 1, policy, alloc), CacheLookup::Miss(MissReason::Absent));
+                assert_eq!(read(&mut cache, &cx, other, 1, policy), CacheLookup::Miss(MissReason::Absent));
                 cache.kv().put_synced(&cx, &key(other), raw.as_slice()).expect("misplaced envelope");
-                assert_eq!(read(&mut cache, &cx, other, 1, policy, alloc), CacheLookup::Miss(MissReason::SchemaOrCodeChanged));
+                assert_eq!(read(&mut cache, &cx, other, 1, policy), CacheLookup::Miss(MissReason::SchemaOrCodeChanged));
             }
         }
         assert_eq!(cache.stats().misses_schema_or_code_changed, 3);
@@ -914,16 +909,15 @@ mod tests {
     fn every_truncation_trailing_bytes_bad_magic_and_payload_damage_are_misses() {
         let (cx, mut cache) = open(&Io::sim(19));
         let policy = CachePolicy::forever();
-        let alloc = heap().alloc();
         {
-            cache.put_bytes(&cx, ID, b"k", b"held", 0, policy, alloc).expect("put");
+            cache.put_bytes(&cx, ID, b"k", b"held", 0, policy).expect("put");
             let mut raw = cx.bytes();
             let k = key(ID);
             assert_eq!(cache.kv().get(&cx, &k, &mut raw).expect("raw"), Some(156 + 4));
             let len = raw.len();
             let mut corrupt = |bytes: &[u8]| {
                 cache.kv().put_synced(&cx, &k, bytes).expect("inject corruption");
-                assert!(matches!(read(&mut cache, &cx, ID, 1, policy, alloc), CacheLookup::Miss(MissReason::Corrupt(_))));
+                assert!(matches!(read(&mut cache, &cx, ID, 1, policy), CacheLookup::Miss(MissReason::Corrupt(_))));
             };
             for end in 0..len {
                 corrupt(&raw.as_slice()[..end]);
@@ -955,7 +949,6 @@ mod tests {
                         assert_eq!(*k, 42);
                         result
                     },
-                    alloc,
                 )
             };
             let policy = CachePolicy::forever();
@@ -973,15 +966,15 @@ mod tests {
     fn barrier_never_exposes_a_torn_replacement() {
         let synced = CachePolicy::forever();
         let ordered = synced.with_durability(Durable::Barrier);
-        { let alloc = heap().alloc();
+        { 
             for seed in 0..64 {
                 let io = Io::sim(seed);
                 let (cx, mut cache) = open(&io);
-                cache.put_bytes(&cx, ID, b"k", b"safe", 1, synced, alloc).expect("synced put");
-                cache.put_bytes(&cx, ID, b"k", b"next", 2, ordered, alloc).expect("ordered put");
+                cache.put_bytes(&cx, ID, b"k", b"safe", 1, synced).expect("synced put");
+                cache.put_bytes(&cx, ID, b"k", b"next", 2, ordered).expect("ordered put");
                 assert!(io.crash());
                 let (cx, mut cache) = open(&io);
-                let observed = read(&mut cache, &cx, ID, 3, synced, alloc);
+                let observed = read(&mut cache, &cx, ID, 3, synced);
                 assert!(observed == CacheLookup::Hit(*b"safe") || observed == CacheLookup::Hit(*b"next"), "seed {seed}");
             }
         }
@@ -992,26 +985,25 @@ mod tests {
         let synced = CachePolicy::forever().with_durability(Durable::Yes);
         let unsynced = synced.with_durability(Durable::No);
         let mut lost = 0;
-        let alloc = heap().alloc();
         for seed in 0..64 {
             let io = Io::sim(seed);
             let (cx, mut cache) = open(&io);
-            cache.put_bytes(&cx, ID, b"k", b"safe", 1, synced, alloc).expect("synced put");
+            cache.put_bytes(&cx, ID, b"k", b"safe", 1, synced).expect("synced put");
             assert!(io.crash());
             let (cx, mut cache) = open(&io);
-            assert_eq!(read(&mut cache, &cx, ID, 2, synced, alloc), CacheLookup::Hit(*b"safe"));
+            assert_eq!(read(&mut cache, &cx, ID, 2, synced), CacheLookup::Hit(*b"safe"));
             let k = key(ID);
             let mut prior = cx.bytes();
             assert_eq!(cache.kv().get(&cx, &k, &mut prior).expect("prior"), Some(HEADER_LEN + 4));
-            cache.put_bytes(&cx, ID, b"k", b"next", 2, unsynced, alloc).expect("unsynced put");
-            assert_eq!(read(&mut cache, &cx, ID, 2, synced, alloc), CacheLookup::Hit(*b"next"));
+            cache.put_bytes(&cx, ID, b"k", b"next", 2, unsynced).expect("unsynced put");
+            assert_eq!(read(&mut cache, &cx, ID, 2, synced), CacheLookup::Hit(*b"next"));
             let mut replacement = cx.bytes();
             assert_eq!(cache.kv().get(&cx, &k, &mut replacement).expect("replacement"), Some(HEADER_LEN + 4));
             assert!(io.crash());
             let (cx, mut cache) = open(&io);
             let mut disk = cx.bytes();
             assert!(cache.kv().get(&cx, &k, &mut disk).expect("after crash").is_some());
-            let observed = read(&mut cache, &cx, ID, 3, synced, alloc);
+            let observed = read(&mut cache, &cx, ID, 3, synced);
             if disk.as_slice() == prior.as_slice() {
                 lost += 1;
                 assert_eq!(observed, CacheLookup::Hit(*b"safe"), "seed {seed}");

@@ -198,21 +198,20 @@ pub(super) fn push_error(
     messages: &mut Vec<u8>,
     range: Range,
     origin: ErrorOrigin,
-    message: &str,
-    alloc: Alloc<'_>,
+    message: &str
 ) {
     // Preserve the error location even if its message cannot fit the byte column.
     let message = match (u32::try_from(messages.len()), u32::try_from(message.len())) {
         (Ok(start), Ok(len)) => match start.checked_add(len) {
             Some(end) => {
-                messages.extend_from_slice(message.as_bytes(), alloc);
+                messages.extend_from_slice(message.as_bytes());
                 Range::new(start, end)
             }
             None => Range::new(0, 0),
         },
         (Err(_), Ok(_)) | (Err(_), Err(_)) | (Ok(_), Err(_)) => Range::new(0, 0),
     };
-    errors.push(SyntaxError { range, origin, message }, alloc);
+    errors.push(SyntaxError { range, origin, message });
 }
 
 /// `part`, a range of the file inside an item starting at `base`, relative to the item.

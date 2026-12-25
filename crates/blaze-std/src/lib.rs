@@ -160,6 +160,7 @@
               builders read"
 )]
 #![register_tool(blaze)]
+#![feature(btreemap_alloc)]
 
 // Contracts (docs/plan/design/contracts.md): bstd's functions state what they
 // promise as nightly's `#[core::contracts::ensures(..)]`, which rustc and blaze both read (blaze
@@ -715,8 +716,8 @@ pub mod cap {
     pub use blaze_own::cap::{
         Appender, Arc, BTreeMap, BTreeSet, BitCol, Box, BucketWriter, Buckets, ByteCursor,
         CompactString, CompactVec, FlatMap, FlatSet, Heap4, Lists, OpenRow, Packed, Rc, SharedSegs,
-        SmallString, SmallTagCol, SmallVec, Soa, String, StringIdx, ThinArc, ThinArcSlice, ThinStr,
-        Vec, VecDeque, VecIdx,
+        SmallString, SmallTagCol, SmallVec, Soa, String, StringCompat, StringIdx, ThinArc, ThinArcSlice,
+        ThinStr, TryAlloc, Vec, VecCompat, VecDeque, VecIdx, try_from_elem, try_to_owned, try_to_vec,
     };
     pub use blaze_own::{
         Alloc, AllocFailure, BucketBuilder, BucketCounts, BucketsIter, Bump, BumpAlloc, DropWith,

@@ -26,6 +26,7 @@
 //! reads the log after each body ([`Records::errors`]) and, when it is not empty, prints those
 //! INSTEAD of the body's result: the result of a body checked over a logged error is void.
 
+use blaze_own::cap::VecCompat;
 use core::cell::{Cell, OnceCell, Ref, RefCell};
 
 use blaze_hash::HashMap;
@@ -98,7 +99,7 @@ impl<'n, K: core::hash::Hash + Eq, V: Copy> BoundedMemo<'n, K, V> {
         if map.len() >= self.most {
             return Err(BoundedMemoTryError::Memo);
         }
-        let inserted = { let alloc = self.alloc; map.try_insert(key, value, alloc) };
+        let inserted = { let alloc = self.alloc; map.try_put(key, value, alloc) };
         if inserted.is_err() {
             return Err(BoundedMemoTryError::Memo);
         }
@@ -875,11 +876,11 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
             for (lib, _, place) in self.items(krate) {
                 let (_, outline) = self.outline_at(krate, place.at).ok_or(PositionGap::NoItem)?;
                 if holds(outline.item(place.item).detail) {
-                    keys.push(lib, alloc);
+                    keys.push(lib);
                 }
             }
             for members in c.tables.members.values() {
-                keys.extend_from_iter(members.iter().filter(|m| holds(m.detail)).map(|m| m.key), alloc);
+                keys.extend(members.iter().filter(|m| holds(m.detail)).map(|m| m.key));
             }
             keys.sort_unstable();
             for &key in keys.iter() {
@@ -1066,7 +1067,7 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
             let scratch = blaze_own::Erased::new(frame);
             let alloc = scratch.handle();
             let mut rows = Covariant::new(Vec::new(), alloc);
-            rows.extend_from_iter(self.items(krate).map(|(key, module, _)| (key, module)), alloc);
+            rows.extend(self.items(krate).map(|(key, module, _)| (key, module)));
             rows.sort_unstable_by_key(|&(key, _)| key);
             for &(key, module) in rows.iter() {
                 each(key, module);
@@ -1097,7 +1098,7 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
             let no_mangle = head.contains("no_mangle");
             let export_name = head.contains("export_name");
             if no_mangle || export_name {
-                rows.push((key, self.name_of(key), no_mangle, export_name), alloc);
+                rows.push((key, self.name_of(key), no_mangle, export_name));
             }
         }
         rows.sort_unstable_by_key(|&(key, ..)| key);
@@ -1231,7 +1232,7 @@ pub struct Log<'n> {
 
 impl<'n> Log<'n> {
     pub fn new(crate_names: &'n [&'n str], alloc: Alloc<'n>) -> Log<'n> {
-        let errors = { Covariant::new(Vec::with_capacity(8, alloc), alloc) };
+        let errors = { Covariant::new(Vec::with_capacity(8), alloc) };
         Log { crate_names, errors: RefCell::new(errors), dropped: Cell::new(0) }
     }
 
@@ -1242,8 +1243,8 @@ impl<'n> Log<'n> {
     fn put(&self, error: SourceError<'n>) {
         let mut errors = self.errors.borrow_mut();
         if errors.len() < MOST_ERRORS {
-            { let alloc = errors.get().1;
-                errors.push(error, alloc);
+            { 
+                errors.push(error);
             }
         } else {
             // Keep the first changed file even if secondary errors filled the log.
@@ -2351,11 +2352,11 @@ impl<'n> Records<'n> {
         let crates: &'n [usize] = frame.alloc_slice_fill_with(count, |_| each.next().unwrap_or(usize::MAX));
         // The fact's digest: each crate asked, by key, with its answer.
         let mut bytes = Covariant::new(Vec::new(), self.alloc);
-        { let alloc = self.alloc;
+        { 
             for krate in lang_crates.iter() {
                 if let Some(key) = self.keys.get(*krate) {
-                    bytes.extend_from_slice(&key.0.0, alloc);
-                    bytes.push(u8::from(marked(*krate)), alloc);
+                    bytes.extend_from_slice(&key.0.0);
+                    bytes.push(u8::from(marked(*krate)));
                 }
             }
         };

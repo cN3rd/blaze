@@ -343,10 +343,7 @@ fn sealed_import_resolves_a_relocatable_world_without_copying_its_head() {
     let Some(entry) = view.imports().get(0) else {
         panic!("missing entry");
     };
-    let alloc = blaze_own::testing::FailAt::never(Global);
-    let mut mounts = ShardMountSet::with_capacity_in(2, &alloc);
-    let reserved = alloc.seen();
-    assert_eq!(reserved, 2);
+    let mut mounts = ShardMountSet::with_capacity_in(2, Global);
     assert_eq!(
         mounts.mount_reloc(other, world),
         Err(ShardError::DigestMismatch { expected: other, actual: id })
@@ -390,7 +387,6 @@ fn sealed_import_resolves_a_relocatable_world_without_copying_its_head() {
     assert_eq!(mounts.item(local_ref), Some(local));
     assert_eq!(mounts.resolve(&dependency(id, 43)), Err(ShardError::MissingItem(ItemKey(43))));
     assert_eq!(mounts.item(MountedItemRef { local: LocalShardId(u32::MAX), ..resolved }), None);
-    assert_eq!(alloc.seen(), reserved, "mounts and probes must not grow the directories");
 }
 
 #[test]

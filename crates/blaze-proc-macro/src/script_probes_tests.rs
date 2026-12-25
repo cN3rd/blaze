@@ -148,8 +148,8 @@ fn encode_probe_args_words<'a>(probe_file: &str, alloc: Alloc<'a>) -> crate::gua
     {
         let mut args_buf = crate::guarded::Scratch::new(alloc);
         for a in ["--crate-name", "autocfg_0", "--crate-type=lib", "--out-dir", "/out", "--emit=llvm-ir", "--target", HOST, probe_file] {
-            args_buf.extend_from_slice(a.as_bytes(), alloc);
-            args_buf.push(0, alloc);
+            args_buf.extend_from_slice(a.as_bytes());
+            args_buf.push(0);
         }
         args_buf
     }
@@ -248,7 +248,6 @@ fn traced_driver_answers_unpinned_probe_via_script_probes_and_caches_it() {
                 &Call::Hello { protocol: blaze_comptime::PROTOCOL },
                 &mut hello_buf,
                 WireLimits::SHIPPED,
-                alloc,
             )
             .required("encode hello");
             hello_buf
@@ -271,7 +270,6 @@ fn traced_driver_answers_unpinned_probe_via_script_probes_and_caches_it() {
                 },
                 &mut frame_buf,
                 WireLimits::SHIPPED,
-                alloc,
             )
             .required("encode spawn");
             frame_buf

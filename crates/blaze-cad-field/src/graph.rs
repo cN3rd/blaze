@@ -49,6 +49,7 @@
 //! Names are kept in a side table, never hashed: a node rebuilt with the same shape is the same
 //! node, and keeps its first name.
 
+use blaze_own::cap::VecCompat;
 use core::marker::PhantomData;
 
 use blaze_blake3::Hasher;
@@ -1419,7 +1420,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
             let id = *id;
             if let Some(n) = name {
                 if self.buffers.names.get(&id).is_none() {
-                    let _previous = { let alloc = self.buffers.alloc; self.buffers.names.try_insert(id, Name::new(n), alloc).map_err(|err| err.why)? };
+                    let _previous = { let alloc = self.buffers.alloc; self.buffers.names.try_put(id, Name::new(n), alloc).map_err(|err| err.why)? };
                 }
             }
             return Ok(id);
@@ -1434,10 +1435,10 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
                 self.buffers.names.try_reserve(1, alloc)?;
             }
         }
-        { let alloc = self.buffers.alloc; self.buffers.nodes.try_push(Rec { node, full, coarse, level, aabb }, alloc).map_err(|err| err.why)? };
-        let _previous = { let alloc = self.buffers.alloc; self.buffers.by_digest.try_insert(full, id, alloc).map_err(|err| err.why)? };
+        {  self.buffers.nodes.push(Rec { node, full, coarse, level, aabb }) };
+        let _previous = { let alloc = self.buffers.alloc; self.buffers.by_digest.try_put(full, id, alloc).map_err(|err| err.why)? };
         if let Some(n) = name {
-            let _previous = { let alloc = self.buffers.alloc; self.buffers.names.try_insert(id, Name::new(n), alloc).map_err(|err| err.why)? };
+            let _previous = { let alloc = self.buffers.alloc; self.buffers.names.try_put(id, Name::new(n), alloc).map_err(|err| err.why)? };
         }
         Ok(id)
     }
@@ -1636,10 +1637,10 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
             most,
             |s| {
                 table_start(segs.len() / SEG_WIDTH, 1, "profile segment")?;
-                segs.try_extend_from_slice(&s.to_row(), alloc)?;
+                segs.try_extend_from_slice(&s.to_row())?;
                 Ok(())
             },
-            |k| { key_extra.try_push(k, alloc).map_err(|err| CadError::Alloc(err.why)) },
+            |k| { Ok(key_extra.push(k)) },
         );
         let (red, closed) = match reduced {
             Ok(v) => v,
@@ -1674,9 +1675,9 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
         // Reserve both indexes before publishing the new row. Duplicate and
         // malformed profiles never need space for another index entry.
         let reserved = {
-            match self.buffers.profiles.try_reserve(1, alloc) {
+            match self.buffers.profiles.try_reserve(1) {
                 Ok(()) => self.buffers.profile_by_digest.try_reserve(1, alloc),
-                Err(error) => Err(error),
+                Err(error) => Err(error).map_err(blaze_own::AllocFailure::from),
             }
         };
         if let Err(error) = reserved {
@@ -1698,8 +1699,8 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
                 len: table_start(len, 0, "profile segment")?,
             },
         };
-        { let alloc = self.buffers.alloc; self.buffers.profiles.try_push(ProfileRec { digest, level: red.level, bounds: red.bounds, closed }, alloc).map_err(|err| err.why)? };
-        let _previous = { let alloc = self.buffers.alloc; self.buffers.profile_by_digest.try_insert(digest, id, alloc).map_err(|err| err.why)? };
+        {  self.buffers.profiles.push(ProfileRec { digest, level: red.level, bounds: red.bounds, closed }) };
+        let _previous = { let alloc = self.buffers.alloc; self.buffers.profile_by_digest.try_put(digest, id, alloc).map_err(|err| err.why)? };
         Ok((id, red.level))
     }
 
@@ -1786,7 +1787,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
         if o.angle.as_microarcsec() == Angle::<Plain>::PER_TURN {
             if let Some(n) = o.name {
                 if self.buffers.names.get(&full).is_none() {
-                    let _previous = { let alloc = self.buffers.alloc; self.buffers.names.try_insert(full, Name::new(n), alloc).map_err(|err| err.why)? };
+                    let _previous = { let alloc = self.buffers.alloc; self.buffers.names.try_put(full, Name::new(n), alloc).map_err(|err| err.why)? };
                 }
             }
             return Ok(Solid::new(full));
@@ -1861,7 +1862,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
                 let h = self.wrap(h, frame, None)?;
                 seg = self.boolean(Boolean::Intersect, Edge::Sharp, seg, h, None)?;
             }
-            { let alloc = self.buffers.alloc; layer.try_push(seg, alloc).map_err(|err| err.why)? };
+            {  layer.push(seg) };
         }
         let id = self.balanced_boolean(Boolean::Union, Edge::Sharp, &mut layer, o.name)?;
         Ok(Solid::new(id))
@@ -1902,9 +1903,9 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
             return Err(bad("stations", Value::Ratio(l), "a representable Lipschitz bound"));
         }
         let start = table_start(self.buffers.stations.len(), st.len(), "loft station")?;
-        { let alloc = self.buffers.alloc; self.buffers.stations.try_reserve(st.len(), alloc)? };
+        {  self.buffers.stations.try_reserve(st.len()).map_err(blaze_own::AllocFailure::from)? };
         for s in st {
-            { let alloc = self.buffers.alloc; self.buffers.stations.try_push((s.z.as_nm(), s.profile.id), alloc).map_err(|err| err.why)? };
+            {  self.buffers.stations.push((s.z.as_nm(), s.profile.id)) };
         }
         let aabb = Aabb3::new(Vec3::new(lx, ly, first.z.as_m()), Vec3::new(hx, hy, last.z.as_m()));
         let node = Node::Loft { start, len: table_start(st.len(), 0, "loft station")?, lipschitz_ppm: ppm_up(l) };
@@ -2118,7 +2119,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
             };
             let p = Placement::rotation(Axis::Z, Angle::microarcsec(angle));
             let copy = self.wrap(s.id, p, None)?;
-            { let alloc = self.buffers.alloc; layer.try_push(copy, alloc).map_err(|err| err.why)? };
+            {  layer.push(copy) };
         }
         // A balanced tree of unions: depth log2(count).
         let id = self.balanced_boolean(Boolean::Union, Edge::Sharp, &mut layer, o.name)?;
@@ -2141,14 +2142,14 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
                 } else {
                     *pair.first().ok_or(CadError::Foreign { id: u32::MAX })?
                 };
-                { let alloc = self.buffers.alloc; next.try_push(id, alloc).map_err(|err| err.why)? };
+                {  next.push(id) };
             }
             blaze_own::swap_linear(layer, &mut next);
         }
         let id = *layer.first().ok_or(CadError::Foreign { id: u32::MAX })?;
         if let Some(n) = name {
             if self.buffers.names.get(&id).is_none() {
-                let _previous = { let alloc = self.buffers.alloc; self.buffers.names.try_insert(id, Name::new(n), alloc).map_err(|err| err.why)? };
+                let _previous = { let alloc = self.buffers.alloc; self.buffers.names.try_put(id, Name::new(n), alloc).map_err(|err| err.why)? };
             }
         }
         Ok(id)
@@ -2163,7 +2164,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
         let mut layer = { crate::work_vec::<NodeId>(solids.len(), self.buffers.alloc)? };
         for s in solids {
             self.check(s.id)?;
-            { let alloc = self.buffers.alloc; layer.try_push(s.id, alloc).map_err(|err| err.why)? };
+            {  layer.push(s.id) };
         }
         self.balanced_boolean(op, edge, &mut layer, name)
     }
@@ -2439,7 +2440,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
         let start = table_start(self.buffers.grid_values.len(), o.values.len(), "grid value")?;
         { let alloc = self.buffers.alloc;
             self.buffers.grids.try_reserve(1, alloc)?;
-            self.buffers.grid_values.try_extend_from_slice(o.values, alloc)?;
+            self.buffers.grid_values.try_extend_from_slice(o.values)?;
         }
         let g = GridRec {
             origin,
@@ -2448,7 +2449,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
             band: o.band.as_m(),
             start,
         };
-        let _previous = { let alloc = self.buffers.alloc; self.buffers.grids.try_insert(inner, g, alloc).map_err(|err| err.why)? };
+        let _previous = { let alloc = self.buffers.alloc; self.buffers.grids.try_put(inner, g, alloc).map_err(|err| err.why)? };
         Ok(())
     }
 
@@ -2593,7 +2594,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
         }
 
         let stations_start = table_start(self.buffers.stations.len(), st.len(), "loft station")?;
-        { let alloc = self.buffers.alloc; self.buffers.stations.try_reserve(st.len(), alloc)? };
+        {  self.buffers.stations.try_reserve(st.len()).map_err(blaze_own::AllocFailure::from)? };
         let idx = table_start(self.buffers.guided_lofts.len(), 1, "guided loft")?;
         let [x0, y0, x1, y1] = self.profile_rec(first.profile.id).bounds;
         let ref_hx = 0.5 * (x1 - x0);
@@ -2605,7 +2606,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
             return Err(bad("ridge_rail", Value::Ratio(ref_hy), "station 0 with positive Y half-extent"));
         }
 
-        { let alloc = self.buffers.alloc; self.buffers.guided_lofts.try_reserve(1, alloc)? };
+        {  self.buffers.guided_lofts.try_reserve(1).map_err(blaze_own::AllocFailure::from)? };
         let spans_start = self.buffers.spline_spans.len();
         let build_rail = |rail: GuideRail<'_>,
                           arg: &'static str,
@@ -2634,9 +2635,9 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
                         return Err(bad(arg, Value::Ratio(tg), "finite rail tangents"));
                     }
                 }
-                { zs.try_push(zn, alloc).map_err(|err| err.why)? };
-                ys.try_push(pt.value.as_m() * inv_scale, alloc).map_err(|err| err.why)?;
-                ts.try_push(pt.tangent.map(|tg| tg * inv_scale), alloc).map_err(|err| err.why)?;
+                { zs.push(zn) };
+                ys.push(pt.value.as_m() * inv_scale);
+                ts.push(pt.tangent.map(|tg| tg * inv_scale));
             }
             { solve_cubic_spline(&zs, &ys, &ts, default_val, out, kind, o.name, arg, alloc) }
         };
@@ -2650,9 +2651,9 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
             let mut ys = { crate::work_vec::<f64>(st.len(), alloc)? };
             let mut ts = { crate::work_vec::<Option<f64>>(st.len(), alloc)? };
             for s in st {
-                zs.try_push(s.z.as_nm(), alloc).map_err(|err| err.why)?;
-                ys.try_push(extract(s), alloc).map_err(|err| err.why)?;
-                ts.try_push(None, alloc).map_err(|err| err.why)?;
+                zs.push(s.z.as_nm());
+                ys.push(extract(s));
+                ts.push(None);
             }
             { solve_cubic_spline(&zs, &ys, &ts, default_val, out, kind, o.name, arg, alloc) }
         };
@@ -2790,7 +2791,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
         ];
 
         for s in st {
-            { let alloc = self.buffers.alloc; self.buffers.stations.try_push((s.z.as_nm(), s.profile.id), alloc).map_err(|err| err.why)? };
+            {  self.buffers.stations.push((s.z.as_nm(), s.profile.id)) };
         }
         let record = GuidedLoftRec {
             stations_start,
@@ -2802,7 +2803,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
             lipschitz_ppm: ppm_up(lip),
             guarded,
         };
-        { let alloc = self.buffers.alloc; self.buffers.guided_lofts.try_push(record, alloc).map_err(|err| err.why)? };
+        {  self.buffers.guided_lofts.push(record) };
         let before = self.buffers.nodes.len();
         let id = self.intern(Node::GuidedLoft { idx }, Level::Bound, aabb, o.name);
         if self.buffers.nodes.len() == before {
@@ -2824,7 +2825,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
     ) -> Result<(u32, i64, usize), CadError> {
         let bad = |arg, value, accepted| CadError::argument(kind, name, arg, value, accepted);
         let idx = table_start(self.buffers.var_fields.len(), 1, "variable field")?;
-        { let alloc = self.buffers.alloc; self.buffers.var_fields.try_reserve(1, alloc)? };
+        {  self.buffers.var_fields.try_reserve(1).map_err(blaze_own::AllocFailure::from)? };
         let stops_start = self.buffers.radius_stops.len();
         let (canon_prof, r_max_nm, l_prof) = match profile {
             RadiusProfile::Constant(r) => {
@@ -2870,7 +2871,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
                     return Err(bad("stops", Value::Count(wide(stops.len())), "2 to Limits::most_stations"));
                 }
                 let start = table_start(stops_start, stops.len(), "radius stop")?;
-                { let alloc = self.buffers.alloc; self.buffers.radius_stops.try_reserve(stops.len(), alloc)? };
+                {  self.buffers.radius_stops.try_reserve(stops.len()).map_err(blaze_own::AllocFailure::from)? };
                 let len = table_start(stops.len(), 0, "radius stop")?;
                 let mut r_max_nm = 0i64;
                 let mut l_p = 0.0f64;
@@ -2891,7 +2892,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
                         l_p = l_p.max(1.5 * (m(r_nm) - m(prev.radius.as_nm())).abs() / gap);
                     }
                     r_max_nm = r_max_nm.max(r_nm);
-                    { let alloc = self.buffers.alloc; self.buffers.radius_stops.try_push((at_nm, r_nm), alloc).map_err(|err| err.why)? };
+                    {  self.buffers.radius_stops.push((at_nm, r_nm)) };
                 }
                 (
                     CanonProfile::Curve { origin_nm, axis_pp12, start, len },
@@ -2973,7 +2974,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
             r_max_nm,
             l_r_ppm: ppm_up(l_r),
         };
-        { let alloc = self.buffers.alloc; self.buffers.var_fields.try_push(record, alloc).map_err(|err| err.why)? };
+        {  self.buffers.var_fields.push(record) };
         Ok((idx, r_max_nm, stops_start))
     }
 
@@ -3239,7 +3240,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
                 let frame = Placement::from_axes(x_axis, y_axis, z_axis, a);
                 self.wrap(piece.id, frame, None)?
             };
-            { let alloc = self.buffers.alloc; layer.try_push(seg, alloc).map_err(|err| err.why)? };
+            {  layer.push(seg) };
         }
 
         let edge = if join_nm > 0 { Edge::Round { r: join_nm } } else { Edge::Sharp };
@@ -3299,7 +3300,7 @@ fn solve_cubic_spline(
         if y0_q == def_q {
             return Ok((start, 0));
         }
-        out.try_push(SplineSpan { z0_nm: *first, z1_nm: *last, c_pp12: [y0_q, 0, 0, 0] }, alloc).map_err(|err| err.why)?;
+        out.push(SplineSpan { z0_nm: *first, z1_nm: *last, c_pp12: [y0_q, 0, 0, 0] });
         return Ok((start, 1));
     }
 
@@ -3332,7 +3333,7 @@ fn solve_cubic_spline(
             b -= w * prev_c;
             rhs -= w * prev_rhs;
         }
-        rows.try_push((b, c, rhs), alloc).map_err(|err| err.why)?;
+        rows.push((b, c, rhs));
     }
 
     let mut next = None;
@@ -3359,7 +3360,7 @@ fn solve_cubic_spline(
         let (Ok(c2), Ok(c3)) = (i64::try_from(c2_128), i64::try_from(c3_128)) else {
             return Err(overflow());
         };
-        out.try_push(SplineSpan { z0_nm, z1_nm, c_pp12: [y0, m0, c2, c3] }, alloc).map_err(|err| err.why)?;
+        out.push(SplineSpan { z0_nm, z1_nm, c_pp12: [y0, m0, c2, c3] });
     }
     Ok((start, table_start(n - 1, 0, "spline span")?))
 }

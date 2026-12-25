@@ -94,7 +94,7 @@ pub fn pack<A: core::alloc::Allocator>(
         return Err(EncError::Corrupt { what: "a packed width past 64 bits", at: out.len() });
     }
     let bytes = packed_len(n, w);
-    out.try_reserve(bytes)?;
+    out.try_reserve(bytes).map_err(blaze_own::AllocFailure::from)?;
     let start = out.len();
     // Reserved above: this does not allocate.
     out.resize(start + bytes, 0);

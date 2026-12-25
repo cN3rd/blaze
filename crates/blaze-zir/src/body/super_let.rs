@@ -40,41 +40,41 @@ const BLOCK_TAG: u16 = 5;
 
 /// Every `super let` statement of `view`, in ascending order of its id (one pass over the
 /// column, so sorted by construction).
-pub fn super_lets(view: &ZirBodyView<'_>, alloc: Alloc<'_>) -> Vec<StmtId> {
-    marked_lets(view, LET_SUPER, alloc)
+pub fn super_lets(view: &ZirBodyView<'_>) -> Vec<StmtId> {
+    marked_lets(view, LET_SUPER)
 }
 
 /// Every `region r = expr;` statement of `view`, in ascending order of its id.
-pub fn region_stmts(view: &ZirBodyView<'_>, alloc: Alloc<'_>) -> Vec<StmtId> {
-    marked_lets(view, LET_REGION, alloc)
+pub fn region_stmts(view: &ZirBodyView<'_>) -> Vec<StmtId> {
+    marked_lets(view, LET_REGION)
 }
 
 /// All ghost bindings in ascending statement order.
-pub fn ghost_lets(view: &ZirBodyView<'_>, alloc: Alloc<'_>) -> Vec<StmtId> {
-    marked_lets(view, LET_GHOST, alloc)
+pub fn ghost_lets(view: &ZirBodyView<'_>) -> Vec<StmtId> {
+    marked_lets(view, LET_GHOST)
 }
 
-fn marked_lets(view: &ZirBodyView<'_>, flag: u16, alloc: Alloc<'_>) -> Vec<StmtId> {
+fn marked_lets(view: &ZirBodyView<'_>, flag: u16) -> Vec<StmtId> {
     let mut out: Vec<StmtId> = Vec::new();
     for (i, n) in (0..u32::MAX).zip(view.stmts.iter()) {
         if n.tag == LET_TAG && n.flags & flag != 0 {
-            out.push(StmtId(i), alloc);
+            out.push(StmtId(i));
         }
     }
     out
 }
 
 /// Every synthetic `let` binding of a `with name = expr { ... }` block, in ascending order.
-pub fn with_stmts(view: &ZirBodyView<'_>, alloc: Alloc<'_>) -> Vec<StmtId> {
-    marked_lets(view, LET_WITH, alloc)
+pub fn with_stmts(view: &ZirBodyView<'_>) -> Vec<StmtId> {
+    marked_lets(view, LET_WITH)
 }
 
 /// Every `Expr::Block` synthesized for a `with name = expr { ... }` expression, in ascending order.
-pub fn with_blocks(view: &ZirBodyView<'_>, alloc: Alloc<'_>) -> Vec<ExprId> {
+pub fn with_blocks(view: &ZirBodyView<'_>) -> Vec<ExprId> {
     let mut out = Vec::new();
     for (i, n) in (0..u32::MAX).zip(view.exprs.iter()) {
         if n.tag == BLOCK_TAG && n.flags & BLOCK_WITH != 0 {
-            out.push(ExprId(i), alloc);
+            out.push(ExprId(i));
         }
     }
     out

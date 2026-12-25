@@ -9,6 +9,8 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::{fmt, mem, ops::ControlFlow};
 
@@ -37,15 +39,15 @@ pub struct Map<A: Allocator> {
 impl<A: Allocator> Drop for Map<A> {
     fn drop(&mut self) {
         // Release the index before an entry's destructor can unwind.
-        replace_linear(&mut self.order, Vec::new()).drop_with_fn(&self.storage, drop);
-        replace_linear(&mut self.entries, Vec::new()).drop_with_fn(&self.storage, drop);
+        drop(replace_linear(&mut self.order, Vec::new()));
+        drop(replace_linear(&mut self.entries, Vec::new()));
     }
 }
 
 /// Keep small objects compact. For wider objects build the sorted index once
 /// at close, avoiding repeated shifts when keys arrive in descending order.
 /// Only the builder sees the vacant key slots while the tree owns the keys.
-pub(crate) struct MapBuilder<A: Allocator> {
+pub(crate) struct MapBuilder<A: Allocator + core::alloc::AllocatorClone> {
     map: Map<A>,
     keys: BTreeMap<String<A>, usize, A>,
 }
@@ -61,7 +63,7 @@ impl From<AllocFailure> for MapBuildError {
     }
 }
 
-impl<A: Allocator + Clone> MapBuilder<A> {
+impl<A: core::alloc::AllocatorClone> MapBuilder<A> {
     pub(crate) fn new(capacity: usize, alloc: A) -> Result<Self, AllocFailure> {
         Ok(Self {
             map: Map::try_with_capacity_in(capacity, alloc.clone())?,
@@ -85,7 +87,7 @@ impl<A: Allocator + Clone> MapBuilder<A> {
         }
         if let Some(index) = self.position(key.as_str()) {
             let len = self.map.len();
-            let entry = self.map.entries.get_mut_at(index).ok_or(MapBuildError::InvalidIndex { index, len })?;
+            let entry = self.map.entries.get_mut(index).ok_or(MapBuildError::InvalidIndex { index, len })?;
             entry.1 = value;
             return Ok(());
         }
@@ -98,22 +100,20 @@ impl<A: Allocator + Clone> MapBuilder<A> {
             self.map.order.clear();
         }
         let _previous = self.keys.try_insert(key, self.map.len()).map_err(|r| r.why)?;
-        let erased = Erased::new(&self.map.storage);
-        { let alloc = Alloc::of(&erased);
-            self.map.entries.try_push((String::new_in(storage), value), alloc).map_err(|r| r.why)?;
+        { 
+            self.map.entries.push((String::new_in(storage), value));
         }
         Ok(())
     }
 
     pub(crate) fn finish(mut self) -> Result<Map<A>, MapBuildError> {
-        let erased = Erased::new(&self.map.storage);
-        { let alloc = Alloc::of(&erased);
-            self.map.order.try_reserve(self.keys.len(), alloc)?;
+        { 
+            self.map.order.try_reserve(self.keys.len()).map_err(blaze_own::AllocFailure::from)?;
             let len = self.map.len();
             for (key, index) in self.keys {
-                let entry = self.map.entries.get_mut_at(index).ok_or(MapBuildError::InvalidIndex { index, len })?;
+                let entry = self.map.entries.get_mut(index).ok_or(MapBuildError::InvalidIndex { index, len })?;
                 entry.0 = key;
-                self.map.order.push(index, alloc);
+                self.map.order.push(index);
             }
         }
         Ok(self.map)
@@ -148,10 +148,9 @@ impl<A: Allocator> Map<A> {
         A: Clone,
     {
         let mut map = Self::new_in(alloc);
-        let erased = Erased::new(&map.storage);
-        { let alloc = Alloc::of(&erased);
-            map.entries.reserve_exact(capacity, alloc);
-            map.order.reserve_exact(capacity, alloc);
+        { 
+            map.entries.reserve_exact(capacity);
+            map.order.reserve_exact(capacity);
         }
         map
     }
@@ -162,10 +161,9 @@ impl<A: Allocator> Map<A> {
     {
         let capacity = capacity.min(INITIAL_ITEMS);
         let mut map = Self::new_in(alloc);
-        let erased = Erased::new(&map.storage);
-        { let alloc = Alloc::of(&erased);
-            map.entries.try_reserve_exact(capacity, alloc)?;
-            map.order.try_reserve_exact(capacity, alloc)?;
+        { 
+            map.entries.try_reserve_exact(capacity)?;
+            map.order.try_reserve_exact(capacity)?;
         }
         Ok(map)
     }
@@ -196,13 +194,13 @@ impl<A: Allocator> Map<A> {
 
     pub fn get_mut(&mut self, key: &str) -> Option<&mut Value<A>> {
         let index = self.position(key)?;
-        self.entries.get_mut_at(index).map(|(_, value)| value)
+        self.entries.get_mut(index).map(|(_, value)| value)
     }
 
     #[cfg(not(blaze_stage0_rustc))]
     pub(crate) fn get_mut_by(&mut self, cmp: impl FnMut(&str) -> core::cmp::Ordering) -> Option<&mut Value<A>> {
         let (_, index) = self.find_by(cmp).ok()?;
-        self.entries.get_mut_at(index).map(|(_, value)| value)
+        self.entries.get_mut(index).map(|(_, value)| value)
     }
 
     #[cfg(not(blaze_stage0_rustc))]
@@ -233,12 +231,11 @@ impl<A: Allocator> Map<A> {
         value: Value<A>,
     ) -> Result<Option<Value<A>>, AllocFailure> {
         match self.find(key.as_str()) {
-            Ok((_, index)) => Ok(self.entries.get_mut_at(index).map(|(_, old)| mem::replace(old, value))),
+            Ok((_, index)) => Ok(self.entries.get_mut(index).map(|(_, old)| mem::replace(old, value))),
             Err(slot) => {
-                let erased = Erased::new(&self.storage);
-                { let alloc = Alloc::of(&erased);
-                    self.entries.try_reserve(1, alloc)?;
-                    self.order.try_reserve(1, alloc)?;
+                { 
+                    self.entries.try_reserve(1)?;
+                    self.order.try_reserve(1)?;
                 }
                 self.insert_at(slot, key, value);
                 Ok(None)
@@ -249,11 +246,10 @@ impl<A: Allocator> Map<A> {
     fn insert_at(&mut self, slot: usize, key: String<A>, value: Value<A>) {
         // Once the index is published the push must not allocate, even on the
         // infallible path where a refused allocation can unwind.
-        let erased = Erased::new(&self.storage);
-        { let alloc = Alloc::of(&erased);
-            self.entries.reserve(1, alloc);
-            self.order.insert_shift(slot, self.entries.len(), alloc);
-            self.entries.push((key, value), alloc);
+        { 
+            self.entries.reserve(1);
+            self.order.insert(slot, self.entries.len());
+            self.entries.push((key, value));
         }
     }
 
@@ -263,14 +259,13 @@ impl<A: Allocator> Map<A> {
         if more.is_empty() {
             return;
         }
-        let erased = Erased::new(&self.storage);
-        { let alloc = Alloc::of(&erased);
-            self.order.reserve(more.len(), alloc);
-            self.entries.reserve(more.len(), alloc);
+        { 
+            self.order.reserve(more.len());
+            self.entries.reserve(more.len());
             reverse_linear(more.as_mut_slice());
             while let Some(entry) = more.pop() {
-                self.order.push(self.entries.len(), alloc);
-                self.entries.push(entry, alloc);
+                self.order.push(self.entries.len());
+                self.entries.push(entry);
             }
         }
         let entries = &self.entries;
@@ -287,7 +282,7 @@ impl<A: Allocator> Map<A> {
     ) -> Option<Value<A>> {
         match self.find(key.as_str()) {
             Ok((_, index)) if !plant.has(DataPlant::DuplicateOnHit) => {
-                Some(mem::replace(&mut self.entries.get_mut_at(index)?.1, value))
+                Some(mem::replace(&mut self.entries.get_mut(index)?.1, value))
             }
             Ok((slot, _)) | Err(slot) => {
                 self.insert_at(slot, key, value);
@@ -310,13 +305,13 @@ impl<A: Allocator> Map<A> {
     /// The entry under `key` taken out; later entries move up one place in insertion order.
     pub fn remove(&mut self, key: &str) -> Option<Value<A>> {
         let (slot, _) = self.find(key).ok()?;
-        let index = self.order.remove_shift(slot);
+        let index = self.order.remove(slot);
         for i in self.order.as_mut_slice() {
             if *i > index {
                 *i -= 1;
             }
         }
-        Some(self.entries.remove_shift(index).1)
+        Some(self.entries.remove(index).1)
     }
 
     /// Entries in insertion order.
@@ -367,7 +362,7 @@ impl<A: Allocator> Map<A> {
         self.entries.as_mut_slice().last_mut().map(|(_, value)| value)
     }
 
-    pub fn copy_in<B: Allocator + Clone>(&self, alloc: B) -> Map<B> {
+    pub fn copy_in<B: core::alloc::AllocatorClone>(&self, alloc: B) -> Map<B> {
         let mut copy = MapCopy::new_in(self, alloc.clone());
         loop {
             match copy.next_entry() {
@@ -420,16 +415,15 @@ pub(crate) struct MapCopy<'v, A: Allocator, B: Allocator> {
     prefix: Map<B>,
 }
 
-impl<'v, A: Allocator, B: Allocator + Clone> MapCopy<'v, A, B> {
+impl<'v, A: Allocator, B: core::alloc::AllocatorClone> MapCopy<'v, A, B> {
     pub(crate) fn new_in(source: &'v Map<A>, alloc: B) -> Self {
         Self { source, prefix: Map::with_capacity_in(source.len(), alloc) }
     }
 
     pub(crate) fn push(&mut self, key: &str, value: Value<B>) {
         let key = String::from_str_in(key, self.prefix.storage.clone());
-        let erased = Erased::new(&self.prefix.storage);
-        { let alloc = Alloc::of(&erased);
-            self.prefix.entries.push((key, value), alloc);
+        { 
+            self.prefix.entries.push((key, value));
         }
     }
 
@@ -438,15 +432,14 @@ impl<'v, A: Allocator, B: Allocator + Clone> MapCopy<'v, A, B> {
         if let Some((key, value)) = self.source.entry_at(self.prefix.len()) {
             return ControlFlow::Continue((self, key, value));
         }
-        let erased = Erased::new(&self.prefix.storage);
-        { let alloc = Alloc::of(&erased);
-            self.prefix.order.extend_from_slice(self.source.order.as_slice(), alloc);
+        { 
+            self.prefix.order.extend_from_slice(self.source.order.as_slice());
         }
         ControlFlow::Break(self.prefix)
     }
 }
 
-impl<A: Allocator + Clone> Clone for Map<A> {
+impl<A: core::alloc::AllocatorClone> Clone for Map<A> {
     fn clone(&self) -> Map<A> {
         self.copy_in(self.storage.clone())
     }

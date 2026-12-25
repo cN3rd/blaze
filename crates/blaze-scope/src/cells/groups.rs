@@ -1014,13 +1014,13 @@ fn strong_components<'a>(edges: &[GuardedVec<'a, u32>], alloc: Alloc<'a>) -> Res
     const UNSEEN: u32 = u32::MAX;
     let n = edges.len();
     let mut index = guard(Vec::<u32>::new(), alloc);
-    index.0.resize(n, UNSEEN, alloc);
+    index.0.resize(n, UNSEEN);
     let index = index.0.as_mut_slice();
     let mut low = guard(Vec::<u32>::new(), alloc);
-    low.0.resize(n, 0, alloc);
+    low.0.resize(n, 0);
     let low = low.0.as_mut_slice();
     let mut on = guard(Vec::<bool>::new(), alloc);
-    on.0.resize(n, false, alloc);
+    on.0.resize(n, false);
     let on = on.0.as_mut_slice();
     let mut stack = guard(Vec::<u32>::new(), alloc);
     // The walk: (node, next edge to look at).
@@ -1031,11 +1031,11 @@ fn strong_components<'a>(edges: &[GuardedVec<'a, u32>], alloc: Alloc<'a>) -> Res
         if index[idx(root)] != UNSEEN {
             continue;
         }
-        walk.0.push((root, 0), alloc);
+        walk.0.push((root, 0));
         index[idx(root)] = next;
         low[idx(root)] = next;
         next += 1;
-        stack.0.push(root, alloc);
+        stack.0.push(root);
         on[idx(root)] = true;
         while let Some(&mut (v, ref mut e)) = walk.0.as_mut_slice().last_mut() {
             if let Some(&w) = edges[idx(v)].get(*e) {
@@ -1044,9 +1044,9 @@ fn strong_components<'a>(edges: &[GuardedVec<'a, u32>], alloc: Alloc<'a>) -> Res
                     index[idx(w)] = next;
                     low[idx(w)] = next;
                     next += 1;
-                    stack.0.push(w, alloc);
+                    stack.0.push(w);
                     on[idx(w)] = true;
-                    walk.0.push((w, 0), alloc);
+                    walk.0.push((w, 0));
                 } else if on[idx(w)] {
                     low[idx(v)] = low[idx(v)].min(index[idx(w)]);
                 }

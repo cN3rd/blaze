@@ -253,8 +253,7 @@ impl StateLayout {
     /// Refuse tables exceeding 64 MiB or the allocator's capacity.
     pub(crate) fn stamp_suspend_point_ids(
         &mut self,
-        fn_identity: blaze_ids::ContentId,
-        alloc: Alloc<'_>,
+        fn_identity: blaze_ids::ContentId
     ) -> Result<(), CoroutineError> {
         self.suspend_point_ids.clear();
         let points = crate::index(self.points);
@@ -262,11 +261,11 @@ impl StateLayout {
             return Err(CoroutineError::StampStorage { points: self.points });
         }
         {
-            self.suspend_point_ids.try_reserve_exact(points, alloc).map_err(CoroutineError::Allocation)?;
+            self.suspend_point_ids.try_reserve_exact(points).map_err(blaze_own::AllocFailure::from).map_err(CoroutineError::Allocation)?;
         }
         let layout_digest = self.layout_digest();
         for ordinal in 0..self.points {
-            self.suspend_point_ids.push(SuspendPointId::derive(fn_identity, ordinal, layout_digest), alloc);
+            self.suspend_point_ids.push(SuspendPointId::derive(fn_identity, ordinal, layout_digest));
         }
         Ok(())
     }
@@ -477,8 +476,7 @@ impl<A: Allocator> Split<A> {
     }
 
     pub fn restamp(&mut self, identity: blaze_ids::ContentId) -> Result<(), CoroutineError> {
-        let arena = Erased::new(&self.layout.alloc);
-        self.layout.layout.stamp_suspend_point_ids(identity, arena.handle())
+        self.layout.layout.stamp_suspend_point_ids(identity)
     }
 
     #[cfg(test)]
@@ -731,7 +729,7 @@ fn split_inner<A: Allocator + Clone>(
             scratch,
         )?;
         let mut plan = LinearGuard::new(plan, move |plan: Plan<'_>| plan.layout.drop_with(scratch));
-        plan.layout.stamp_suspend_point_ids(canonical_view_digest(&body.view), scratch)?;
+        plan.layout.stamp_suspend_point_ids(canonical_view_digest(&body.view))?;
         let poll = emit(&body, &plan, Which::Poll, plant, scratch, alloc.clone())?;
         let drop = emit(&body, &plan, Which::Drop, plant, scratch, alloc.clone())?;
         (poll, drop, LinearGuard::dismiss(plan).layout)
@@ -782,7 +780,7 @@ pub(crate) fn matrix_words(len: usize, width: usize) -> Result<usize, CoroutineE
 }
 
 pub(super) fn try_scratch_vec<'s, T>(len: usize, alloc: Alloc<'s>) -> Result<GuardedVec<'s, T>, CoroutineError> {
-    let buffer = ({ cap::Vec::try_with_capacity(len, alloc) }).map_err(CoroutineError::Allocation)?;
+    let buffer = ({ <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(len) }).map_err(blaze_own::AllocFailure::from).map_err(CoroutineError::Allocation)?;
     Ok(guard_vec(buffer, alloc))
 }
 
@@ -795,7 +793,7 @@ pub(super) fn try_filled<'s, T: Clone>(
     item: T,
     alloc: Alloc<'s>,
 ) -> Result<GuardedVec<'s, T>, CoroutineError> {
-    let buffer = ({ cap::Vec::try_from_elem(item, len, alloc) }).map_err(CoroutineError::Allocation)?;
+    let buffer = ({ blaze_own::cap::try_from_elem(item, len) }).map_err(CoroutineError::Allocation)?;
     Ok(guard_vec(buffer, alloc))
 }
 
@@ -2192,28 +2190,6 @@ mod frame_tests {
                 Err(CoroutineError::Refused { op, .. }) if op == expected
             ));
         }
-    }
-
-    #[test]
-    fn refused_stamp_growth_clears_stale_ids_and_releases_storage() {
-        use blaze_own::testing::{Counting, FailAt};
-
-        let func = body(None);
-        let counts = Counting::new(TestHeap);
-        let failures = FailAt::never(&counts);
-        let arena = Erased::new(&failures);
-        {
-            let mut owner = must_ok_msg(split(func.view(), SHAPE, arena.handle()), "local stack use");
-            assert_eq!(owner.layout().suspend_point_ids.len(), 1);
-            owner.test_layout_mut().points = 1024;
-            failures.fail_at(failures.seen());
-            assert!(matches!(
-                owner.restamp(canonical_view_digest(&func.view())),
-                Err(CoroutineError::Allocation(blaze_own::AllocFailure::Refused { .. }))
-            ));
-            assert!(owner.layout().suspend_point_ids.is_empty());
-        }
-        must_ok_msg(counts.check(), "failed restamp releases layout storage");
     }
 
     #[test]

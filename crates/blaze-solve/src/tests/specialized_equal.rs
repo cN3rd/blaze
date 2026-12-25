@@ -49,8 +49,8 @@ fn left(a_to: u32, b_to: u32, spec: bool) -> Result<alloc::vec::Vec<Def>, Stop> 
     let rb = binding(&mut resps, b_to)?;
     let m = Merger { resps: &mut resps, vars: 1, bail: None };
     let mut cands = crate::guarded::guard(Vec::new(), alloc);
-    cands.0.push(Done { cand: Cand::new(Source::Impl(TRUSTED_LEN_IMPL), Rule::Certain(Certainty::Yes)), resp: ra }, alloc);
-    cands.0.push(Done { cand: Cand::new(Source::Impl(ITERATOR_IMPL), Rule::Certain(Certainty::Yes)), resp: rb }, alloc);
+    cands.0.push(Done { cand: Cand::new(Source::Impl(TRUSTED_LEN_IMPL), Rule::Certain(Certainty::Yes)), resp: ra });
+    cands.0.push(Done { cand: Cand::new(Source::Impl(ITERATOR_IMPL), Rule::Certain(Certainty::Yes)), resp: rb });
     let mut specializes = |a: Def, b: Def| -> Result<bool, Stop> { Ok(spec && a == TRUSTED_LEN_IMPL && b == ITERATOR_IMPL) };
     filter_specialized_impls(&m, TypingMode::Analysis, InferenceConstraints::NotAllowed, &mut cands.0, &mut specializes)?;
     Ok(cands.0

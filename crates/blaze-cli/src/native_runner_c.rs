@@ -50,6 +50,7 @@
 //! FLOOR (rule 67): a hit costs one hash of the key's inputs and one get; the floor of a miss
 //! is clang's own time on the misses spread over the workers, plus laying the package once.
 
+use blaze_own::cap::VecCompat;
 use core::fmt::{self, Display};
 use core::sync::atomic::{AtomicU64, Ordering};
 use std::io::{Read as _, Write as _};
@@ -485,15 +486,15 @@ fn set_up<'e, 'w>(
         }
     };
     let mut clang = Covariant::new(String::new(), alloc);
-    clang.push_str(setting.shelf.as_str(), alloc);
-    clang.push_str("/bin/clang", alloc);
+    clang.push_str(setting.shelf.as_str());
+    clang.push_str("/bin/clang");
     let real = std::fs::canonicalize(clang.as_str())
         .map_err(|e| CTaskWhy::Setup { words: kept_display(scratch, Some(clang.as_str()), &e) })?;
     let real = real.to_str().ok_or_else(|| CTaskWhy::Setup {
         words: kept_parts(scratch, &[clang.as_str(), ": its real path is not UTF-8"]),
     })?;
     clang.clear();
-    clang.push_str(real, alloc);
+    clang.push_str(real);
     let compiler = blaze_hex::decode_lower_array::<32>(setting.shelf.as_str().rsplit('/').next().unwrap_or("").as_bytes())
         .ok()
         .ok_or_else(|| CTaskWhy::Setup {
@@ -513,7 +514,7 @@ fn set_up<'e, 'w>(
     let real = real.to_str().ok_or_else(|| CTaskWhy::Setup {
         words: kept_parts(scratch, &[area, ": its real path is not UTF-8"]),
     })?;
-    let area = { Covariant::new(String::from_str(real, alloc), alloc) };
+    let area = { Covariant::new(str::to_owned(real), alloc) };
     let mut digest = Hasher::new("blaze-cli c tasks sdk root 1");
     digest.update(sdk_key.as_bytes());
     let sysroot = setting.sysroot;
@@ -615,15 +616,15 @@ impl<'x, 'm, 'a> OnCStore<'x, 'm, 'a> {
 
 impl CStore for OnCStore<'_, '_, '_> {
     // The build-script trait supplies its own growable output buffer.
-    fn get(&mut self, key: ContentId, into: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) -> Result<bool, StoreFailed> {
+    fn get(&mut self, key: ContentId, into: &mut blaze_own::cap::Vec<u8>) -> Result<bool, StoreFailed> {
         into.clear();
         if let Some(bytes) = self.pending.as_ref().and_then(|entries| entries.0.get(&key)) {
-            into.extend_from_slice(bytes.as_slice(), alloc);
+            into.extend_from_slice(bytes.as_slice());
             return Ok(true);
         }
         match self.store.get(self.cx, Key(key)) {
             Ok(Some(held)) => {
-                into.extend_from_slice(held.bytes, alloc);
+                into.extend_from_slice(held.bytes);
                 Ok(true)
             }
             Err(error) => {
@@ -632,7 +633,7 @@ impl CStore for OnCStore<'_, '_, '_> {
             }
             Ok(None) => match self.cc_cache.as_ref().map(|cache| cache.load_bytes(CcObjectKey(key.0))) {
                 Some(Ok(Some(bytes))) => {
-                    into.extend_from_slice(&bytes, alloc);
+                    into.extend_from_slice(&bytes);
                     Ok(true)
                 }
                 Some(Err(error)) => {
@@ -649,10 +650,10 @@ impl CStore for OnCStore<'_, '_, '_> {
             { let alloc = entries.1;
                 if let Some(existing) = entries.0.get_mut(&key) {
                     existing.clear();
-                    existing.extend_from_slice(bytes, alloc);
+                    existing.extend_from_slice(bytes);
                 } else {
                     let mut copy = Scratch::with_capacity(bytes.len(), alloc);
-                    copy.extend_from_slice(bytes, alloc);
+                    copy.extend_from_slice(bytes);
                     let _ = entries.0.insert(key, copy, alloc);
                 }
             }
@@ -775,7 +776,7 @@ pub(crate) fn built_for<'s, 'm: 's>(
     let demand = c_tasks::script_demand(&outputs, alloc);
     let demand_text = {
         let mut text = crate::guarded::Scratch::with_capacity(demand.len(), alloc);
-        text.extend_from_iter(demand.iter().map(|d| d.as_str()), alloc);
+        text.extend(demand.iter().map(|d| d.as_str()));
         text
     };
     let (compiler, sdk_key) = {
@@ -811,13 +812,13 @@ pub(crate) fn built_for<'s, 'm: 's>(
         let mut out_dirs = ProducerIndex::new(producers, alloc);
         let mut deps = crate::guarded::Scratch::with_capacity(named.len(), alloc);
         for guest in named.iter().copied() {
-            deps.push(dep_tree(c.checkout_root, list, producers.graph, guest, &mut out_dirs, &mut graph_links, alloc, scratch)?, alloc);
+            deps.push(dep_tree(c.checkout_root, list, producers.graph, guest, &mut out_dirs, &mut graph_links, alloc, scratch)?);
         }
         deps
     };
     let mut dep_keys = {
         let mut keys = crate::guarded::Scratch::with_capacity(deps.len(), alloc);
-        keys.extend_from_iter(deps.iter().map(|dep| (dep.guest, dep.digest)), alloc);
+        keys.extend(deps.iter().map(|dep| (dep.guest, dep.digest)));
         keys
     };
     dep_keys.sort_unstable_by(|a, b| a.0.cmp(b.0));
@@ -854,7 +855,7 @@ pub(crate) fn built_for<'s, 'm: 's>(
     };
     let mut sources = {
         let mut sources = Scratch::with_capacity(1 + deps.len(), alloc);
-        sources.push(Laid { guest: package_guest, host: package_dir, digest: package_digest, name: "the package" }, alloc);
+        sources.push(Laid { guest: package_guest, host: package_dir, digest: package_digest, name: "the package" });
         sources
     };
     // Each read-only: granted read, never written (native_c.rs `Laid`).
@@ -874,7 +875,7 @@ pub(crate) fn built_for<'s, 'm: 's>(
                 (host, "a `links` dependency's package")
             }
         };
-        sources.push(Laid { guest: dep.guest, host, digest: dep.digest, name }, alloc);
+        sources.push(Laid { guest: dep.guest, host, digest: dep.digest, name });
     }
     let setup = c.setup.as_ref().ok_or(CTaskWhy::Setup { words: "C task setup missing" })?;
     let setup_shelf = setup.setting.shelf.as_str();
@@ -903,18 +904,17 @@ pub(crate) fn built_for<'s, 'm: 's>(
     });
     let sdk_rpaths = {
         let mut paths = crate::guarded::Scratch::with_capacity(setup.setting.sdk_rpaths.len(), alloc);
-        paths.extend_from_iter(setup.setting.sdk_rpaths.iter().map(|host| Laid {
+        paths.extend(setup.setting.sdk_rpaths.iter().map(|host| Laid {
             guest: GUEST_SDK_RPATH,
             host: host.as_str(),
             digest: setup.sdk_digest,
             name: "a Linux host libc rpath root",
-        }),
-        alloc);
+        }));
         paths
     };
     let sdk_extra_reads = {
         let mut reads = crate::guarded::Scratch::with_capacity(setup.setting.sdk_extra_reads.len(), alloc);
-        reads.extend_from_iter(setup.setting.sdk_extra_reads.iter().map(|path| path.as_str()), alloc);
+        reads.extend(setup.setting.sdk_extra_reads.iter().map(|path| path.as_str()));
         reads
     };
     let setting = CTasksSetting {
@@ -988,11 +988,11 @@ pub(crate) fn built_for<'s, 'm: 's>(
     // The built record: the magic, then a `Script` payload (how it ran, the outputs).
     let (encoded, body) = {
         let mut encoded = Scratch::new(alloc);
-        built.encode(&mut encoded, alloc);
+        built.encode(&mut encoded);
         let mut body = Scratch::with_capacity(1 + encoded.len(), alloc);
-        body.push(ran.wire_byte(), alloc);
-        body.extend_from_slice(&encoded, alloc);
-        c_tasks_built::encode_built(&body, &mut encoded, alloc);
+        body.push(ran.wire_byte());
+        body.extend_from_slice(&encoded);
+        c_tasks_built::encode_built(&body, &mut encoded);
         (encoded, body)
     };
     store.put(&cx, Key(key), &encoded).map_err(|e| {
@@ -1528,17 +1528,17 @@ fn walk_checkout_pkg<'a, 's>(pkg_dir: &str, limits: CheckoutLimits, scratch: &'s
     let real_pkg_str = real_pkg.to_str().ok_or_else(|| lay(format_args!("{pkg_dir}: its real path is not UTF-8")))?;
 
     let mut worklist = Scratch::new(alloc);
-    worklist.push((Covariant::new(String::new(), alloc), 0usize), alloc);
+    worklist.push((Covariant::new(String::new(), alloc), 0usize));
     let mut dirs_queued: usize = 1;
     let mut files = Scratch::new(alloc);
     let mut host_dir_buf = Covariant::new(String::new(), alloc);
 
     while let Some((rel_dir, depth)) = worklist.pop() {
         host_dir_buf.clear();
-        host_dir_buf.push_str(real_pkg_str, alloc);
+        host_dir_buf.push_str(real_pkg_str);
         if !rel_dir.is_empty() {
-            host_dir_buf.push('/', alloc);
-            host_dir_buf.push_str(rel_dir.as_str(), alloc);
+            host_dir_buf.push('/');
+            host_dir_buf.push_str(rel_dir.as_str());
         }
         let host_dir_real = std::fs::canonicalize(host_dir_buf.as_str()).map_err(|e| lay(format_args!("{}: {e}", host_dir_buf.as_str())))?;
         if !host_dir_real.starts_with(&real_pkg) {
@@ -1555,12 +1555,12 @@ fn walk_checkout_pkg<'a, 's>(pkg_dir: &str, limits: CheckoutLimits, scratch: &'s
                 return Err(lay(format_args!("{}: invalid entry name `{name}`", host_dir_buf.as_str())));
             }
             let ft = entry.file_type().map_err(|e| lay(format_args!("{}/{name}: {e}", host_dir_buf.as_str())))?;
-            let mut rel_path = Covariant::new(String::with_capacity(rel_dir.len() + 1 + name.len(), alloc), alloc);
+            let mut rel_path = Covariant::new(String::with_capacity(rel_dir.len() + 1 + name.len()), alloc);
             if !rel_dir.is_empty() {
-                rel_path.push_str(rel_dir.as_str(), alloc);
-                rel_path.push('/', alloc);
+                rel_path.push_str(rel_dir.as_str());
+                rel_path.push('/');
             }
-            rel_path.push_str(name, alloc);
+            rel_path.push_str(name);
             if ft.is_symlink() {
                 let resolved = std::fs::canonicalize(entry.path()).map_err(|e| lay(format_args!("symlink `{}` in `{pkg_dir}`: {e}", rel_path.as_str())))?;
                 if !resolved.starts_with(&real_pkg) {
@@ -1590,7 +1590,7 @@ fn walk_checkout_pkg<'a, 's>(pkg_dir: &str, limits: CheckoutLimits, scratch: &'s
                         )));
                     }
                     dirs_queued += 1;
-                    worklist.push((rel_path, next_depth), alloc);
+                    worklist.push((rel_path, next_depth));
                 } else if target_meta.is_file() {
                     if name == ".git" {
                         continue;
@@ -1602,7 +1602,7 @@ fn walk_checkout_pkg<'a, 's>(pkg_dir: &str, limits: CheckoutLimits, scratch: &'s
                             rel_path.as_str()
                         )));
                     }
-                    files.push(rel_path, alloc);
+                    files.push(rel_path);
                 } else {
                     return Err(lay(format_args!("symlink `{}` in `{pkg_dir}` targets a non-regular entry", rel_path.as_str())));
                 }
@@ -1626,7 +1626,7 @@ fn walk_checkout_pkg<'a, 's>(pkg_dir: &str, limits: CheckoutLimits, scratch: &'s
                     )));
                 }
                 dirs_queued += 1;
-                worklist.push((rel_path, next_depth), alloc);
+                worklist.push((rel_path, next_depth));
             } else if ft.is_file() {
                 if name == ".git" {
                     continue;
@@ -1638,7 +1638,7 @@ fn walk_checkout_pkg<'a, 's>(pkg_dir: &str, limits: CheckoutLimits, scratch: &'s
                         rel_path.as_str()
                     )));
                 }
-                files.push(rel_path, alloc);
+                files.push(rel_path);
             } else {
                 return Err(lay(format_args!("`{}` in `{pkg_dir}` is neither a regular file nor a directory", rel_path.as_str())));
             }
@@ -1651,15 +1651,15 @@ fn walk_checkout_pkg<'a, 's>(pkg_dir: &str, limits: CheckoutLimits, scratch: &'s
     files.sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));
 
     let mut buf = Scratch::new(alloc);
-    buf.resize(CHECKOUT_READ_CHUNK, 0, alloc);
+    buf.resize(CHECKOUT_READ_CHUNK, 0);
     let mut hasher = CheckoutHasher::new(files.len(), buf.as_mut_slice(), limits.max_bytes);
     let mut src_path = Covariant::new(String::new(), alloc);
     for rel in files.iter() {
         let rel_str = rel.as_str();
         src_path.clear();
-        src_path.push_str(real_pkg_str, alloc);
-        src_path.push('/', alloc);
-        src_path.push_str(rel_str, alloc);
+        src_path.push_str(real_pkg_str);
+        src_path.push('/');
+        src_path.push_str(rel_str);
         hasher.feed_file(src_path.as_str(), rel_str, None, scratch)?;
     }
     let digest = hasher.finish();
@@ -1675,7 +1675,7 @@ fn populate_checkout_part<'s>(pkg_dir: &str, part_str: &str, walk: &CheckoutWalk
         return Err(lay(format_args!("checkout package `{pkg_dir}` contains no files to snapshot")));
     }
     let mut buf = Scratch::new(alloc);
-    buf.resize(CHECKOUT_READ_CHUNK, 0, alloc);
+    buf.resize(CHECKOUT_READ_CHUNK, 0);
     let mut verify = CheckoutHasher::new(walk.files.len(), buf.as_mut_slice(), walk.limits.max_bytes);
     let mut src_path = Covariant::new(String::new(), alloc);
     let mut dst_path = Covariant::new(String::new(), alloc);
@@ -1683,13 +1683,13 @@ fn populate_checkout_part<'s>(pkg_dir: &str, part_str: &str, walk: &CheckoutWalk
         let rel_str = rel.as_str();
         validate_rel_path(rel_str).map_err(|why| lay(format_args!("checkout file `{rel_str}`: {why}")))?;
         src_path.clear();
-        src_path.push_str(pkg_dir, alloc);
-        src_path.push('/', alloc);
-        src_path.push_str(rel_str, alloc);
+        src_path.push_str(pkg_dir);
+        src_path.push('/');
+        src_path.push_str(rel_str);
         dst_path.clear();
-        dst_path.push_str(part_str, alloc);
-        dst_path.push('/', alloc);
-        dst_path.push_str(rel_str, alloc);
+        dst_path.push_str(part_str);
+        dst_path.push('/');
+        dst_path.push_str(rel_str);
         if let Some((parent, _)) = dst_path.as_str().rsplit_once('/') {
             std::fs::create_dir_all(parent).map_err(|e| lay(format_args!("{parent}: {e}")))?;
         }
@@ -2247,7 +2247,7 @@ mod checkout_tests {
             on.put(k1, b"obj-v1").expect("buffered put k1");
             on.put(k2, b"archive-v1").expect("buffered put k2");
             let mut got = { Scratch::new(alloc) };
-            assert!({ on.get(k1, &mut got, alloc) }.expect("buffered get k1"), "buffered put must be readable during run");
+            assert!({ on.get(k1, &mut got) }.expect("buffered get k1"), "buffered put must be readable during run");
             assert_eq!(got.as_slice(), b"obj-v1");
             // Simulate `pin.verify_unchanged` refusing commit.
             on.discard();
@@ -2273,9 +2273,9 @@ mod checkout_tests {
         let mut peer = SpyStore { puts: std::vec::Vec::new() };
         let mut on = OnCStore::new(&mut peer, &cx, Some(cache()), false, alloc);
         let mut got = { Scratch::new(alloc) };
-        assert!({ on.get(k1, &mut got, alloc) }.expect("peer cache read"));
+        assert!({ on.get(k1, &mut got) }.expect("peer cache read"));
         assert_eq!(got.as_slice(), b"obj-v2");
-        assert!({ on.get(k2, &mut got, alloc) }.expect("peer cache read"));
+        assert!({ on.get(k2, &mut got) }.expect("peer cache read"));
         assert_eq!(got.as_slice(), b"archive-v1");
     }
 }

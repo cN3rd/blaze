@@ -51,7 +51,7 @@ impl<A: Allocator + Copy> Sites<A> {
     pub(super) fn new(keeps: bool, alloc: A) -> Result<Sites<A>, TelemetryError> {
         let most = if keeps { SITE_ROWS } else { 0 };
         let rows = Vec::try_with_capacity_in(most, alloc)
-            .map_err(|cause| TelemetryError::reservation::<SiteRow>("the allocation sites", cause))?;
+            .map_err(|cause| TelemetryError::reservation::<SiteRow>("the allocation sites", blaze_own::AllocFailure::from(cause)))?;
         Ok(Sites { rows, other: SiteRow::empty("other") })
     }
 

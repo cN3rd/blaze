@@ -56,13 +56,12 @@ fn set_coverage(
     intervals: &mut Vec<(usize, usize)>,
     open: &mut Option<usize>,
     target: usize,
-    covered: bool,
-    alloc: Alloc<'_>,
+    covered: bool
 ) {
     match (*open, covered) {
         (None, true) => *open = Some(target - 1),
         (Some(start), false) => {
-            intervals.push((start, target - 1), alloc);
+            intervals.push((start, target - 1));
             *open = None;
         }
         (None, false) | (Some(_), true) => {}
@@ -81,7 +80,7 @@ impl AttrBrackets<'_> {
         if let Some(&known) = self.ends.0.get(&open) {
             return known;
         }
-        self.opens.0.push(open, alloc);
+        self.opens.0.push(open);
         let mut i = open + 1;
         while i < bytes.len() {
             if let Some(next) = skip_attr_token_or_comment(bytes, i) {
@@ -97,7 +96,7 @@ impl AttrBrackets<'_> {
                         i = end + 1;
                         continue;
                     }
-                    self.opens.0.push(i, alloc);
+                    self.opens.0.push(i);
                 }
                 b']' => {
                     let start = self.opens.0.pop()?;
@@ -177,9 +176,9 @@ fn scan_file(
                         }
                         j += 1;
                     }
-                    set_coverage(intervals, &mut open, target, active.is_some(), alloc);
+                    set_coverage(intervals, &mut open, target, active.is_some());
                 }
-                set_coverage(intervals, &mut open, next, covering.is_some(), alloc);
+                set_coverage(intervals, &mut open, next, covering.is_some());
             }
             i = next;
             continue;
@@ -188,7 +187,7 @@ fn scan_file(
             b'{' => {
                 if covering.is_none() && depth < DEPTH_LIMIT && leading_at(i + 1) {
                     covering = Some(depth);
-                    set_coverage(intervals, &mut open, i + 1, true, alloc);
+                    set_coverage(intervals, &mut open, i + 1, true);
                 }
                 depth += 1;
             }
@@ -196,7 +195,7 @@ fn scan_file(
                 depth -= 1;
                 if covering == Some(depth) {
                     covering = None;
-                    set_coverage(intervals, &mut open, i + 1, false, alloc);
+                    set_coverage(intervals, &mut open, i + 1, false);
                 }
             }
             _ => {}
@@ -204,7 +203,7 @@ fn scan_file(
         i += 1;
     }
     if let Some(start) = open {
-        intervals.push((start, bytes.len()), alloc);
+        intervals.push((start, bytes.len()));
     }
     leading
 }
@@ -214,9 +213,9 @@ pub(super) fn file_indexes<'a>(
     intervals: &mut Vec<(usize, usize)>,
     alloc: Alloc<'a>,
 ) -> Guarded<'a, Vec<SansIoFileIndex>> {
-    let mut files = guard(Vec::with_capacity(names.files.len(), alloc), alloc);
+    let mut files = guard(Vec::with_capacity(names.files.len()), alloc);
     for file in names.files.iter() {
-        files.0.push(SansIoFileIndex::new(file.text, intervals, alloc), alloc);
+        files.0.push(SansIoFileIndex::new(file.text, intervals, alloc));
     }
     files
 }
@@ -255,7 +254,7 @@ impl<'a> ModuleSansIoCache<'a> {
         if root || !files.iter().any(SansIoFileIndex::mentions_sans_io) {
             return Self { root, distances };
         }
-        distances.0.reserve(modules.len(), alloc);
+        distances.0.reserve(modules.len());
         for &module in modules {
             let local = module_sans_io_here(
                 names,
@@ -264,7 +263,7 @@ impl<'a> ModuleSansIoCache<'a> {
                 |file, _| files[file].leading,
                 |file, _, offset| files[file].contains(intervals, offset),
             );
-            distances.0.push(if local { 0 } else { UNKNOWN }, alloc);
+            distances.0.push(if local { 0 } else { UNKNOWN });
         }
 
         // Memoize the distance to the first qualifying ancestor. A boolean alone would
@@ -278,7 +277,7 @@ impl<'a> ModuleSansIoCache<'a> {
                     VISITING => break OUTSIDE,
                     UNKNOWN => {
                         distances.0[node] = VISITING;
-                        path.0.push(node, alloc);
+                        path.0.push(node);
                         let Some(parent) = module_parent(names, modules[node])
                             .and_then(|key| modules.binary_search(&key).ok()) else { break OUTSIDE };
                         node = parent;

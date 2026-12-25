@@ -44,6 +44,8 @@ fn up_to_ten_thousand_instructions_have_linear_ranges_and_rewrite_size() {
         }
     }
 
+    impl core::alloc::AllocatorNightly for Traffic {}
+
     let mut baseline = 0;
     for n in [1_000usize, 2_000, 4_000, 8_000, 10_000] {
         let traffic = Erased::new(Traffic(Cell::new(0)));

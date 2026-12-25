@@ -14,9 +14,10 @@
 //! - `--apply` (atomically publish rewritten files via `FileLock::publish_synced`; dry-run otherwise)
 //! - `--json` (emit deterministic JSON summary and hunks)
 
+use blaze_own::cap::VecCompat;
 use blaze_cli_spec::blaze_app::BLAZE_APP;
 use blaze_codemod::{
-    RuleKind, StringMatch, apply_rule_to_file_in, format_plan_json_into,
+    RuleKind, StringMatch, apply_rule_to_file, format_plan_json_into,
     format_plan_text_into, validate_rule,
 };
 use blaze_own::cap::String as CapString;
@@ -41,8 +42,8 @@ const MAX_FILES: usize = 8192;
 /// Maximum size of a single `.rs` source file processed by `blaze codemod` (16 MiB).
 const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
-/// Bound tokenization, expanded replacements and previews together. A single long
-/// source line can otherwise be repeated once for every match on that line.
+/// Bound rendered previews. A single long source line can otherwise be repeated
+/// once for every match on that line.
 const MAX_PLAN_BYTES: usize = 512 << 20;
 
 /// Bounded directory walk limits (Rule 18).
@@ -68,7 +69,7 @@ pub(crate) fn command(
     let frame_alloc = erased.handle();
     let argv = { let alloc = frame_alloc;
         let mut argv = Scratch::with_capacity(args.len().saturating_sub(1), alloc);
-        argv.extend_from_iter(args.each().skip(1), alloc);
+        argv.extend(args.each().skip(1));
         argv
     };
 
@@ -107,7 +108,7 @@ pub(crate) fn command(
     let json = parsed.flag("json");
 
     // Validate pattern / path / `add_use` upfront before touching the filesystem.
-    validate_rule(&rule, add_use, frame_alloc).map_err(|err| {
+    validate_rule(&rule, add_use).map_err(|err| {
         CliError::UsageText(crate::format_usage_text(&format_args!(
             "`blaze codemod`: {err}"
         )))
@@ -129,15 +130,14 @@ pub(crate) fn command(
     let mut candidates = { let alloc = heap_alloc; Scratch::new(alloc) };
     let (dir, prefix) = match scope {
         TargetScope::SingleFile { dir, rel, display_prefix } => {
-            { let alloc = heap_alloc; candidates.push(rel, alloc); }
+            {  candidates.push(rel); }
             (dir, display_prefix)
         }
         TargetScope::Walk { dir, start, display_prefix } => {
             let in_tests = target_arg.is_some_and(|path| path.split('/').any(|p| p == "tests"));
-            { let alloc = heap_alloc;
+            { 
                 collect_rs_files(
                     cx, &dir, start.as_ref(), skip_tests, skip_tests && in_tests, frame, &mut candidates,
-                    alloc,
                 )?;
             }
             (dir, display_prefix)
@@ -149,10 +149,10 @@ pub(crate) fn command(
         let mut joined = guard(CapString::new(), heap_alloc);
         let display = match prefix {
             Some(pre) => {
-                { let alloc = heap_alloc;
-                    joined.0.push_str(pre, alloc);
-                    joined.0.push('/', alloc);
-                    joined.0.push_str(rel.as_str(), alloc);
+                { 
+                    joined.0.push_str(pre);
+                    joined.0.push('/');
+                    joined.0.push_str(rel.as_str());
                 }
                 joined.as_str()
             }
@@ -167,7 +167,7 @@ pub(crate) fn command(
                 "`blaze codemod`: invalid UTF-8 in `{display}`: {err}"
             )))
         })?;
-        let plan = apply_rule_to_file_in(display, src, &rule, add_use, planning.alloc())
+        let plan = apply_rule_to_file(display, src, &rule, add_use)
             .map_err(|err| CliError::UsageText(crate::format_usage_text(&format_args!(
                 "`blaze codemod`: {err} in `{display}`"
             ))))?;
@@ -184,16 +184,16 @@ pub(crate) fn command(
             }
             if apply {
                 if src == plan.rewritten.as_str() {
-                    { let alloc = heap_alloc; sources.push(None, alloc); }
+                    {  sources.push(None); }
                 } else if original.mode & 0o111 != 0 {
                     return Err(CliError::UsageText(crate::format_usage_text(&format_args!(
                         "`blaze codemod`: cannot preserve executable mode on `{display}`"
                     ))));
                 } else {
-                    { let alloc = heap_alloc; sources.push(Some((rel.clone(), original, blake3(src.as_bytes()))), alloc); }
+                    {  sources.push(Some((rel.clone(), original, blake3(src.as_bytes())))); }
                 }
             }
-            { let alloc = heap_alloc; plans.push(plan, alloc); }
+            {  plans.push(plan); }
         }
     }
 
@@ -411,8 +411,7 @@ fn collect_rs_files(
     skip_tests: bool,
     skip_root: bool,
     frame: &Frame,
-    out: &mut Scratch<'_, Path>,
-    alloc: Alloc<'_>,
+    out: &mut Scratch<'_, Path>
 ) -> Result<(), CliError> {
     use crate::checkout::{WalkFailure, walk_confined};
 
@@ -438,7 +437,7 @@ fn collect_rs_files(
                         "`blaze codemod`: `{name}` exceeds {MAX_FILE_BYTES}-byte safety cap"
                     ))));
                 }
-                out.push(path, alloc);
+                out.push(path);
             }
             EntryKind::Link | EntryKind::Other => {}
             EntryKind::Gone | EntryKind::Unknown => {

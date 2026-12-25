@@ -643,7 +643,7 @@ fn bucket_digest_identifies_candidate_rows() -> Result<(), Broke> {
 fn term_words(tys: &TestTys, ty: Ty) -> Result<Guarded<'static, cap::Vec<u32>>, Broke> {
     let alloc = blaze_own::testing::heap().alloc();
     let mut words = guard(cap::Vec::new(), alloc);
-    ({ Canon::new_in(alloc).term_into(tys, &mut words.0, ty, alloc) }).map_err(harness)?;
+    ({ Canon::new_in(alloc).term_into(tys, &mut words.0, ty) }).map_err(harness)?;
     Ok(words)
 }
 
@@ -666,7 +666,7 @@ fn congruence_rollback_restores_existing_parent_classes() -> Result<(), Broke> {
     let mut broken = term_words(&tys, new_parent)?;
     let mut table = guard(CongruenceTable::new(), alloc);
     {
-        broken.0.push(u32::MAX, alloc);
+        broken.0.push(u32::MAX);
         let (left, _) = table.0.intern_canon_term(&left_words.0, alloc).map_err(harness)?;
         let (right, _) = table.0.intern_canon_term(&right_words.0, alloc).map_err(harness)?;
         let (alias, _) = table.0.intern_canon_term(&term_words(&tys, alias)?.0, alloc).map_err(harness)?;

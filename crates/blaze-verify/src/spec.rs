@@ -2,6 +2,9 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::BTreeSetCompat;
+use blaze_own::cap::VecCompat;
 use core::marker::PhantomData;
 
 use blaze_own::cap::CompactVec;
@@ -108,8 +111,7 @@ impl<'id> SpecEnv<'id> {
         params: &[VarId],
         result_sort: IntSort,
         body: ExprId,
-        decreases: Option<ExprId>,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        decreases: Option<ExprId>
     ) -> Result<SpecDef, VerifyError> {
         let (params_start, params_len) = self.signature(ir, symbol, params)?;
         let mut def = SpecDef {
@@ -118,10 +120,10 @@ impl<'id> SpecEnv<'id> {
         };
         def.definition_digest = SpecDigest::from_spec_def(ir, def, params)?;
         let pos = self.specs.as_slice().partition_point(|d| d.symbol < symbol);
-        { let alloc = *alloc.alloc();
-            self.specs.try_reserve(1, alloc).map_err(|_| VerifyError::AllocFailure)?;
-            self.params.try_extend_from_slice(params, alloc).map_err(|_| VerifyError::AllocFailure)?;
-            self.specs.try_insert_shift(pos, def, alloc).map_err(|_| VerifyError::AllocFailure)?;
+        { 
+            self.specs.try_reserve(1).map_err(|_| VerifyError::AllocFailure)?;
+            self.params.try_extend_from_slice(params).map_err(|_| VerifyError::AllocFailure)?;
+            self.specs.insert(pos, def);
         }
         Ok(def)
     }
@@ -133,8 +135,7 @@ impl<'id> SpecEnv<'id> {
         params: &[VarId],
         requires: PredId,
         ensures: PredId,
-        decreases: Option<ExprId>,
-        alloc: &BrandedAlloc<'id, Alloc<'_>>,
+        decreases: Option<ExprId>
     ) -> Result<LemmaContract, VerifyError> {
         let (params_start, params_len) = self.signature(ir, symbol, params)?;
         let contract = LemmaContract {
@@ -142,10 +143,10 @@ impl<'id> SpecEnv<'id> {
             contract_digest: SpecDigest::from_proof_contract(ir, params, requires, ensures, decreases)?,
         };
         let pos = self.lemmas.as_slice().partition_point(|c| c.symbol < symbol);
-        { let alloc = *alloc.alloc();
-            self.lemmas.try_reserve(1, alloc).map_err(|_| VerifyError::AllocFailure)?;
-            self.params.try_extend_from_slice(params, alloc).map_err(|_| VerifyError::AllocFailure)?;
-            self.lemmas.try_insert_shift(pos, contract, alloc).map_err(|_| VerifyError::AllocFailure)?;
+        { 
+            self.lemmas.try_reserve(1).map_err(|_| VerifyError::AllocFailure)?;
+            self.params.try_extend_from_slice(params).map_err(|_| VerifyError::AllocFailure)?;
+            self.lemmas.insert(pos, contract);
         }
         Ok(contract)
     }
@@ -268,7 +269,7 @@ impl<'a, C: Copy + Ord> Walk<'a, C> {
     }
 
     fn push(&mut self, ctx: C, node: Option<Node>) -> Result<(), VerifyError> {
-        ({ let alloc = *self.seen.allocator(); self.pending.try_push((ctx, node), alloc) }).map_err(|_| VerifyError::AllocFailure)
+        Ok(self.pending.push((ctx, node)))
     }
 
     fn next(
@@ -358,18 +359,18 @@ pub(crate) fn argument_domain<'id>(
         if !matches!(ir.expr(arg)?, Expr::Const(value) if sort.contains(value)) {
             let (lo, hi) = sort.bounds();
             if let Some(lo) = lo {
-                let bound = ir.const_int(lo, alloc)?;
-                let guard = ir.le(bound, arg, alloc)?;
-                ({ let alloc = *alloc.alloc(); guards.try_push(guard, alloc) }).map_err(|_| VerifyError::AllocFailure)?;
+                let bound = ir.const_int(lo)?;
+                let guard = ir.le(bound, arg)?;
+                guards.push(guard);
             }
             if let Some(hi) = hi {
-                let bound = ir.const_int(hi, alloc)?;
-                let guard = ir.le(arg, bound, alloc)?;
-                ({ let alloc = *alloc.alloc(); guards.try_push(guard, alloc) }).map_err(|_| VerifyError::AllocFailure)?;
+                let bound = ir.const_int(hi)?;
+                let guard = ir.le(arg, bound)?;
+                guards.push(guard);
             }
         }
     }
-    conjunction(ir, &mut guards, alloc)
+    conjunction(ir, &mut guards)
 }
 
 /// Add one defining equation per distinct call and fuel level. Only entering
@@ -430,19 +431,16 @@ pub fn instantiate_spec_definitions<'id>(
                         let body = substitute_expr(
                             ir, def.body, env.spec_params(def), call.start, call.len, steps, alloc,
                         )?;
-                        let equation = ir.eq(call.id, body, alloc)?;
+                        let equation = ir.eq(call.id, body)?;
                         let equation = match argument_domain(
                             ir, env.spec_params(def), call.start, call.len, alloc,
                         )? {
-                            Some(domain) => ir.implies(domain, equation, alloc)?,
+                            Some(domain) => ir.implies(domain, equation)?,
                             None => equation,
                         };
-                        ({ let alloc = scratch; hypotheses.try_push(equation, alloc) }).map_err(|_| VerifyError::AllocFailure)?;
+                        hypotheses.push(equation);
                         if digests.try_insert(def.definition_digest).map_err(|_| VerifyError::AllocFailure)? {
-                            ({ let alloc = scratch;
-                                result.unfolded_spec_digests.try_push(def.definition_digest, alloc)
-                            })
-                                .map_err(|_| VerifyError::AllocFailure)?;
+                            result.unfolded_spec_digests.push(def.definition_digest);
                         }
                         walk.push(next, Some(Node::Expr(body)))?;
                     }
@@ -451,6 +449,6 @@ pub fn instantiate_spec_definitions<'id>(
         }
     }
     result.unfold_count = u32::try_from(hypotheses.len()).map_err(|_| VerifyError::AllocFailure)?;
-    result.pred = imply_definitions(ir, &mut hypotheses, pred, alloc)?;
+    result.pred = imply_definitions(ir, &mut hypotheses, pred)?;
     Ok(LinearGuard::dismiss(result))
 }

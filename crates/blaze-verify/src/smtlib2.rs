@@ -15,6 +15,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::fmt::{self, Write};
 
 use blaze_own::{Alloc, BrandedAlloc, LinearGuard, cap::Vec};
@@ -224,12 +225,12 @@ fn emit_pruned_core<W: Write>(
     let kept = pruned.kept_assumptions.as_slice();
     for pred in kept.iter().copied().chain(core::iter::once(pruned.goal)) {
         walk_pred(ir, pred, smt_logic, scratch, false, |token| match token {
-            Token::Var(v) => push_unique(&mut vars, v, scratch),
+            Token::Var(v) => push_unique(&mut vars, v),
             Token::Len(v) => {
-                push_unique(&mut vars, v, scratch)?;
-                push_unique(&mut lens, v, scratch)
+                push_unique(&mut vars, v)?;
+                push_unique(&mut lens, v)
             }
-            Token::Function(f) => push_unique(&mut funcs, f, scratch),
+            Token::Function(f) => push_unique(&mut funcs, f),
             Token::Product(a, b, depth) => {
                 if !is_const_expr(ir, a, depth, limits.max_depth).map_err(map_verify_err)?
                     && !is_const_expr(ir, b, depth, limits.max_depth).map_err(map_verify_err)?
@@ -439,7 +440,7 @@ fn unsigned_bv_result(
     scratch: Alloc<'_>,
 ) -> Result<Option<bool>, SmtEmitError> {
     let mut work = crate::scratch_vec(scratch);
-    ({ let alloc = scratch; work.try_push((expr, depth), alloc) }).map_err(|_| SmtEmitError::AllocFailure)?;
+    work.push((expr, depth));
     let mut unsigned: Option<bool> = None;
     let mut record = |value: bool| {
         if unsigned.is_some_and(|old| old != value) {
@@ -496,11 +497,11 @@ fn unsigned_bv_result(
                     record(true)?;
                 }
             }
-            Expr::Neg(a) => { let alloc = scratch; work.try_push((a, next), alloc) }.map_err(|_| SmtEmitError::AllocFailure)?,
+            Expr::Neg(a) => work.push((a, next)),
             Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b)
             | Expr::Ite { then_expr: a, else_expr: b, .. } => {
-                ({ let alloc = scratch; work.try_push((a, next), alloc) }).map_err(|_| SmtEmitError::AllocFailure)?;
-                ({ let alloc = scratch; work.try_push((b, next), alloc) }).map_err(|_| SmtEmitError::AllocFailure)?;
+                work.push((a, next));
+                work.push((b, next));
             }
             Expr::App { func, args_start, args_len } => {
                 let name = ir.func_name(func);
@@ -513,7 +514,7 @@ fn unsigned_bv_result(
                 } else {
                     let count = if name == "bvshl" { 1 } else { usize::from(args_len) };
                     for &arg in ir.app_args(args_start, args_len).iter().take(count) {
-                        ({ let alloc = scratch; work.try_push((arg, next), alloc) }).map_err(|_| SmtEmitError::AllocFailure)?;
+                        work.push((arg, next));
                     }
                 }
             }
@@ -536,8 +537,8 @@ fn walk_pred<'a>(
     let limit = ir.limits().max_depth;
     let bv = logic == SmtLogic::QfBv64;
     let mut stack = crate::scratch_vec(scratch);
-    { let alloc = scratch;
-        stack.try_push(Predicate(pred, 0), alloc).map_err(|_| SmtEmitError::AllocFailure)?;
+    { 
+        stack.push(Predicate(pred, 0));
         // Every frame emits at least one byte. Bound the declaration pass too,
         // before a shared subexpression can expand into an oversized query.
         let mut remaining = ir.limits().max_smtlib_bytes;
@@ -553,7 +554,7 @@ fn walk_pred<'a>(
                 return Err(SmtEmitError::DepthExceeded { depth, limit });
             }
             let next = depth.checked_add(1).ok_or(SmtEmitError::DepthExceeded { depth, limit })?;
-            stack.try_reserve(6, alloc).map_err(|_| SmtEmitError::AllocFailure)?;
+            stack.try_reserve(6).map_err(|_| SmtEmitError::AllocFailure)?;
             match frame {
                 Text(text) => visit(Token::Text(text))?,
                 Predicate(id, _) => match ir.pred(id).map_err(map_verify_err)? {
@@ -561,8 +562,8 @@ fn walk_pred<'a>(
                     Pred::False => visit(Token::Text("false"))?,
                     Pred::Not(p) => {
                         visit(Token::Text("(not "))?;
-                        stack.push(Text(")"), alloc);
-                        stack.push(Predicate(p, next), alloc);
+                        stack.push(Text(")"));
+                        stack.push(Predicate(p, next));
                     }
                     p @ (Pred::And(a, b) | Pred::Or(a, b) | Pred::Implies(a, b)) => {
                         let op = if matches!(p, Pred::And(..)) {
@@ -573,10 +574,10 @@ fn walk_pred<'a>(
                             "(=> "
                         };
                         visit(Token::Text(op))?;
-                        stack.push(Text(")"), alloc);
-                        stack.push(Predicate(b, next), alloc);
-                        stack.push(Text(" "), alloc);
-                        stack.push(Predicate(a, next), alloc);
+                        stack.push(Text(")"));
+                        stack.push(Predicate(b, next));
+                        stack.push(Text(" "));
+                        stack.push(Predicate(a, next));
                     }
                     Pred::Cmp { op, lhs, rhs } => {
                         let symbol = match op {
@@ -588,20 +589,20 @@ fn walk_pred<'a>(
                             CmpOp::Ge => if bv { "(bvsge " } else { "(>= " },
                         };
                         visit(Token::Text(symbol))?;
-                        stack.push(Text(if op == CmpOp::Ne { "))" } else { ")" }), alloc);
+                        stack.push(Text(if op == CmpOp::Ne { "))" } else { ")" }));
                         if emit_terms && bv {
                             // Signed order on 65 bits covers both i64 and u64
                             // without treating bit 63 of an unsigned word as negative.
                             // Equality must use the same embedding as ordering.
                             let left = unsigned_bv_result(ir, lhs, next, scratch)?;
                             let right = unsigned_bv_result(ir, rhs, next, scratch)?;
-                            stack.push(BvOperand(rhs, next, right.or(left) == Some(true)), alloc);
-                            stack.push(Text(" "), alloc);
-                            stack.push(BvOperand(lhs, next, left.or(right) == Some(true)), alloc);
+                            stack.push(BvOperand(rhs, next, right.or(left) == Some(true)));
+                            stack.push(Text(" "));
+                            stack.push(BvOperand(lhs, next, left.or(right) == Some(true)));
                         } else {
-                            stack.push(Expression(rhs, next), alloc);
-                            stack.push(Text(" "), alloc);
-                            stack.push(Expression(lhs, next), alloc);
+                            stack.push(Expression(rhs, next));
+                            stack.push(Text(" "));
+                            stack.push(Expression(lhs, next));
                         }
                     }
                 },
@@ -611,8 +612,8 @@ fn walk_pred<'a>(
                     } else {
                         "((_ sign_extend 1) "
                     }))?;
-                    stack.push(Text(")"), alloc);
-                    stack.push(Expression(id, depth), alloc);
+                    stack.push(Text(")"));
+                    stack.push(Expression(id, depth));
                 }
                 Expression(id, _) => match ir.expr(id).map_err(map_verify_err)? {
                     Expr::Const(c) => {
@@ -627,8 +628,8 @@ fn walk_pred<'a>(
                     Expr::Len(v) => visit(Token::Len(v))?,
                     Expr::Neg(a) => {
                         visit(Token::Text(if bv { "(bvneg " } else { "(- " }))?;
-                        stack.push(Text(")"), alloc);
-                        stack.push(Expression(a, next), alloc);
+                        stack.push(Text(")"));
+                        stack.push(Expression(a, next));
                     }
                     e @ (Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b)) => {
                         let symbol = if matches!(e, Expr::Add(..)) {
@@ -640,10 +641,10 @@ fn walk_pred<'a>(
                             if bv { "(bvmul " } else { "(* " }
                         };
                         visit(Token::Text(symbol))?;
-                        stack.push(Text(")"), alloc);
-                        stack.push(Expression(b, next), alloc);
-                        stack.push(Text(" "), alloc);
-                        stack.push(Expression(a, next), alloc);
+                        stack.push(Text(")"));
+                        stack.push(Expression(b, next));
+                        stack.push(Text(" "));
+                        stack.push(Expression(a, next));
                     }
                     Expr::Bool(p) => {
                         visit(Token::Text("(ite "))?;
@@ -651,18 +652,17 @@ fn walk_pred<'a>(
                             " #x0000000000000001 #x0000000000000000)"
                         } else {
                             " 1 0)"
-                        }),
-                        alloc);
-                        stack.push(Predicate(p, next), alloc);
+                        }));
+                        stack.push(Predicate(p, next));
                     }
                     Expr::Ite { cond, then_expr, else_expr } => {
                         visit(Token::Text("(ite "))?;
-                        stack.push(Text(")"), alloc);
-                        stack.push(Expression(else_expr, next), alloc);
-                        stack.push(Text(" "), alloc);
-                        stack.push(Expression(then_expr, next), alloc);
-                        stack.push(Text(" "), alloc);
-                        stack.push(Predicate(cond, next), alloc);
+                        stack.push(Text(")"));
+                        stack.push(Expression(else_expr, next));
+                        stack.push(Text(" "));
+                        stack.push(Expression(then_expr, next));
+                        stack.push(Text(" "));
+                        stack.push(Predicate(cond, next));
                     }
                     Expr::App { func, args_start, args_len } => {
                         let args = ir.app_args(args_start, args_len);
@@ -674,7 +674,7 @@ fn walk_pred<'a>(
                         }
                         if !args.is_empty() {
                             visit(Token::Text("("))?;
-                            stack.push(Text(")"), alloc);
+                            stack.push(Text(")"));
                         }
                         let name = ir.func_name(func);
                         let builtin_arity = if name == "bvnot" { 1 } else { 2 };
@@ -713,10 +713,10 @@ fn walk_pred<'a>(
                             visit(Token::Function(func))?;
                         }
                         let slots = args.len().checked_mul(2).ok_or(SmtEmitError::AllocFailure)?;
-                        stack.try_reserve(slots, alloc).map_err(|_| SmtEmitError::AllocFailure)?;
+                        stack.try_reserve(slots).map_err(|_| SmtEmitError::AllocFailure)?;
                         for &arg in args.iter().rev() {
-                            stack.push(Expression(arg, next), alloc);
-                            stack.push(Text(" "), alloc);
+                            stack.push(Expression(arg, next));
+                            stack.push(Text(" "));
                         }
                     }
                 },
@@ -841,11 +841,10 @@ fn is_simple_smt_ident(s: &str) -> bool {
 
 fn push_unique<T: Copy + PartialEq>(
     vec: &mut Vec<T>,
-    val: T,
-    scratch: Alloc<'_>,
+    val: T
 ) -> Result<(), SmtEmitError> {
     if !vec.as_slice().contains(&val) {
-        ({ let alloc = scratch; vec.try_push(val, alloc) }).map_err(|_| SmtEmitError::AllocFailure)?;
+        vec.push(val);
     }
     Ok(())
 }
@@ -863,28 +862,28 @@ fn bv_order_preserves_the_high_unsigned_bit() {
         let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |v: VerifyIr<'_>| {
             v.free(alloc);
         });
-        let u = ir.add_var("u", IntSort::U64, alloc)?;
-        let s = ir.add_var("s", IntSort::I64, alloc)?;
-        let x = ir.var(u, alloc)?;
-        let y = ir.var(s, alloc)?;
-        let high = ir.const_int(1i128 << 63, alloc)?;
-        let mixed = ir.lt(x, y, alloc)?;
-        let bound = ir.ge(x, high, alloc)?;
-        let pred = ir.and(mixed, bound, alloc)?;
+        let u = ir.add_var("u", IntSort::U64)?;
+        let s = ir.add_var("s", IntSort::I64)?;
+        let x = ir.var(u)?;
+        let y = ir.var(s)?;
+        let high = ir.const_int(1i128 << 63)?;
+        let mixed = ir.lt(x, y)?;
+        let bound = ir.ge(x, high)?;
+        let pred = ir.and(mixed, bound)?;
         let mut out = OwnString::new_in(scratch);
         assert!(emit_smtlib2(&ir, pred, "order", None, SmtLogic::QfBv64, &mut out, scratch).is_ok());
         assert!(out.as_str().contains("(bvslt ((_ zero_extend 1) u_v0) ((_ sign_extend 1) s_v1))"));
         assert!(out.as_str().contains("((_ zero_extend 1) #x8000000000000000)"));
         for (comparison, expected) in [
-            (ir.eq(x, y, alloc)?, "(= ((_ zero_extend 1) u_v0) ((_ sign_extend 1) s_v1))"),
-            (ir.ne(x, y, alloc)?, "(not (= ((_ zero_extend 1) u_v0) ((_ sign_extend 1) s_v1)))"),
+            (ir.eq(x, y)?, "(= ((_ zero_extend 1) u_v0) ((_ sign_extend 1) s_v1))"),
+            (ir.ne(x, y)?, "(not (= ((_ zero_extend 1) u_v0) ((_ sign_extend 1) s_v1)))"),
         ] {
             let mut query = OwnString::new_in(scratch);
             assert!(emit_smtlib2(&ir, comparison, "equality", None, SmtLogic::QfBv64, &mut query, scratch).is_ok());
             assert!(query.as_str().contains(expected));
         }
-        let sum = ir.add(x, y, alloc)?;
-        let ambiguous = ir.lt(sum, high, alloc)?;
+        let sum = ir.add(x, y)?;
+        let ambiguous = ir.lt(sum, high)?;
         assert_eq!(
             emit_smtlib2(&ir, ambiguous, "mixed", None, SmtLogic::QfBv64, &mut out, scratch),
             Err(SmtEmitError::IrError(VerifyError::InvalidExpr {
@@ -892,10 +891,10 @@ fn bv_order_preserves_the_high_unsigned_bit() {
             })),
         );
         let range = IntSort::Range { min: 0, max: 1i128 << 63 };
-        let r = ir.add_var("r", range, alloc)?;
-        let havoc = ir.add_synthetic_var(u, IntSort::Int, "_loop", alloc)?;
+        let r = ir.add_var("r", range)?;
+        let havoc = ir.add_synthetic_var(u, IntSort::Int, "_loop")?;
         for var in [r, havoc] {
-            let value = ir.var(var, alloc)?;
+            let value = ir.var(var)?;
             assert_eq!(unsigned_bv_result(&ir, value, 0, scratch), Ok(Some(true)));
         }
         Ok(())
@@ -919,24 +918,24 @@ mod tests {
             let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |v: VerifyIr<'_>| {
                 v.free(alloc);
             });
-            let lhs = ir.const_int(i128::from(i64::MIN), alloc)?;
-            let var = ir.add_var("count", IntSort::I64, alloc)?;
-            let dynamic = ir.var(var, alloc)?;
-            let zero = ir.const_int(0, alloc)?;
-            let minus_one = ir.const_int(-1, alloc)?;
-            let all_ones = ir.const_int(i128::from(u64::MAX), alloc)?;
-            let last = ir.const_int(63, alloc)?;
-            let width = ir.const_int(64, alloc)?;
+            let lhs = ir.const_int(i128::from(i64::MIN))?;
+            let var = ir.add_var("count", IntSort::I64)?;
+            let dynamic = ir.var(var)?;
+            let zero = ir.const_int(0)?;
+            let minus_one = ir.const_int(-1)?;
+            let all_ones = ir.const_int(i128::from(u64::MAX))?;
+            let last = ir.const_int(63)?;
+            let width = ir.const_int(64)?;
             for name in ["bvshl", "bvlshr", "bvashr", "bvudiv", "bvurem", "bvsdiv", "bvsrem"] {
-                let func = ir.add_func(name, FuncArity::BINARY, alloc)?;
+                let func = ir.add_func(name, FuncArity::BINARY)?;
                 let shift = matches!(name, "bvshl" | "bvlshr" | "bvashr");
                 let unsigned_div = matches!(name, "bvudiv" | "bvurem");
                 for (rhs, valid) in [
                     (dynamic, false), (zero, shift), (minus_one, unsigned_div),
                     (all_ones, unsigned_div), (last, true), (width, !shift),
                 ] {
-                    let word = ir.app2(func, lhs, rhs, alloc)?;
-                    let goal = ir.eq(word, word, alloc)?;
+                    let word = ir.app2(func, lhs, rhs)?;
+                    let goal = ir.eq(word, word)?;
                     let mut out = OwnString::new_in(scratch);
                     let result = emit_smtlib2(&ir, goal, name, None, SmtLogic::QfBv64, &mut out, scratch);
                     if valid {

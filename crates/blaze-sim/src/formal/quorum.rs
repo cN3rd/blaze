@@ -13,6 +13,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, DropWith, cap::CompactVec};
 
 /// Maximum number of replica nodes representable in one [`NodeSet`] (`u128` bitmask).
@@ -352,8 +353,8 @@ impl QuorumSystem {
         alloc: Alloc<'_>,
     ) -> Result<QuorumSystem, QuorumError> {
         let read_quorums =
-            CompactVec::try_from_slice(read, alloc).map_err(|_| QuorumError::AllocFailure)?;
-        let write_quorums = match CompactVec::try_from_slice(write, alloc) {
+            blaze_own::cap::try_to_vec(read).map_err(|_| QuorumError::AllocFailure)?;
+        let write_quorums = match blaze_own::cap::try_to_vec(write) {
             Ok(quorums) => quorums,
             Err(_) => {
                 read_quorums.drop_with(alloc);
@@ -399,11 +400,11 @@ impl QuorumSystem {
             }
         }
         let mut system = QuorumSystem::new(nodes);
-        if let Err(err) = generate_k_subsets(n, r, &mut system.read_quorums, alloc) {
+        if let Err(err) = generate_k_subsets(n, r, &mut system.read_quorums) {
             system.drop_with(alloc);
             return Err(err);
         }
-        if let Err(err) = generate_k_subsets(n, w, &mut system.write_quorums, alloc) {
+        if let Err(err) = generate_k_subsets(n, w, &mut system.write_quorums) {
             system.drop_with(alloc);
             return Err(err);
         }
@@ -440,8 +441,8 @@ impl QuorumSystem {
         };
         let nodes = NodeSet::all_first(total)?;
         let mut system = QuorumSystem::new(nodes);
-        if system.read_quorums.try_reserve_exact(usize::from(cols), alloc).is_err()
-            || system.write_quorums.try_reserve_exact(usize::from(total), alloc).is_err()
+        if system.read_quorums.try_reserve_exact(usize::from(cols)).is_err()
+            || system.write_quorums.try_reserve_exact(usize::from(total)).is_err()
         {
             system.drop_with(alloc);
             return Err(QuorumError::AllocFailure);
@@ -450,10 +451,7 @@ impl QuorumSystem {
         let mut c = 0u8;
         while c < cols {
             let col_mask = grid_col_mask(rows, cols, c);
-            if system.read_quorums.try_push(col_mask, alloc).is_err() {
-                system.drop_with(alloc);
-                return Err(QuorumError::AllocFailure);
-            }
+            system.read_quorums.push(col_mask);
             c += 1;
         }
 
@@ -463,10 +461,7 @@ impl QuorumSystem {
             let mut c2 = 0u8;
             while c2 < cols {
                 let col_mask = grid_col_mask(rows, cols, c2);
-                if system.write_quorums.try_push(row_mask.union(col_mask), alloc).is_err() {
-                    system.drop_with(alloc);
-                    return Err(QuorumError::AllocFailure);
-                }
+                system.write_quorums.push(row_mask.union(col_mask));
                 c2 += 1;
             }
             r += 1;
@@ -493,23 +488,17 @@ impl QuorumSystem {
     /// Adds one read quorum.
     pub fn push_read(
         &mut self,
-        quorum: NodeSet,
-        alloc: Alloc<'_>,
+        quorum: NodeSet
     ) -> Result<(), QuorumError> {
-        self.read_quorums
-            .try_push(quorum, alloc)
-            .map_err(|_| QuorumError::AllocFailure)
+        Ok(self.read_quorums.push(quorum))
     }
 
     /// Adds one write quorum.
     pub fn push_write(
         &mut self,
-        quorum: NodeSet,
-        alloc: Alloc<'_>,
+        quorum: NodeSet
     ) -> Result<(), QuorumError> {
-        self.write_quorums
-            .try_push(quorum, alloc)
-            .map_err(|_| QuorumError::AllocFailure)
+        Ok(self.write_quorums.push(quorum))
     }
 
     /// Declared node universe.
@@ -704,8 +693,7 @@ fn grid_col_mask(rows: u8, cols: u8, col: u8) -> NodeSet {
 fn generate_k_subsets(
     n: u8,
     k: u8,
-    out: &mut CompactVec<NodeSet>,
-    alloc: Alloc<'_>,
+    out: &mut CompactVec<NodeSet>
 ) -> Result<(), QuorumError> {
     let mut storage = [0u8; 128];
     let combo = storage.get_mut(..usize::from(k))
@@ -719,8 +707,7 @@ fn generate_k_subsets(
         for &node in combo.iter() {
             bits |= 1u128 << node;
         }
-        out.try_push(NodeSet(bits), alloc)
-            .map_err(|_| QuorumError::AllocFailure)?;
+        out.push(NodeSet(bits));
 
         // Advance the rightmost movable node, then pack its suffix consecutively.
         let Some((pos, (node, _))) = combo.iter().copied()

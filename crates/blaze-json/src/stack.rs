@@ -2,6 +2,7 @@
 //! usual text allocates nothing for nesting, and the rest in the caller's allocator, so any
 //! depth limit is held without recursion and in memory linear in the depth (a bit a level).
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{Erased, cap::Vec, replace_linear};
@@ -22,7 +23,7 @@ pub(crate) struct Stack<S: Allocator> {
 
 impl<S: Allocator> Drop for Stack<S> {
     fn drop(&mut self) {
-        replace_linear(&mut self.spill, Vec::new()).drop_with_fn(&self.storage, drop);
+        drop(replace_linear(&mut self.spill, Vec::new()));
     }
 }
 
@@ -43,12 +44,11 @@ impl<S: Allocator> Stack<S> {
             None => self.inline.get_mut(word)?,
             Some(spilled) => {
                 if spilled == self.spill.len() {
-                    let storage = Erased::new(&self.storage);
-                    { let alloc = storage.handle();
-                        self.spill.push(0, alloc);
+                    { 
+                        self.spill.push(0);
                     }
                 }
-                self.spill.get_mut_at(spilled)?
+                self.spill.get_mut(spilled)?
             }
         };
         match map {

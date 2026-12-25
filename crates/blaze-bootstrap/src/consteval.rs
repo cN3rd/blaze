@@ -6,6 +6,8 @@
 //! `World::const_holds`, `LayoutFacts::discriminant`, `Adts::const_record`,
 //! `Adts::const_fn_instance`, `Adts::const_vtable_ref`, and static data emission.
 
+use blaze_own::cap::VecInCompat;
+use blaze_own::cap::VecCompat;
 use blaze_build::layout::{ClosureFacts as BuildClosureFacts, closure_facts};
 use blaze_build::vtable::{VtableKey, VtableRef};
 use blaze_build::{BuildError, FnTrait, Instance, InstanceKey, instance_key};
@@ -43,10 +45,10 @@ pub struct OwnedLits<'a> {
 impl Drop for OwnedLits<'_> {
     fn drop(&mut self) {
         blaze_own::replace_linear(&mut self.text, String::new()).drop_with(self.alloc);
-        self.expr_ids.clear_and_free(self.alloc);
-        self.expr_ranges.clear_and_free(self.alloc);
-        self.pat_ids.clear_and_free(self.alloc);
-        self.pat_ranges.clear_and_free(self.alloc);
+        self.expr_ids.clear(); self.expr_ids.shrink_to_fit();
+        self.expr_ranges.clear(); self.expr_ranges.shrink_to_fit();
+        self.pat_ids.clear(); self.pat_ids.shrink_to_fit();
+        self.pat_ranges.clear(); self.pat_ranges.shrink_to_fit();
     }
 }
 
@@ -62,13 +64,13 @@ impl<'a> OwnedLits<'a> {
         }
     }
 
-    fn append(&mut self, literal: &str, alloc: Alloc<'_>) -> Result<Range, BuildError> {
+    fn append(&mut self, literal: &str) -> Result<Range, BuildError> {
         let what = "literal spelling table exceeds u32 offsets";
         let start = self.text.len();
         let end = start.checked_add(literal.len()).ok_or(BuildError::Malformed { what })?;
         let end = u32::try_from(end).map_err(|_| BuildError::Malformed { what })?;
         let start = u32::try_from(start).map_err(|_| BuildError::Malformed { what })?;
-        self.text.push_str(literal, alloc);
+        self.text.push_str(literal);
         Ok(Range { start, end })
     }
 
@@ -89,9 +91,9 @@ impl<'a> OwnedLits<'a> {
                 })?);
                 let r = view.expr_range(eid).map_err(|_| BuildError::NoLiteralValue { expr: eid })?;
                 let text = view.text_at(r).map_err(|_| BuildError::NoLiteralValue { expr: eid })?;
-                let range = lits.append(text, alloc)?;
-                lits.expr_ids.push(eid, alloc);
-                lits.expr_ranges.push(range, alloc);
+                let range = lits.append(text)?;
+                lits.expr_ids.push(eid);
+                lits.expr_ranges.push(range);
             }
         }
 
@@ -102,9 +104,9 @@ impl<'a> OwnedLits<'a> {
                 })?);
                 let r = view.pat_range(pid).map_err(|_| BuildError::NoPatValue { pat: pid })?;
                 let text = view.text_at(r).map_err(|_| BuildError::NoPatValue { pat: pid })?;
-                let range = lits.append(text, alloc)?;
-                lits.pat_ids.push(pid, alloc);
-                lits.pat_ranges.push(range, alloc);
+                let range = lits.append(text)?;
+                lits.pat_ids.push(pid);
+                lits.pat_ranges.push(range);
             }
         }
 
@@ -169,15 +171,15 @@ impl<'a> CheckedBodyEntry<'a> {
         // bytes survive in the body arena, including for sparse literal tables.
         let rows = { OwnedLits::from_body(&zir, &tc_body, scratch) }?;
         let mut lits = OwnedLits::empty(alloc);
-        blaze_own::replace_linear(&mut lits.text, String::from_str(rows.text.as_str(), alloc)).drop_with(alloc);
-        lits.expr_ids.reserve_exact(rows.expr_ids.len(), alloc);
-        lits.expr_ids.extend_from_slice(&rows.expr_ids, alloc);
-        lits.expr_ranges.reserve_exact(rows.expr_ranges.len(), alloc);
-        lits.expr_ranges.extend_from_slice(&rows.expr_ranges, alloc);
-        lits.pat_ids.reserve_exact(rows.pat_ids.len(), alloc);
-        lits.pat_ids.extend_from_slice(&rows.pat_ids, alloc);
-        lits.pat_ranges.reserve_exact(rows.pat_ranges.len(), alloc);
-        lits.pat_ranges.extend_from_slice(&rows.pat_ranges, alloc);
+        blaze_own::replace_linear(&mut lits.text, String::from(rows.text.as_str())).drop_with(alloc);
+        lits.expr_ids.reserve_exact(rows.expr_ids.len());
+        lits.expr_ids.extend_from_slice(&rows.expr_ids);
+        lits.expr_ranges.reserve_exact(rows.expr_ranges.len());
+        lits.expr_ranges.extend_from_slice(&rows.expr_ranges);
+        lits.pat_ids.reserve_exact(rows.pat_ids.len());
+        lits.pat_ids.extend_from_slice(&rows.pat_ids);
+        lits.pat_ranges.reserve_exact(rows.pat_ranges.len());
+        lits.pat_ranges.extend_from_slice(&rows.pat_ranges);
 
         let closure_count = checked.closures.len();
         let mut build_closures = Buffer::with_capacity_in(closure_count, alloc);

@@ -1,5 +1,6 @@
 //! The one-shot .do ABI over the same checked AIR as a regular body.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use crate::abi::air_column_start;
@@ -21,7 +22,7 @@ use crate::vtable::{PolyWitnessBound, Shape};
 use crate::{Abi, Adts, AirCoroutine, BuildError, Instance, Subst};
 
 /// Build the verified pre-split form used by the bounded and unbounded machine splitters.
-pub fn build_do_machine_body<A: Allocator + Copy>(
+pub fn build_do_machine_body<A: Allocator + Copy + core::alloc::AllocatorClone>(
     body: &BodyView<'_>,
     checked: &Checked<'_>,
     sig: &FnSig<'_>,
@@ -45,13 +46,12 @@ pub fn build_do_machine_body<A: Allocator + Copy>(
 }
 
 fn abi_type<A: Allocator>(
-    air: &mut DirectAirLowering<A>, ground: PTy, ty: PortableTy,
-    alloc: Alloc<'_>,
+    air: &mut DirectAirLowering<A>, ground: PTy, ty: PortableTy
 ) -> AirTy {
     if let Some(id) = air.air_types.get(ground) {
         return id;
     }
-    let id = air.builder.tys.push(ty, alloc);
+    let id = air.builder.tys.push(ty);
     air.ground_types.push(ground);
     air.air_types.set(ground, id);
     id
@@ -86,11 +86,10 @@ pub(crate) fn prepare<A: Allocator + Copy>(
         if !matches!(row.kind, LocalKind::Param(_)) {
             break;
         }
-        args.push(row.ty, alloc);
+        args.push(row.ty);
         arg_types.push(*air.ground_types.get(row.ty.index()).ok_or(BuildError::Malformed {
             what: "a .do machine argument without a ground type",
-        })?,
-        alloc);
+        })?);
     }
     // Account for the three hidden parameters, prefix, argument projections,
     // initializers and the drop/cancellation blocks before remapping any IDs.
@@ -119,12 +118,12 @@ pub(crate) fn prepare<A: Allocator + Copy>(
     let tuple = if let Some(ty) = air.air_types.get(tuple) {
         ty
     } else if args.is_empty() {
-        abi_type(air, tuple, PortableTy::Unit, alloc)
+        abi_type(air, tuple, PortableTy::Unit)
     } else {
-        let fields = air.builder.tys.push_list(&args, alloc);
-        abi_type(air, tuple, PortableTy::Tuple(fields), alloc)
+        let fields = air.builder.tys.push_list(&args);
+        abi_type(air, tuple, PortableTy::Tuple(fields))
     };
-    let pointer = abi_type(air, state_ptr, PortableTy::RawMut(tuple), alloc);
+    let pointer = abi_type(air, state_ptr, PortableTy::RawMut(tuple));
     let body = &mut air.builder;
     let roots = &mut air.facts.root_places;
     for row in body.locals.iter_mut() {
@@ -132,11 +131,10 @@ pub(crate) fn prepare<A: Allocator + Copy>(
             row.kind = LocalKind::Temp(index);
         }
     }
-    let root = insert_params(body, roots, 1, 3, pointer, alloc)?;
+    let root = insert_params(body, roots, 1, 3, pointer)?;
     let prefix = push_place(
         body,
         Place { local: Local(1), parent: Some(root), projection: Some(Proj::Deref), ty: tuple },
-        alloc,
     );
     for (index, &ty) in (0..count).zip(args.iter()) {
         let local = Local(index + 4);
@@ -153,26 +151,24 @@ pub(crate) fn prepare<A: Allocator + Copy>(
                 projection: Some(Proj::Field(index)),
                 ty,
             },
-            alloc,
         );
         body.statements.push(Statement {
             kind: StmtKind::Assign { dest, value: Value::Use(Operand::Move(source)) },
             span,
-        },
-        alloc);
+        });
     }
     if !args.is_empty() {
         // Only the permutation moves. Block ranges, loans and subset facts
         // all name logical positions in the resulting statement stream.
         let initializers = start..start + count;
         if let Some(order) = &mut air.stmt_order {
-            order.reserve(args.len() + 2, alloc);
-            order.extend_from_iter(initializers, alloc);
+            order.reserve(args.len() + 2);
+            order.extend(initializers);
             order.rotate_right(args.len());
         } else {
-            let mut order = CapVec::with_capacity(body.statements.len() + 2, alloc);
-            order.extend_from_iter(initializers, alloc);
-            order.extend_from_iter(0..start, alloc);
+            let mut order = CapVec::with_capacity(body.statements.len() + 2);
+            order.extend(initializers);
+            order.extend(0..start);
             blaze_own::replace_linear(&mut air.stmt_order, Some(order)).drop_with(alloc);
         }
         let shift = |pos: u32| pos.checked_add(count).ok_or(BuildError::Malformed {
@@ -197,11 +193,10 @@ pub(crate) fn prepare<A: Allocator + Copy>(
             body, &mut air.stmt_order,
             StmtKind::DropPlace { place: prefix, next, unwind: Unwind::Terminate },
             span,
-            alloc,
         );
         air.facts.has_drop = true;
     }
-    append(body, &mut air.stmt_order, StmtKind::Cancelled, span, alloc);
+    append(body, &mut air.stmt_order, StmtKind::Cancelled, span);
     // Both extra blocks are Normal. Cancelled counts as a suspension for
     // lowering, but only real Suspend terminators count toward grace steps.
     air.facts.has_suspend = true;
@@ -233,8 +228,7 @@ pub(crate) fn prepare<A: Allocator + Copy>(
 // New parameter roots occupy consecutive place IDs starting at the returned ID.
 fn insert_params(
     body: &mut AirBodyBuilder, roots: &mut CapVec<Option<PlaceId>>,
-    first: u32, count: u32, pointer: AirTy,
-    alloc: Alloc<'_>,
+    first: u32, count: u32, pointer: AirTy
 ) -> Result<PlaceId, BuildError>
 {
     let invalid = || BuildError::Malformed { what: "inconsistent AIR parameter and root columns" };
@@ -287,11 +281,10 @@ fn insert_params(
     for index in first..first + count {
         let root = push_place(
             body, Place { local: Local(index), parent: None, projection: None, ty: pointer },
-            alloc,
         );
         let position = usize::try_from(index).map_err(|_| invalid())?;
-        roots.insert_shift(position, Some(root), alloc);
-        body.locals.insert_shift(
+        roots.insert(position, Some(root));
+        body.locals.insert(
             position,
             LocalDecl {
                 ty: pointer,
@@ -300,7 +293,6 @@ fn insert_params(
                 drop_context: None,
                 region_alloc: false,
             },
-            alloc,
         );
     }
     Ok(start)
@@ -314,8 +306,6 @@ pub(crate) fn add_witness_params<A: Allocator + Copy>(
     adts: &dyn Adts,
     backing: A,
 ) -> Result<(), BuildError> {
-    let erased = Erased::new(backing);
-    let arena = erased.handle();
     air.using_caps = air.using_caps.with_witnesses(bounds.len())?;
     if air.builder.statements.iter().any(|statement| {
         matches!(
@@ -332,10 +322,10 @@ pub(crate) fn add_witness_params<A: Allocator + Copy>(
     let empty = subst.ground.intern_list(&[]).map_err(BuildError::Erasure)?;
     let unit = subst.ground.intern(PNode::Tuple(empty)).map_err(BuildError::Erasure)?;
     let ptr = subst.ground.intern(PNode::Ptr(Mutbl::Not, unit)).map_err(BuildError::Erasure)?;
-    { let alloc = arena;
+    { 
         air_column_start(air.builder.tys.view().len(), 2)?;
-        let unit = abi_type(air, unit, PortableTy::Unit, alloc);
-        let pointer = abi_type(air, ptr, PortableTy::RawConst(unit), alloc);
+        let unit = abi_type(air, unit, PortableTy::Unit);
+        let pointer = abi_type(air, ptr, PortableTy::RawConst(unit));
         let body = &mut air.builder;
         let params = body.locals.get(1..).ok_or(BuildError::Malformed {
             what: "an AIR witness body without a return local",
@@ -345,7 +335,7 @@ pub(crate) fn add_witness_params<A: Allocator + Copy>(
             .count();
         let first = air_column_start(params + 1, bounds.len())?;
         let count = air_column_start(bounds.len(), 0)?;
-        let roots = insert_params(body, &mut air.facts.root_places, first, count, pointer, alloc)?;
+        let roots = insert_params(body, &mut air.facts.root_places, first, count, pointer)?;
         let callees = &mut air.callees;
         if callees.len() != body.callees.len() {
             return Err(BuildError::Malformed { what: "inconsistent AIR witness callee columns" });
@@ -431,30 +421,28 @@ fn witness_slot(
     })
 }
 
-fn push_place(body: &mut AirBodyBuilder, place: Place, alloc: Alloc<'_>) -> PlaceId
+fn push_place(body: &mut AirBodyBuilder, place: Place) -> PlaceId
 {
     // The caller reserves the full column range with air_column_start before pushing.
     let id = PlaceId(u32::try_from(body.places.len()).unwrap_or(u32::MAX));
-    body.places.push(place, alloc);
+    body.places.push(place);
     id
 }
 
 fn append(
-    body: &mut AirBodyBuilder, order: &mut Option<CapVec<u32>>, kind: StmtKind, span: Span,
-    alloc: Alloc<'_>,
+    body: &mut AirBodyBuilder, order: &mut Option<CapVec<u32>>, kind: StmtKind, span: Span
 )
 {
     // prepare checks the entire statement range, including both trailing blocks.
     let start = u32::try_from(body.statements.len()).unwrap_or(u32::MAX);
     if let Some(order) = order {
-        order.push(start, alloc);
+        order.push(start);
     }
-    body.statements.push(Statement { kind, span }, alloc);
+    body.statements.push(Statement { kind, span });
     body.blocks.push(BlockDecl {
         stmts: Range { start, end: start.saturating_add(1) },
         kind: BlockKind::Normal,
-    },
-    alloc);
+    });
 }
 
 #[cfg(test)]
@@ -511,20 +499,17 @@ mod tests {
             (unit, PortableTy::Unit, LocalKind::Return),
             (param, ty, LocalKind::Param(0)),
         ] {
-            let ty = body.tys.push(portable, alloc);
+            let ty = body.tys.push(portable);
             let Ok(index) = u32::try_from(body.locals.len()) else {
                 panic!("local index exceeds u32");
             };
             let local = Local(index);
             body.locals.push(LocalDecl {
                 ty, kind, mutable: false, drop_context: None, region_alloc: false,
-            },
-            alloc);
+            });
             root_places.push(Some(push_place(
                 &mut body, Place { local, parent: None, projection: None, ty },
-                alloc,
-            )),
-            alloc);
+            )));
             ground_types.push(ground);
             air_types.set(ground, ty);
         }
@@ -565,8 +550,8 @@ mod tests {
                 panic!("callee index exceeds u32");
             };
             let callee_id = CalleeId(index);
-            body.callees.push(Callee::Method { item: ItemId(0), args: Range { start: 0, end: 0 } }, alloc);
-            body.operands.push(Operand::Copy(PlaceId(1)), alloc);
+            body.callees.push(Callee::Method { item: ItemId(0), args: Range { start: 0, end: 0 } });
+            body.operands.push(Operand::Copy(PlaceId(1)));
             append(
                 body, &mut air.stmt_order,
                 StmtKind::CallPoly {
@@ -579,9 +564,8 @@ mod tests {
                     unwind: Unwind::Continue,
                 },
                 Span::default(),
-                alloc,
             );
-            append(body, &mut air.stmt_order, StmtKind::Return, Span::default(), alloc);
+            append(body, &mut air.stmt_order, StmtKind::Return, Span::default());
         }
         air.callees.push(crate::CalleeTarget::Direct(Instance { item: method_key, args: instance_args }));
         air
@@ -610,21 +594,20 @@ mod tests {
         let place = PlaceId(1);
         let kind = BorrowKind::Shared;
         {
-            air.stmt_order = Some(CapVec::from_slice(&[2, 0, 3, 1], alloc));
+            air.stmt_order = Some(<[_]>::to_vec(&[2, 0, 3, 1]));
             let body = &mut air.builder;
             body.origins = 1;
-            body.loans.push(LoanDecl { place, kind, origin: 0, statement: 0 }, alloc);
-            body.subsets.push(Subset { statement: 0, from: 0, into: 0 }, alloc);
-            body.statements.push(Statement { kind: StmtKind::StorageDead(Local(1)), span }, alloc);
-            body.statements.push(Statement { kind: StmtKind::Return, span: Span::default() }, alloc);
+            body.loans.push(LoanDecl { place, kind, origin: 0, statement: 0 });
+            body.subsets.push(Subset { statement: 0, from: 0, into: 0 });
+            body.statements.push(Statement { kind: StmtKind::StorageDead(Local(1)), span });
+            body.statements.push(Statement { kind: StmtKind::Return, span: Span::default() });
             body.statements.push(Statement {
                 kind: StmtKind::BorrowPlace { dest: PlaceId(0), place, kind, loan: 0 },
                 span,
-            },
-            alloc);
-            body.statements.push(Statement { kind: StmtKind::Goto(Block(1)), span }, alloc);
-            body.blocks.push(BlockDecl { kind: BlockKind::Normal, stmts: Range { start: 0, end: 3 } }, alloc);
-            body.blocks.push(BlockDecl { kind: BlockKind::Normal, stmts: Range { start: 3, end: 4 } }, alloc);
+            });
+            body.statements.push(Statement { kind: StmtKind::Goto(Block(1)), span });
+            body.blocks.push(BlockDecl { kind: BlockKind::Normal, stmts: Range { start: 0, end: 3 } });
+            body.blocks.push(BlockDecl { kind: BlockKind::Normal, stmts: Range { start: 3, end: 4 } });
             if let Err(err) = prepare(&mut air, &mut subst, &adts, 0, alloc, alloc) {
                 panic!("machine preparation failed: {err:?}");
             }
@@ -649,7 +632,7 @@ mod tests {
         assert_eq!(air.facts.first_suspend_span, Some(span));
         let mut expected = crate::guarded::scratch(CapVec::new(), alloc);
         for index in 0..view.stmt_len() {
-            expected.push(*view.statement_at(index), alloc);
+            expected.push(*view.statement_at(index));
         }
         let owned = match LinearGuard::dismiss(air).into_owned(alloc) {
             Ok(body) => crate::guarded::guard(body, alloc),

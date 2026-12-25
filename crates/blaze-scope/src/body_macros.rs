@@ -23,6 +23,7 @@
 
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use blaze_expand::{DefAt, DefSite, Export, LocalInner, MacroDefinition, ProcKind};
 use blaze_own::{Alloc, LinearGuard, cap::Vec};
 use crate::names::{PathError as NameError, Unheld, Why, World, Written};
@@ -125,8 +126,8 @@ impl<'d, 'p: 'd> Scoped<'d, 'p> {
     where
         'd: 'a,
     {
-        let mut segments = LinearGuard::new(Vec::new(), move |v: Vec<&str>| { v.free(alloc) });
-        segments.extend_from_iter(path.split(|c: char| c == ':' || c.is_whitespace()).filter(|s| !s.is_empty()), alloc);
+        let mut segments = LinearGuard::new(Vec::new(), move |v: Vec<&str>| { drop(v) });
+        segments.extend(path.split(|c: char| c == ':' || c.is_whitespace()).filter(|s| !s.is_empty()));
         let absolute = path.trim_start().starts_with(':');
         let Some(&first) = segments.first() else { return Err(NoMacro::NotAPath) };
         if segments.iter().skip(1).any(|s| matches!(*s, "$crate" | "crate")) {

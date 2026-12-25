@@ -2,6 +2,7 @@
 //! via longest increasing subsequence (`O(K log K)`), then diff the gaps between anchors with
 //! Myers using an explicit worklist stack (zero recursion, zero panicking indexes).
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::hash::Hash;
 
@@ -33,15 +34,12 @@ pub(crate) fn diff_patience<T: Eq + Hash, A: Allocator + Copy>(
     let mut ops = Vec::new_in(storage);
     let mut remaining = budget;
     let mut stack = LinearGuard::new(cap::Vec::<PatienceItem>::new(), move |v| v.drop_with(alloc));
-    stack
-        .try_push(PatienceItem::Range {
+    stack.push(PatienceItem::Range {
             old_start: 0,
             old_end: old.len(),
             new_start: 0,
             new_end: new.len(),
-        },
-        alloc)
-        .map_err(|r| DiffError::Alloc(r.why))?;
+        });
 
     while let Some(item) = stack.pop() {
         match item {
@@ -64,14 +62,11 @@ pub(crate) fn diff_patience<T: Eq + Hash, A: Allocator + Copy>(
                 new_end = suffix_new;
 
                 if suffix > 0 {
-                    stack
-                        .try_push(PatienceItem::Emit(Op::Equal {
+                    stack.push(PatienceItem::Emit(Op::Equal {
                             old_start: suffix_old,
                             new_start: suffix_new,
                             len: suffix,
-                        }),
-                        alloc)
-                        .map_err(|r| DiffError::Alloc(r.why))?;
+                        }));
                 }
 
                 let n = old_end.saturating_sub(old_start);
@@ -116,35 +111,26 @@ pub(crate) fn diff_patience<T: Eq + Hash, A: Allocator + Copy>(
                         for &(a_old, a_new) in anchors.as_slice().iter().rev() {
                             let abs_old = old_start + a_old;
                             let abs_new = new_start + a_new;
-                            stack
-                                .try_push(PatienceItem::Range {
+                            stack.push(PatienceItem::Range {
                                     old_start: abs_old + 1,
                                     old_end: tail_old,
                                     new_start: abs_new + 1,
                                     new_end: tail_new,
-                                },
-                                alloc)
-                                .map_err(|r| DiffError::Alloc(r.why))?;
-                            stack
-                                .try_push(PatienceItem::Emit(Op::Equal {
+                                });
+                            stack.push(PatienceItem::Emit(Op::Equal {
                                     old_start: abs_old,
                                     new_start: abs_new,
                                     len: 1,
-                                }),
-                                alloc)
-                                .map_err(|r| DiffError::Alloc(r.why))?;
+                                }));
                             tail_old = abs_old;
                             tail_new = abs_new;
                         }
-                        stack
-                            .try_push(PatienceItem::Range {
+                        stack.push(PatienceItem::Range {
                                 old_start,
                                 old_end: tail_old,
                                 new_start,
                                 new_end: tail_new,
-                            },
-                            alloc)
-                            .map_err(|r| DiffError::Alloc(r.why))?;
+                            });
                     }
                 }
             }
@@ -197,7 +183,7 @@ fn unique_lis_anchors<T: Eq + Hash, A: Allocator + Copy>(
     for (old_idx, item) in old.iter().enumerate() {
         if let Some(Seen::Once(_)) = old_seen.get(&item) {
             if let Some(&Seen::Once(new_idx)) = new_seen.get(&item) {
-                pairs.try_push((old_idx, new_idx), alloc).map_err(|r| DiffError::Alloc(r.why))?;
+                pairs.push((old_idx, new_idx));
             }
         }
     }
@@ -208,9 +194,9 @@ fn unique_lis_anchors<T: Eq + Hash, A: Allocator + Copy>(
 
     let k = pairs.len();
     let mut tails = LinearGuard::new(cap::Vec::<usize>::new(), move |v| v.drop_with(alloc));
-    tails.try_reserve(k, alloc).map_err(DiffError::Alloc)?;
+    tails.try_reserve(k).map_err(blaze_own::AllocFailure::from).map_err(DiffError::Alloc)?;
     let mut prev = LinearGuard::new(
-        cap::Vec::try_from_elem(usize::MAX, k, alloc).map_err(DiffError::Alloc)?,
+        blaze_own::cap::try_from_elem(usize::MAX, k).map_err(DiffError::Alloc)?,
         move |v| v.drop_with(alloc),
     );
 
@@ -235,20 +221,20 @@ fn unique_lis_anchors<T: Eq + Hash, A: Allocator + Copy>(
             }
         }
         if lo == tails.len() {
-            tails.try_push(i, alloc).map_err(|r| DiffError::Alloc(r.why))?;
+            tails.push(i);
         } else if let Some(slot) = tails.get_mut(lo) {
             *slot = i;
         }
     }
 
     let mut lis = LinearGuard::new(
-        cap::Vec::try_with_capacity(tails.len(), alloc).map_err(DiffError::Alloc)?,
+        <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(tails.len()).map_err(blaze_own::AllocFailure::from).map_err(DiffError::Alloc)?,
         move |v| v.drop_with(alloc),
     );
     let mut cur = tails.last().copied().unwrap_or(usize::MAX);
     while cur != usize::MAX {
         if let Some(&pair) = pairs.get(cur) {
-            lis.try_push(pair, alloc).map_err(|r| DiffError::Alloc(r.why))?;
+            lis.push(pair);
         }
         cur = prev.get(cur).copied().unwrap_or(usize::MAX);
     }

@@ -189,6 +189,8 @@ unsafe impl<A: Allocator + ?Sized> Allocator for Shared<A> {
     }
 }
 
+impl<A: Allocator + ?Sized> core::alloc::AllocatorNightly for Shared<A> {}
+
 /// A counted handle for one thread (`Rc` underneath). See the module's doc. Each handle
 /// checks, in a debug build, that it ends on the thread that made it
 /// ([`crate::sync::home`]).
@@ -334,3 +336,5 @@ unsafe impl<A: Allocator + ?Sized> Allocator for LocalShared<A> {
         unsafe { (**self).deallocate(ptr, layout) }
     }
 }
+
+impl<A: Allocator + ?Sized> core::alloc::AllocatorNightly for LocalShared<A> {}

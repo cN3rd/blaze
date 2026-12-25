@@ -7,6 +7,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, DropWith, LinearGuard};
 use core::cell::Cell;
@@ -300,8 +301,7 @@ impl FlatCstSink<'_, '_> {
         kind: SyntaxKind,
         start: u32,
         end: u32,
-        is_token: bool,
-        alloc: Alloc<'_>,
+        is_token: bool
     ) -> Option<NodeId> {
         if self.nodes.len() >= self.limits.max_nodes {
             if self.first_error.is_none() {
@@ -322,7 +322,7 @@ impl FlatCstSink<'_, '_> {
             return None;
         };
         let parent = self.stack.last().copied();
-        if let Err(refused) = self.nodes.try_push(CstNode {
+        self.nodes.push(CstNode {
             kind,
             start,
             end,
@@ -331,11 +331,7 @@ impl FlatCstSink<'_, '_> {
             last_child: None,
             next_sibling: None,
             is_token,
-        },
-        alloc) {
-            self.first_error = Some(JsEmitError::Allocation(refused.why));
-            return None;
-        }
+        });
         if let Some(p) = parent {
             self.attach_child(p, id);
             if self.first_error.is_some() {
@@ -359,11 +355,9 @@ impl TreeSink for FlatCstSink<'_, '_> {
             });
             return;
         }
-        { let alloc = self.alloc;
-            if let Some(id) = self.alloc_node(kind, u32::MAX, 0, false, alloc) {
-                if let Err(refused) = self.stack.try_push(id, alloc) {
-                    self.first_error = Some(JsEmitError::Allocation(refused.why));
-                }
+        { 
+            if let Some(id) = self.alloc_node(kind, u32::MAX, 0, false) {
+                self.stack.push(id);
             }
         }
     }
@@ -409,7 +403,7 @@ impl TreeSink for FlatCstSink<'_, '_> {
         let end_usize = offset.saturating_add(len).min(self.source_len);
         let start = u32::try_from(offset).unwrap_or(u32::MAX);
         let end = u32::try_from(end_usize).unwrap_or(u32::MAX);
-        let attached = { let alloc = self.alloc; self.alloc_node(kind, start, end, true, alloc) };
+        let attached = {  self.alloc_node(kind, start, end, true) };
         if attached.is_some() {
             self.extend_parent(start, end);
         }

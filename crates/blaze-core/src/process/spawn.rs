@@ -14,6 +14,7 @@
 //! ([`while_busy`], waiting as [`crate::busy`] says). Past its bound the spawn fails, naming the
 //! error; never another path, never a copy of the file.
 
+use blaze_own::cap::VecCompat;
 use std::{
     ffi::{CStr, OsStr, OsString},
     io,
@@ -482,7 +483,7 @@ fn clone_on(
                 Arg::new(unsafe { CStr::from_ptr(p) })
             }
         });
-        ({ args.try_extend_from_iter(strings, alloc) }).map_err(io::Error::other)?;
+        args.extend(strings);
         let (argv, envp) = args.as_slice().split_at(plan.argv.len());
         Some((Args::new(argv).map_err(os_error)?, Args::new(envp).map_err(os_error)?))
     } else {

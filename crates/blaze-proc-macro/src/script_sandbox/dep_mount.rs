@@ -576,7 +576,7 @@ pub(crate) fn resolve<'p, 'a>(sight: Sight<'_>, producers: &[(&'p str, &'p DepPr
             return Err(DepViewError::Outside { links: dep.links.to_owned(), key: dep.key.to_owned(), path: dep.value.to_owned() });
         };
         for mount in plan.mounts.iter() {
-            serve.push((*mount, producer), alloc);
+            serve.push((*mount, producer));
         }
         let Some(value) = plan.values.pop() else {
             return Err(DepViewError::Outside { links: dep.links.to_owned(), key: dep.key.to_owned(), path: dep.value.to_owned() });
@@ -610,7 +610,7 @@ fn snapshot_member_dir(root: &RealRoot, dir: &str, links: &str, alloc: Alloc<'_>
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
     let mut total_bytes: usize = 0;
     let mut stack = Scratch::new(alloc);
-    stack.push(guard(CapString::new(), alloc), alloc);
+    stack.push(guard(CapString::new(), alloc));
     let fault = |rel: &str, why: super::TreeFault| match why {
         super::TreeFault::Outside(_) => DepViewError::Outside {
             links: links.to_owned(),
@@ -633,17 +633,17 @@ fn snapshot_member_dir(root: &RealRoot, dir: &str, links: &str, alloc: Alloc<'_>
             }
             let mut rel = guard(CapString::new(), alloc);
             if !rel_dir.0.is_empty() {
-                rel.0.push_str(rel_dir.0.as_str(), alloc);
-                rel.0.push('/', alloc);
+                rel.0.push_str(rel_dir.0.as_str());
+                rel.0.push('/');
             }
-            rel.0.push_str(name, alloc);
+            rel.0.push_str(name);
             if kind == Filetype::Directory {
                 // Directory symlinks can lead back to an ancestor even in an empty tree.
                 if directories >= MAX_MEMBER_MOUNT_FILES {
                     return Err(snapshot(rel.0.as_str(), format!("directory limit {MAX_MEMBER_MOUNT_FILES} exceeded")));
                 }
                 directories += 1;
-                stack.push(rel, alloc);
+                stack.push(rel);
             } else if kind == Filetype::RegularFile {
                 if files.len() >= MAX_MEMBER_MOUNT_FILES {
                     return Err(snapshot(rel.0.as_str(), format!("file limit {MAX_MEMBER_MOUNT_FILES} exceeded")));
@@ -660,9 +660,9 @@ fn snapshot_member_dir(root: &RealRoot, dir: &str, links: &str, alloc: Alloc<'_>
                 total_bytes += size;
                 let bytes = crate::include_reads::read_bytes(file, &meta).map_err(|error| snapshot(name, format!("read: {error}")))?;
                 let mut full = guard(CapString::new(), alloc);
-                full.0.push_str(dir, alloc);
-                full.0.push('/', alloc);
-                full.0.push_str(rel.0.as_str(), alloc);
+                full.0.push_str(dir);
+                full.0.push('/');
+                full.0.push_str(rel.0.as_str());
                 files.push((full.0.as_str().into(), bytes));
             }
         }

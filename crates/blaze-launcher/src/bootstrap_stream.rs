@@ -10,6 +10,7 @@
 #![deny(blaze::sans_io_core)]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -64,9 +65,8 @@ pub(crate) struct PageAlignedSegment<A: Allocator> {
 
 impl<A: Allocator> Drop for PageAlignedSegment<A> {
     fn drop(&mut self) {
-        let erased = Erased::new(&self.alloc);
-        { let alloc = erased.handle();
-            self.storage.clear_and_free(alloc);
+        { 
+            self.storage.clear(); self.storage.shrink_to_fit();
         }
     }
 }
@@ -85,12 +85,11 @@ impl<A: Allocator> PageAlignedSegment<A> {
         // Install the owner before any fallible work. The temporary handle borrows
         // its allocator only while filling the buffer, never across a move.
         let mut segment = Self { storage: CapVec::new(), alloc, prefix: 0 };
-        let erased = Erased::new(&segment.alloc);
-        { let alloc = erased.handle();
-            segment.storage.try_reserve_exact(capacity, alloc)?;
+        { 
+            segment.storage.try_reserve_exact(capacity)?;
             segment.prefix = segment.storage.as_ptr().addr().wrapping_neg() & (PAGE_SIZE - 1);
-            segment.storage.try_resize(segment.prefix, 0, alloc)?;
-            segment.storage.try_extend_from_slice(bytes, alloc)?;
+            segment.storage.try_resize(segment.prefix, 0)?;
+            segment.storage.try_extend_from_slice(bytes)?;
         }
         Ok(segment)
     }
@@ -370,11 +369,10 @@ impl<A: Allocator> Drop for RelPathBuf<A> {
 impl<A: Allocator> RelPathBuf<A> {
     fn from_parts(parts: &[&str], alloc: A) -> Result<Self, BootstrapError> {
         let mut path = Self { text: CapString::new(), alloc };
-        let erased = Erased::new(&path.alloc);
-        { let alloc = erased.handle();
-            path.text.try_reserve(parts.iter().fold(0usize, |n, s| n.saturating_add(s.len())), alloc)?;
+        { 
+            path.text.try_reserve(parts.iter().fold(0usize, |n, s| n.saturating_add(s.len()))).map_err(blaze_own::AllocFailure::from)?;
             for part in parts {
-                path.text.try_push_str(part, alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(path.text.push_str(part))?;
             }
         }
         validate_relative_path(path.as_str())?;
@@ -692,9 +690,8 @@ impl<A: Allocator> ReleaseManifest<A> {
 
 impl<A: Allocator> Drop for ReleaseManifest<A> {
     fn drop(&mut self) {
-        let erased = Erased::new(&self.alloc);
-        { let alloc = erased.handle();
-            self.bytes.clear_and_free(alloc);
+        { 
+            self.bytes.clear(); self.bytes.shrink_to_fit();
         }
     }
 }
@@ -805,9 +802,9 @@ impl<A: Allocator + Copy> Drop for BootstrapUnpacker<A> {
     fn drop(&mut self) {
         let erased = Erased::new(self.alloc);
         { let alloc = erased.handle();
-            self.cached_flags.clear_and_free(alloc);
-            self.seen_segment_ids.clear_and_free(alloc);
-            self.staged_segments.clear_and_free(alloc);
+            self.cached_flags.clear(); self.cached_flags.shrink_to_fit();
+            self.seen_segment_ids.clear(); self.seen_segment_ids.shrink_to_fit();
+            self.staged_segments.clear(); self.staged_segments.shrink_to_fit();
             replace_linear(&mut self.effects, VecDeque::new()).free(alloc);
         }
     }
@@ -1034,8 +1031,8 @@ impl<A: Allocator + Copy> BootstrapUnpacker<A> {
         let alloc = self.alloc;
         let total_wire_bytes = self.decoder.bytes_fed();
         let erased = Erased::new(alloc);
-        let dir_entries = { let alloc = erased.handle();
-            CapVec::try_from_slice(self.decoder.directory().unwrap_or_default(), alloc)?
+        let dir_entries = { 
+            blaze_own::cap::try_to_vec(self.decoder.directory().unwrap_or_default())?
         };
         let dir_entries = LinearGuard::new(dir_entries, |entries| entries.drop_with(erased.handle()));
         // Replace decoder with a fresh sentinel before consuming it by value so `&mut self` can
@@ -1163,10 +1160,9 @@ impl<A: Allocator + Copy> BootstrapUnpacker<A> {
         let alloc = self.alloc;
         self.cached_flags.clear();
         self.seen_segment_ids.clear();
-        let erased = Erased::new(alloc);
-        { let alloc = erased.handle();
-            self.cached_flags.try_reserve(dir.len(), alloc)?;
-            self.seen_segment_ids.try_reserve(dir.len(), alloc)?;
+        { 
+            self.cached_flags.try_reserve(dir.len()).map_err(blaze_own::AllocFailure::from)?;
+            self.seen_segment_ids.try_reserve(dir.len()).map_err(blaze_own::AllocFailure::from)?;
         }
 
         let mut cached_segments: u32 = 0;
@@ -1185,14 +1181,14 @@ impl<A: Allocator + Copy> BootstrapUnpacker<A> {
                     });
                 }
             }
-            { let alloc = erased.handle();
-                self.seen_segment_ids.try_push((seg_id, entry.digest), alloc).map_err(|rej| rej.why)?;
+            { 
+                self.seen_segment_ids.push((seg_id, entry.digest));
             }
 
             let store_rel = store_segment_rel_path(seg_id, alloc)?;
             let is_cached = local_store.has_verified_segment(store_rel.as_str(), *entry);
-            { let alloc = erased.handle();
-                self.cached_flags.try_push(is_cached, alloc).map_err(|rej| rej.why)?;
+            { 
+                self.cached_flags.push(is_cached);
             }
             if is_cached {
                 cached_segments = cached_segments.saturating_add(1);
@@ -1243,11 +1239,8 @@ fn decode_and_stage_segment<A: Allocator + Copy>(
     let page_aligned = PageAlignedSegment::from_bytes_in(blps_buf.as_slice(), alloc)?;
     let segment_id = segment_id_of(meta.digest);
     let staged_path = staged_segment_rel_path(bundle_digest, staging_nonce, meta.digest, alloc)?;
-    let erased = Erased::new(alloc);
-    { let alloc = erased.handle();
-        staged_segments
-            .try_push(StagedSegmentRecord { digest: meta.digest, segment_id }, alloc)
-            .map_err(|rej| rej.why)?;
+    { 
+        staged_segments.push(StagedSegmentRecord { digest: meta.digest, segment_id });
     }
     *segments_written = segments_written.saturating_add(1);
     *bytes_written = bytes_written.saturating_add(meta.extent.len);
@@ -1266,7 +1259,6 @@ fn decode_and_stage_segment<A: Allocator + Copy>(
 
 fn push_u64_decimal(
     out: &mut CapVec<u8>,
-    alloc: blaze_own::Alloc<'_>,
     mut value: u64,
 ) -> Result<(), AllocFailure> {
     let mut digits = [0u8; 20];
@@ -1281,7 +1273,7 @@ fn push_u64_decimal(
     }
     {
         for &digit in digits.iter().skip_while(|&&byte| byte == 0) {
-            out.try_push(digit, alloc).map_err(|rej| rej.why)?;
+            out.push(digit);
         }
     }
     Ok(())
@@ -1297,39 +1289,38 @@ fn encode_release_manifest<A: Allocator>(
 
     let est = 256usize.saturating_add(entries.len().saturating_mul(112));
     let mut manifest = ReleaseManifest { bytes: CapVec::new(), alloc };
-    let erased = Erased::new(&manifest.alloc);
     let out = &mut manifest.bytes;
-    { let alloc = erased.handle();
-        out.try_reserve_exact(est.min(512 * 1024), alloc)?;
-        out.try_extend_from_slice(b"format=BZEX01\n", alloc)?;
-        out.try_extend_from_slice(b"digest=", alloc)?;
-        out.try_extend_from_slice(&digest_hex, alloc)?;
-        out.try_extend_from_slice(b"\nnamespace=", alloc)?;
-        out.try_extend_from_slice(&ns_hex, alloc)?;
-        out.try_extend_from_slice(b"\ntoolchain=", alloc)?;
-        out.try_extend_from_slice(header.toolchain.as_str().as_bytes(), alloc)?;
-        out.try_extend_from_slice(b"\ntarget=", alloc)?;
-        out.try_extend_from_slice(header.target.as_str().as_bytes(), alloc)?;
-        out.try_extend_from_slice(b"\ncfg=", alloc)?;
-        out.try_extend_from_slice(header.cfg.as_str().as_bytes(), alloc)?;
-        out.try_extend_from_slice(b"\nsegment_count=", alloc)?;
-        push_u64_decimal(out, erased.handle(), u64::from(header.segment_count))?;
-        out.try_extend_from_slice(b"\ntotal_raw_bytes=", alloc)?;
-        push_u64_decimal(out, erased.handle(), header.total_raw_bytes)?;
-        out.try_extend_from_slice(b"\n", alloc)?;
+    { 
+        out.try_reserve_exact(est.min(512 * 1024)).map_err(blaze_own::AllocFailure::from)?;
+        out.try_extend_from_slice(b"format=BZEX01\n")?;
+        out.try_extend_from_slice(b"digest=")?;
+        out.try_extend_from_slice(&digest_hex)?;
+        out.try_extend_from_slice(b"\nnamespace=")?;
+        out.try_extend_from_slice(&ns_hex)?;
+        out.try_extend_from_slice(b"\ntoolchain=")?;
+        out.try_extend_from_slice(header.toolchain.as_str().as_bytes())?;
+        out.try_extend_from_slice(b"\ntarget=")?;
+        out.try_extend_from_slice(header.target.as_str().as_bytes())?;
+        out.try_extend_from_slice(b"\ncfg=")?;
+        out.try_extend_from_slice(header.cfg.as_str().as_bytes())?;
+        out.try_extend_from_slice(b"\nsegment_count=")?;
+        push_u64_decimal(out, u64::from(header.segment_count))?;
+        out.try_extend_from_slice(b"\ntotal_raw_bytes=")?;
+        push_u64_decimal(out, header.total_raw_bytes)?;
+        out.try_extend_from_slice(b"\n")?;
 
         for entry in entries {
             let seg_id_hex = blaze_hex::encode_u64(segment_id_of(entry.digest));
             let seg_dig_hex = blaze_hex::encode_array::<32, 64>(&entry.digest.0);
-            out.try_extend_from_slice(b"segment=seg-", alloc)?;
-            out.try_extend_from_slice(&seg_id_hex, alloc)?;
-            out.try_extend_from_slice(b" ", alloc)?;
-            out.try_extend_from_slice(&seg_dig_hex, alloc)?;
-            out.try_extend_from_slice(b" ", alloc)?;
-            push_u64_decimal(out, erased.handle(), entry.extent.len)?;
-            out.try_extend_from_slice(b" ", alloc)?;
-            push_u64_decimal(out, erased.handle(), u64::from(entry.record_count))?;
-            out.try_extend_from_slice(b"\n", alloc)?;
+            out.try_extend_from_slice(b"segment=seg-")?;
+            out.try_extend_from_slice(&seg_id_hex)?;
+            out.try_extend_from_slice(b" ")?;
+            out.try_extend_from_slice(&seg_dig_hex)?;
+            out.try_extend_from_slice(b" ")?;
+            push_u64_decimal(out, entry.extent.len)?;
+            out.try_extend_from_slice(b" ")?;
+            push_u64_decimal(out, u64::from(entry.record_count))?;
+            out.try_extend_from_slice(b"\n")?;
         }
     }
     Ok(manifest)

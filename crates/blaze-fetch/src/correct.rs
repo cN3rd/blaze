@@ -19,6 +19,7 @@
 //! occupying a whole predicate argument. An explicit stack distinguishes predicates from
 //! the attributes after the first comma of `cfg_attr`.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 use core::ops::Range;
@@ -189,11 +190,11 @@ fn significant<'a>(
         let Some(end) = at.checked_add(token.len) else { return Ok(None) };
         at = end;
         if token.kind == TokenKind::OpenParen {
-            expected.try_push(TokenKind::CloseParen, alloc).map_err(|error| error.why)?;
+            expected.push(TokenKind::CloseParen);
         } else if token.kind == TokenKind::OpenBracket {
-            expected.try_push(TokenKind::CloseBracket, alloc).map_err(|error| error.why)?;
+            expected.push(TokenKind::CloseBracket);
         } else if token.kind == TokenKind::OpenBrace {
-            expected.try_push(TokenKind::CloseBrace, alloc).map_err(|error| error.why)?;
+            expected.push(TokenKind::CloseBrace);
         } else if matches!(token.kind, TokenKind::CloseParen | TokenKind::CloseBracket | TokenKind::CloseBrace) {
             if expected.pop() != Some(token.kind) {
                 return Ok(None);
@@ -203,7 +204,7 @@ fn significant<'a>(
             if out.len() == MAX_TOKENS {
                 return Ok(None);
             }
-            out.try_push(Sig { kind: token.kind, start, end: at }, alloc).map_err(|error| error.why)?;
+            out.push(Sig { kind: token.kind, start, end: at });
         }
     }
     Ok((expected.is_empty() && !out.is_empty()).then_some(out))
@@ -354,7 +355,7 @@ impl<A: Allocator + Clone> Row<A> {
                         }
                     }
                 }
-                ({ let alloc = scratch.handle(); groups.try_push((args, i + 1), alloc) }).map_err(|error| error.why)?;
+                groups.push((args, i + 1));
             } else if matches!(token.kind, TokenKind::Comma | TokenKind::CloseParen | TokenKind::CloseBracket | TokenKind::CloseBrace) {
                 if let Some((args, start)) = groups.last_mut() {
                     if matches!(args, Arguments::Predicates | Arguments::Condition) {
@@ -417,7 +418,7 @@ impl<A: Allocator + Clone> Row<A> {
         self.check(cpu)?;
         let (name, decision) = (self.name.as_str(), self.decision.as_str());
         let mut out = Vec::try_with_capacity_in(self.files.len(), alloc.clone())
-            .map_err(|why| Refused::Alloc { name, decision, why })?;
+            .map_err(|why| Refused::Alloc { name, decision, why: blaze_own::AllocFailure::from(why) })?;
         for file in self.files.iter() {
             let file = file.as_str();
             let bytes = files(file).ok_or(Refused::MissingFile { name, version, file, decision })?;
@@ -447,7 +448,7 @@ impl<A: Allocator + Clone> Row<A> {
     }
 }
 
-impl<A: Allocator + Clone> Table<A> {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> Table<A> {
     /// The table from its JSON text; unknown fields are refused, every row's shape checked.
     pub fn read(text: &str, cpu: Cpu, alloc: A) -> Result<Table<A>, TableError<A>> {
         let table: Table<A> =

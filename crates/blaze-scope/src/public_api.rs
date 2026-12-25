@@ -265,8 +265,7 @@ fn members<'a>(
     names: &CrateNames<'a>,
     owner: ItemKey,
     context: Owner,
-    out: &mut Vec<MemberView<'a>>,
-    alloc: Alloc<'_>,
+    out: &mut Vec<MemberView<'a>>
 ) -> Result<(), BuildError> {
     out.clear();
     let Some(list) = names.tables.members.get(&owner) else { return Ok(()) };
@@ -284,7 +283,7 @@ fn members<'a>(
             continue;
         }
         let provided = context == Owner::Trait && matches!(kind, ItemKind::Function | ItemKind::Const) && item.body.is_some();
-        out.push(MemberView { name, kind, signature: item.text(whole, item.signature).trim(), provided }, alloc);
+        out.push(MemberView { name, kind, signature: item.text(whole, item.signature).trim(), provided });
     }
     out.sort_unstable();
     Ok(())
@@ -303,13 +302,13 @@ pub(crate) fn project<'a, 'b>(
     let mut associated = guard(Vec::new(), alloc);
     for &key in traits {
         let (item, _) = names.tables.texts.get(&key).ok_or(BuildError::Unknown { table: "public trait", key: key.0 })?;
-        members(names, key, Owner::Trait, &mut associated.0, alloc)?;
+        members(names, key, Owner::Trait, &mut associated.0)?;
         let row = Declaration {
             kind: ItemKind::Trait, self_key: None, trait_key: Some(key),
             header: blaze_zir::nested::trait_head(item.text).trim(),
             flags: ImplFlags::NONE, blanket: false, members: &[],
         };
-        rows.0.push(encode(row, &associated.0, alloc)?, alloc);
+        rows.0.push(encode(row, &associated.0, alloc)?);
     }
 
     let reachable = |key: ItemKey| key.crate_prefix() != names.key.prefix() || public.contains(&key);
@@ -334,7 +333,7 @@ pub(crate) fn project<'a, 'b>(
         }
         let inherent = header.trait_.is_none();
         let context = if inherent { Owner::Inherent } else { Owner::TraitImpl };
-        members(names, source.key, context, &mut associated.0, alloc)?;
+        members(names, source.key, context, &mut associated.0)?;
         if inherent && associated.0.is_empty() {
             continue;
         }
@@ -352,7 +351,7 @@ pub(crate) fn project<'a, 'b>(
             kind: ItemKind::Impl, self_key, trait_key, header: source.header.trim(),
             flags, blanket, members: &[],
         };
-        rows.0.push(encode(row, &associated.0, alloc)?, alloc);
+        rows.0.push(encode(row, &associated.0, alloc)?);
     }
     rows.0.sort_unstable_by(|a, b| a.as_slice().cmp(b.as_slice()));
     let mut bytes = GuardedVec::new_in(alloc);

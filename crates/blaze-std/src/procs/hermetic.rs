@@ -33,6 +33,7 @@
 //! folders tree roots, `OUT_DIR` the output root, its jobserver fifo and fact folder
 //! [`HermeticOpts::channels`], run by [`Hermetic::run`] (blaze-proc-macro native_script.rs).
 
+use blaze_own::cap::VecCompat;
 use core::time::Duration;
 
 use blaze_core::wait::Deadline;
@@ -1347,14 +1348,14 @@ impl Outputs {
         Outputs { text: Vec::new(), rows: Vec::new() }
     }
 
-    pub(crate) fn push(&mut self, path: RelPath<'_>, digest: Digest, len: u64, most: u32, alloc: Alloc<'_>) -> Result<(), Fault> {
+    pub(crate) fn push(&mut self, path: RelPath<'_>, digest: Digest, len: u64, most: u32) -> Result<(), Fault> {
         if self.rows.len() >= crate::int::idx(most) {
             return Err(Fault::OutputsOver { most });
         }
         let at = self.text.len();
         let bytes = path.as_str().as_bytes();
-        self.text.try_extend_from_slice(bytes, alloc).map_err(|_| Fault::OutOfMemory)?;
-        self.rows.try_push((at, self.text.len(), digest, len), alloc).map_err(|_| Fault::OutOfMemory)?;
+        self.text.try_extend_from_slice(bytes).map_err(|_| Fault::OutOfMemory)?;
+        self.rows.push((at, self.text.len(), digest, len));
         Ok(())
     }
 
@@ -1685,7 +1686,7 @@ pub fn drive<'a, Pt: Port, P: blaze_own::planted::Planted<HermeticPlant>>(
                 {
                     let mut env = LinearGuard::new(Vec::new(), move |v: Vec<(&str, &str)>| v.drop_with(alloc));
                     for pair in machine.env() {
-                        ({ env.try_push(pair, alloc) }).map_err(|_| Fault::OutOfMemory)?;
+                        env.push(pair);
                     }
                     let confine = if machine.drops_confinement() { None } else { Some(plan) };
                     port.start(&StartView { spec, confine, env: &env })?;
@@ -1825,7 +1826,7 @@ pub fn confinement<'a, 's>(spec: &'s HermeticSpec<'s>, files: &'s dyn RootFiles,
         let plan = LinearGuard::new(plan, move |p| p.drop_with(alloc));
         let text = seatbelt::profile(&plan, alloc)?;
         // The NUL that ends the C string (always the last byte); the text is what is before it.
-        ({ Vec::try_from_slice(&text[..text.len() - 1]) }).map_err(|_| Fault::OutOfMemory)
+        ({ blaze_own::cap::try_to_vec(&text[..text.len() - 1]) }).map_err(|_| Fault::OutOfMemory)
     }
     #[cfg(target_os = "linux")]
     {
@@ -1833,7 +1834,7 @@ pub fn confinement<'a, 's>(spec: &'s HermeticSpec<'s>, files: &'s dyn RootFiles,
         let plan = LinearGuard::new(plan, move |p| p.drop_with(alloc));
         let mut text = LinearGuard::new(Vec::new(), move |v: Vec<u8>| v.drop_with(alloc));
         let mut put = |bytes: &[u8]| {
-            ({ text.try_extend_from_slice(bytes, alloc) }).map_err(|_| Fault::OutOfMemory)
+            ({ text.try_extend_from_slice(bytes) }).map_err(|_| Fault::OutOfMemory)
         };
         for rule in plan.rules() {
             let access: &[u8] = match rule.access {

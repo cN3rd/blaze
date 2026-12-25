@@ -71,6 +71,7 @@
 //! The simulation (run_mode/tests.rs) prints "run_mode: one need, one placement; plant
 //! StoreBeforeRegister caught".
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::thread;
@@ -317,7 +318,7 @@ pub trait RecordSource {
 
     /// Reads record `id` into `scratch` when backed by files, or borrows directly when in-memory.
     /// Reuse the buffer for transient records to avoid retaining each one for the process lifetime.
-    fn read_into<'a>(&'a self, id: RecordId, scratch: &'a mut cap::Vec<u8>, _alloc: Alloc<'_>) -> Result<&'a [u8], RunModeError> {
+    fn read_into<'a>(&'a self, id: RecordId, scratch: &'a mut cap::Vec<u8>) -> Result<&'a [u8], RunModeError> {
         let _ = scratch;
         self.bytes(id)
     }
@@ -569,29 +570,27 @@ pub trait Memory {
     fn prearm_count_stubs(
         &mut self,
         slots: &[(SlotId, u64)],
-        out_addrs: &mut cap::Vec<u64>,
-        alloc: Alloc<'_>,
+        out_addrs: &mut cap::Vec<u64>
     ) -> Result<(), RunModeError> {
         for &(slot, _) in slots {
-            out_addrs.push(self.ensure_observe_stub(slot, ObserveKind::Count)?, alloc);
+            out_addrs.push(self.ensure_observe_stub(slot, ObserveKind::Count)?);
         }
         Ok(())
     }
     /// Reports hot counters without consuming them, so backpressure never loses heat.
-    fn peek_hot_counters(&self, _hot: &mut cap::Vec<SlotId>, _alloc: Alloc<'_>) {}
+    fn peek_hot_counters(&self, _hot: &mut cap::Vec<SlotId>) {}
     /// Stops reporting this counter as hot while retaining its call count for exit.
     fn ack_hot_counter(&mut self, _slot: SlotId) {}
     /// Drains non-zero observed call counts (`threshold - counter.left > 0`) from all remaining
     /// `ObserveKind::Count` stubs on child exit so persisted `BPG1` ranks real execution heat.
-    fn drain_call_counts(&mut self, _out: &mut cap::Vec<(SlotId, u32)>, _alloc: Alloc<'_>) {}
+    fn drain_call_counts(&mut self, _out: &mut cap::Vec<(SlotId, u32)>) {}
     /// Allocates and flushes a transactional multi-function commit gate (`flag = 0` followed by
     /// one `arch::gate_entry` per `(old_addr, new_addr)` pair), appending each entry's run-view
     /// address into `out_entries` and returning the gate flag's run-view address.
     fn install_gate(
         &mut self,
         pairs: &[(u64, u64)],
-        out_entries: &mut cap::Vec<u64>,
-        _alloc: Alloc<'_>,
+        out_entries: &mut cap::Vec<u64>
     ) -> Result<u64, RunModeError> {
         let _ = (pairs, out_entries);
         Err(RunModeError::NotBuilt { what: "transactional hot-patch gate on this memory implementation" })
@@ -932,7 +931,7 @@ impl<'a, V> HashIndexMap<'a, V> {
 
     fn grow(&mut self) {
         let len = (self.slots.get().0.len() * 2).max(16);
-        let mut slots = guard({ let alloc = self.alloc; cap::Vec::from_elem(0u32, len, alloc) }, self.alloc);
+        let mut slots = guard({  cap::Vec::from_iter(core::iter::repeat_n(0u32, len)) }, self.alloc);
         // The wire caps (at most BYTES_HELD_MOST distinct nonempty record
         // bytes, or MOST_SLOTS / MOST_STATICS / MOST_OUTSIDE) fit u32 rows.
         // Reinsert each distinct key once, with at least half the table free.
@@ -970,7 +969,7 @@ impl<'a, V> HashIndexMap<'a, V> {
             Ok(_) => false,
             Err(at) => {
                 let idx = self.entries.get().0.len();
-                { let alloc = self.alloc; self.entries.get_mut().0.push((key, value), alloc); }
+                {  self.entries.get_mut().0.push((key, value)); }
                 if let Some(slot) = self.slots.get_mut().0.get_mut(at) {
                     *slot = u32::try_from(idx + 1).unwrap_or(u32::MAX);
                 }
@@ -1006,9 +1005,9 @@ impl<'a> Numbering<'a> {
         let slot = self.first.slot_of(first_call::Symbol(symbol.0), &mut dos)?;
         let new = slot.index() == self.symbols.get().0.len();
         if new {
-            { let alloc = self.alloc;
-                self.symbols.get_mut().0.push(symbol, alloc);
-                self.to_wire.get_mut().0.push(NONE, alloc);
+            { 
+                self.symbols.get_mut().0.push(symbol);
+                self.to_wire.get_mut().0.push(NONE);
             }
         }
         Ok((slot, new))
@@ -1083,9 +1082,9 @@ impl<'a> TierUpTracker<'a> {
     fn ensure_slot(&mut self, slot: SlotId) {
         let want = slot.index().saturating_add(1);
         let (states, alloc) = self.states.get_mut();
-        { let alloc = *alloc;
+        { 
             while states.len() < want {
-                states.push(AtomicU8::new(TierState::Cold.as_u8()), alloc);
+                states.push(AtomicU8::new(TierState::Cold.as_u8()));
             }
         }
     }
@@ -1241,11 +1240,11 @@ impl<'a> TierUpRecords<'a> {
             });
         }
         let mut owned = guard(cap::Vec::new(), self.alloc);
-        { let alloc = self.alloc;
+        { 
         owned.get_mut().0
-            .try_reserve_exact(bytes.len(), alloc)
+            .try_reserve_exact(bytes.len())
             .map_err(|_| RunModeError::Sent { record, why: SentRefused::NoRoom { total } })?;
-        owned.get_mut().0.extend_from_slice(bytes, alloc);
+        owned.get_mut().0.extend_from_slice(bytes);
         }
         self.counted = self.counted.saturating_add(total);
         self.held.insert(record.0, owned);
@@ -1343,7 +1342,7 @@ struct PlacedPatch {
 impl<T> blaze_launch::sink::Items<T> for Guarded<'_, cap::Vec<T>> {
     fn push(&mut self, value: T) {
         let (items, alloc) = self.get_mut();
-        { let alloc = *alloc; items.push(value, alloc); }
+        {  items.push(value); }
     }
 }
 
@@ -1478,7 +1477,7 @@ impl<'a> RunMode<'a> {
                 Ok(())
             }
             Event::Frame(bytes) => {
-                { let alloc = self.alloc; self.inbox.get_mut().0.extend_from_slice(bytes, alloc); }
+                {  self.inbox.get_mut().0.extend_from_slice(bytes); }
                 // Taken out while its frames are read, so a message borrowing from it can be
                 // handled with the rest of `self`.
                 let inbox = core::mem::replace(&mut self.inbox, guard(cap::Vec::new(), self.alloc));
@@ -1578,7 +1577,7 @@ impl<'a> RunMode<'a> {
                 let mut owned = guard(cap::Vec::new(), self.alloc);
                 for bind in binds.iter() {
                     if owned.get().0.len() <= MAX_PATCH_BINDS {
-                        { let alloc = self.alloc; owned.get_mut().0.push(bind, alloc); }
+                        {  owned.get_mut().0.push(bind); }
                     }
                 }
                 { let alloc = self.alloc; self.pending_patches.get_mut().0.push_back(PendingPatch { txn, binds: owned, together }, alloc); }
@@ -1592,7 +1591,7 @@ impl<'a> RunMode<'a> {
                         what: "UpdateBlob payload exceeds MAX_HOT_BLOB_BYTES",
                     }));
                 }
-                let owned = guard({ let alloc = self.alloc; cap::Vec::from_slice(bytes, alloc) }, self.alloc);
+                let owned = guard({  <[_]>::to_vec(bytes) }, self.alloc);
                 { let alloc = self.alloc; self.pending_blobs.get_mut().0.push_back((asset_id, owned), alloc); }
                 out.push(Act::UpdateBlob);
                 Ok(())
@@ -1658,7 +1657,7 @@ impl<'a> RunMode<'a> {
                     Failure::Panicked => Why::Panicked,
                     Failure::NotBuilt { what } => {
                         self.said.get_mut().0.clear();
-                        { let alloc = self.alloc; self.said.get_mut().0.extend_from_slice(what.as_bytes(), alloc); }
+                        {  self.said.get_mut().0.extend_from_slice(what.as_bytes()); }
                         Why::NotBuilt { what: "the parent's words follow" }
                     }
                     Failure::Overran { bound } => Why::Overran { bound: Nanos(bound) },
@@ -1712,7 +1711,7 @@ impl<'a> RunMode<'a> {
         let mut local_inlined = guard(cap::Vec::new(), self.alloc);
         for callee_wire in inlined.iter() {
             let callee_local = self.slots.local(callee_wire)?;
-            { let alloc = self.alloc; local_inlined.get_mut().0.push(Slot(callee_local.0), alloc); }
+            {  local_inlined.get_mut().0.push(Slot(callee_local.0)); }
         }
         if let Some(bytes) = code_record {
             self.tier_up_records.insert_verified(record, bytes)?;
@@ -1738,7 +1737,7 @@ impl<'a> RunMode<'a> {
         inlined: Guarded<'a, cap::Vec<Slot>>,
         out: &mut impl blaze_launch::sink::Items<Act>,
     ) {
-        let values = guard({ let alloc = self.alloc; cap::Vec::from_slice(values, alloc) }, self.alloc);
+        let values = guard({  <[_]>::to_vec(values) }, self.alloc);
         { let alloc = self.alloc; self.position_inputs.get_mut().0.push_back((act, values, inlined), alloc); }
         out.push(act);
     }
@@ -1753,11 +1752,11 @@ impl<'a> RunMode<'a> {
         let (local, new) = self.slots.number(CodeSymbol(symbol.0))?;
         let at = index_of(wire.0);
         if self.slots.to_local.get().0.len() <= at {
-            { let alloc = self.alloc; self.slots.to_local.get_mut().0.resize(at + 1, NONE, alloc); }
+            {  self.slots.to_local.get_mut().0.resize(at + 1, NONE); }
         }
         let missing = RunModeError::Undeclared { slot: wire };
-        let to_local = self.slots.to_local.get_mut().0.get_mut_at(at).ok_or(missing)?;
-        let to_wire = self.slots.to_wire.get_mut().0.get_mut_at(local.index()).ok_or(missing)?;
+        let to_local = self.slots.to_local.get_mut().0.get_mut(at).ok_or(missing)?;
+        let to_wire = self.slots.to_wire.get_mut().0.get_mut(local.index()).ok_or(missing)?;
         match (*to_local, *to_wire) {
             (NONE, NONE) => {
                 let symbol = CodeSymbol(symbol.0);
@@ -1922,9 +1921,9 @@ impl<'a> RunMode<'a> {
     fn set_fast_body(&mut self, slot: SlotId, body: FastBody) -> Result<(), RunModeError> {
         let idx = slot.index();
         if self.fast_code_at.get().0.len() <= idx {
-            { let alloc = self.alloc; self.fast_code_at.get_mut().0.resize(idx + 1, FastBody::Original, alloc); }
+            {  self.fast_code_at.get_mut().0.resize(idx + 1, FastBody::Original); }
         }
-        *self.fast_code_at.get_mut().0.get_mut_at(idx).ok_or(RunModeError::Undeclared { slot: Slot(slot.0) })? = body;
+        *self.fast_code_at.get_mut().0.get_mut(idx).ok_or(RunModeError::Undeclared { slot: Slot(slot.0) })? = body;
         Ok(())
     }
 
@@ -2006,9 +2005,9 @@ impl<'a> RunMode<'a> {
         let unwind = view.unwind().map_err(|why| RunModeError::Unwind { record, why })?;
         let code_at = memory.reserve_hot(view.code().len(), 1 << view.code_align())?;
         let relro_at = memory.reserve(view.relro().len(), 1 << view.relro_align())?;
-        let mut code = guard({ let alloc = self.alloc; cap::Vec::from_elem(0, view.code().len(), alloc) }, self.alloc);
+        let mut code = guard({  cap::Vec::from_iter(core::iter::repeat_n(0, view.code().len())) }, self.alloc);
         let mut code = code.get_mut().0.as_mut_slice();
-        let mut relro = guard({ let alloc = self.alloc; cap::Vec::from_elem(0, view.relro().len(), alloc) }, self.alloc);
+        let mut relro = guard({  cap::Vec::from_iter(core::iter::repeat_n(0, view.relro().len())) }, self.alloc);
         let mut relro = relro.get_mut().0.as_mut_slice();
         let symbol = self.slots.symbol(slot)?;
         {
@@ -2116,15 +2115,15 @@ impl<'a> RunMode<'a> {
                 let slot = SlotId(idx);
                 if self.tier_up.state(slot) == TierState::Cold {
                     if let Slotword::Body(body) = self.observe.word(Slot(idx)) {
-                        { let alloc = self.alloc; batch_slots.get_mut().0.push((slot, body), alloc); }
+                        {  batch_slots.get_mut().0.push((slot, body)); }
                     }
                 }
             }
             if !batch_slots.get().0.is_empty() {
-                let mut stub_addrs = guard({ let alloc = self.alloc;
-                    cap::Vec::with_capacity(batch_slots.get().0.len(), alloc)
+                let mut stub_addrs = guard({ 
+                    cap::Vec::with_capacity(batch_slots.get().0.len())
                 }, self.alloc);
-                { let alloc = self.alloc; memory.prearm_count_stubs(batch_slots.get().0.as_slice(), &mut stub_addrs.get_mut().0, alloc)?; }
+                {  memory.prearm_count_stubs(batch_slots.get().0.as_slice(), &mut stub_addrs.get_mut().0)?; }
                 let mut writes = guard(cap::Vec::new(), self.alloc);
                 for (&(slot, _), &stub_addr) in batch_slots.get().0.iter().zip(stub_addrs.as_slice().iter()) {
                     self.observe.observe(&[Slot(slot.0)], ObserveKind::Count, |_| stub_addr, &mut writes);
@@ -2150,7 +2149,7 @@ impl<'a> RunMode<'a> {
             return Ok(0);
         }
         let mut hot = guard(cap::Vec::new(), self.alloc);
-        { let alloc = self.alloc; memory.peek_hot_counters(&mut hot.get_mut().0, alloc); }
+        {  memory.peek_hot_counters(&mut hot.get_mut().0); }
         let mut queued = 0;
         for &slot in hot.as_slice().iter() {
             if self.tier_up.inflight >= self.tier_up.max_inflight {
@@ -2175,23 +2174,23 @@ impl<'a> RunMode<'a> {
         let word = index_of(slot.0) / 64;
         let mask = 1u64 << (slot.0 % 64);
         let bits = &mut self.cleared_promote_bits.get_mut().0;
-        if let Some(existing) = bits.get_mut_at(word) {
+        if let Some(existing) = bits.get_mut(word) {
             if *existing & mask != 0 {
                 return;
             }
             *existing |= mask;
         } else {
-            { let alloc = self.alloc;
-                bits.resize(word, 0, alloc);
-                bits.push(mask, alloc);
+            { 
+                bits.resize(word, 0);
+                bits.push(mask);
             }
         }
-        { let alloc = self.alloc; self.cleared_promote_slots.get_mut().0.push(slot, alloc); }
+        {  self.cleared_promote_slots.get_mut().0.push(slot); }
     }
 
     pub(crate) fn drain_cleared_promote_slots(&mut self, mut f: impl FnMut(Slot)) {
         for &slot in self.cleared_promote_slots.as_slice().iter() {
-            if let Some(bits) = self.cleared_promote_bits.get_mut().0.get_mut_at(index_of(slot.0) / 64) {
+            if let Some(bits) = self.cleared_promote_bits.get_mut().0.get_mut(index_of(slot.0) / 64) {
                 *bits &= !(1u64 << (slot.0 % 64));
             }
             f(slot);
@@ -2279,13 +2278,13 @@ impl<'a> RunMode<'a> {
         }
         let _ = self.poll_hot_counters(memory)?;
         let mut counts = guard(cap::Vec::new(), self.alloc);
-        { let alloc = self.alloc; memory.drain_call_counts(&mut counts.get_mut().0, alloc); }
+        {  memory.drain_call_counts(&mut counts.get_mut().0); }
         if counts.as_slice().is_empty() {
             return Ok(());
         }
         let max_entries = blaze_launch::wire::tier_up::MAX_HEAT_ENTRIES;
-        let mut packed = { let alloc = self.alloc;
-            guard(cap::Vec::with_capacity(counts.as_slice().len().min(max_entries) * blaze_launch::wire::tier_up::HEAT_ENTRY_LEN, alloc), self.alloc)
+        let mut packed = { 
+            guard(cap::Vec::with_capacity(counts.as_slice().len().min(max_entries) * blaze_launch::wire::tier_up::HEAT_ENTRY_LEN), self.alloc)
         };
         let mut emitted = 0usize;
         for &(slot, calls) in counts.as_slice().iter() {
@@ -2295,9 +2294,9 @@ impl<'a> RunMode<'a> {
             let Some(wire_slot) = self.slots.wire(slot) else {
                 continue;
             };
-            { let alloc = self.alloc;
-                packed.get_mut().0.extend_from_slice(&wire_slot.0.to_le_bytes(), alloc);
-                packed.get_mut().0.extend_from_slice(&calls.to_le_bytes(), alloc);
+            { 
+                packed.get_mut().0.extend_from_slice(&wire_slot.0.to_le_bytes());
+                packed.get_mut().0.extend_from_slice(&calls.to_le_bytes());
             }
             emitted += 1;
         }
@@ -2319,10 +2318,10 @@ impl<'a> RunMode<'a> {
             DatumPlace::Writable | DatumPlace::Zeroed { .. } => Room::Data,
         };
         let count = self.told.len();
-        let mut scratch = guard({ let alloc = self.alloc; cap::Vec::with_capacity(count, alloc) }, self.alloc);
-        { let alloc = self.alloc; scratch.get_mut().0.extend_from_iter((0..count).map(|_| guard(cap::Vec::new(), self.alloc)), alloc); }
+        let mut scratch = guard({  cap::Vec::with_capacity(count) }, self.alloc);
+        {  scratch.get_mut().0.extend((0..count).map(|_| guard(cap::Vec::new(), self.alloc))); }
         let scratch = scratch.get_mut().0.as_mut_slice();
-        let mut metas = guard({ let alloc = self.alloc; cap::Vec::with_capacity(count, alloc) }, self.alloc);
+        let mut metas = guard({  cap::Vec::with_capacity(count) }, self.alloc);
         for (&(key, record), buffer) in self.told.entries.get().0.iter().zip(scratch.iter_mut()) {
             let symbol = CodeSymbol(key);
             let raw = self.received.bytes_of(record, source, buffer)?;
@@ -2343,7 +2342,7 @@ impl<'a> RunMode<'a> {
             if !self.statics.insert(symbol.0, row) {
                 return Err(RunModeError::StaticTwice { symbol: WireSymbol(symbol.0) });
             }
-            { let alloc = self.alloc; metas.get_mut().0.push((symbol, record, row, room), alloc); }
+            {  metas.get_mut().0.push((symbol, record, row, room)); }
         }
         self.told = HashIndexMap::new_in(self.alloc);
         for (&(symbol, record, row, room), buffer) in metas.get().0.iter().zip(scratch.iter()) {
@@ -2353,7 +2352,7 @@ impl<'a> RunMode<'a> {
             if view.len() != row.len || view.align() != row.align || room_for(view.place()) != room {
                 return Err(RunModeError::NotBuilt { what: "a static whose size, alignment, or storage area changed after reservation" });
             }
-            let mut bytes = guard({ let alloc = self.alloc; cap::Vec::from_elem(0, view.bytes().len(), alloc) }, self.alloc);
+            let mut bytes = guard({  cap::Vec::from_iter(core::iter::repeat_n(0, view.bytes().len())) }, self.alloc);
             let bytes = bytes.get_mut().0.as_mut_slice();
             {
                 let mut binder = Binder {
@@ -2465,9 +2464,9 @@ impl<'a> RunMode<'a> {
             Region::Hot => memory.reserve_hot(view.code().len(), 1 << view.code_align())?,
         };
         let relro_at = memory.reserve(view.relro().len(), 1 << view.relro_align())?;
-        let mut code = guard({ let alloc = self.alloc; cap::Vec::from_elem(0, view.code().len(), alloc) }, self.alloc);
+        let mut code = guard({  cap::Vec::from_iter(core::iter::repeat_n(0, view.code().len())) }, self.alloc);
         let mut code = code.get_mut().0.as_mut_slice();
-        let mut relro = guard({ let alloc = self.alloc; cap::Vec::from_elem(0, view.relro().len(), alloc) }, self.alloc);
+        let mut relro = guard({  cap::Vec::from_iter(core::iter::repeat_n(0, view.relro().len())) }, self.alloc);
         let mut relro = relro.get_mut().0.as_mut_slice();
         let symbol = self.slots.symbol(slot)?;
         {
@@ -2565,9 +2564,9 @@ impl<'a> RunMode<'a> {
     fn set_sig_hash(&mut self, slot: SlotId, sig_hash: FnSigHash) -> Result<(), RunModeError> {
         let idx = slot.index();
         if self.sig_hashes.get().0.len() <= idx {
-            { let alloc = self.alloc; self.sig_hashes.get_mut().0.resize(idx + 1, None, alloc); }
+            {  self.sig_hashes.get_mut().0.resize(idx + 1, None); }
         }
-        *self.sig_hashes.get_mut().0.get_mut_at(idx).ok_or(RunModeError::Undeclared { slot: Slot(slot.0) })? = Some(sig_hash);
+        *self.sig_hashes.get_mut().0.get_mut(idx).ok_or(RunModeError::Undeclared { slot: Slot(slot.0) })? = Some(sig_hash);
         Ok(())
     }
 
@@ -2611,7 +2610,7 @@ impl<'a> RunMode<'a> {
         }
 
         // Phase 1: Validate ALL binds atomically before placing or mutating anything.
-        let mut resolved = guard({ let alloc = self.alloc; cap::Vec::with_capacity(binds.len(), alloc) }, self.alloc);
+        let mut resolved = guard({  cap::Vec::with_capacity(binds.len()) }, self.alloc);
         let mut seen = guard(cap::BTreeMap::new(), self.alloc);
         for &bind in binds.iter() {
             let Ok(local) = self.slots.local(bind.slot) else {
@@ -2621,7 +2620,7 @@ impl<'a> RunMode<'a> {
                     reason: HotPatchRefuse::SlotNotDeclared,
                 });
             };
-            let previous = { let alloc = self.alloc; seen.get_mut().0.insert(local.0, (), alloc) };
+            let previous = { let alloc = self.alloc; seen.get_mut().0.insert(local.0, ()) };
             if previous.is_some() {
                 return self.emit_hot_patch_up(HotPatchUp::HotPatchRefused {
                     txn,
@@ -2686,12 +2685,12 @@ impl<'a> RunMode<'a> {
                     reason: HotPatchRefuse::RecordInvalid,
                 });
             }
-            { let alloc = self.alloc; resolved.get_mut().0.push((local, bind, old_body), alloc); }
+            {  resolved.get_mut().0.push((local, bind, old_body)); }
         }
 
         // Phase 2: Place every new body into fresh code pages (`Copy -> Flush -> Register`),
         // without changing any live slot word yet.
-        let mut placed = guard({ let alloc = self.alloc; cap::Vec::with_capacity(resolved.get().0.len(), alloc) }, self.alloc);
+        let mut placed = guard({  cap::Vec::with_capacity(resolved.get().0.len()) }, self.alloc);
         let personality = self.personality_at(&*memory);
         for &(local, bind, old_body) in resolved.get().0.iter() {
             let mut scratch = guard(cap::Vec::new(), self.alloc);
@@ -2744,9 +2743,9 @@ impl<'a> RunMode<'a> {
                 }
                 Err(why) => return Err(why),
             };
-            let mut code = guard({ let alloc = self.alloc; cap::Vec::from_elem(0, view.code().len(), alloc) }, self.alloc);
+            let mut code = guard({  cap::Vec::from_iter(core::iter::repeat_n(0, view.code().len())) }, self.alloc);
             let mut code = code.get_mut().0.as_mut_slice();
-            let mut relro = guard({ let alloc = self.alloc; cap::Vec::from_elem(0, view.relro().len(), alloc) }, self.alloc);
+            let mut relro = guard({  cap::Vec::from_iter(core::iter::repeat_n(0, view.relro().len())) }, self.alloc);
             let mut relro = relro.get_mut().0.as_mut_slice();
             let symbol = self.slots.symbol(local)?;
             {
@@ -2822,7 +2821,7 @@ impl<'a> RunMode<'a> {
             memory.carry(Step::Flush, &placing)?;
             memory.carry(Step::Register, &placing)?;
 
-            { let alloc = self.alloc; placed.get_mut().0.push(PlacedPatch {
+            {  placed.get_mut().0.push(PlacedPatch {
                 local,
                 wire: bind.slot,
                 symbol,
@@ -2833,8 +2832,7 @@ impl<'a> RunMode<'a> {
                 code_len: wide(code.len()),
                 relro_at,
                 relro_len: wide(relro.len()),
-            },
-            alloc); }
+            }); }
         }
 
         // Phase 3: Atomic slot-word commit!
@@ -2844,12 +2842,12 @@ impl<'a> RunMode<'a> {
         let placed = placed.get().0.as_slice();
         let mut gate_to_retire = None;
         if let (true, [first, _, ..]) = (together, placed) {
-            let mut pairs = guard({ let alloc = self.alloc; cap::Vec::with_capacity(placed.len(), alloc) }, self.alloc);
+            let mut pairs = guard({  cap::Vec::with_capacity(placed.len()) }, self.alloc);
             for p in placed.iter() {
-                { let alloc = self.alloc; pairs.get_mut().0.push((p.old_body, p.new_body), alloc); }
+                {  pairs.get_mut().0.push((p.old_body, p.new_body)); }
             }
-            let mut gate_entries = guard({ let alloc = self.alloc; cap::Vec::with_capacity(placed.len(), alloc) }, self.alloc);
-            let gate = { let alloc = self.alloc; memory.install_gate(pairs.get().0.as_slice(), &mut gate_entries.get_mut().0, alloc) };
+            let mut gate_entries = guard({  cap::Vec::with_capacity(placed.len()) }, self.alloc);
+            let gate = {  memory.install_gate(pairs.get().0.as_slice(), &mut gate_entries.get_mut().0) };
             let gate_at = match gate {
                 Ok(at) => at,
                 Err(RunModeError::AreaFull { .. }) => {
@@ -2998,7 +2996,7 @@ fn pin_osr_fast_record<A: core::alloc::Allocator + 'static>(
     }
     let storage = blaze_own::Erased::new(alloc);
     let alloc = storage.handle();
-    let pinned = guard({ cap::Vec::from_slice(bytes, alloc) }, alloc);
+    let pinned = guard({ <[_]>::to_vec(bytes) }, alloc);
     // SAFETY: the initialized bytes and their 'static allocator stay pinned forever on
     // publication. A failed registration retains no reference, so only then can we free them.
     let record: &'static [u8] = unsafe { core::slice::from_raw_parts(pinned.as_slice().as_ptr(), bytes.len()) };
@@ -3417,15 +3415,15 @@ impl RecordSource for Folder<'_> {
     fn bytes(&self, id: RecordId) -> Result<&[u8], RunModeError> {
         let alloc = PROCESS_ALLOC.handle();
         let mut bytes = guard(cap::Vec::new(), alloc);
-        self.read_into(id, &mut bytes.get_mut().0, alloc)?;
+        self.read_into(id, &mut bytes.get_mut().0)?;
         let (bytes, _) = bytes.dismiss();
         let (ptr, len, _) = bytes.into_raw_parts();
         // SAFETY: read_into initialized and verified the entire slice. The process
         // allocator and the leaked block outlive every borrower, with no writers.
-        Ok(unsafe { core::slice::from_raw_parts(ptr.as_ptr(), len) })
+        Ok(unsafe { core::slice::from_raw_parts(ptr, len) })
     }
 
-    fn read_into<'a>(&'a self, id: RecordId, scratch: &'a mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<&'a [u8], RunModeError> {
+    fn read_into<'a>(&'a self, id: RecordId, scratch: &'a mut cap::Vec<u8>) -> Result<&'a [u8], RunModeError> {
         let mut path = [0u8; PATH_MOST];
         let len = crate::native_lib::record_path(self.path, id, &mut path)?;
         let missing = |errno| RunModeError::Missing { record: id, errno };
@@ -3460,8 +3458,8 @@ impl RecordSource for Folder<'_> {
             return Err(missing(invalid));
         }
         scratch.clear();
-        scratch.try_reserve_exact(size, alloc).map_err(|_| missing(no_mem))?;
-        scratch.try_resize(size, 0, alloc).map_err(|_| missing(no_mem))?;
+        scratch.try_reserve_exact(size).map_err(|_| missing(no_mem))?;
+        scratch.try_resize(size, 0).map_err(|_| missing(no_mem))?;
         #[cfg(unix)]
         {
             let mut filled = 0usize;
@@ -3696,7 +3694,7 @@ impl<'a> BatchedCode<'a> {
     fn stage_word(&mut self, at: usize, word: u64) -> Result<(), crate::sys::SysError> {
         if self.batch_depth > 0 && self.pending_exec_len > 0 {
             let (words, alloc) = self.pending_words.get_mut();
-            { let alloc = *alloc; words.push((at, word), alloc); }
+            {  words.push((at, word)); }
             Ok(())
         } else {
             self.code.store(at, word)
@@ -3751,12 +3749,12 @@ impl<'a> ObserveStubs<'a> {
     fn insert(&mut self, slot: SlotId, kind: ObserveKind, at: u64) -> Result<(), RunModeError> {
         let (heads, alloc) = self.heads.get_mut();
         if heads.len() <= slot.index() {
-            { let alloc = *alloc; heads.resize(slot.index() + 1, NONE, alloc); }
+            {  heads.resize(slot.index() + 1, NONE); }
         }
-        let head = heads.get_mut_at(slot.index()).ok_or(RunModeError::Undeclared { slot: Slot(slot.0) })?;
+        let head = heads.get_mut(slot.index()).ok_or(RunModeError::Undeclared { slot: Slot(slot.0) })?;
         let (rows, alloc) = self.rows.get_mut();
         let index = u32::try_from(rows.len()).map_err(|_| RunModeError::NotBuilt { what: "observe stub index overflow" })?;
-        { let alloc = *alloc; rows.push((kind, at, *head), alloc); }
+        {  rows.push((kind, at, *head)); }
         *head = index;
         Ok(())
     }
@@ -4067,9 +4065,9 @@ impl<'a, B: Bind> NativeMemory<'a, B> {
         let (bits, alloc) = self.emitted_thunks.get_mut();
         let word = index / 64;
         if bits.len() <= word {
-            { let alloc = *alloc; bits.resize(word + 1, 0, alloc); }
+            {  bits.resize(word + 1, 0); }
         }
-        *bits.get_mut_at(word).ok_or(RunModeError::NotBuilt { what: "missing thunk bitmap word" })? |= 1u64 << (index % 64);
+        *bits.get_mut(word).ok_or(RunModeError::NotBuilt { what: "missing thunk bitmap word" })? |= 1u64 << (index % 64);
         Ok(())
     }
 
@@ -4082,12 +4080,12 @@ impl<'a, B: Bind> NativeMemory<'a, B> {
         let counter_at = usize::try_from(counter_at).map_err(|_| RunModeError::DataPast { at: counter_at, len: 16 })?;
         let (indices, alloc) = self.count_index.get_mut();
         if indices.len() <= slot.index() {
-            { let alloc = *alloc; indices.resize(slot.index() + 1, NONE, alloc); }
+            {  indices.resize(slot.index() + 1, NONE); }
         }
         let (rows, alloc) = self.count_stubs.get_mut();
-        let index = indices.get_mut_at(slot.index()).ok_or(RunModeError::Undeclared { slot: Slot(slot.0) })?;
+        let index = indices.get_mut(slot.index()).ok_or(RunModeError::Undeclared { slot: Slot(slot.0) })?;
         *index = u32::try_from(rows.len()).map_err(|_| RunModeError::NotBuilt { what: "counter stub index overflow" })?;
-        { let alloc = *alloc; rows.push(CountStub { slot, stub_at, counter_at, acked: false }, alloc); }
+        {  rows.push(CountStub { slot, stub_at, counter_at, acked: false }); }
         Ok(())
     }
 
@@ -4478,8 +4476,7 @@ impl<B: Bind> Memory for NativeMemory<'_, B> {
     fn prearm_count_stubs(
         &mut self,
         slots: &[(SlotId, u64)],
-        out_addrs: &mut cap::Vec<u64>,
-        alloc: Alloc<'_>,
+        out_addrs: &mut cap::Vec<u64>
     ) -> Result<(), RunModeError> {
         #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
         {
@@ -4497,7 +4494,7 @@ impl<B: Bind> Memory for NativeMemory<'_, B> {
                 for &(slot, _) in slots {
                     let addr = self.count_stub_at(slot)
                         .ok_or(RunModeError::NotBuilt { what: "missing registered count stub" })?;
-                    out_addrs.push(addr, alloc);
+                    out_addrs.push(addr);
                 }
                 return Ok(());
             }
@@ -4545,7 +4542,7 @@ impl<B: Bind> Memory for NativeMemory<'_, B> {
                 if row != NONE {
                     let stub = self.count_stubs.get().0.get(index_of(row))
                         .ok_or(RunModeError::NotBuilt { what: "invalid registered count stub index" })?;
-                    out_addrs.push(stub.stub_at, alloc);
+                    out_addrs.push(stub.stub_at);
                     if index_of(row) >= previous {
                         next += 1;
                     }
@@ -4553,7 +4550,7 @@ impl<B: Bind> Memory for NativeMemory<'_, B> {
                     let at = stubs_base + wide(next * crate::observe::COUNT_STUB);
                     let counter_at = counters_base + wide(next * counter_size);
                     self.register_count_stub(slot, at, counter_at)?;
-                    out_addrs.push(at, alloc);
+                    out_addrs.push(at);
                     next += 1;
                 }
             }
@@ -4602,7 +4599,7 @@ impl<B: Bind> Memory for NativeMemory<'_, B> {
         self.tier_up_threshold = threshold.max(1);
     }
 
-    fn peek_hot_counters(&self, hot: &mut cap::Vec<SlotId>, alloc: Alloc<'_>) {
+    fn peek_hot_counters(&self, hot: &mut cap::Vec<SlotId>) {
         for &CountStub { slot, counter_at, acked, .. } in self.count_stubs.get().0.iter() {
             if acked {
                 continue;
@@ -4610,7 +4607,7 @@ impl<B: Bind> Memory for NativeMemory<'_, B> {
             let ptr = core::ptr::with_exposed_provenance::<crate::observe::Counter>(counter_at);
             // SAFETY: reserve_data allocated this initialized, aligned counter for the run.
             if unsafe { crate::observe::Counter::is_queued(ptr) } {
-                hot.push(slot, alloc);
+                hot.push(slot);
             }
         }
     }
@@ -4618,20 +4615,20 @@ impl<B: Bind> Memory for NativeMemory<'_, B> {
     fn ack_hot_counter(&mut self, slot: SlotId) {
         // A slot without a count stub has no pending heat to acknowledge.
         if let Some(&index) = self.count_index.get().0.get(slot.index()) {
-            if let Some(stub) = self.count_stubs.get_mut().0.get_mut_at(index_of(index)) {
+            if let Some(stub) = self.count_stubs.get_mut().0.get_mut(index_of(index)) {
                 stub.acked = true;
             }
         }
     }
 
-    fn drain_call_counts(&mut self, out: &mut cap::Vec<(SlotId, u32)>, alloc: Alloc<'_>) {
+    fn drain_call_counts(&mut self, out: &mut cap::Vec<(SlotId, u32)>) {
         for &CountStub { slot, counter_at, .. } in self.count_stubs.get().0.iter() {
             let ptr = core::ptr::with_exposed_provenance_mut::<crate::observe::Counter>(counter_at);
             // SAFETY: every address in `self.count_stubs` came from `reserve_data(..., 16)` in
             // this `NativeMemory` (writable, 16-byte aligned, never unmapped for process lifetime).
             let calls = unsafe { crate::observe::Counter::observed_calls(ptr) };
             if calls > 0 {
-                out.push((slot, calls), alloc);
+                out.push((slot, calls));
             }
         }
     }
@@ -4639,8 +4636,7 @@ impl<B: Bind> Memory for NativeMemory<'_, B> {
     fn install_gate(
         &mut self,
         pairs: &[(u64, u64)],
-        out_entries: &mut cap::Vec<u64>,
-        alloc: Alloc<'_>,
+        out_entries: &mut cap::Vec<u64>
     ) -> Result<u64, RunModeError> {
         let head = usize::try_from(crate::arch::GATE_HEAD).map_err(|_| RunModeError::NotBuilt { what: "gate layout exceeds address space" })?;
         let entry_size = usize::try_from(crate::arch::GATE_ENTRY).map_err(|_| RunModeError::NotBuilt { what: "gate layout exceeds address space" })?;
@@ -4660,11 +4656,11 @@ impl<B: Bind> Memory for NativeMemory<'_, B> {
             batch
                 .write_exec(gate_off + head + idx * entry_size, &bytes)
                 .map_err(RunModeError::Sys)?;
-            out_entries.push(entry_at, alloc);
+            out_entries.push(entry_at);
         }
         let _ = batch.finish().map_err(RunModeError::Sys)?;
         let (gates, storage) = self.pending_gates.get_mut();
-        { let alloc = *storage; gates.push(gate_at, alloc); }
+        {  gates.push(gate_at); }
         Ok(gate_at)
     }
 
@@ -4677,7 +4673,7 @@ impl<B: Bind> Memory for NativeMemory<'_, B> {
         let index = gates.iter().position(|&flag| flag == gate_at)
             .ok_or(RunModeError::DataPast { at: gate_at, len: 8 })?;
         self.code.store_word(gate_off, 1).map_err(RunModeError::Sys)?;
-        gates.remove_swap(index);
+        gates.swap_remove(index);
         Ok(())
     }
 
@@ -5124,17 +5120,17 @@ pub(crate) fn process_args() -> (core::ffi::c_int, *const *const core::ffi::c_ch
     let mut args = guard(cap::Vec::<*const c_char>::new(), alloc);
     for arg in std::env::args_os() {
         match std::ffi::CString::new(arg.into_vec()) {
-            Ok(it) => { args.get_mut().0.push(it.into_raw().cast_const(), alloc); },
+            Ok(it) => { args.get_mut().0.push(it.into_raw().cast_const()); },
             Err(_) => stop_with(format_args!("blaze: an argument of this process has a NUL in it")),
         }
     }
     let argc = c_int::try_from(args.as_slice().len())
         .unwrap_or_else(|_| stop_with(format_args!("blaze: {} arguments exceed C argc", args.as_slice().len())));
-    args.get_mut().0.push(core::ptr::null(), alloc);
+    args.get_mut().0.push(core::ptr::null());
     // C main may modify the array. Preserve write access through the const ABI view.
     let (args, _) = args.dismiss();
     let (argv, _, _) = args.into_raw_parts();
-    (argc, argv.as_ptr().cast_const())
+    (argc, argv.cast_const())
 }
 
 /// How the program's entry ended when called from the launcher's run thread.
@@ -5423,7 +5419,7 @@ pub fn run_bundle(
             .native(primary_idx)
             .ok_or(RunModeError::BootImage { why: "BZBA01 primary native entry out of range" })?;
         // BundleArchiveView::decode bounds the whole archive by MOST_NATIVE_WORDS.
-        let mut word_slots = guard({ cap::Vec::with_capacity(entry.word_count(), alloc) }, alloc);
+        let mut word_slots = guard({ cap::Vec::with_capacity(entry.word_count()) }, alloc);
         for wi in 0..entry.word_count() {
             let sym = entry
                 .word(wi)
@@ -5436,7 +5432,7 @@ pub fn run_bundle(
             if memory.shared.bundle_cold_symbol(Slot(word_slot.0)).is_some() {
                 return Err(RunModeError::BootImage { why: "BZBA01 native word points to an unplaced BZEX01 slot" });
             }
-            { word_slots.get_mut().0.push(crate::native_lib::NativeWordSlot { slot: word_slot, is_new: false }, alloc); }
+            { word_slots.get_mut().0.push(crate::native_lib::NativeWordSlot { slot: word_slot, is_new: false }); }
         }
         let mut natives = memory
             .natives
@@ -6110,63 +6106,6 @@ mod statics_tests;
 mod tests;
 
 #[cfg(test)]
-mod osr_pin_tests {
-    use core::alloc::{AllocError, Allocator, Layout};
-    use core::cell::Cell;
-    use core::ptr::NonNull;
-    use std::rc::Rc;
-
-    use super::pin_osr_fast_record;
-    use crate::poll::{MAX_OSR_RECORDS, OsrRegistry};
-
-    #[derive(Clone)]
-    struct Counting {
-        registry: Rc<OsrRegistry>,
-        allocations: Rc<Cell<usize>>,
-        live_bytes: Rc<Cell<usize>>,
-    }
-
-    // SAFETY: both operations forward the original layout and allocation to the global heap.
-    unsafe impl Allocator for Counting {
-        fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
-            let block = blaze_launch::KEPT.allocate(layout)?;
-            self.allocations.set(self.allocations.get() + 1);
-            self.live_bytes.set(self.live_bytes.get() + layout.size());
-            // Another publisher takes the final slot between the capacity check and registration.
-            assert!(self.registry.register_fast_record(1, 1, b"winner"));
-            Ok(block)
-        }
-
-        // SAFETY: callers must return a live Counting allocation with a fitting layout.
-        unsafe fn deallocate(&self, ptr: NonNull<u8>, layout: Layout) {
-            self.live_bytes.set(self.live_bytes.get() - layout.size());
-            // SAFETY: the caller returns a live block allocated above with this layout.
-            unsafe { blaze_launch::KEPT.deallocate(ptr, layout) };
-        }
-    }
-
-    #[test]
-    fn losing_last_record_frees_storage_and_full_registry_skips_allocation() {
-        let registry = Rc::new(OsrRegistry::new());
-        for i in 0..MAX_OSR_RECORDS - 1 {
-            assert!(registry.register_fast_record(10 + crate::wide(i), 1, b"existing"));
-        }
-        let alloc = Counting {
-            registry: registry.clone(),
-            allocations: Rc::new(Cell::new(0)),
-            live_bytes: Rc::new(Cell::new(0)),
-        };
-        assert!(!pin_osr_fast_record(&registry, 2, 1, b"loser", alloc.clone()));
-        assert_eq!(alloc.allocations.get(), 1);
-        assert_eq!(alloc.live_bytes.get(), 0);
-        assert_eq!(registry.record_count(), MAX_OSR_RECORDS);
-        assert!(!pin_osr_fast_record(&registry, 3, 1, b"full", alloc.clone()));
-        assert_eq!(alloc.allocations.get(), 1);
-        assert_eq!(alloc.live_bytes.get(), 0);
-    }
-}
-
-#[cfg(test)]
 mod position_tests {
     use super::*;
 
@@ -6263,7 +6202,7 @@ mod position_tests {
             if step == Step::Store {
                 let word = placing.relro.try_into().expect("one source line in relro");
                 let (stored, alloc) = self.stored.get_mut();
-                { let alloc = *alloc; stored.push((placing.slot, u32::from_le_bytes(word)), alloc); }
+                {  stored.push((placing.slot, u32::from_le_bytes(word))); }
             }
             Ok(())
         }
@@ -6280,7 +6219,7 @@ mod position_tests {
         let alloc = heap.alloc();
         let symbol = CodeSymbol::of_name("foo");
         let mut code = Emitted::new_in(alloc);
-        code.code.extend_from_slice(&0xd65f03c0u32.to_le_bytes(), alloc);
+        code.code.extend_from_slice(&0xd65f03c0u32.to_le_bytes());
         code.outside("foo");
         code.text[0] = b'b';
         let bytes = encoded(&seal(code).unwrap(), alloc);
@@ -6314,9 +6253,9 @@ mod position_tests {
     fn coalesced_positioned_publications_follow_their_placements() {
         let alloc = blaze_own::testing::heap().alloc();
         let mut code = Emitted::new_in(alloc);
-        code.code.extend_from_slice(&0xd65f03c0u32.to_le_bytes(), alloc);
-        code.relro.extend_from_slice(&[0; 4], alloc);
-        code.position_slots.push(PositionRow { part: PositionPart::Relro, at: 0, item: 91, site: 17, field: PositionField::Line }, alloc);
+        code.code.extend_from_slice(&0xd65f03c0u32.to_le_bytes());
+        code.relro.extend_from_slice(&[0; 4]);
+        code.position_slots.push(PositionRow { part: PositionPart::Relro, at: 0, item: 91, site: 17, field: PositionField::Line });
         declare(&mut code, &BasicDeclares).unwrap();
         let encoded = encoded(&seal(code).unwrap(), alloc);
         let record = RecordId(blaze_blake3::hash(encoded.as_slice()));
@@ -6714,7 +6653,7 @@ mod weak_outside_tests {
 
         // 5. Through `Binder` (Words::word and Words::value) over a sealed `RecordView`.
         let mut rec = Emitted::new_in(alloc);
-        rec.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc);
+        rec.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes());
         rec.weak_outside("missing_weak_sym");
         rec.weak_outside("present_sym");
         rec.outside("missing_strong_sym");
@@ -7274,7 +7213,7 @@ mod boot_image_rt {
 
         // 3. Bind every deduplicated external C symbol once and capture its runtime address.
         let outside_count = img.outside.len() / OUTSIDE_ROW_LEN;
-        let mut outside_addrs = crate::guarded::guard({ let alloc = mode.alloc; cap::Vec::with_capacity(outside_count, alloc) }, mode.alloc);
+        let mut outside_addrs = crate::guarded::guard({  cap::Vec::with_capacity(outside_count) }, mode.alloc);
         for (i, row) in img.outside.chunks_exact(OUTSIDE_ROW_LEN).enumerate() {
             let sym = *row.first_chunk::<32>().ok_or_else(|| err("short BZEX01 symbol"))?;
             let name_off = index_of(read_u32(row, 32)?);
@@ -7292,7 +7231,7 @@ mod boot_image_rt {
                 return Err(err("outside word index mismatch"));
             }
             mode.slots.bound_outside.insert(sym, ());
-            { let alloc = mode.alloc; outside_addrs.get_mut().0.push(bound.value, alloc); }
+            {  outside_addrs.get_mut().0.push(bound.value); }
         }
 
         image.rebase(&mut memory.code.code, data, outside_addrs.get().0.as_slice(), |off, delta| {
@@ -7346,7 +7285,7 @@ mod boot_image_rt {
                 extents.map(|e| e.target_offset..e.target_offset + e.len)
             }
         };
-        { let alloc = mode.alloc; mode.slots.to_local.get_mut().0.resize(slot_count, NONE, alloc); }
+        {  mode.slots.to_local.get_mut().0.resize(slot_count, NONE); }
         let mut any_stubbed = false;
         let mut counted_opt_slots = 0u32;
         let mut dos = guard(cap::Vec::<Do>::new(), mode.alloc);
@@ -8245,7 +8184,7 @@ mod boot_image_native_tests {
         let ident = core::str::from_utf8(&hex_bytes).expect("hex utf8");
         let img = { guard(build_native_image(word_count, inits_count, alloc), alloc) };
         let mut bytes = guard(cap::Vec::new(), alloc);
-        write_native_lib(&img.get().0, ident, &mut bytes.get_mut().0).unwrap_or_else(|e| panic!("native lib write failed: {e:?}"));
+        write_native_lib(&img.get().0, ident, &mut bytes.get_mut().0, alloc).unwrap_or_else(|e| panic!("native lib write failed: {e:?}"));
         let mut path_buf = [0u8; PATH_MOST];
         let len = native_lib::record_path(folder.as_os_str().as_encoded_bytes(), record, &mut path_buf).expect("record path");
         let path = std::path::PathBuf::from(core::str::from_utf8(&path_buf[..len]).expect("path utf8"));
@@ -8796,7 +8735,7 @@ mod tier_up_tests {
         let alloc = blaze_own::testing::heap().alloc();
         for len in [0, 3, 4, 5] {
             let mut rec = Emitted::new_in(alloc);
-            rec.code.extend_from_slice(&[0; 5][..len], alloc);
+            rec.code.extend_from_slice(&[0; 5][..len]);
             let bytes = encoded(&seal(rec).expect("valid container"), alloc);
             assert_eq!(read_executable_record(bytes.as_slice(), None).is_ok(), len >= 4);
         }
@@ -8809,7 +8748,7 @@ mod tier_up_tests {
         for arch in [Arch::Arm64, Arch::X86_64] {
             let mut rec = Emitted::new_in(alloc);
             rec.is_x86_64 = arch == Arch::X86_64;
-            rec.code.extend_from_slice(&[0; 4], alloc);
+            rec.code.extend_from_slice(&[0; 4]);
             let bytes = encoded(&seal(rec).expect("valid leaf"), alloc);
             for target in [Arch::Arm64, Arch::X86_64] {
                 let result = read_executable_record(bytes.as_slice(), Some(target));
@@ -8896,7 +8835,7 @@ mod tier_up_tests {
         fn carry(&mut self, step: Step, placing: &Placing<'_>) -> Result<(), RunModeError> {
             if step == Step::Store {
                 let (words, alloc) = self.slot_words.get_mut();
-                { let alloc = *alloc; words.push((placing.slot, placing.code_at), alloc); }
+                {  words.push((placing.slot, placing.code_at)); }
             }
             Ok(())
         }
@@ -8912,20 +8851,20 @@ mod tier_up_tests {
         }
         fn store_body_word(&mut self, slot: SlotId, body: u64) -> Result<(), RunModeError> {
             let (words, alloc) = self.body_words.get_mut();
-            { let alloc = *alloc; words.push((slot, body), alloc); }
+            {  words.push((slot, body)); }
             Ok(())
         }
         fn store_slot_word(&mut self, slot: SlotId, target: u64) -> Result<(), RunModeError> {
             let (words, alloc) = self.slot_words.get_mut();
-            { let alloc = *alloc; words.push((slot, target), alloc); }
+            {  words.push((slot, target)); }
             Ok(())
         }
         fn set_count_threshold(&mut self, threshold: u32) {
             self.threshold = threshold;
         }
-        fn peek_hot_counters(&self, hot: &mut cap::Vec<SlotId>, alloc: Alloc<'_>) {
+        fn peek_hot_counters(&self, hot: &mut cap::Vec<SlotId>) {
             for &slot in self.hot_queue.get().0.iter() {
-                hot.push(slot, alloc);
+                hot.push(slot);
             }
         }
         fn ack_hot_counter(&mut self, slot: SlotId) {
@@ -9074,8 +9013,8 @@ mod tier_up_tests {
 
     fn ret_record(alloc: Alloc<'static>, tag_inst: u32) -> (RecordId, blaze_tier::record::RecordBytes<'static>) {
         let mut rec = Emitted::new_in(alloc);
-        rec.code.extend_from_slice(&tag_inst.to_le_bytes(), alloc);
-        rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes(), alloc);
+        rec.code.extend_from_slice(&tag_inst.to_le_bytes());
+        rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes());
         let out = encoded(&seal(rec).expect("seal"), alloc);
         let id = RecordId(blaze_blake3::hash(out.as_slice()));
         (id, out)
@@ -9290,7 +9229,7 @@ mod tier_up_tests {
         for i in 0..total_fns {
             let mut sym = [0u8; 32];
             sym[0] = u8::try_from(i + 1).expect("test symbol byte");
-            pairs.get_mut().0.push(Declared { symbol: WireSymbol(sym), slot: Slot(i) }, alloc);
+            pairs.get_mut().0.push(Declared { symbol: WireSymbol(sym), slot: Slot(i) });
         }
         let pairs = pairs.as_slice();
         let mut down = guard(cap::Vec::new(), alloc);

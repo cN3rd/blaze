@@ -1,6 +1,7 @@
 //! Pair literal writes to the same field in the same block. A nested block can
 //! propagate an error out of the method, but cannot supply its parent's reset.
 
+use blaze_own::cap::VecCompat;
 use blaze_hash::cap::Map;
 use blaze_own::{Alloc, AllocFailure, cap::Vec};
 
@@ -204,7 +205,7 @@ pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
                         continue;
                     }
                 }
-                let Some(()) = sink.record(blocks.try_push(j, alloc)) else { break };
+                blocks.push(j);
             } else if v.punct(j, b'}') {
                 let _ = blocks.pop();
             } else if v.punct(j, b'?') && !writes.is_empty() && !v.toks[j].in_attr()
@@ -229,7 +230,7 @@ pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
                     j += 1;
                     continue;
                 };
-                let Some(mut previous) = sink.record(latest.try_insert((block, field), writes.len(), alloc)) else { break };
+                let Some(mut previous) = sink.record(latest.try_put((block, field), writes.len(), alloc)) else { break };
                 let unguarded_for = |reset: bool| sites - guards.get(field).map_or(0, |g| g.counts[usize::from(reset)]);
                 if previous.is_some_and(|index| writes[index].value != value) {
                     let now = unguarded_for(value);
@@ -241,7 +242,7 @@ pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
                     }
                 }
                 let write = Write { at: j, last, value, unguarded: unguarded_for(!value), previous, report: false };
-                let Some(()) = sink.record(writes.try_push(write, alloc)) else { break };
+                writes.push(write);
             }
             j += 1;
         }
@@ -252,8 +253,8 @@ pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
         }
         guards.free(alloc);
         latest.free(alloc);
-        writes.free(alloc);
-        blocks.free(alloc);
+        drop(writes);
+        drop(blocks);
     }
 }
 

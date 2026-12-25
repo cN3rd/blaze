@@ -1,6 +1,8 @@
 //! Unit tests and `blaze-sim` planted-bug DSTs proving all 9 `StatePlant` controls
 //! (rule 43 `dst-not-review`).
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -38,7 +40,7 @@ const fn named_id(name: &str) -> Part<'static> {
     Part::U64(u64::from_le_bytes([a, b, c, d, 0, 0, 0, 0]))
 }
 
-fn reflected<T: StateFieldType + StateValueCodec, A: Allocator + Copy>(
+fn reflected<T: StateFieldType + StateValueCodec, A: Allocator + Copy + core::alloc::AllocatorClone>(
     name: &'static str,
     id: Option<FieldId>,
     default: Option<T>,
@@ -52,7 +54,7 @@ fn reflected<T: StateFieldType + StateValueCodec, A: Allocator + Copy>(
     Ok(ReflectedSchemaField { name, id, ty: T::type_desc(alloc)?, default, renamed_from })
 }
 
-fn encode_field<T: StateValueCodec, A: Allocator + Copy>(
+fn encode_field<T: StateValueCodec, A: Allocator + Copy + core::alloc::AllocatorClone>(
     map: &mut Map<A>,
     name: &str,
     value: &T,
@@ -73,20 +75,20 @@ impl StateSchema for Sample {
         Part::Str("ratio"), named_id("ratio"), Part::Schema(<f32 as StateFieldType>::TYPE_HASH),
     ]);
 
-    fn schema_desc<A: Allocator + Copy>(alloc: A) -> Result<SchemaDesc<A>, StateError> {
+    fn schema_desc<A: Allocator + Copy + core::alloc::AllocatorClone>(alloc: A) -> Result<SchemaDesc<A>, StateError> {
         let fields = [
             reflected::<f32, A>("ratio", None, Some(0.1), None, alloc)?,
         ];
         SchemaDesc::from_reflected_fields("Sample", 1, &fields, alloc)
     }
 
-    fn to_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn to_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         let mut map = Map::new_in(alloc);
         encode_field(&mut map, "ratio", &self.ratio, alloc)?;
         Ok(Value::Map(map))
     }
 
-    fn from_state_value<A: Allocator + Copy>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
+    fn from_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
         cursor.fields(|f| -> Result<Self, StateError> {
             Ok(Self {
                 ratio: StateValueCodec::decode_state_value(&f.cursor("ratio")?)?,
@@ -124,7 +126,7 @@ impl StateSchema for AppStateV1 {
         Part::Str("raw"), named_id("raw"), Part::Schema(<StateBytes<16> as StateFieldType>::TYPE_HASH),
     ]);
 
-    fn schema_desc<A: Allocator + Copy>(alloc: A) -> Result<SchemaDesc<A>, StateError> {
+    fn schema_desc<A: Allocator + Copy + core::alloc::AllocatorClone>(alloc: A) -> Result<SchemaDesc<A>, StateError> {
         let fields = [
             reflected::<u64, A>("tick", None, None, None, alloc)?,
             reflected::<u32, A>("score", None, Some(0u32), None, alloc)?,
@@ -140,7 +142,7 @@ impl StateSchema for AppStateV1 {
         SchemaDesc::from_reflected_fields("AppStateV1", 1, &fields, alloc)
     }
 
-    fn to_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn to_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         let mut map = Map::new_in(alloc);
         encode_field(&mut map, "tick", &self.tick, alloc)?;
         encode_field(&mut map, "score", &self.score, alloc)?;
@@ -155,7 +157,7 @@ impl StateSchema for AppStateV1 {
         Ok(Value::Map(map))
     }
 
-    fn from_state_value<A: Allocator + Copy>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
+    fn from_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
         cursor.fields(|f| -> Result<Self, StateError> {
             Ok(Self {
                 tick: StateValueCodec::decode_state_value(&f.cursor("tick")?)?,
@@ -214,7 +216,7 @@ impl StateSchema for AppStateV2 {
         Part::Str("opt_flag"), named_id("opt_flag"), Part::Schema(<Option<bool> as StateFieldType>::TYPE_HASH),
     ]);
 
-    fn schema_desc<A: Allocator + Copy>(alloc: A) -> Result<SchemaDesc<A>, StateError> {
+    fn schema_desc<A: Allocator + Copy + core::alloc::AllocatorClone>(alloc: A) -> Result<SchemaDesc<A>, StateError> {
         let fields = [
             reflected::<FixedString<64>, A>("name", None, None, None, alloc)?,
             reflected::<u64, A>("tick", None, None, None, alloc)?,
@@ -231,7 +233,7 @@ impl StateSchema for AppStateV2 {
         SchemaDesc::from_reflected_fields("AppStateV2", 2, &fields, alloc)
     }
 
-    fn to_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn to_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         let mut map = Map::new_in(alloc);
         encode_field(&mut map, "name", &self.name, alloc)?;
         encode_field(&mut map, "tick", &self.tick, alloc)?;
@@ -247,7 +249,7 @@ impl StateSchema for AppStateV2 {
         Ok(Value::Map(map))
     }
 
-    fn from_state_value<A: Allocator + Copy>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
+    fn from_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
         cursor.fields(|f| -> Result<Self, StateError> {
             Ok(Self {
                 name: StateValueCodec::decode_state_value(&f.cursor("name")?)?,
@@ -286,7 +288,7 @@ impl StateSchema for SimpleV1 {
         Part::Str("legacy"), named_id("legacy"), Part::Schema(<u32 as StateFieldType>::TYPE_HASH),
     ]);
 
-    fn schema_desc<A: Allocator + Copy>(alloc: A) -> Result<SchemaDesc<A>, StateError> {
+    fn schema_desc<A: Allocator + Copy + core::alloc::AllocatorClone>(alloc: A) -> Result<SchemaDesc<A>, StateError> {
         let fields = [
             reflected::<u32, A>("counter", None, None, None, alloc)?,
             reflected::<u32, A>("legacy", None, None, None, alloc)?,
@@ -294,14 +296,14 @@ impl StateSchema for SimpleV1 {
         SchemaDesc::from_reflected_fields("SimpleV1", 1, &fields, alloc)
     }
 
-    fn to_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn to_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         let mut map = Map::new_in(alloc);
         encode_field(&mut map, "counter", &self.counter, alloc)?;
         encode_field(&mut map, "legacy", &self.legacy, alloc)?;
         Ok(Value::Map(map))
     }
 
-    fn from_state_value<A: Allocator + Copy>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
+    fn from_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
         cursor.fields(|f| -> Result<Self, StateError> {
             Ok(Self {
                 counter: StateValueCodec::decode_state_value(&f.cursor("counter")?)?,
@@ -324,7 +326,7 @@ impl StateSchema for SimpleV2 {
         Part::Str("doubled"), named_id("doubled"), Part::Schema(<u64 as StateFieldType>::TYPE_HASH),
     ]);
 
-    fn schema_desc<A: Allocator + Copy>(alloc: A) -> Result<SchemaDesc<A>, StateError> {
+    fn schema_desc<A: Allocator + Copy + core::alloc::AllocatorClone>(alloc: A) -> Result<SchemaDesc<A>, StateError> {
         let fields = [
             reflected::<u64, A>("counter", None, None, None, alloc)?,
             reflected::<u64, A>("doubled", None, None, None, alloc)?,
@@ -332,14 +334,14 @@ impl StateSchema for SimpleV2 {
         SchemaDesc::from_reflected_fields("SimpleV2", 2, &fields, alloc)
     }
 
-    fn to_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn to_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         let mut map = Map::new_in(alloc);
         encode_field(&mut map, "counter", &self.counter, alloc)?;
         encode_field(&mut map, "doubled", &self.doubled, alloc)?;
         Ok(Value::Map(map))
     }
 
-    fn from_state_value<A: Allocator + Copy>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
+    fn from_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
         cursor.fields(|f| -> Result<Self, StateError> {
             Ok(Self {
                 counter: StateValueCodec::decode_state_value(&f.cursor("counter")?)?,
@@ -399,7 +401,7 @@ fn mk_committed(generation: u64, salt: u8) -> CommittedGen {
     }
 }
 
-fn field<A: Allocator + Copy>(
+fn field<A: Allocator + Copy + core::alloc::AllocatorClone>(
     name: &str,
     ty: TypeDesc<A>,
     default: Option<Value<A>>,
@@ -410,7 +412,7 @@ fn field<A: Allocator + Copy>(
         .expect("field creation succeeds")
 }
 
-fn mk_schema<A: Allocator + Copy>(
+fn mk_schema<A: Allocator + Copy + core::alloc::AllocatorClone>(
     name: &str,
     version: u32,
     fields: impl IntoIterator<Item = FieldDesc<A>>,
@@ -551,7 +553,7 @@ fn state_schema_hash_matches_runtime_and_root_queries_roundtrip() {
         assert_eq!(entry.kind, ValueDiffKind::Changed);
         let diff_tab = diff_state_values_tab(entries.as_slice(), alloc, alloc).expect("diff tab");
         assert!(diff_tab.as_str().contains("/score"));
-        diff_tab.free(alloc);
+        drop(diff_tab);
         entries.drop_with_alloc_elems(alloc);
     }
 }
@@ -1482,29 +1484,29 @@ fn run_state_dst(tape: &Tape, plant: StatePlant) -> Result<(), Broken<StateBroke
     // 5b. Launch `in_flight_count` active turns on V1.
     let mut active_permits = LinearGuard::new(
         cap::Vec::<crate::TurnPermit<Alloc<'_>>>::new(),
-        move |permits| permits.drop_with_fn(&alloc, |permit| {
+        move |permits| permits.into_iter().rev().for_each(|permit| {
             permit.finish();
         }),
     );
     let mut submitted_events = crate::scratch(alloc);
     let mut executed_events = crate::scratch(alloc);
     // No growth can unwind between receiving a linear permit and guarding it.
-    active_permits.reserve(in_flight_count.max(queued_count), alloc);
-    executed_events.reserve(in_flight_count + queued_count, alloc);
+    active_permits.reserve(in_flight_count.max(queued_count));
+    executed_events.reserve(in_flight_count + queued_count);
     let mut next_ev_id = 1u32;
 
     for _ in 0..in_flight_count {
         let ev_id = next_ev_id;
         next_ev_id += 1;
-        submitted_events.push(ev_id, alloc);
+        submitted_events.push(ev_id);
         let effs = host
             .step_planted(ReloadEvent::AppEvent(ev_id), plant)
             .map_err(|e| reload_harness_err("app event", e))?;
         for eff in effs {
             match eff {
                 ReloadEffect::RunTurn { permit, event } => {
-                    executed_events.push(event, alloc);
-                    active_permits.push(permit, alloc);
+                    executed_events.push(event);
+                    active_permits.push(permit);
                 }
                 other => other.discard(),
             }
@@ -1548,7 +1550,7 @@ fn run_state_dst(tape: &Tape, plant: StatePlant) -> Result<(), Broken<StateBroke
     for _ in 0..queued_count {
         let ev_id = next_ev_id;
         next_ev_id += 1;
-        submitted_events.push(ev_id, alloc);
+        submitted_events.push(ev_id);
         let effs = host
             .step_planted(ReloadEvent::AppEvent(ev_id), plant)
             .map_err(|e| reload_harness_err("queued app event", e))?;
@@ -1648,8 +1650,8 @@ fn run_state_dst(tape: &Tape, plant: StatePlant) -> Result<(), Broken<StateBroke
                     return Err(Broken::Oracle(StateBroken::AtomicRollbackPreservesV1StateAndCode));
                 }
                 {
-                    executed_events.push(event, alloc);
-                    active_permits.push(permit, alloc);
+                    executed_events.push(event);
+                    active_permits.push(permit);
                 }
             }
             ReloadEffect::StageJit { .. } | ReloadEffect::ExecuteMigration { .. } => {
@@ -1753,7 +1755,7 @@ fn align_up(offset: usize, align: usize) -> usize {
     if rem == 0 { offset } else { offset + (align - rem) }
 }
 
-fn pack_raw_layout<A: Allocator + Copy>(
+fn pack_raw_layout<A: Allocator + Copy + core::alloc::AllocatorClone>(
     name: &str,
     flags: LayoutFlags,
     specs: &[(&'static str, TypeLayoutId, usize, usize, FieldFlags)],
@@ -1768,8 +1770,8 @@ fn pack_raw_layout<A: Allocator + Copy>(
             max_align = align;
         }
         cursor = align_up(cursor, align);
-        { let alloc = erased.handle();
-            fields.push(raw_field(fname, type_id, cursor, size, align, fflags), alloc);
+        { 
+            fields.push(raw_field(fname, type_id, cursor, size, align, fflags));
         }
         cursor += size;
     }
@@ -1844,9 +1846,9 @@ fn comptime_reflection_bridge_builds_schema_and_raw_layout() {
     ];
     let erased = blaze_own::Erased::new(&alloc);
     let storage = erased.handle();
-    { let alloc = storage;
+    { 
         let enum_layout =
-            RawEnumLayout::try_new("AnimState", 8, 4, 0, 1, &variants, alloc).expect("enum layout");
+            RawEnumLayout::try_new("AnimState", 8, 4, 0, 1, &variants).expect("enum layout");
         let enum_layout = LinearGuard::new(enum_layout, move |layout| layout.drop_with(storage));
         assert_ne!(enum_layout.layout_id.0, 0);
         let mut variant = *enum_layout.variants.first().expect("idle variant");
@@ -1857,8 +1859,8 @@ fn comptime_reflection_bridge_builds_schema_and_raw_layout() {
         assert!(enum_layout.variant_name(&variant).is_err());
         assert!(enum_layout.variant_fields(&variant).is_err());
         for width in [3, 1] {
-            if let Ok(unexpected) = RawEnumLayout::try_new("Empty", 8, 4, 0, width, &[], alloc) {
-                unexpected.free(alloc);
+            if let Ok(unexpected) = RawEnumLayout::try_new("Empty", 8, 4, 0, width, &[]) {
+                unexpected.free();
                 panic!("empty enum accepted");
             }
         }
@@ -2480,7 +2482,7 @@ fn build_model_layout<'a>(
 ) -> RawStructLayout<Alloc<'a>> {
     let mut specs = crate::scratch(alloc);
     for mf in fields {
-        specs.push((DST_FIELD_NAMES[mf.name_idx], mf.type_id, mf.size, mf.align, mf.flags), alloc);
+        specs.push((DST_FIELD_NAMES[mf.name_idx], mf.type_id, mf.size, mf.align, mf.flags));
     }
     pack_raw_layout(name, LayoutFlags::NONE, specs.as_slice(), alloc)
 }
@@ -2521,7 +2523,7 @@ fn run_hot_patch_dst(tape: &Tape, plant: HotPatchPlant) -> Result<(), Broken<Hot
             *slot = seed_fill.wrapping_add(u8::try_from((idx * 13 + bi * 7) & 0xff).unwrap_or(1));
         }
         {
-            model.push(ModelField { name_idx: idx, type_id, size, align, flags, bytes }, alloc);
+            model.push(ModelField { name_idx: idx, type_id, size, align, flags, bytes });
         }
     }
 
@@ -2544,7 +2546,7 @@ fn run_hot_patch_dst(tape: &Tape, plant: HotPatchPlant) -> Result<(), Broken<Hot
                     removed_needs_drop += 1;
                 }
             } else {
-                next_model.push(*mf, alloc);
+                next_model.push(*mf);
             }
         }
 
@@ -2586,7 +2588,7 @@ fn run_hot_patch_dst(tape: &Tape, plant: HotPatchPlant) -> Result<(), Broken<Hot
                 flags,
                 bytes: [0u8; 8],
             };
-            next_model.push(field, alloc);
+            next_model.push(field);
         }
 
         // Shuffle field declaration order to exercise arbitrary reorderings & padding shifts!
@@ -2822,18 +2824,18 @@ fn run_hot_patch_dst(tape: &Tape, plant: HotPatchPlant) -> Result<(), Broken<Hot
     // Keep the issuing session available to release outstanding pins on any oracle failure.
     let mut pinned = LinearGuard::new(
         (&mut session, cap::Vec::<crate::CallerFrameToken<Alloc<'_>>>::new()),
-        move |(session, frames)| frames.drop_with_fn(&alloc, |token| {
+        move |(session, frames)| frames.into_iter().rev().for_each(|token| {
             session.exit_frame(token).expect("release pinned frame");
         }),
     );
     let (session, held_frames) = &mut *pinned;
     // Reserve before acquiring any pins so a failed growth cannot strand a token.
-    held_frames.reserve(active_frames_to_hold, alloc);
+    held_frames.reserve(active_frames_to_hold);
     for _ in 0..active_frames_to_hold {
         let tok = session
             .enter_slot_frame(SlotId(1))
             .map_err(|e| Broken::Oracle(HotPatchBroken::HarnessError { context: "enter", error: Some(e) }))?;
-        held_frames.push(tok, alloc);
+        held_frames.push(tok);
     }
 
     let mut ok_delta = ReloadDelta::new_in(alloc);

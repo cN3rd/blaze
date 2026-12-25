@@ -14,6 +14,7 @@
 //! discriminants or a reserved value inside the payload. Copying it installs its own
 //! niche scalar. Never overwrite that scalar with the wire tag.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_lir::builder::{MemAttrs, Param, Sink};
@@ -96,8 +97,7 @@ pub struct SplitColdVariantPlan<A: Allocator> {
 
 impl<A: Allocator> Drop for SplitColdVariantPlan<A> {
     fn drop(&mut self) {
-        let erased = blaze_own::Erased::new(&self.alloc);
-        { let alloc = erased.handle(); self.arms.clear_and_free(alloc); }
+        {  self.arms.clear(); self.arms.shrink_to_fit(); }
     }
 }
 
@@ -130,7 +130,7 @@ fn hot_field<A: Allocator + Copy>(
                 let Some(offset) = i.checked_mul(stride).and_then(|n| at.checked_add(n)) else {
                     return Ok(false);
                 };
-                { let alloc = cx.scratch; pending.push((element, offset), alloc); }
+                {  pending.push((element, offset)); }
             }
             return Ok(true);
         }
@@ -141,7 +141,7 @@ fn hot_field<A: Allocator + Copy>(
             return Ok(false);
         }
         let mut children = crate::guarded::scratch(CapVec::new(), cx.scratch);
-        ({ let alloc = cx.scratch; layouts.field_types(ty, cx, &mut children, alloc) }).map_err(crate::shims::layout_error)?;
+        ({  layouts.field_types(ty, cx, &mut children) }).map_err(crate::shims::layout_error)?;
         if children.len() != idx(len) {
             return Ok(false);
         }
@@ -153,7 +153,7 @@ fn hot_field<A: Allocator + Copy>(
             if layouts.field_bit_layout(id, i).is_some() {
                 return Ok(false);
             }
-            { let alloc = cx.scratch; pending.push((child, offset), alloc); }
+            {  pending.push((child, offset)); }
         }
         return Ok(true);
     }
@@ -211,12 +211,12 @@ impl<A: Allocator + Copy> SplitColdVariantPlan<A> {
         let malformed = || BuildError::Malformed { what: "invalid split enum layout" };
         let tag_offset = i32::try_from(tag_offset).map_err(|_| malformed())?;
         let mut types = crate::guarded::scratch(CapVec::new(), cx.scratch);
-        ({ let alloc = cx.scratch; layouts.field_types(result, cx, &mut types, alloc) }).map_err(crate::shims::layout_error)?;
+        ({  layouts.field_types(result, cx, &mut types) }).map_err(crate::shims::layout_error)?;
         let owner = layouts.alloc();
         let erased = blaze_own::Erased::new(&owner);
         let arena = erased.handle();
-        let mut arms = { let alloc = arena;
-            crate::guarded::scratch(CapVec::with_capacity(adt.variants.len(), alloc), arena)
+        let mut arms = { 
+            crate::guarded::scratch(CapVec::with_capacity(adt.variants.len()), arena)
         };
         let mut lanes = [None; 2];
         // The byte budget does not bound the depth of nested one-field wrappers.
@@ -277,7 +277,7 @@ impl<A: Allocator + Copy> SplitColdVariantPlan<A> {
                     let n = u32::try_from(n).map_err(|_| malformed())?;
                     let at = layouts.field_offset(variant, n).and_then(|offset| offset.checked_sub(start))
                         .ok_or_else(malformed)?;
-                    { let alloc = cx.scratch; pending.push((ty, at), alloc); }
+                    {  pending.push((ty, at)); }
                     while let Some((child, offset)) = pending.pop() {
                         if !hot_field(layouts, cx, child, offset, &mut initialized, &mut lanes, &mut pending)? {
                             return Ok(None);
@@ -288,7 +288,7 @@ impl<A: Allocator + Copy> SplitColdVariantPlan<A> {
                 cold_size = cold_size.max(size);
                 cold_align = cold_align.max(align);
             }
-            { let alloc = arena; arms.push(Arm { index, bits, payload, coldness, initialized }, alloc); }
+            {  arms.push(Arm { index, bits, payload, coldness, initialized }); }
         }
         if cold_size <= 16 || !arms.iter().any(|a| a.coldness == VariantColdness::Hot) {
             return Ok(None);
@@ -688,33 +688,32 @@ fn malformed() -> BuildError {
 // Reproduce type ordinals, including the lists and full-width constants.
 // The new transport types have no source identity and use Transport::layout.
 fn extend_types<P: Allocator>(
-    view: LoweringView<'_>, tys: &mut PortableTys, plan: SplitColdVariantPlan<P>, boundary: Boundary,
-    alloc: Alloc<'_>,
+    view: LoweringView<'_>, tys: &mut PortableTys, plan: SplitColdVariantPlan<P>, boundary: Boundary
 ) -> Result<Transport<P>, BuildError> {
     air_column_start(view.tys.list_words().len(), 0)?;
     let types = air_column_start(view.tys.len(), 4)?;
     let operation = CalleeId(air_column_start(view.callees.len(), 1)?);
     for &word in view.tys.list_words() {
-        tys.push_list(&[AirTy(word)], alloc);
+        tys.push_list(&[AirTy(word)]);
     }
     for i in 0..types {
         let ty = view.tys.get(AirTy(i)).ok_or_else(malformed)?;
         if let PortableTy::ConstValue { ty, bits } = ty {
-            tys.push_const(ty, view.tys.const_bits(bits).ok_or_else(malformed)?, alloc);
+            tys.push_const(ty, view.tys.const_bits(bits).ok_or_else(malformed)?);
         } else {
-            tys.push(ty, alloc);
+            tys.push(ty);
         }
     }
-    let byte = tys.push(PortableTy::U8, alloc);
-    let pointer = tys.push(PortableTy::RawMut(byte), alloc);
+    let byte = tys.push(PortableTy::U8);
+    let pointer = tys.push(PortableTy::RawMut(byte));
     let wire = if plan.return_count == 2 {
-        tys.push(PortableTy::Array(byte, 16), alloc)
+        tys.push(PortableTy::Array(byte, 16))
     } else if plan.wire_bytes() == 1 {
         byte
     } else {
-        tys.push(PortableTy::U32, alloc)
+        tys.push(PortableTy::U32)
     };
-    let unit = tys.push(PortableTy::Unit, alloc);
+    let unit = tys.push(PortableTy::Unit);
     Ok(Transport { plan, pointer, wire, unit, operation, boundary })
 }
 
@@ -731,7 +730,7 @@ pub(crate) fn lower<R, P: Allocator>(
     let original_places = air_column_start(view.places.len(), if call { 5 } else { 3 })?;
     let original_operands = air_column_start(view.operands.len(), 2)?;
     let mut tys = crate::guarded::guard(PortableTys::new(), scratch);
-    let transport = { let alloc = scratch; extend_types(view, &mut tys.0, plan, boundary, alloc) }?;
+    let transport = {  extend_types(view, &mut tys.0, plan, boundary) }?;
     let Transport { pointer, wire, operation, .. } = transport;
     let mut locals = crate::guarded::scratch(CapVec::new(), scratch);
     let mut places = crate::guarded::scratch(CapVec::new(), scratch);
@@ -739,12 +738,12 @@ pub(crate) fn lower<R, P: Allocator>(
     let mut statements = crate::guarded::scratch(CapVec::new(), scratch);
     let mut operands = crate::guarded::scratch(CapVec::new(), scratch);
     let mut callees = crate::guarded::scratch(CapVec::new(), scratch);
-    { let alloc = scratch;
-        places.extend_from_slice(view.places, alloc);
-        blocks.extend_from_slice(view.blocks, alloc);
-        statements.extend_from_iter((0..view.stmt_len()).map(|i| *view.statement_at(i)), alloc);
-        operands.extend_from_slice(view.operands, alloc);
-        callees.extend_from_slice(view.callees, alloc);
+    { 
+        places.extend_from_slice(view.places);
+        blocks.extend_from_slice(view.blocks);
+        statements.extend((0..view.stmt_len()).map(|i| *view.statement_at(i)));
+        operands.extend_from_slice(view.operands);
+        callees.extend_from_slice(view.callees);
     }
     let mut flag_alias = None;
     let return_ty = match boundary {
@@ -753,13 +752,13 @@ pub(crate) fn lower<R, P: Allocator>(
     };
     let (result, rest) = view.locals.split_first().ok_or_else(malformed)?;
     let result_ty = result.ty;
-    { let alloc = scratch;
+    { 
         // Local 0 remains the ABI return. Insert cold_out_ptr at 1 and move
         // the source result to the end, after all original parameters.
         let end = Local(original_locals + 1);
         let shift = |id: Local| if id.0 == 0 { end } else { Local(id.0 + 1) };
-        locals.push(local(return_ty, LocalKind::Return), alloc);
-        locals.push(local(pointer, LocalKind::Param(0)), alloc);
+        locals.push(local(return_ty, LocalKind::Return));
+        locals.push(local(pointer, LocalKind::Param(0)));
         for mut row in rest.iter().copied() {
             if let LocalKind::Param(n) = row.kind {
                 row.kind = LocalKind::Param(n.checked_add(1).ok_or_else(malformed)?);
@@ -770,10 +769,10 @@ pub(crate) fn lower<R, P: Allocator>(
             if let Some(ctx) = &mut row.drop_context {
                 ctx.binding = shift(ctx.binding);
             }
-            locals.push(row, alloc);
+            locals.push(row);
         }
         let ty = result_ty;
-        locals.push(local(ty, LocalKind::Temp(0)), alloc);
+        locals.push(local(ty, LocalKind::Temp(0)));
         for place in places.iter_mut() {
             place.local = shift(place.local);
             if let Some(Proj::Index(id)) = &mut place.projection {
@@ -781,12 +780,12 @@ pub(crate) fn lower<R, P: Allocator>(
             }
         }
         let src = PlaceId(original_places);
-        places.push(root(end, ty), alloc);
+        places.push(root(end, ty));
         let out = PlaceId(original_places + 1);
-        places.push(root(Local(1), pointer), alloc);
-        places.push(root(Local(0), return_ty), alloc);
+        places.push(root(Local(1), pointer));
+        places.push(root(Local(0), return_ty));
         let start = original_operands;
-        operands.extend_from_slice(&[Operand::Copy(src), Operand::Copy(out)], alloc);
+        operands.extend_from_slice(&[Operand::Copy(src), Operand::Copy(out)]);
         for row in statements.iter_mut() {
             if let StmtKind::StorageLive(id) | StmtKind::StorageDead(id)
                 | StmtKind::DropWith { ctx: id, .. } = &mut row.kind
@@ -828,7 +827,7 @@ pub(crate) fn lower<R, P: Allocator>(
         }
     }
     if let Boundary::Call { statement } = boundary {
-        { let alloc = scratch;
+        { 
             let call = Block(air_column_start(blocks.len(), 2)?);
             let call_stmt = air_column_start(statements.len(), 2)?;
             let row = statements.get_mut(idx(statement)).ok_or_else(malformed)?;
@@ -840,11 +839,11 @@ pub(crate) fn lower<R, P: Allocator>(
                 return Err(malformed());
             }
             let out = PlaceId(original_places + 3);
-            places.push(root(Local(original_locals + 2), pointer), alloc);
-            locals.push(local(pointer, LocalKind::Temp(0)), alloc);
+            places.push(root(Local(original_locals + 2), pointer));
+            locals.push(local(pointer, LocalKind::Temp(0)));
             let reply = PlaceId(original_places + 4);
-            places.push(root(Local(original_locals + 3), wire), alloc);
-            locals.push(local(wire, LocalKind::Temp(0)), alloc);
+            places.push(root(Local(original_locals + 3), wire));
+            locals.push(local(wire, LocalKind::Temp(0)));
             flag_alias = Some((reply, dest));
             let unpack = Block(call.0 + 1);
             row.kind = StmtKind::Intrinsic {
@@ -852,40 +851,37 @@ pub(crate) fn lower<R, P: Allocator>(
                 unwind: Unwind::Unreachable,
             };
             let start = air_column_start(operands.len(), args.range().len() + 4)?;
-            operands.push(Operand::Copy(out), alloc);
-            operands.extend_from_slice(view.operands.get(args.range()).ok_or_else(malformed)?, alloc);
+            operands.push(Operand::Copy(out));
+            operands.extend_from_slice(view.operands.get(args.range()).ok_or_else(malformed)?);
             let args = Range { start, end: start + 1 + args.len() };
             let start = call_stmt;
             statements.push(Statement {
                 span, kind: StmtKind::CallPoly {
                     callee, witness_args, using_args, args, dest: Some(reply), next: Some(unpack), unwind,
                 },
-            },
-            alloc);
+            });
             // Aggregate operands in Stage B are addresses. The last operand
             // supplies the destination address without reading its contents.
             let from = args.end;
-            operands.extend_from_slice(&[Operand::Copy(reply), Operand::Copy(out), Operand::Copy(dest)], alloc);
+            operands.extend_from_slice(&[Operand::Copy(reply), Operand::Copy(out), Operand::Copy(dest)]);
             statements.push(Statement {
                 span, kind: StmtKind::Intrinsic {
                     callee: operation, args: Range { start: from, end: from + 3 },
                     dest: None, next: Some(next), unwind: Unwind::Unreachable,
                 },
-            },
-            alloc);
+            });
             for at in [start, start + 1] {
                 blocks.push(BlockDecl {
                     stmts: Range { start: at, end: at + 1 },
                     kind: blaze_typeck::typed_body::BlockKind::Normal,
-                },
-                alloc);
+                });
             }
         }
     }
     let Some(PortableTy::Adt { item, args }) = view.tys.get(result_ty) else { return Err(malformed()) };
     // This private, body-local operation is identified by its fresh callee
     // index. Its type reference never enters the function reference table.
-    { let alloc = scratch; callees.push(Callee::Intrinsic { item, args }, alloc); }
+    {  callees.push(Callee::Intrinsic { item, args }); }
     let overlay = LoweringView {
         tys: tys.0.view(), locals: &locals, places: &places, blocks: &blocks,
         statements: &statements, stmt_order: None, operands: &operands, callees: &callees, ..view
@@ -1316,11 +1312,11 @@ mod tests {
         let alloc = Alloc::global();
         {
             let mut tys = PortableTys::new();
-            let byte = tys.push(PortableTy::U8, alloc);
-            let hot = if zst { tys.push(PortableTy::Unit, alloc) } else { byte };
-            let large = tys.push(PortableTy::Array(byte, 400), alloc);
-            let args = tys.push_list(&[hot, large], alloc);
-            let result = tys.push(PortableTy::Adt { item: ItemId(0), args }, alloc);
+            let byte = tys.push(PortableTy::U8);
+            let hot = if zst { tys.push(PortableTy::Unit) } else { byte };
+            let large = tys.push(PortableTy::Array(byte, 400));
+            let args = tys.push_list(&[hot, large]);
+            let result = tys.push(PortableTy::Adt { item: ItemId(0), args });
             let mut ground_types = blaze_own::Vec::new_in(alloc);
             let byte = g.n(BYTE);
             ground_types.push(byte);
@@ -1335,54 +1331,50 @@ mod tests {
             ground_types.push(err);
             ground_types.push(g.adt(key, &[ok, err]));
             let mut body = AirBodyBuilder::new(tys);
-            body.refs.push(RefEntry::new(blaze_ids::Fingerprint(1), Range::EMPTY, 2, ref_kind::ADT, 0), alloc);
-            body.locals.push(local(result, LocalKind::Return), alloc);
-            body.places.push(root(Local(0), result), alloc);
+            body.refs.push(RefEntry::new(blaze_ids::Fingerprint(1), Range::EMPTY, 2, ref_kind::ADT, 0));
+            body.locals.push(local(result, LocalKind::Return));
+            body.places.push(root(Local(0), result));
             let mut refs = blaze_own::Vec::new_in(alloc);
             refs.push(key);
             let mut callees = blaze_own::Vec::new_in(alloc);
             let span = Span::default();
             let kind = blaze_typeck::typed_body::BlockKind::Normal;
             if caller {
-                body.refs.push(RefEntry::new(blaze_ids::Fingerprint(2), Range::EMPTY, 0, ref_kind::FN, 0), alloc);
+                body.refs.push(RefEntry::new(blaze_ids::Fingerprint(2), Range::EMPTY, 0, ref_kind::FN, 0));
                 refs.push(MONO_OUTLINE_ITEM);
                 callees.push(CalleeTarget::Direct(entry));
-                body.callees.push(Callee::FnItem { item: ItemId(1), args: Range::EMPTY }, alloc);
+                body.callees.push(Callee::FnItem { item: ItemId(1), args: Range::EMPTY });
                 body.statements.push(Statement {
                     span, kind: StmtKind::CallPoly {
                         callee: CalleeId(0), args: Range::EMPTY, witness_args: Range::EMPTY,
                         using_args: Range::EMPTY, dest: Some(PlaceId(0)), next: Some(Block(1)),
                         unwind: if zst { Unwind::Continue } else { Unwind::Cleanup(Block(2)) },
                     },
-                },
-                alloc);
-                body.blocks.push(BlockDecl { kind, stmts: Range { start: 0, end: 1 } }, alloc);
+                });
+                body.blocks.push(BlockDecl { kind, stmts: Range { start: 0, end: 1 } });
             } else if zst {
                 body.statements.push(Statement {
                     span, kind: StmtKind::SetDiscriminant { place: PlaceId(0), variant: hot_index },
-                },
-                alloc);
+                });
             } else {
-                body.consts.push(ConstDecl { ty: hot, kind: ConstKind::Scalar { bits: 42 } }, alloc);
-                body.operands.push(Operand::Const(ConstId(0)), alloc);
+                body.consts.push(ConstDecl { ty: hot, kind: ConstKind::Scalar { bits: 42 } });
+                body.operands.push(Operand::Const(ConstId(0)));
                 body.statements.push(Statement {
                     span, kind: StmtKind::Assign {
                         dest: PlaceId(0), value: AirValue::Aggregate {
                             kind: AggregateKind::Adt(hot_index), ty: result, operands: Range { start: 0, end: 1 },
                         },
                     },
-                },
-                alloc);
+                });
             }
-            body.statements.push(Statement { span, kind: StmtKind::Return }, alloc);
-            body.blocks.push(BlockDecl { kind, stmts: Range { start: u32::from(caller), end: 2 } }, alloc);
+            body.statements.push(Statement { span, kind: StmtKind::Return });
+            body.blocks.push(BlockDecl { kind, stmts: Range { start: u32::from(caller), end: 2 } });
             if caller && !zst {
-                body.statements.push(Statement { span, kind: StmtKind::Resume }, alloc);
+                body.statements.push(Statement { span, kind: StmtKind::Resume });
                 body.blocks.push(BlockDecl {
                     kind: blaze_typeck::typed_body::BlockKind::Cleanup,
                     stmts: Range { start: 2, end: 3 },
-                },
-                alloc);
+                });
             }
             let owner = Instance { item: OWNER, args: List::EMPTY };
             let air = crate::guarded::guard(LoweredAir {

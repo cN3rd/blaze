@@ -4,7 +4,7 @@
 //!   Raw/RLE/Compressed blocks, Raw/RLE/1-stream and 4-stream Huffman Compressed & Treeless
 //!   literals (direct 4-bit and FSE-compressed Huffman weights), Predefined/RLE/FSE/Repeat
 //!   sequence tables, repeat-offset history (`[1, 4, 8]`), `Frame_Content_Size`, raw-content
-//!   dictionaries (`decompress_with_dict_in`), and 32-bit `XXH64` content checksum verification
+//!   dictionaries (`decompress_with_dict`), and 32-bit `XXH64` content checksum verification
 //!   via [`blaze_own::xxhash::xxh64`].
 //! - Valid RFC 8878 compressor: single-segment or windowed frames, RLE blocks for constant runs,
 //!   SWAR/Double-Fast LZ77 match finding with repeat-offset preference and pre-hashed raw-content
@@ -24,6 +24,8 @@
 #![deny(blaze::std_use)]
 #![forbid(unsafe_code)]
 
+extern crate alloc;
+
 mod decode;
 mod dict;
 mod encode;
@@ -34,10 +36,10 @@ pub use blaze_own::xxhash as xxh64;
 #[cfg(test)]
 mod tests;
 
-use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_own::{AllocFailure, Vec};
+use alloc::vec::Vec;
+use blaze_own::AllocFailure;
 
 pub use decode::ZstdDecoder;
 pub use dict::{MAX_DICT_BYTES, ZstdDict};
@@ -48,7 +50,7 @@ pub(crate) const SKIPPABLE_MAGIC_MIN: u32 = 0x184D_2A50;
 pub(crate) const SKIPPABLE_MAGIC_MAX: u32 = 0x184D_2A5F;
 pub(crate) const MAX_BLOCK_SIZE: usize = 128 * 1024;
 
-/// Compression effort level for [`compress_in`].
+/// Compression effort level for [`compress`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Level {
     /// Faster single-probe match search with a 16K-entry hash table.
@@ -57,7 +59,7 @@ pub enum Level {
     Default,
 }
 
-/// Options controlling [`compress_in`].
+/// Options controlling [`compress`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct CompressOpts {
     /// Match-finding effort level.
@@ -74,7 +76,7 @@ impl CompressOpts {
     pub const FAST: Self = Self { level: Level::Fast, checksum: false };
 }
 
-/// Caller-supplied safety bounds enforced by [`decompress_in`].
+/// Caller-supplied safety bounds enforced by [`decompress`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ZstdLimits {
     /// Maximum total decompressed output bytes across all concatenated frames.
@@ -132,14 +134,17 @@ pub enum ZstdError {
     ContentSizeMismatch { expected: u64, actual: usize },
     /// Trailing 32-bit `XXH64` content checksum did not match the decoded frame bytes.
     ChecksumMismatch { expected: u32, actual: u32 },
-    /// The caller's allocator refused an allocation.
-    Alloc(AllocFailure),
+    /// An allocation based on an untrusted decoded size was refused.
+    Reserve { bytes: usize },
 }
 
 impl From<AllocFailure> for ZstdError {
-    #[inline]
     fn from(err: AllocFailure) -> Self {
-        ZstdError::Alloc(err)
+        let bytes = match err {
+            AllocFailure::CapacityOverflow { len, additional, .. } => len.saturating_add(additional),
+            AllocFailure::Refused { layout, .. } => layout.size(),
+        };
+        ZstdError::Reserve { bytes }
     }
 }
 
@@ -182,7 +187,9 @@ impl fmt::Display for ZstdError {
                 f,
                 "bstd::zstd: content checksum mismatch (expected 0x{expected:08x}, got 0x{actual:08x})"
             ),
-            ZstdError::Alloc(err) => write!(f, "bstd::zstd: allocation failed ({err})"),
+            ZstdError::Reserve { bytes } => {
+                write!(f, "bstd::zstd: could not reserve {bytes} decoded bytes")
+            }
         }
     }
 }
@@ -190,44 +197,40 @@ impl fmt::Display for ZstdError {
 impl core::error::Error for ZstdError {}
 
 /// Decompress one or more concatenated RFC 8878 Zstandard frames (including skippable frames)
-/// into `alloc`, enforcing `limits`.
-pub fn decompress_in<A: Allocator + Copy>(
+/// enforcing `limits`.
+pub fn decompress(
     input: &[u8],
     limits: ZstdLimits,
-    alloc: A,
-) -> Result<Vec<u8, A>, ZstdError> {
-    decode::decompress_in_inner(input, limits, alloc, false)
+) -> Result<Vec<u8>, ZstdError> {
+    decode::decompress_inner(input, limits, false)
 }
 
-/// Decompress an RFC 8878 Zstandard frame compressed with raw-content dictionary `dict` into
-/// `alloc`, enforcing `limits`.
-pub fn decompress_with_dict_in<A: Allocator + Copy>(
+/// Decompress an RFC 8878 Zstandard frame compressed with raw-content dictionary `dict`,
+/// enforcing `limits`.
+pub fn decompress_with_dict(
     input: &[u8],
     dict: &[u8],
     limits: ZstdLimits,
-    alloc: A,
-) -> Result<Vec<u8, A>, ZstdError> {
-    let mut dec = ZstdDecoder::new_in(alloc);
+) -> Result<Vec<u8>, ZstdError> {
+    let mut dec = ZstdDecoder::new();
     dec.decompress_with_dict(input, dict, limits)
 }
 
-/// Compress `input` into a valid RFC 8878 Zstandard frame in `alloc`.
-pub fn compress_in<A: Allocator + Copy>(
+/// Compress `input` into a valid RFC 8878 Zstandard frame.
+pub fn compress(
     input: &[u8],
     opts: CompressOpts,
-    alloc: A,
-) -> Result<Vec<u8, A>, ZstdError> {
-    ZstdEncoder::try_new_in(alloc)?.compress(input, opts)
+) -> Result<Vec<u8>, ZstdError> {
+    ZstdEncoder::new()?.compress(input, opts)
 }
 
-/// Compress `input` using a pre-hashed raw-content dictionary `dict` into `alloc`.
-pub fn compress_with_dict_in<A: Allocator + Copy, D: Allocator + Copy>(
+/// Compress `input` using a pre-hashed raw-content dictionary `dict`.
+pub fn compress_with_dict(
     input: &[u8],
-    dict: &ZstdDict<D>,
+    dict: &ZstdDict,
     opts: CompressOpts,
-    alloc: A,
-) -> Result<Vec<u8, A>, ZstdError> {
-    let mut enc = ZstdEncoder::try_new_in(alloc)?;
+) -> Result<Vec<u8>, ZstdError> {
+    let mut enc = ZstdEncoder::new()?;
     enc.compress_with_dict(input, dict, opts)
 }
 

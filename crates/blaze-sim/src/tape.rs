@@ -175,12 +175,12 @@ impl<A: Allocator> RecordIn<A> {
     }
 
     #[blaze::nonblocking(trusted = "Clearing and refilling the usize RawParts buffer only copies recorded values using the supplied allocator")]
-    pub(crate) fn values_cap(&self, out: &mut CapVec<u64>, alloc: Alloc<'_>) {
+    pub(crate) fn values_cap(&self, out: &mut CapVec<u64>) {
         out.clear();
         let choices = self.significant_choices();
-        out.reserve(choices.len(), alloc);
+        out.reserve(choices.len());
         for choice in choices {
-            out.push(choice.value, alloc);
+            out.push(choice.value);
         }
     }
 
@@ -321,10 +321,10 @@ impl State {
         // Only equality across a live span matters, never the ordering of epochs.
         self.span_epoch = self.span_epoch.wrapping_add(1);
         self.prefix.clear();
-        { let alloc = crate::root_alloc();
-            self.prefix.reserve(prefix.len().min(4096), alloc);
+        { 
+            self.prefix.reserve(prefix.len().min(4096));
             for &value in prefix.iter().rev() {
-                self.prefix.push(value, alloc);
+                self.prefix.push(value);
             }
         }
         self.tail = tail;
@@ -576,8 +576,8 @@ impl Tape {
                 },
             };
             if recording == Recording::Kept {
-                { let alloc = crate::root_alloc();
-                    state.choices.push(Choice { value, most, label }, alloc);
+                { 
+                    state.choices.push(Choice { value, most, label });
                 }
             }
             #[cfg(feature = "edge-first")]
@@ -760,9 +760,9 @@ impl Tape {
             let start = state.drawn();
             let index = state.spans.len();
             let depth = state.open.len();
-            { let alloc = crate::root_alloc();
-                state.open.push(index, alloc);
-                state.spans.push(Span { label, start, end: start }, alloc);
+            { 
+                state.open.push(index);
+                state.spans.push(Span { label, start, end: start });
             }
             (state.span_epoch, depth, index)
         });
@@ -953,8 +953,8 @@ impl Tape {
         }
         self.with(NOTE, |state| {
             let at = state.drawn();
-            { let alloc = crate::root_alloc();
-                state.notes.push(Note { at, text: rendered }, alloc);
+            { 
+                state.notes.push(Note { at, text: rendered });
             }
         });
     }
@@ -966,8 +966,8 @@ impl Tape {
         }
         self.with(what, |state| {
             if !state.reached.contains(&what) {
-                { let alloc = crate::root_alloc();
-                    state.reached.push(what, alloc);
+                { 
+                    state.reached.push(what);
                 }
             }
         });

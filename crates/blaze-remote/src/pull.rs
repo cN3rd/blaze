@@ -28,6 +28,9 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::BTreeSetCompat;
+use blaze_own::cap::VecCompat;
 use core::ops::Range;
 
 use blaze_cas::{
@@ -469,7 +472,7 @@ impl<'b, 'a> Remote<'b, 'a> {
             Some(self.reconcile_bundle(&bundle, &bytes, known, &mut missing)?)
         } else {
             if known.is_some() {
-                missing.try_extend_from_slice(&bundle.segments, alloc)?;
+                missing.try_extend_from_slice(&bundle.segments)?;
             }
             None
         };
@@ -552,7 +555,7 @@ impl<'b, 'a> Remote<'b, 'a> {
             }
         }
         let mut keys = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
-        keys.try_extend_from_iter(local.iter().copied(), alloc)?;
+        keys.extend(local.iter().copied());
         let mut receiver = Reconciler::new(&keys, alloc).map_err(invalid)?;
         let (mut offset, mut at) = (0, 0);
         while at < symbol_limit(bundle.segments.len()) && !receiver.is_complete() {
@@ -588,7 +591,7 @@ impl<'b, 'a> Remote<'b, 'a> {
             return Err(mismatch().into());
         }
         {
-            wanted.try_extend_from_iter(bundle.segments.iter().filter(|it| remote_only.contains(&it.digest().0.0)).copied(), alloc)?;
+            wanted.extend(bundle.segments.iter().filter(|it| remote_only.contains(&it.digest().0.0)).copied());
         }
         Ok(diff.metrics)
     }
@@ -719,7 +722,7 @@ impl Source for Remote<'_, '_> {
         found.fill(None);
         let alloc = self.alloc;
         let mut requested = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
-        requested.try_extend_from_iter(keys.iter().map(|it| it.key.0), alloc).map_err(|why| store_error(&Failure::Allocation(why)))?;
+        requested.extend(keys.iter().map(|it| it.key.0));
         let answer = self.find_entries(namespace, &requested).map_err(|it| store_error(&it))?;
         let mut by_key: BTreeMap<[u8; 32], &Entry, Alloc<'_>> = BTreeMap::new_in(alloc);
         by_key.extend(answer.found().iter().map(|it| (it.key, it)));

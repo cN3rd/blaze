@@ -3,6 +3,8 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use blaze_ids::Hasher;
 use blaze_own::cap::{String as CapString, Vec as CapVec};
 use blaze_own::{Alloc, Arena, Bump, DropWith, TextHead};
@@ -59,8 +61,7 @@ impl RawEnumLayout {
         align: usize,
         discriminant_offset: usize,
         discriminant_size: usize,
-        specs: &[RawVariantSpec<'_>],
-        alloc: Alloc<'_>,
+        specs: &[RawVariantSpec<'_>]
     ) -> Result<Self, HotReloadRefused> {
         if !align.is_power_of_two() {
             return Err(HotReloadRefused::AlignmentUnsupported {
@@ -176,13 +177,12 @@ impl RawEnumLayout {
             &mut variants,
             &mut variant_names,
             &mut variant_fields,
-            alloc,
         );
         if let Err(err) = build_res {
-            own_name.free(alloc);
-            variants.free(alloc);
-            variant_names.free(alloc);
-            variant_fields.free(alloc);
+            drop(own_name);
+            drop(variants);
+            drop(variant_names);
+            drop(variant_fields);
             return Err(err);
         }
 
@@ -207,18 +207,17 @@ impl RawEnumLayout {
         own_name: &mut CapString,
         variants: &mut CapVec<RawVariantLayout>,
         variant_names: &mut CapString,
-        variant_fields: &mut CapVec<ReflectedFieldInfo>,
-        alloc: Alloc<'_>,
+        variant_fields: &mut CapVec<ReflectedFieldInfo>
     ) -> Result<(), HotReloadRefused> {
-        own_name.try_push_str(name, alloc)?;
-        variants.try_reserve(specs.len(), alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(own_name.push_str(name))?;
+        variants.try_reserve(specs.len()).map_err(blaze_own::AllocFailure::from)?;
         for v in specs {
             h.part(b"variant")
                 .part(v.name.as_bytes())
                 .part(&v.discriminant.to_le_bytes())
                 .part(&usize_to_u64(v.payload_offset).to_le_bytes());
             let name_start = variant_names.len();
-            variant_names.try_push_str(v.name, alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(variant_names.push_str(v.name))?;
             let name_end = variant_names.len();
             let fields_start = variant_fields.len();
             for f in v.fields {
@@ -229,20 +228,17 @@ impl RawEnumLayout {
                     .part(&usize_to_u64(f.size).to_le_bytes())
                     .part(&usize_to_u64(f.align).to_le_bytes())
                     .part(&f.flags.bits().to_le_bytes());
-                variant_fields.try_push(*f, alloc).map_err(|r| HotReloadRefused::Alloc(r.why))?;
+                variant_fields.push(*f);
             }
             let fields_end = variant_fields.len();
-            variants
-                .try_push(RawVariantLayout {
+            variants.push(RawVariantLayout {
                     name_start,
                     name_end,
                     discriminant: v.discriminant,
                     payload_offset: v.payload_offset,
                     fields_start,
                     fields_end,
-                },
-                alloc)
-                .map_err(|r| HotReloadRefused::Alloc(r.why))?;
+                });
         }
         Ok(())
     }
@@ -264,12 +260,12 @@ impl RawEnumLayout {
     /// Free all backing buffers via the active `using alloc: Alloc<'_>` capability.
     #[inline]
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
+    pub fn free(self) {
         let Self { name, variants, variant_names, variant_fields, .. } = self;
-        name.free(alloc);
-        variants.free(alloc);
-        variant_names.free(alloc);
-        variant_fields.free(alloc);
+        drop(name);
+        drop(variants);
+        drop(variant_names);
+        drop(variant_fields);
     }
 
     /// Consume without deallocating (for O(1) bulk-reclaimed bump arenas).
@@ -277,10 +273,10 @@ impl RawEnumLayout {
     #[blaze::consumes]
     pub fn drop_in_bump(self) {
         let Self { name, variants, variant_names, variant_fields, .. } = self;
-        name.drop_in_bump();
-        variants.drop_in_bump();
-        variant_names.drop_in_bump();
-        variant_fields.drop_in_bump();
+        drop(name);
+        drop(variants);
+        drop(variant_names);
+        drop(variant_fields);
     }
 }
 

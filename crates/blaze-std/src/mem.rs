@@ -206,6 +206,8 @@ unsafe impl Allocator for Heap {
     }
 }
 
+impl core::alloc::AllocatorNightly for Heap {}
+
 // SAFETY: a copy is the same global allocator (the one `blaze_own::Heap`), so a block made
 // through either may be freed through the other; copying is cloning, and neither a copy nor a
 // drop (it has none) touches a block.
@@ -286,7 +288,7 @@ impl<'a> Bytes<'a> {
     pub fn try_reserve(&mut self, more: usize) -> Result<(), Stopped> {
         self.bytes
             .try_reserve(more)
-            .map_err(|error| scratch_oom(error, self.arena))
+            .map_err(|error| scratch_oom(blaze_own::AllocFailure::from(error), self.arena))
     }
 
     /// `more` zero bytes added at the end, lent back to be filled (by a

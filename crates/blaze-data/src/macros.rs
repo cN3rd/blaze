@@ -146,7 +146,7 @@ macro_rules! value {
 #[macro_export]
 macro_rules! fields {
     (for<$a:ident> $name:ident $(<$p:ident>)? { $($req:ident),* $(,)? $(; $($opt:ident),* $(,)?)? }) => {
-        impl<$a: ::core::alloc::Allocator + ::core::clone::Clone> $crate::FromValue<$a> for $name $(<$p>)? {
+        impl<$a: ::core::alloc::AllocatorClone> $crate::FromValue<$a> for $name $(<$p>)? {
             fn from_value(c: &$crate::Cursor<'_, '_, $a>) -> ::core::result::Result<Self, $crate::ShapeError<$a>> {
                 c.fields(|f| {
                     ::core::result::Result::Ok($name {
@@ -157,7 +157,7 @@ macro_rules! fields {
             }
         }
 
-        impl<$a: ::core::alloc::Allocator + ::core::clone::Clone> $crate::ToValue<$a> for $name $(<$p>)? {
+        impl<$a: ::core::alloc::AllocatorClone> $crate::ToValue<$a> for $name $(<$p>)? {
             fn to_value(&self, alloc: $a) -> $crate::Value<$a> {
                 let mut map = $crate::Map::new_in(::core::clone::Clone::clone(&alloc));
                 $(

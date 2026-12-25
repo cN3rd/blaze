@@ -170,7 +170,7 @@ pub fn lay_with_area<'a>(
         Sight::Native { root: &root }.seen_at(mount, &mut native);
         let mut shown = GuardedString::new_in(alloc);
         Sight::Wasm.seen_at(mount, &mut shown);
-        places.push((native, shown, files, stored), alloc);
+        places.push((native, shown, files, stored));
     }
     places.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
     places.reverse();

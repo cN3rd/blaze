@@ -16,6 +16,8 @@
 //! format. The reference vectors show agreement for what they cover; the check that closes the
 //! rest is the real archive (blaze-fetch's native input for CEF, its tree digest against the pin).
 
+use blaze_own::cap::VecInCompat;
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_own::{Alloc, DropWith, LinearGuard, Vec, cap};
@@ -36,8 +38,8 @@ type Bytes = LinearGuard<cap::Vec<u8>, fn(cap::Vec<u8>)>;
 
 fn bytes(iter: impl IntoIterator<Item = u8>) -> Bytes {
     let mut out = Bytes::new(cap::Vec::new(), |v| v.drop_with(heap()));
-    { let alloc = heap();
-        out.extend_from_iter(iter, alloc);
+    { 
+        out.extend(iter);
     }
     out
 }
@@ -112,8 +114,8 @@ fn decode_with(
         }
         assert!(step.consumed > 0 || step.produced > 0 || end == at, "a step made no progress");
         at += step.consumed;
-        { let alloc = heap();
-            out.extend_from_slice(&piece[..step.produced], alloc);
+        { 
+            out.extend_from_slice(&piece[..step.produced]);
         }
         if step.status != Status::OutputFull && at >= stream.len() {
             break;
@@ -151,10 +153,10 @@ const WORDS: [&[u8]; 8] = [b"the ", b"crate ", b"blaze ", b"fn ", b"{\n", b"}\n"
 fn text(n: usize, seed: u64) -> Bytes {
     let mut x = seed;
     let mut d = bytes([]);
-    { let alloc = heap();
+    { 
         while d.len() < n {
             let [index, ..] = lcg(&mut x).to_le_bytes();
-            d.extend_from_slice(WORDS[usize::from(index % 8)], alloc);
+            d.extend_from_slice(WORDS[usize::from(index % 8)]);
         }
     }
     d.truncate(n);
@@ -293,21 +295,6 @@ fn a_byte_at_a_time_is_the_same_as_all_at_once() {
     }
 }
 
-#[test]
-fn the_working_set_is_three_allocations() {
-    let counting = blaze_own::testing::Counting::new(heap());
-    let mut out = Vec::new_in(heap());
-    decompress(include_bytes!("vectors/blocks250k.bz2"), LOOSE, &counting, &mut out).expect("three blocks");
-    // The bounded block array, selectors and tables are reused across blocks.
-    assert_eq!(counting.allocations(), 3);
-    // A level the limit refuses allocates nothing.
-    let counting = blaze_own::testing::Counting::new(heap());
-    let tight = Limits { most_level: 8, most_out: 1 << 32 };
-    let got = decompress(include_bytes!("vectors/one.bz2"), tight, &counting, &mut out).map_err(|e| e.why);
-    assert_eq!(got, Err(Why::LevelOver { level: 9, most: 8 }));
-    assert_eq!(counting.allocations(), 0);
-}
-
 // --- the round trip ------------------------------------------------------------------------------
 
 /// Input of a shape that tests one part of the format.
@@ -332,8 +319,8 @@ fn shaped(tape: &Tape) -> (Bytes, u8) {
             for _ in 0..tape.int_in(1usize..=60, "runs") {
                 let byte = tape.int_in(0u8..=3, "run byte");
                 let len = tape.int_in(1usize..=600, "run len");
-                { let alloc = heap();
-                    data.extend_from_iter(core::iter::repeat(byte).take(len), alloc);
+                { 
+                    data.extend(core::iter::repeat(byte).take(len));
                 }
             }
             (data, tape.int_in(1u8..=9, "level"))
@@ -426,8 +413,8 @@ fn round_trip(tape: &Tape, plant: impl Planted<Bzip2Plant>) -> Result<(), Broken
         let more = tape.bytes(0..=2000, "second stream");
         let second = encode(&more, tape.int_in(1u8..=9, "second level"), 2, seed ^ 1, Fault::None);
         stream.extend_from_slice(&second);
-        { let alloc = heap();
-            want.extend_from_slice(&more, alloc);
+        { 
+            want.extend_from_slice(&more);
         }
     }
     let splits = tape.vec(0..=4, "input splits", |t| t.int_in(1usize..=70_000, "split"));

@@ -204,7 +204,7 @@ impl<'src, 'id> Session<'_, '_, 'src, 'id, '_> {
         for &target in calls.0.as_slice() {
             let callee = lower::symbol(module.specs.len() + target)?;
             let contract = env.lemma_contract(callee).ok_or(invalid)?;
-            lower::push(&mut digests.0, contract.contract_digest, *a.alloc())?;
+            lower::push(&mut digests.0, contract.contract_digest)?;
             if target != index {
                 if matches!(self.visits.get(target), Some(Visit::Visiting)) {
                     return Err(VerifyError::MutualRecursionUnsupported {
@@ -219,7 +219,7 @@ impl<'src, 'id> Session<'_, '_, 'src, 'id, '_> {
         }
         let contract = self.ir.make_contract_full(
             body.name, body.mode, params, lemma.requires, lemma.ensures, stmt,
-            lemma.decreases, Some(owner), a,
+            lemma.decreases, Some(owner),
         )?;
         let key = |defs: &[SpecDigest]| ProofKey::derive(
             body.body_digest, lemma.contract_digest, digests.0.as_slice(), defs,
@@ -258,7 +258,7 @@ impl<'src, 'id> Session<'_, '_, 'src, 'id, '_> {
                 // A caller-supplied body digest and a witness tag alone cannot
                 // establish that the certificate covers these statements.
                 // Only report reuse after the exact kernel seal replays.
-                match self.db.insert(cert, a).map_err(VerificationError::Cache)? {
+                match self.db.insert(cert).map_err(VerificationError::Cache)? {
                     blaze_verify::InsertOutcome::Inserted => {}
                     blaze_verify::InsertOutcome::AlreadyCached => report.outcome = VerificationOutcome::Cached,
                 }
@@ -396,14 +396,14 @@ pub fn prove_verification_module<'src, 'id>(
     let mut visits = guard(CompactVec::new(), *alloc.alloc());
     let mut reports = guard(CompactVec::new(), *alloc.alloc());
     for _body in module.bodies {
-        lower::push(&mut visits.0, Visit::Pending, *alloc.alloc())?;
+        lower::push(&mut visits.0, Visit::Pending)?;
     }
     let mut session = Session {
         module, symbols: &symbols.0, ir: &mut ir, env: &env, db,
         visits: visits.0.as_mut_slice(), budget, alloc,
     };
     for index in 0..module.bodies.len() {
-        lower::push(&mut reports.0, session.visit(index, 0)?, *alloc.alloc())?;
+        lower::push(&mut reports.0, session.visit(index, 0)?)?;
     }
     Ok(reports.dismiss().0)
 }

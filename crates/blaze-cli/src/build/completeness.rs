@@ -1,5 +1,6 @@
 //! Coverage independent of call prediction, for JIT programs and export targets.
 
+use blaze_own::cap::VecCompat;
 use blaze_ladder::front2::program::lazy::SharedLazyFront;
 use blaze_ladder::front2::program::lazy::shared::{SingleflightClaim, TYPED_SINGLEFLIGHT_WAIT};
 use blaze_ladder::front2::program::lazy::typed::is_local;
@@ -164,7 +165,7 @@ impl<'a> Drain<'a> {
         };
         let target_crates = {
             let mut targets = crate::guarded::Scratch::new(alloc);
-            targets.extend_from_iter(self.crates.package_crates(self.package), alloc);
+            targets.extend(self.crates.package_crates(self.package));
             targets
         };
         let stats = drain_records(

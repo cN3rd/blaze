@@ -1524,6 +1524,8 @@ fn mra_mega_function_sparse_liveness_stays_within_tight_memory_budget() {
         }
     }
 
+    impl core::alloc::AllocatorNightly for BudgetAlloc {}
+
     // 16,384 blocks x 16,384 cross-block global VRegs:
     // 4 dense bitsets (`v_use`, `v_def`, `v_live_in`, `v_live_out`) would require:
     //   4 * 16_384 * (16_384 / 64) * 8 bytes = 128 MiB!

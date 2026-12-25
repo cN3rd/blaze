@@ -28,6 +28,7 @@
 //! supertraits at the header's arguments, never the bounds of the self type; in an inherent
 //! impl there is none (E0223).
 
+use blaze_own::cap::VecCompat;
 use crate::body::Segment;
 use crate::diag::{About, At, DiagCode};
 use crate::error::{CheckError, Stop, table_alloc};
@@ -112,13 +113,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 };
                 let rest = h.types.list(h.trait_args.list())?;
                 let mut args = crate::scratch_vec::<Ty>(self.alloc);
-                ({ let alloc = self.alloc; args.try_reserve(rest.len().min(super::MAX_INITIAL_CAPACITY) + 1, alloc) }).map_err(table_alloc)?;
-                ({ let alloc = self.alloc; args.try_push(self_ty, alloc) }).map_err(|r| table_alloc(r.why))?;
+                ({  args.try_reserve(rest.len().min(super::MAX_INITIAL_CAPACITY) + 1) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+                args.push(self_ty);
                 for &p in rest {
-                    ({ let alloc = self.alloc; args.try_push(self.lower(h.types, p, Lower::Body, cause)?, alloc) }).map_err(|r| table_alloc(r.why))?;
+                    args.push(self.lower(h.types, p, Lower::Body, cause)?);
                 }
                 own = Some((tr, self.mk_list(&args)?));
-                ({ let alloc = self.alloc; cands.try_push(tr, alloc) }).map_err(|r| table_alloc(r.why))?;
+                cands.push(tr);
                 self.elaborate_bound_traits(&mut cands, 0)?;
                 self_ty
             }

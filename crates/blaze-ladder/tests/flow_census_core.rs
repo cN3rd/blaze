@@ -17,6 +17,7 @@
 
 #![feature(register_tool)]
 #![register_tool(blaze)]
+#![feature(btreemap_alloc)]
 
 #[path = "support/assertions.rs"]
 pub mod assertions;

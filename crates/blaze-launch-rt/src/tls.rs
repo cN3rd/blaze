@@ -16,6 +16,7 @@
 //! Built for AArch64. On x86-64 [`thunk`] is absent and a thread-local static is refused by
 //! name when it is defined (`records`): nothing here has run on x86-64.
 
+use blaze_own::cap::VecCompat;
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
@@ -45,7 +46,7 @@ struct Table {
 
 impl Drop for Table {
     fn drop(&mut self) {
-        { let alloc = crate::PROCESS_ALLOC.handle(); self.copies.clear_and_free(alloc); }
+        {  self.copies.clear(); self.copies.shrink_to_fit(); }
     }
 }
 
@@ -127,8 +128,8 @@ unsafe extern "C" fn get(var: *const Var) -> *mut u8 {
             stop("thread-local index exceeds address space");
         };
         let none = (core::ptr::null(), core::ptr::null_mut(), core::alloc::Layout::new::<u8>());
-        { let alloc = crate::PROCESS_ALLOC.handle();
-            if table.copies.try_resize(len, none, alloc).is_err() {
+        { 
+            if table.copies.try_resize(len, none).is_err() {
                 stop("cannot grow thread-local table");
             }
         }

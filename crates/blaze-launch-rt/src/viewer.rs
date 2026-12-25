@@ -30,6 +30,7 @@
 
 #![blaze::driver]
 
+use blaze_own::cap::VecCompat;
 mod procfd;
 mod pump;
 mod resources;
@@ -213,8 +214,8 @@ pub fn start(config: ViewerConfig) -> Result<ViewerHandle, ViewerError> {
 
 /// Starts the loopback viewer server on `127.0.0.1:<config.port>`, its memory from `alloc` and
 fn watch_runs_dir(runs_dir: &Path, local_alloc: Alloc<'_>) -> Result<Watch, Result<io::Error, WatchError>> {
-    let mut dir = guard({ CapVec::from_slice(runs_dir.as_os_str().as_bytes(), local_alloc) }, local_alloc);
-    dir.get_mut().0.push(0, local_alloc);
+    let mut dir = guard({ <[_]>::to_vec(runs_dir.as_os_str().as_bytes()) }, local_alloc);
+    dir.get_mut().0.push(0);
     match CStr::from_bytes_with_nul(dir.as_slice()) {
         Ok(dir) => Watch::new(dir).map_err(Err),
         Err(_) => Err(Ok(io::Error::from(io::ErrorKind::InvalidInput))),
@@ -291,21 +292,21 @@ const _: () = assert!(core::mem::size_of::<Event>() == pump::EVENT_BYTES);
 
 /// `event`'s bytes as it lies in memory (`#[repr(C)]`, no padding: the page reads them so),
 /// appended to `into`.
-fn push_event(into: &mut CapVec<u8>, event: &Event, alloc: Alloc<'_>) {
-    into.push(event.kind, alloc);
-    into.push(event.flags, alloc);
-    into.extend_from_slice(&event.cpu.to_ne_bytes(), alloc);
+fn push_event(into: &mut CapVec<u8>, event: &Event) {
+    into.push(event.kind);
+    into.push(event.flags);
+    into.extend_from_slice(&event.cpu.to_ne_bytes());
     for word in [event.thread, event.slot_or_op, event._pad2] {
-        into.extend_from_slice(&word.to_ne_bytes(), alloc);
+        into.extend_from_slice(&word.to_ne_bytes());
     }
     for word in [event.ts_ns, event.a, event.b, event.c, event.d, event.e] {
-        into.extend_from_slice(&word.to_ne_bytes(), alloc);
+        into.extend_from_slice(&word.to_ne_bytes());
     }
 }
 
 impl Ring for Mapped {
-    fn drain_into(&mut self, most: usize, into: &mut CapVec<u8>, alloc: Alloc<'_>) -> usize {
-        self.0.ring().drain(most, |event| { push_event(into, &event, alloc) })
+    fn drain_into(&mut self, most: usize, into: &mut CapVec<u8>) -> usize {
+        self.0.ring().drain(most, |event| { push_event(into, &event) })
     }
 
     fn stats(&self) -> RingStats {
@@ -350,11 +351,11 @@ struct Conn<'a> {
 fn acquire_viewer_lock(runs_dir: &Path, alloc: Alloc<'_>) -> io::Result<blaze_sys::posix::io::OwnedFd> {
     let dir_bytes = runs_dir.as_os_str().as_bytes();
     let leaf = blaze_launch::telemetry::VIEWER_LOCK_LEAF.as_bytes();
-    let mut path = guard({ CapVec::with_capacity(dir_bytes.len() + 1 + leaf.len() + 1, alloc) }, alloc);
-    path.get_mut().0.extend_from_slice(dir_bytes, alloc);
-    path.get_mut().0.push(b'/', alloc);
-    path.get_mut().0.extend_from_slice(leaf, alloc);
-    path.get_mut().0.push(0, alloc);
+    let mut path = guard({ CapVec::with_capacity(dir_bytes.len() + 1 + leaf.len() + 1) }, alloc);
+    path.get_mut().0.extend_from_slice(dir_bytes);
+    path.get_mut().0.push(b'/');
+    path.get_mut().0.extend_from_slice(leaf);
+    path.get_mut().0.push(0);
     let cstr = CStr::from_bytes_with_nul(path.as_slice())
         .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
     let sys_path = blaze_sys::Path::new(cstr);
@@ -396,7 +397,7 @@ impl<'a> Loop<'a> {
         Loop {
             alloc,
             idle_expiry: config.idle_expiry,
-            runs_dir: { guard(CapVec::from_slice(config.runs_dir.as_os_str().as_bytes(), alloc), alloc) },
+            runs_dir: { guard(<[_]>::to_vec(config.runs_dir.as_os_str().as_bytes()), alloc) },
             listener,
             watch,
             _viewer_lock: viewer_lock,
@@ -427,15 +428,15 @@ impl<'a> Loop<'a> {
             if self.pump.stopped() {
                 return Ended::Expired;
             }
-            let watched = { let alloc = self.alloc;
+            let watched = { 
                 self.fds.get_mut().0.clear();
-                self.fds.get_mut().0.push(watch::pollin(Fd::new(self.listener.as_raw_fd())), alloc);
-                self.watch.poll_fds(&mut self.fds.get_mut().0, alloc);
+                self.fds.get_mut().0.push(watch::pollin(Fd::new(self.listener.as_raw_fd())));
+                self.watch.poll_fds(&mut self.fds.get_mut().0);
                 let watched = self.fds.as_slice().len();
                 for conn in self.conns.get().0.iter() {
                     let events =
                         if conn.sent < conn.outbox.get().0.len() { PollEvents::IN | PollEvents::OUT } else { PollEvents::IN };
-                    self.fds.get_mut().0.push(PollFd::new(Fd::new(conn.stream.as_raw_fd()), events), alloc);
+                    self.fds.get_mut().0.push(PollFd::new(Fd::new(conn.stream.as_raw_fd()), events));
                 }
                 watched
             };
@@ -535,7 +536,7 @@ impl<'a> Loop<'a> {
     /// The runs directory's rings and builds, to the core.
     fn list(&mut self) -> io::Result<()> {
         let entries = fs::read_dir(Path::new(OsStr::from_bytes(self.runs_dir.get().0.as_slice())))?;
-        { let alloc = self.alloc;
+        { 
             let mut names = guard(CapVec::new(), self.alloc);
             let mut over = 0usize;
             for entry in entries {
@@ -563,14 +564,14 @@ impl<'a> Loop<'a> {
                 } else {
                     0
                 };
-                names.get_mut().0.push((guard(CapString::from_str(name, alloc), self.alloc), modified), alloc);
+                names.get_mut().0.push((guard(CapString::from(name), self.alloc), modified));
             }
             if over > 0 {
                 report(format_args!("blaze viewer: {over} entries of the runs directory past the bound of {MOST_LISTED}: not read"));
             }
-            let mut listed = guard(CapVec::with_capacity(names.as_slice().len(), alloc), self.alloc);
+            let mut listed = guard(CapVec::with_capacity(names.as_slice().len()), self.alloc);
             for (name, modified) in names.as_slice().iter() {
-                listed.get_mut().0.push(Listed { name: name.get().0.as_str(), modified: *modified }, alloc);
+                listed.get_mut().0.push(Listed { name: name.get().0.as_str(), modified: *modified });
             }
             self.pump.listed(listed.as_slice());
             Ok(())
@@ -647,7 +648,7 @@ impl<'a> Loop<'a> {
         let listener_ready = self.fds.as_slice().first().is_some_and(|fd| fd.found() != PollEvents::NONE);
         if let Some(polled) = self.fds.as_slice().get(1..watched) {
             self.seen.get_mut().0.clear();
-            let result = { let alloc = self.alloc; self.watch.take(polled, &mut self.seen.get_mut().0, alloc) };
+            let result = {  self.watch.take(polled, &mut self.seen.get_mut().0) };
             if let Err(error) = result {
                 return Some(Ended::Watch(error));
             }
@@ -702,7 +703,7 @@ impl<'a> Loop<'a> {
             }
             let id = ConnId(self.next_conn);
             self.next_conn = self.next_conn.wrapping_add(1);
-            { let alloc = self.alloc;
+            { 
                 self.conns.get_mut().0.push(Conn {
                     id,
                     stream,
@@ -712,8 +713,7 @@ impl<'a> Loop<'a> {
                     sent: 0,
                     deadline: Some(now.saturating_add(REQUEST_WAIT)),
                     gone: false,
-                },
-                alloc);
+                });
             }
         }
         None
@@ -749,7 +749,7 @@ fn read_conn<'a>(conn: &mut Conn<'a>, pump: &mut Pump<'a, Mapped>, alloc: Alloc<
                         conn.gone = true;
                         return;
                     };
-                    conn.inbox.get_mut().0.extend_from_slice(bytes, alloc);
+                    conn.inbox.get_mut().0.extend_from_slice(bytes);
                 }
             }
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
@@ -815,10 +815,10 @@ fn answer<'a>(conn: &mut Conn<'a>, pump: &mut Pump<'a, Mapped>, alloc: Alloc<'a>
                 let reply = format_guarded(alloc, format_args!(
                     "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n"
                 ));
-                conn.outbox.get_mut().0.extend_from_slice(reply.as_str().as_bytes(), alloc);
+                conn.outbox.get_mut().0.extend_from_slice(reply.as_str().as_bytes());
                 // What follows the request is the viewer's first frames.
                 let rest = {
-                    guard(CapVec::from_slice(conn.inbox.get().0.get(end..).unwrap_or(&[]), alloc), alloc)
+                    guard(<[_]>::to_vec(conn.inbox.get().0.get(end..).unwrap_or(&[])), alloc)
                 };
                 conn.inbox = rest;
                 conn.phase = Phase::Ws;
@@ -852,7 +852,7 @@ fn route<'a>(
             let head = format_guarded(alloc, format_args!(
                 "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: {cors}\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: content-type\r\nAccess-Control-Allow-Private-Network: true\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
             ));
-            out.extend_from_slice(head.as_str().as_bytes(), alloc);
+            out.extend_from_slice(head.as_str().as_bytes());
         }
         ("GET", "/api/info") => {
             let body = format_guarded(alloc, format_args!(r#"{{"version":1,"active_viewers":{}}}"#, pump.viewers()));
@@ -897,8 +897,8 @@ fn push_http(out: &mut CapVec<u8>, status: &str, content_type: &str, cors_origin
         "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nAccess-Control-Allow-Origin: {cors_origin}\r\nAccess-Control-Allow-Private-Network: true\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
     ));
-    out.extend_from_slice(head.as_str().as_bytes(), alloc);
-    out.extend_from_slice(body, alloc);
+    out.extend_from_slice(head.as_str().as_bytes());
+    out.extend_from_slice(body);
 }
 
 /// `conn` answered: what is queued goes out, then it closes.
@@ -1013,24 +1013,24 @@ fn unmask(masked: &[u8], mask: [u8; 4], into: &mut [u8]) -> usize {
 }
 
 /// A server-to-client (unmasked) RFC 6455 frame (`0x81` text, `0x82` binary), appended to `out`.
-fn push_ws_frame(out: &mut CapVec<u8>, sent: usize, fin_opcode: u8, payload: &[u8], alloc: Alloc<'_>) -> bool {
+fn push_ws_frame(out: &mut CapVec<u8>, sent: usize, fin_opcode: u8, payload: &[u8]) -> bool {
     let len = payload.len();
     let header = if len <= 125 { 2 } else if len <= 65535 { 4 } else { 10 };
     let room = MOST_QUEUED.saturating_sub(out.len().saturating_sub(sent));
     if len.saturating_add(header) > room {
         return false;
     }
-    out.push(fin_opcode, alloc);
+    out.push(fin_opcode);
     if let Ok(short @ 0..=125) = u8::try_from(len) {
-        out.push(short, alloc);
+        out.push(short);
     } else if let Ok(medium) = u16::try_from(len) {
-        out.push(126, alloc);
-        out.extend_from_slice(&medium.to_be_bytes(), alloc);
+        out.push(126);
+        out.extend_from_slice(&medium.to_be_bytes());
     } else {
-        out.push(127, alloc);
-        out.extend_from_slice(&u64::try_from(len).unwrap_or(u64::MAX).to_be_bytes(), alloc);
+        out.push(127);
+        out.extend_from_slice(&u64::try_from(len).unwrap_or(u64::MAX).to_be_bytes());
     }
-    out.extend_from_slice(payload, alloc);
+    out.extend_from_slice(payload);
     true
 }
 
@@ -1040,8 +1040,8 @@ fn queue_frame(conn: &mut Conn<'_>, fin_opcode: u8, payload: &[u8]) {
         return;
     }
     let queued = conn.outbox.get().0.len().saturating_sub(conn.sent);
-    let accepted = { let alloc = conn.outbox.get().1;
-        push_ws_frame(&mut conn.outbox.get_mut().0, conn.sent, fin_opcode, payload, alloc)
+    let accepted = { 
+        push_ws_frame(&mut conn.outbox.get_mut().0, conn.sent, fin_opcode, payload)
     };
     if !accepted {
         report(format_args!("blaze viewer: viewer {} is {queued} bytes behind: closed", conn.id.0));
@@ -1096,12 +1096,12 @@ fn report(what: core::fmt::Arguments<'_>) {
 /// `<dir>/<name><suffix>` and a NUL: a `CStr`, or (without the NUL, [`path_of`]) a `Path`.
 fn file_path<'a>(dir: &[u8], name: &str, suffix: &str, alloc: Alloc<'a>) -> Guarded<'a, CapVec<u8>> {
     {
-        let mut path = guard(CapVec::with_capacity(dir.len() + name.len() + suffix.len() + 2, alloc), alloc);
-        path.get_mut().0.extend_from_slice(dir, alloc);
-        path.get_mut().0.push(b'/', alloc);
-        path.get_mut().0.extend_from_slice(name.as_bytes(), alloc);
-        path.get_mut().0.extend_from_slice(suffix.as_bytes(), alloc);
-        path.get_mut().0.push(0, alloc);
+        let mut path = guard(CapVec::with_capacity(dir.len() + name.len() + suffix.len() + 2), alloc);
+        path.get_mut().0.extend_from_slice(dir);
+        path.get_mut().0.push(b'/');
+        path.get_mut().0.extend_from_slice(name.as_bytes());
+        path.get_mut().0.extend_from_slice(suffix.as_bytes());
+        path.get_mut().0.push(0);
         path
     }
 }
@@ -1140,7 +1140,7 @@ fn read_bounded<'a, P: AsRef<Path> + ?Sized>(path: &P, most: usize, alloc: Alloc
         if bytes.as_slice().len().saturating_add(got) > most {
             return Err(io::Error::from(io::ErrorKind::FileTooLarge));
         }
-        { bytes.get_mut().0.extend_from_slice(chunk.get(..got).unwrap_or(&[]), alloc); }
+        { bytes.get_mut().0.extend_from_slice(chunk.get(..got).unwrap_or(&[])); }
     }
 }
 
@@ -1220,7 +1220,8 @@ pub fn host_topology_json(out: &mut CapString, alloc: Alloc<'_>) {
         crate::guarded::write_fmt(out, format_args!(
             r#"{{"arch":"aarch64","os":"macos","brand":"{}","ncpu":{ncpu},"p_cores":{p_cores},"e_cores":{e_cores},"numa_nodes":1,"l1d_bytes":{l1d},"l2_bytes":{l2},"mem_bytes":{mem}}}"#,
             escape_json(&brand),
-        ));
+        ),
+        alloc);
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -1242,26 +1243,26 @@ pub fn host_topology_json(out: &mut CapString, alloc: Alloc<'_>) {
     }
 }
 
-fn percent_decode(input: &str, alloc: Alloc<'_>) -> String {
+fn percent_decode(input: &str) -> String {
     let bytes = input.as_bytes();
     {
-        let mut out = CapVec::with_capacity(bytes.len(), alloc);
+        let mut out = CapVec::with_capacity(bytes.len());
         let mut rest = bytes;
         while let Some((&byte, tail)) = rest.split_first() {
             rest = tail;
             if byte == b'%' {
                 if let [hi, lo, after @ ..] = tail {
                     if let (Some(h), Some(l)) = (blaze_hex::nibble(*hi), blaze_hex::nibble(*lo)) {
-                        out.push((h << 4) | l, alloc);
+                        out.push((h << 4) | l);
                         rest = after;
                         continue;
                     }
                 }
             }
-            out.push(if byte == b'+' { b' ' } else { byte }, alloc);
+            out.push(if byte == b'+' { b' ' } else { byte });
         }
         let text = String::from_utf8_lossy(&out).into_owned();
-        out.free(alloc);
+        drop(out);
         text
     }
 }
@@ -1275,7 +1276,7 @@ fn read_source_snippet_json(query: &str, alloc: Alloc<'_>) -> Option<String> {
             continue;
         };
         if k == "file" {
-            file = Some(percent_decode(v, alloc));
+            file = Some(percent_decode(v));
         } else if k == "line" {
             if let Ok(n) = v.parse::<usize>() {
                 line = n.max(1);
@@ -1410,8 +1411,8 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         for (len, header) in [(0usize, 2usize), (125, 2), (126, 4), (65535, 4), (65536, 10)] {
             let mut out = guard(CapVec::new(), alloc);
-            let payload = guard(CapVec::from_elem(7u8, len, alloc), alloc);
-            assert!(push_ws_frame(&mut out.get_mut().0, 0, 0x82, payload.as_slice(), alloc));
+            let payload = guard(CapVec::from_iter(core::iter::repeat_n(7u8, len)), alloc);
+            assert!(push_ws_frame(&mut out.get_mut().0, 0, 0x82, payload.as_slice()));
             assert_eq!(out.as_slice().len(), header + len, "a frame of {len} bytes");
         }
     }
@@ -1440,7 +1441,7 @@ mod tests {
             id: ConnId(1),
             stream,
             phase: Phase::Reading,
-            inbox: guard({ CapVec::from_slice(request, alloc) }, alloc),
+            inbox: guard({ <[_]>::to_vec(request) }, alloc),
             outbox: guard(CapVec::new(), alloc),
             sent: 0,
             deadline: None,
@@ -1456,11 +1457,11 @@ mod tests {
     fn control_frames_count_their_headers_against_the_queue_limit() {
         let alloc = blaze_own::testing::heap().alloc();
         {
-            let mut out = guard(CapVec::from_elem(0u8, MOST_QUEUED - 3, alloc), alloc);
-            assert!(!push_ws_frame(&mut out.get_mut().0, 0, 0x8a, b"hi", alloc));
+            let mut out = guard(CapVec::from_iter(core::iter::repeat_n(0u8, MOST_QUEUED - 3)), alloc);
+            assert!(!push_ws_frame(&mut out.get_mut().0, 0, 0x8a, b"hi"));
             assert_eq!(out.as_slice().len(), MOST_QUEUED - 3);
-            assert!(push_ws_frame(&mut out.get_mut().0, 1, 0x8a, b"hi", alloc));
-            assert!(!push_ws_frame(&mut out.get_mut().0, 1, 0x88, &[], alloc));
+            assert!(push_ws_frame(&mut out.get_mut().0, 1, 0x8a, b"hi"));
+            assert!(!push_ws_frame(&mut out.get_mut().0, 1, 0x88, &[]));
         }
     }
 
@@ -1489,10 +1490,10 @@ mod tests {
         {
             let mut fds = guard(CapVec::new(), alloc);
             let mut seen = guard(CapVec::new(), alloc);
-            watch.poll_fds(&mut fds.get_mut().0, alloc);
+            watch.poll_fds(&mut fds.get_mut().0);
             for _ in 0..2 {
                 assert_eq!(blaze_sys::posix::io::poll(fds.as_mut_slice(), Some(blaze_sys::Timespec::ZERO)), Ok(1));
-                watch.take(fds.as_slice(), &mut seen.get_mut().0, alloc).expect("read notifications");
+                watch.take(fds.as_slice(), &mut seen.get_mut().0).expect("read notifications");
                 assert_eq!(seen.as_slice(), &[Seen::DirChanged]);
                 seen.get_mut().0.clear();
             }
@@ -1590,7 +1591,7 @@ mod tests {
                     Ok(0) | Err(_) => break,
                     Ok(k) => k,
                 };
-                raw_stream.get_mut().0.extend_from_slice(&buf[..k], stream_alloc);
+                raw_stream.get_mut().0.extend_from_slice(&buf[..k]);
                 if !saw_builds && raw_stream.as_slice().windows(19).any(|w| w == br#"Certificate changed"#) {
                     saw_builds = true;
                 }

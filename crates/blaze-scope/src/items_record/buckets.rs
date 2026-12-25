@@ -559,13 +559,13 @@ pub(super) fn encoded_len_bound(filed: usize, unfiled: usize) -> usize {
 pub(super) fn append(out: &mut RecordBytes<'_>, filings: &[Filing], alloc: Alloc<'_>) -> Result<(), ItemsRecordError> {
     let filed_count = filings.iter().filter(|f| matches!(f, Filing::At(_))).count();
     let unfiled_count = filings.len().saturating_sub(filed_count);
-    let mut filed = guard(Vec::with_capacity(filed_count, alloc), alloc);
-    let mut not = guard(Vec::with_capacity(unfiled_count, alloc), alloc);
+    let mut filed = guard(Vec::with_capacity(filed_count), alloc);
+    let mut not = guard(Vec::with_capacity(unfiled_count), alloc);
     for (row, filing) in filings.iter().enumerate() {
         let row = u32_of(row, "a crate's impls")?;
         match *filing {
-            Filing::At(key) => filed.0.push((key, row), alloc),
-            Filing::Not(why) => not.0.push((row, why), alloc),
+            Filing::At(key) => filed.0.push((key, row)),
+            Filing::Not(why) => not.0.push((row, why)),
         }
     }
     let filed = filed.0.as_mut_slice();
@@ -591,7 +591,7 @@ pub(super) fn append(out: &mut RecordBytes<'_>, filings: &[Filing], alloc: Alloc
             buf.0.push((kind | (head_code << 8) | (arity << 16), trait_key, head_key, u64::from(*row)), alloc);
         }
         let (metas, trait_keys, head_keys, impl_rows) = buf.0.columns();
-        let mut scratch = guard(Vec::with_capacity(id_col_bound(filed.len()), alloc), alloc);
+        let mut scratch = guard(Vec::with_capacity(id_col_bound(filed.len())), alloc);
         let l0 = encode_opt_u64(metas, 0, "the bucket table's meta", &mut scratch.0, out, alloc)?;
         let l1 = encode_opt_id(trait_keys, "the bucket table's trait keys", &mut scratch.0, out, alloc)?;
         let l2 = encode_opt_id(head_keys, "the bucket table's head keys", &mut scratch.0, out, alloc)?;

@@ -9,7 +9,7 @@ use crate::ArenaGuard;
 use crate::types::{CapProfile, Digest32, EnvError, FileMode, HostPlatform, PkgSource, ShellKind};
 
 impl<'a> ArenaGuard<'a, EnvVar<'a>> {
-    pub(crate) fn upsert(&mut self, var: EnvVar<'a>, alloc: Alloc<'a>) -> Result<(), EnvError> {
+    pub(crate) fn upsert(&mut self, var: EnvVar<'a>) -> Result<(), EnvError> {
         var.validate()?;
         for existing in self.as_mut_slice() {
             if existing.key == var.key {
@@ -17,7 +17,7 @@ impl<'a> ArenaGuard<'a, EnvVar<'a>> {
                 return Ok(());
             }
         }
-        self.append(var, alloc)
+        self.append(var)
     }
 }
 
@@ -33,11 +33,11 @@ pub struct PkgSpec<'a> {
 }
 
 impl<'a> ArenaGuard<'a, PkgSpec<'a>> {
-    pub(super) fn append_package(&mut self, pkg: PkgSpec<'a>, alloc: Alloc<'a>) -> Result<(), EnvError> {
+    pub(super) fn append_package(&mut self, pkg: PkgSpec<'a>) -> Result<(), EnvError> {
         if !pkg.bin.is_empty() && !crate::lock::is_safe_relative_path(pkg.bin) {
             return Err(EnvError::MalformedWireLine { line: 0, what: "invalid package binary path" });
         }
-        self.append(pkg, alloc)
+        self.append(pkg)
     }
 
     fn sort_packages(&mut self) {
@@ -150,29 +150,27 @@ impl<'a> RepoEnv<'a> {
     }
 
     /// Appends a package specification.
-    pub fn with_pkg(mut self, arena: Arena<'a>, pkg: PkgSpec<'a>) -> Result<RepoEnv<'a>, EnvError> {
-        ({ let alloc = arena.alloc(); self.packages.append_package(pkg, alloc) })?;
+    pub fn with_pkg(mut self, pkg: PkgSpec<'a>) -> Result<RepoEnv<'a>, EnvError> {
+        ({  self.packages.append_package(pkg) })?;
         Ok(self)
     }
 
     /// Appends or replaces an explicit deterministic environment variable.
     pub fn with_var(
         mut self,
-        arena: Arena<'a>,
         key: &'a str,
         value: &'a str,
     ) -> Result<RepoEnv<'a>, EnvError> {
-        ({ let alloc = arena.alloc(); self.vars.upsert(EnvVar { key, value }, alloc) })?;
+        ({  self.vars.upsert(EnvVar { key, value }) })?;
         Ok(self)
     }
 
     /// Appends a pure deterministic build rule.
     pub fn with_rule(
         mut self,
-        arena: Arena<'a>,
         rule: BuildRule<'a>,
     ) -> Result<RepoEnv<'a>, EnvError> {
-        ({ let alloc = arena.alloc(); self.rules.append(rule, alloc) })?;
+        ({  self.rules.append(rule) })?;
         Ok(self)
     }
 
@@ -257,15 +255,14 @@ impl<'a> HomeSpec<'a> {
     }
 
     /// Adds a user package (attested `BZBT01` + `.blzcap` profile).
-    pub fn with_pkg(mut self, arena: Arena<'a>, pkg: PkgSpec<'a>) -> Result<HomeSpec<'a>, EnvError> {
-        ({ let alloc = arena.alloc(); self.packages.append_package(pkg, alloc) })?;
+    pub fn with_pkg(mut self, pkg: PkgSpec<'a>) -> Result<HomeSpec<'a>, EnvError> {
+        ({  self.packages.append_package(pkg) })?;
         Ok(self)
     }
 
     /// Adds or replaces a declarative dotfile.
     pub fn with_dotfile(
         mut self,
-        arena: Arena<'a>,
         dot: DotfileSpec<'a>,
     ) -> Result<HomeSpec<'a>, EnvError> {
         if !crate::lock::is_safe_relative_path(dot.rel_path) {
@@ -277,25 +274,24 @@ impl<'a> HomeSpec<'a> {
                 return Ok(self);
             }
         }
-        ({ let alloc = arena.alloc(); self.dotfiles.append(dot, alloc) })?;
+        ({  self.dotfiles.append(dot) })?;
         Ok(self)
     }
 
     /// Adds or replaces a user environment variable.
     pub fn with_var(
         mut self,
-        arena: Arena<'a>,
         key: &'a str,
         value: &'a str,
     ) -> Result<HomeSpec<'a>, EnvError> {
-        ({ let alloc = arena.alloc(); self.vars.upsert(EnvVar { key, value }, alloc) })?;
+        ({  self.vars.upsert(EnvVar { key, value }) })?;
         Ok(self)
     }
 
     /// Enables built-in `direnv` shell hook integration for `shell`.
-    pub fn with_shell(mut self, arena: Arena<'a>, shell: ShellKind) -> Result<HomeSpec<'a>, EnvError> {
+    pub fn with_shell(mut self, shell: ShellKind) -> Result<HomeSpec<'a>, EnvError> {
         if !self.shells.as_slice().contains(&shell) {
-            ({ let alloc = arena.alloc(); self.shells.append(shell, alloc) })?;
+            ({  self.shells.append(shell) })?;
         }
         Ok(self)
     }
@@ -303,7 +299,6 @@ impl<'a> HomeSpec<'a> {
     /// Adds or replaces a user service unit.
     pub fn with_service(
         mut self,
-        arena: Arena<'a>,
         service: ServiceSpec<'a>,
     ) -> Result<HomeSpec<'a>, EnvError> {
         service.validate()?;
@@ -313,7 +308,7 @@ impl<'a> HomeSpec<'a> {
                 return Ok(self);
             }
         }
-        ({ let alloc = arena.alloc(); self.services.append(service, alloc) })?;
+        ({  self.services.append(service) })?;
         Ok(self)
     }
 
@@ -436,15 +431,14 @@ impl<'a> SystemSpec<'a> {
     }
 
     /// Adds a system-wide attested package.
-    pub fn with_pkg(mut self, arena: Arena<'a>, pkg: PkgSpec<'a>) -> Result<SystemSpec<'a>, EnvError> {
-        ({ let alloc = arena.alloc(); self.packages.append_package(pkg, alloc) })?;
+    pub fn with_pkg(mut self, pkg: PkgSpec<'a>) -> Result<SystemSpec<'a>, EnvError> {
+        ({  self.packages.append_package(pkg) })?;
         Ok(self)
     }
 
     /// Adds or replaces a system daemon / `launchd` / `systemd` / `blazeOS` service unit.
     pub fn with_service(
         mut self,
-        arena: Arena<'a>,
         service: ServiceSpec<'a>,
     ) -> Result<SystemSpec<'a>, EnvError> {
         service.validate()?;
@@ -454,14 +448,13 @@ impl<'a> SystemSpec<'a> {
                 return Ok(self);
             }
         }
-        ({ let alloc = arena.alloc(); self.services.append(service, alloc) })?;
+        ({  self.services.append(service) })?;
         Ok(self)
     }
 
     /// Adds or replaces a macOS `defaults` setting (`DarwinAarch64`).
     pub fn with_darwin_default(
         mut self,
-        arena: Arena<'a>,
         entry: DarwinDefaultSpec<'a>,
     ) -> Result<SystemSpec<'a>, EnvError> {
         for existing in self.darwin_defaults.as_mut_slice() {
@@ -470,14 +463,13 @@ impl<'a> SystemSpec<'a> {
                 return Ok(self);
             }
         }
-        ({ let alloc = arena.alloc(); self.darwin_defaults.append(entry, alloc) })?;
+        ({  self.darwin_defaults.append(entry) })?;
         Ok(self)
     }
 
     /// Adds or replaces a Linux `sysctl` parameter (`LinuxAarch64`).
     pub fn with_sysctl(
         mut self,
-        arena: Arena<'a>,
         entry: SysctlSpec<'a>,
     ) -> Result<SystemSpec<'a>, EnvError> {
         for existing in self.linux_sysctls.as_mut_slice() {
@@ -486,18 +478,17 @@ impl<'a> SystemSpec<'a> {
                 return Ok(self);
             }
         }
-        ({ let alloc = arena.alloc(); self.linux_sysctls.append(entry, alloc) })?;
+        ({  self.linux_sysctls.append(entry) })?;
         Ok(self)
     }
 
     /// Adds a declarative firewall / `IXTP01` port allowance.
     pub fn with_firewall_port(
         mut self,
-        arena: Arena<'a>,
         entry: FirewallPortSpec,
     ) -> Result<SystemSpec<'a>, EnvError> {
         if !self.firewall_ports.as_slice().contains(&entry) {
-            ({ let alloc = arena.alloc(); self.firewall_ports.append(entry, alloc) })?;
+            ({  self.firewall_ports.append(entry) })?;
         }
         Ok(self)
     }

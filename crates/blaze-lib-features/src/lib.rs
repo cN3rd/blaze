@@ -32,6 +32,7 @@
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use core::{fmt, marker::PhantomData};
 
 use blaze_own::cap::Vec;
@@ -112,10 +113,10 @@ pub struct LibFeatures<'t, 'a> {
 
 impl Drop for LibFeatures<'_, '_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc;
-            self.declared.clear_and_free(alloc);
-            self.mentioned.clear_and_free(alloc);
-            self.pending.clear_and_free(alloc);
+        { 
+            self.declared.clear(); self.declared.shrink_to_fit();
+            self.mentioned.clear(); self.mentioned.shrink_to_fit();
+            self.pending.clear(); self.pending.shrink_to_fit();
         }
     }
 }
@@ -584,7 +585,7 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
                     self.check_close(d, open, close, at)?;
                 }
                 Tok::Str(name) if mention && last == (Tok::Ident("feature"), Tok::Punct(b'=')) => {
-                    { let alloc = self.alloc; self.out.mentioned.push(name, alloc) }
+                    {  self.out.mentioned.push(name) }
                 }
                 Tok::Punct(b';') if mention && matches!(last, (Tok::Ident("mod"), Tok::Ident(_))) => {
                     return Err(ScanError::Unfollowed { file: d.file_in(self.alloc), at });
@@ -599,8 +600,8 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
     fn settle(&mut self, mark: usize, on: bool) {
         if on && mark < self.out.pending.len() {
             if let Some(names) = self.out.pending.as_slice().get(mark..) {
-                { let alloc = self.alloc;
-                    self.out.declared.extend_from_slice(names, alloc);
+                { 
+                    self.out.declared.extend_from_slice(names);
                 }
             }
         }
@@ -711,7 +712,7 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
                                         return Err(ScanError::Unfollowed { file: d.file_in(self.alloc), at: start });
                                     }
                                     found = true;
-                                    { let alloc = self.alloc; self.out.pending.push(feature, alloc) }
+                                    {  self.out.pending.push(feature) }
                                 }
                                 Tok::Ident(_) | Tok::Str(_) | Tok::Lit | Tok::Punct(_) => {}
                             }

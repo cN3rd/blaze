@@ -29,6 +29,7 @@
 //!
 //! The literal-word form refuses all of it by name: it places no unwind entry.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::num::NonZeroU32;
 use blaze_own::{Erased, cap::Vec};
@@ -78,24 +79,24 @@ impl<A: Allocator> Rows<A> {
 impl<A: Allocator> Rows<A> {
     #[blaze::consumes]
     pub(crate) fn free(self) {
-        { let alloc = self.alloc.handle();
-            self.calls.free(alloc);
-            self.cleanup.free(alloc);
-            self.rows.free(alloc);
+        { 
+            drop(self.calls);
+            drop(self.cleanup);
+            drop(self.rows);
         }
     }
 }
 
 /// Writes the frame word and the rows into `record` (emit_record's one hook).
-pub(crate) fn into_record<A: Allocator>(rows: &Rows<A>, record: &mut Emitted<'_>, alloc: blaze_own::Alloc<'_>) -> Result<(), EmitError> {
+pub(crate) fn into_record<A: Allocator>(rows: &Rows<A>, record: &mut Emitted<'_>) -> Result<(), EmitError> {
     let Ok(word) = Frame::PLAIN.word() else {
         return Err(EmitError::Record { why: "the plain frame sets unused register-pair bits in its unwind word" });
     };
     record.frame = word;
     record.unwind_frame = Some(Frame::PLAIN);
     for &row in rows.rows.iter() {
-        record.unwind.push(row, alloc);
-        record.pads.push(row.pad(), alloc);
+        record.unwind.push(row);
+        record.pads.push(row.pad());
     }
     Ok(())
 }
@@ -119,15 +120,14 @@ impl<A: Allocator> Pass<'_, '_, A> {
             };
         };
         rows.cleanup.clear();
-        { let alloc = rows.alloc.handle(); rows.cleanup.resize(blocks, false, alloc); }
-        let scratch = self.scratch;
+        {  rows.cleanup.resize(blocks, false); }
         let mut todo = blaze_own::LinearGuard::new(blaze_own::cap::Vec::<Block>::new(), |v| {
-            { let alloc = scratch; v.free(alloc); }
+            {  drop(v); }
         });
         for (block, cleanup) in (0..count).map(Block).zip(rows.cleanup.iter_mut()) {
             if matches!(view.block_kind(block), BlockKind::Cleanup | BlockKind::Terminate) {
                 *cleanup = true;
-                { let alloc = scratch; todo.push(block, alloc); }
+                {  todo.push(block); }
             }
         }
         while let Some(block) = todo.pop() {
@@ -141,7 +141,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
                 };
                 if !*cleanup && !view.block_kind(next).is_landing() {
                     *cleanup = true;
-                    { let alloc = scratch; todo.push(next, alloc); }
+                    {  todo.push(next); }
                 }
             });
             successors?;
@@ -194,7 +194,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
                 }
             },
         };
-        { let alloc = rows.alloc.handle(); rows.calls.push(Call { at, landing }, alloc); }
+        {  rows.calls.push(Call { at, landing }); }
     }
 
     /// After an `invoke`'s call and its results: the edge to the block it returns to.
@@ -220,7 +220,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
         // `call_routine` ends with the `blr`.
         let at = self.here() - INST;
         if let Some(form) = self.record.as_deref_mut() {
-            { let alloc = form.unwind.alloc.handle(); form.unwind.calls.push(Call { at, landing: None }, alloc); }
+            {  form.unwind.calls.push(Call { at, landing: None }); }
         }
     }
 
@@ -251,7 +251,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
                     Row { start: call.at, len: INST, landing, action }
                 }
             };
-            { let alloc = rows.alloc.handle(); rows.rows.push(row, alloc); }
+            {  rows.rows.push(row); }
         }
         Ok(())
     }

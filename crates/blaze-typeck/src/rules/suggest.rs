@@ -22,6 +22,7 @@
 //! listing a scope's value names), paths of more than one segment, type names, methods, fields.
 //! No recursion: every walk is an explicit stack.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::{idx, len32};
 use blaze_own::{Alloc, Vec};
 
@@ -181,7 +182,7 @@ pub fn pick(s: &Suggests<'_>, hole: &Hole, text: &dyn NameText, rules: Rules, al
         let c = Cand { name: Range { start, end }, ..c };
         let on_purpose = name.strip_prefix(b"r#").unwrap_or(name).first() == Some(&b'_');
         let unused = rules == Rules::All && c.unused && !on_purpose;
-        let measured = { distance(written, name, &mut row, &mut cells, alloc) };
+        let measured = { distance(written, name, &mut row, &mut cells) };
         let Ok(distance) = measured else { return Ok(Pick::Nothing) };
         if !unused && idx(distance) > limit {
             continue;
@@ -236,7 +237,7 @@ fn binding_name(pattern: &[u8]) -> Option<(usize, &[u8])> {
 /// Edit distance with adjacent transposition (optimal string alignment), over bytes.
 /// Three rows of the shorter operand suffice. Charging the full grid first bounds
 /// both work and scratch space, including the empty-string case.
-fn distance(a: &[u8], b: &[u8], row: &mut blaze_own::cap::Vec<u32>, cells: &mut usize, alloc: Alloc<'_>) -> Result<u32, Limit>
+fn distance(a: &[u8], b: &[u8], row: &mut blaze_own::cap::Vec<u32>, cells: &mut usize) -> Result<u32, Limit>
 {
     let (a, b) = if a.len() < b.len() { (b, a) } else { (a, b) };
     let w = b.len().checked_add(1).ok_or(Limit::Steps)?;
@@ -244,7 +245,7 @@ fn distance(a: &[u8], b: &[u8], row: &mut blaze_own::cap::Vec<u32>, cells: &mut 
     *cells = cells.checked_sub(cost).ok_or(Limit::Steps)?;
     let size = 3usize.checked_mul(w).ok_or(Limit::Steps)?;
     row.clear();
-    row.try_resize(size, 0, alloc).map_err(Limit::Allocation)?;
+    row.try_resize(size, 0).map_err(Limit::Allocation)?;
     for (j, cell) in row.iter_mut().take(w).enumerate() {
         *cell = len32(j).map_err(Limit::Narrowed)?;
     }
@@ -338,9 +339,9 @@ pub(crate) fn collect<'a>(f: &Facts<'_, 'a>) -> Result<Suggests<'a>, CheckError>
     // These dense columns require exactly one slot per input row. No reservation
     // is based on an expression or pattern id from the body.
     let mut parent = crate::scratch_vec::<u32>(f.alloc);
-    ({ let alloc = f.alloc; parent.try_resize(n, NONE, alloc) }).map_err(table_alloc)?;
+    ({  parent.try_resize(n, NONE) }).map_err(table_alloc)?;
     let mut used = crate::scratch_vec::<bool>(f.alloc);
-    ({ let alloc = f.alloc; used.try_resize(f.body.pats.len(), false, alloc) }).map_err(table_alloc)?;
+    ({  used.try_resize(f.body.pats.len(), false) }).map_err(table_alloc)?;
     let mut kids = crate::scratch_vec::<ExprId>(f.alloc);
     for (i, &e) in f.body.exprs.iter().enumerate() {
         steps = steps.checked_add(1).ok_or(step_limit)?;
@@ -348,7 +349,7 @@ pub(crate) fn collect<'a>(f: &Facts<'_, 'a>) -> Result<Suggests<'a>, CheckError>
             *used.get_mut(p.ix()).ok_or(CheckError::Malformed(Malformed::Pat(p)))? = true;
         }
         kids.clear();
-        f.body.children(e, &mut kids, f.alloc)?;
+        f.body.children(e, &mut kids)?;
         for k in kids.iter() {
             let slot = parent.get_mut(k.ix()).ok_or(CheckError::Malformed(Malformed::Expr(*k)))?;
             *slot = crate::table_index(i)?;
@@ -405,7 +406,7 @@ pub(crate) fn collect<'a>(f: &Facts<'_, 'a>) -> Result<Suggests<'a>, CheckError>
                     // Latest first.
                     for &s in list.iter().take(k).rev() {
                         if let Stmt::Let { pat, .. } = f.body.stmt(s)? {
-                            ({ let alloc = f.alloc; pats.try_push(pat, alloc) }).map_err(|r| table_alloc(r.why))?;
+                            pats.push(pat);
                         }
                     }
                     locals_end = matches!(f.body.expr(pe)?, Expr::ConstBlock { .. });
@@ -413,15 +414,15 @@ pub(crate) fn collect<'a>(f: &Facts<'_, 'a>) -> Result<Suggests<'a>, CheckError>
                 Expr::Match { arms, .. } => {
                     for arm in f.body.arm_list(arms)? {
                         if arm.body == child || arm.guard == Some(child) {
-                            ({ let alloc = f.alloc; pats.try_push(arm.pat, alloc) }).map_err(|r| table_alloc(r.why))?;
+                            pats.push(arm.pat);
                         }
                     }
                 }
                 Expr::Closure { params, body, .. } if body == child => {
-                    ({ let alloc = f.alloc; pats.try_extend_from_slice(f.body.pat_list(params)?, alloc) }).map_err(table_alloc)?;
+                    ({  pats.try_extend_from_slice(f.body.pat_list(params)?) }).map_err(table_alloc)?;
                 }
-                Expr::If { cond, then, .. } if then == child => { let alloc = f.alloc; lets.try_push(cond, alloc) }.map_err(|r| table_alloc(r.why))?,
-                Expr::Binary { op: BinOp::And, lhs, rhs } if rhs == child => { let alloc = f.alloc; lets.try_push(lhs, alloc) }.map_err(|r| table_alloc(r.why))?,
+                Expr::If { cond, then, .. } if then == child => lets.push(cond),
+                Expr::Binary { op: BinOp::And, lhs, rhs } if rhs == child => lets.push(lhs),
                 Expr::Missing | Expr::Lit(..) | Expr::Local(..) | Expr::Path(..) | Expr::Paren(..)
                 | Expr::If { .. } | Expr::Let { .. } | Expr::Loop { .. } | Expr::Break { .. }
                 | Expr::Continue { .. } | Expr::Return { .. } | Expr::Become { .. } | Expr::Call { .. }
@@ -438,9 +439,9 @@ pub(crate) fn collect<'a>(f: &Facts<'_, 'a>) -> Result<Suggests<'a>, CheckError>
                 remaining = remaining.checked_sub(1).ok_or(step_limit)?;
                 steps = steps.checked_add(1).ok_or(step_limit)?;
                 match f.body.expr(c)? {
-                    Expr::Let { pat, .. } => { let alloc = f.alloc; pats.try_push(pat, alloc) }.map_err(|r| table_alloc(r.why))?,
-                    Expr::Binary { op: BinOp::And, lhs, rhs } => { let alloc = f.alloc; lets.try_extend_from_slice(&[rhs, lhs], alloc) }.map_err(table_alloc)?,
-                    Expr::Paren(x) => { let alloc = f.alloc; lets.try_push(x, alloc) }.map_err(|r| table_alloc(r.why))?,
+                    Expr::Let { pat, .. } => pats.push(pat),
+                    Expr::Binary { op: BinOp::And, lhs, rhs } => {  lets.try_extend_from_slice(&[rhs, lhs]) }.map_err(table_alloc)?,
+                    Expr::Paren(x) => lets.push(x),
                     Expr::Missing | Expr::Lit(..) | Expr::Local(..) | Expr::Path(..) | Expr::Block { .. }
                     | Expr::If { .. } | Expr::Match { .. } | Expr::Loop { .. } | Expr::Break { .. }
                     | Expr::Continue { .. } | Expr::Return { .. } | Expr::Become { .. } | Expr::Call { .. }
@@ -464,7 +465,7 @@ pub(crate) fn collect<'a>(f: &Facts<'_, 'a>) -> Result<Suggests<'a>, CheckError>
         }
         if !locals_end {
             pats.clear();
-            ({ let alloc = f.alloc; pats.try_extend_from_slice(f.body.params, alloc) }).map_err(table_alloc)?;
+            ({  pats.try_extend_from_slice(f.body.params) }).map_err(table_alloc)?;
             add_bindings(f, &pats, depth, expected, &used, &mut seen, &mut out, &mut steps)?;
         }
         let len = crate::table_index(out.cands.len())?.checked_sub(first).ok_or(table_limit)?;
@@ -491,13 +492,13 @@ fn add_bindings<'a>(
     let mut remaining = f.body.pats.len();
     let step_limit = CheckError::Limit(Limit::Steps);
     for &root in roots {
-        ({ let alloc = f.alloc; stack.try_push(root, alloc) }).map_err(|r| table_alloc(r.why))?;
+        stack.push(root);
         while let Some(p) = stack.pop() {
             remaining = remaining.checked_sub(1).ok_or(step_limit)?;
             *steps = steps.checked_add(1).ok_or(step_limit)?;
             match f.body.pat(p)? {
                 Pat::Bind { name, sub, .. } => {
-                    ({ let alloc = f.alloc; stack.try_extend_from_iter(sub, alloc) }).map_err(table_alloc)?;
+                    stack.extend(sub);
                     if !seen.insert(name.0) {
                         continue;
                     }
@@ -514,20 +515,18 @@ fn add_bindings<'a>(
                     if children.len() > remaining.saturating_sub(stack.len()) {
                         return Err(step_limit);
                     }
-                    ({ let alloc = f.alloc; stack.try_extend_from_iter(children.iter().rev().copied(), alloc) }).map_err(table_alloc)?;
+                    stack.extend(children.iter().rev().copied());
                 }
-                Pat::Ref { inner, .. } => { let alloc = f.alloc; stack.try_push(inner, alloc) }.map_err(|r| table_alloc(r.why))?,
+                Pat::Ref { inner, .. } => stack.push(inner),
                 Pat::Struct { fields, .. } | Pat::Record { fields, .. } => {
                     let children = f.body.field_pat_list(fields)?;
                     if children.len() > remaining.saturating_sub(stack.len()) {
                         return Err(step_limit);
                     }
-                    ({ let alloc = f.alloc; stack.try_extend_from_iter(children.iter().rev().map(|fp| fp.pat), alloc) })
-                        .map_err(table_alloc)?;
+                    stack.extend(children.iter().rev().map(|fp| fp.pat));
                 }
                 // Every alternative binds the same names: the first says them.
-                Pat::Or { alts } => { let alloc = f.alloc; stack.try_extend_from_iter(f.body.pat_list(alts)?.first().copied(), alloc) }
-                    .map_err(table_alloc)?,
+                Pat::Or { alts } => stack.extend(f.body.pat_list(alts)?.first().copied()),
                 Pat::Missing | Pat::Wild | Pat::Lit(_) | Pat::NegLit(_) | Pat::Path(_) | Pat::Range { .. } | Pat::Regex { .. } => {}
             }
         }

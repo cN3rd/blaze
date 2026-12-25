@@ -3,6 +3,7 @@
 #![feature(register_tool)]
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
+#![feature(allocator_ext)]
 
 pub mod bin_shelf;
 pub mod bootstrap_tags;

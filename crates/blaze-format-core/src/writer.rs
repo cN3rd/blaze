@@ -17,6 +17,7 @@
 //! ported; it is deprecated in its doc and names [`AlignedIn`] as what replaces it.
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::mem::{align_of, size_of};
 use blaze_own::{Erased, cap::Vec};
@@ -24,7 +25,7 @@ use blaze_own::{Erased, cap::Vec};
 // The `alloc` feature's two names, each once: the feature goes whole when its callers are ported
 // (tools/switches.txt).
 #[cfg(feature = "alloc")]
-use alloc::{alloc::Global, vec::Vec as AllocVec};
+use alloc::alloc::Global;
 
 use crate::{ALIGN, HEADER_LEN, LEN_AT, MAGIC, ROOT_AT, Record, SchemaHash, raw};
 
@@ -32,7 +33,7 @@ use crate::{ALIGN, HEADER_LEN, LEN_AT, MAGIC, ROOT_AT, Record, SchemaHash, raw};
 /// `blaze_own::Vec<u8, A>`, or (with the `alloc` feature) an allocator `A` for `alloc`'s
 /// `Vec<u8, A>`.
 pub trait WriterIn: Sized {
-    type Buffer: WriteBuffer<In = Self>;
+    type Buffer: WriteBuffer;
     /// An empty buffer in this place. The initial capacity is a hint.
     fn buffer(self, capacity: usize) -> Self::Buffer;
 }
@@ -40,7 +41,6 @@ pub trait WriterIn: Sized {
 /// A growable buffer of bytes a [`Writer`] appends to, and where it is allocated: the
 /// operations a writer needs, each the collection's own.
 pub trait WriteBuffer: Sized {
-    type In: WriterIn<Buffer = Self>;
     fn len(&self) -> usize;
     fn clear(&mut self);
     /// Preserve the logical bytes, including on failure. On return, appending
@@ -64,7 +64,6 @@ impl<A: Allocator> WriterIn for Own<A> {
 }
 
 impl<A: Allocator> WriteBuffer for blaze_own::Vec<u8, A> {
-    type In = Own<A>;
     fn len(&self) -> usize {
         blaze_own::Vec::len(self)
     }
@@ -85,40 +84,7 @@ impl<A: Allocator> WriteBuffer for blaze_own::Vec<u8, A> {
     }
 }
 
-/// `alloc`'s `Vec<u8, A>` as a buffer, in the allocator `A` the caller names: kept until the
-/// crates the module's comment names hold their record buffers in `blaze_own::Vec`, then
-/// deleted with the `alloc` feature.
 #[cfg(feature = "alloc")]
-impl<A: Allocator> WriterIn for A {
-    type Buffer = AllocVec<u8, A>;
-    fn buffer(self, capacity: usize) -> AllocVec<u8, A> {
-        AllocVec::with_capacity_in(capacity.min(MAX_INITIAL_CAPACITY), self)
-    }
-}
-
-#[cfg(feature = "alloc")]
-impl<A: Allocator> WriteBuffer for AllocVec<u8, A> {
-    type In = A;
-    fn len(&self) -> usize {
-        AllocVec::len(self)
-    }
-    fn clear(&mut self) {
-        AllocVec::clear(self);
-    }
-    fn reserve(&mut self, additional: usize) {
-        AllocVec::reserve(self, additional);
-    }
-    fn extend_from_slice(&mut self, bytes: &[u8]) {
-        AllocVec::extend_from_slice(self, bytes);
-    }
-    fn resize(&mut self, len: usize, fill: u8) {
-        AllocVec::resize(self, len, fill);
-    }
-    fn as_mut_slice(&mut self) -> &mut [u8] {
-        AllocVec::as_mut_slice(self)
-    }
-}
-
 /// Appends records to one buffer, aligned, and gives each a place for the [`Rel`]s of others.
 /// Padding between records is zeros, so equal values written in the same order are equal bytes,
 /// whatever allocator the buffer is in. The buffer is in `P` ([`WriterIn`]), which every writer
@@ -131,7 +97,18 @@ pub struct Writer<P: WriterIn> {
 
 #[cfg(feature = "alloc")]
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
-const _: () = assert!(size_of::<Writer<Global>>() == 24);
+const _: () = assert!(size_of::<Writer<Own<Global>>>() == 24);
+
+/// An allocator `A` itself names a buffer `Vec<u8, A>` in it, the same buffer [`Own`]`<A>`
+/// names (both are std's `Vec<u8, A>`): which one a writer was made with is its type, not its
+/// buffer's.
+#[cfg(feature = "alloc")]
+impl<A: Allocator> WriterIn for A {
+    type Buffer = blaze_own::Vec<u8, A>;
+    fn buffer(self, capacity: usize) -> blaze_own::Vec<u8, A> {
+        blaze_own::Vec::with_capacity_in(capacity.min(MAX_INITIAL_CAPACITY), self)
+    }
+}
 
 /// The room a writer's buffer is made with when its opts say `capacity: None`: what every writer
 /// was made with before the opts existed. It changes no byte written, only when the buffer grows.
@@ -200,7 +177,7 @@ impl<P: WriterIn> Writer<P> {
     /// a writer from nothing.
     pub fn with_buffer<B>(schema: SchemaHash, mut bytes: B) -> Writer<P>
     where
-        B: WriteBuffer<In = P>,
+        B: WriteBuffer,
         P: WriterIn<Buffer = B>,
     {
         bytes.clear();
@@ -355,16 +332,14 @@ impl<A: Allocator> AlignedIn<A> {
     /// `bytes`, copied into blocks of [`ALIGN`] bytes in `alloc`, the last one's tail zeros.
     /// Returns the block layout overflow or allocator refusal without publishing a partial copy.
     pub fn try_copy_from(bytes: &[u8], alloc: A) -> Result<Self, blaze_own::AllocFailure> {
-        let erased = Erased::new(&alloc);
-        let blocks = { let alloc = erased.handle(); raw::try_copy_into_blocks(bytes, alloc)? };
+        let blocks = {  raw::try_copy_into_blocks(bytes)? };
         Ok(AlignedIn { blocks, alloc, len: bytes.len() })
     }
 
     /// Copies through the allocator's infallible collection API. Use [`Self::try_copy_from`]
     /// when allocation failure needs to be returned to the caller.
     pub fn copy_from(bytes: &[u8], alloc: A) -> AlignedIn<A> {
-        let erased = Erased::new(&alloc);
-        let blocks = { let alloc = erased.handle(); raw::copy_into_blocks(bytes, alloc) };
+        let blocks = {  raw::copy_into_blocks(bytes) };
         AlignedIn { blocks, alloc, len: bytes.len() }
     }
 }
@@ -378,8 +353,7 @@ impl<A: Allocator + Clone> Clone for AlignedIn<A> {
 impl<A: Allocator> Drop for AlignedIn<A> {
     fn drop(&mut self) {
         // Erased forwards to the same owned allocator used at construction.
-        let erased = Erased::new(&self.alloc);
-        { let alloc = erased.handle(); self.blocks.clear_and_free(alloc) }
+        {  self.blocks.clear(); self.blocks.shrink_to_fit() }
     }
 }
 

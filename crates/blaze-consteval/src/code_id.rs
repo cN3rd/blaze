@@ -3,6 +3,7 @@
 //! resolved links, including implementations and initializers which need
 //! not have been type checked when the intrinsic runs.
 
+use blaze_own::cap::VecCompat;
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::cap::{String, Vec};
 use blaze_own::{Alloc, DropWith, LinearGuard, replace_linear};
@@ -42,7 +43,7 @@ impl<'a> Deref for MacroInputs<'a> {
 impl Drop for MacroInputs<'_> {
     fn drop(&mut self) {
         let reads = replace_linear(&mut self.0, Vec::new());
-        reads.drop_with_fn(self.1, |read| {
+        reads.into_iter().rev().for_each(|read| {
             let (MacroInput::Include(text) | MacroInput::Source(text) | MacroInput::Env(text)) = read;
             text.0.drop_with(self.1);
         });
@@ -356,7 +357,7 @@ impl<'a> DeferredReads<'a> {
         self.opaque.try_reserve(1).ok()?;
         let key = Self::symbol(name);
         if self.opaque.insert(key) {
-            ({ let alloc = *self.callers.allocator(); self.pending.try_push(key, alloc).ok() })?;
+            self.pending.push(key);
         }
         Some(())
     }
@@ -377,9 +378,8 @@ impl<'a> DeferredReads<'a> {
 
     fn edge(&mut self, original: ContentId, alias: ContentId) -> Option<()> {
         self.callers.try_reserve(1).ok()?;
-        let alloc = *self.callers.allocator();
         let aliases = self.callers.entry(original).or_insert_with(Vec::new);
-        aliases.try_push(alias, alloc).ok()
+        Some(aliases.push(alias))
     }
 
     /// Merge only units in the requested closure. Imported templates can
@@ -392,7 +392,7 @@ impl<'a> DeferredReads<'a> {
         self.opaque.try_reserve(other.opaque.len()).ok()?;
         for &name in other.opaque.iter() {
             if self.opaque.insert(name) {
-                ({ let alloc = *self.callers.allocator(); self.pending.try_push(name, alloc).ok() })?;
+                self.pending.push(name);
             }
         }
         for (&original, aliases) in other.callers.iter() {
@@ -523,7 +523,7 @@ impl<'a> DeferredReads<'a> {
                 for &caller in callers.iter() {
                     self.opaque.try_reserve(1).ok()?;
                     if self.opaque.insert(caller) {
-                        ({ let alloc = *self.callers.allocator(); self.pending.try_push(caller, alloc).ok() })?;
+                        self.pending.push(caller);
                     }
                 }
             }
@@ -566,7 +566,7 @@ pub fn macro_inputs<'t, 'a>(
             }
             let bytes = crate::lit::bytes(part, alloc, false).ok()?;
             let decoded = core::str::from_utf8(&bytes).ok()?;
-            ({ value.try_push_str(decoded, alloc) }).ok()?;
+            ({ Ok::<_, blaze_own::AllocFailure>(value.push_str(decoded)) }).ok()?;
             if !concat {
                 break;
             }
@@ -600,7 +600,7 @@ pub fn macro_inputs<'t, 'a>(
         if end.as_bytes() != [close] {
             return None;
         }
-        ({ reads.0.try_reserve(1, alloc) }).ok()?;
+        ({ reads.0.try_reserve(1) }).ok()?;
         let value = MacroText(LinearGuard::dismiss(value), PhantomData);
         let input = if name == "include" {
             MacroInput::Source(value)
@@ -609,7 +609,7 @@ pub fn macro_inputs<'t, 'a>(
         } else {
             MacroInput::Env(value)
         };
-        reads.0.push(input, alloc)
+        reads.0.push(input)
     }
     source.next().is_none().then_some(reads)
 }
@@ -731,7 +731,7 @@ fn write_rows(
     alloc: Alloc<'_>,
 ) -> Option<()> {
     if rows.len() > 1 {
-        let mut scratch = LinearGuard::new(Vec::try_from_slice(rows, alloc).ok()?, move |v| v.drop_with(alloc));
+        let mut scratch = LinearGuard::new(blaze_own::cap::try_to_vec(rows).ok()?, move |v| v.drop_with(alloc));
         // ContentId has 32 bytes, each selecting one of 256 buckets.
         // Counts, prefix sums and cursors never exceed rows.len().
         for byte in (0..32).rev() {
@@ -747,7 +747,7 @@ fn write_rows(
             }
             for &(key, value) in rows.iter() {
                 let at = next.get_mut(usize::from(*key.0.get(byte)?))?;
-                *scratch.get_mut_at(*at)? = (key, value);
+                *scratch.get_mut(*at)? = (key, value);
                 *at += 1;
             }
             rows.copy_from_slice(&scratch);

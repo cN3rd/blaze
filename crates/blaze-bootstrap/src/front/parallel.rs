@@ -2,6 +2,7 @@
 //! CTFE, allocate ground IDs or fail, so leave a hole for the coordinator.
 //! Discard the remaining results if filling a hole changes lowering facts.
 
+use blaze_own::cap::VecCompat;
 use super::{
     Alloc, BodyBuildAdts, BodyConsts, BootstrapWorld, Buffer, BuildAbi, Built, Bump, FixedState,
     FnSig, FnTrait, Instance, InstanceKey, ItemKey, LangItem, List, Map, MapOpts, Name, PNode,
@@ -364,11 +365,11 @@ struct Delta<'a> {
 
 impl Drop for Delta<'_> {
     fn drop(&mut self) {
-        self.nodes.clear_and_free(self.alloc);
-        self.entries.clear_and_free(self.alloc);
-        self.lists.clear_and_free(self.alloc);
-        self.schemas.clear_and_free(self.alloc);
-        self.names.clear_and_free(self.alloc);
+        self.nodes.clear(); self.nodes.shrink_to_fit();
+        self.entries.clear(); self.entries.shrink_to_fit();
+        self.lists.clear(); self.lists.shrink_to_fit();
+        self.schemas.clear(); self.schemas.shrink_to_fit();
+        self.names.clear(); self.names.shrink_to_fit();
     }
 }
 
@@ -417,18 +418,18 @@ impl<'a> Delta<'a> {
             schemas: Vec::new(),
             names: Vec::new(),
         };
-        delta.nodes.reserve_exact(after.len().checked_sub(base_nodes)?, alloc);
-        delta.entries.reserve_exact(count, alloc);
-        delta.lists.reserve_exact(count, alloc);
+        delta.nodes.reserve_exact(after.len().checked_sub(base_nodes)?);
+        delta.entries.reserve_exact(count);
+        delta.lists.reserve_exact(count);
         if after.record_schemas_len() != before.record_schemas_len() {
             for (schema, names) in after.record_schemas().skip(before.record_schemas_len()) {
-                delta.names.extend_from_slice(names, alloc);
-                delta.schemas.push((schema, delta.names.len()), alloc);
+                delta.names.extend_from_slice(names);
+                delta.schemas.push((schema, delta.names.len()));
             }
         }
         if count != 0 {
-            delta.entries.extend_from_slice(after.list_at(base_lists..after.lists_len())?, alloc);
-            delta.lists.resize(count, List::EMPTY, alloc);
+            delta.entries.extend_from_slice(after.list_at(base_lists..after.lists_len())?);
+            delta.lists.resize(count, List::EMPTY);
             for callee in refs.iter() {
                 delta.note(callee.args)?;
             }
@@ -443,7 +444,7 @@ impl<'a> Delta<'a> {
                 delta.note(*list)?;
             }
             let tag = if matches!(node, PNode::Record(..)) { after.record_defaults_tag(ty) } else { 0 };
-            delta.nodes.push((node, tag), alloc);
+            delta.nodes.push((node, tag));
         }
 
         // PortableTys exposes the entries but keeps its list index private.

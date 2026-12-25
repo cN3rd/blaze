@@ -2,6 +2,7 @@
 //! ([`emit_rust_fn`]), turning any differentiated/simplified/solved DAG into readable formulas
 //! or zero-overhead Rust code using `blaze_math`.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{Alloc, Erased, String as OwnString, cap, text::format_into};
@@ -22,21 +23,20 @@ pub fn format_expr<A: Allocator + Copy>(
     root: ExprId,
 ) -> Result<OwnString<A>, AlgebraError> {
     let n = g.root_len(root)?;
-    let storage = Erased::new(g.alloc());
-    { let alloc = storage.handle();
-        let mut seen = filled_table(n, false, alloc)?;
+    { 
+        let mut seen = filled_table(n, false)?;
         // A tree never spends this budget. Charge repeated nodes, including
         // the bytes copied for variable names, even when an operand is empty.
         let mut charge = crate::expansion_budget(n);
         let mut out = OwnString::new_in(g.alloc());
         let mut stack = cap::Vec::<FmtTask>::new();
-        stack.push(FmtTask::Node(root, 0), alloc);
+        stack.push(FmtTask::Node(root, 0));
         while let Some(task) = stack.pop() {
             match task {
                 FmtTask::Str(s) => out.push_str(s),
                 FmtTask::Node(id, parent_prec) => {
                     let op = g.node(id)?;
-                    let visited = seen.get_mut_at(u32_to_usize(id.0))
+                    let visited = seen.get_mut(u32_to_usize(id.0))
                         .ok_or(AlgebraError::InvalidExpr { expr: id, node_count: n })?;
                     if *visited {
                         let mut cost = 1;
@@ -50,7 +50,7 @@ pub fn format_expr<A: Allocator + Copy>(
                     let need_parens = prec < parent_prec;
                     if need_parens {
                         out.push('(');
-                        stack.push(FmtTask::Str(")"), alloc);
+                        stack.push(FmtTask::Str(")"));
                     }
                     match op {
                         Op::Const(bits) => {
@@ -66,60 +66,60 @@ pub fn format_expr<A: Allocator + Copy>(
                         }
                         Op::Neg(a) => {
                             out.push('-');
-                            stack.push(FmtTask::Node(a, 3), alloc);
+                            stack.push(FmtTask::Node(a, 3));
                         }
                         Op::Add(a, b) => {
-                            stack.push(FmtTask::Node(b, 1), alloc);
-                            stack.push(FmtTask::Str(" + "), alloc);
-                            stack.push(FmtTask::Node(a, 1), alloc);
+                            stack.push(FmtTask::Node(b, 1));
+                            stack.push(FmtTask::Str(" + "));
+                            stack.push(FmtTask::Node(a, 1));
                         }
                         Op::Sub(a, b) => {
-                            stack.push(FmtTask::Node(b, 2), alloc);
-                            stack.push(FmtTask::Str(" - "), alloc);
-                            stack.push(FmtTask::Node(a, 1), alloc);
+                            stack.push(FmtTask::Node(b, 2));
+                            stack.push(FmtTask::Str(" - "));
+                            stack.push(FmtTask::Node(a, 1));
                         }
                         Op::Mul(a, b) => {
-                            stack.push(FmtTask::Node(b, 2), alloc);
-                            stack.push(FmtTask::Str(" * "), alloc);
-                            stack.push(FmtTask::Node(a, 2), alloc);
+                            stack.push(FmtTask::Node(b, 2));
+                            stack.push(FmtTask::Str(" * "));
+                            stack.push(FmtTask::Node(a, 2));
                         }
                         Op::Div(a, b) => {
-                            stack.push(FmtTask::Node(b, 3), alloc);
-                            stack.push(FmtTask::Str(" / "), alloc);
-                            stack.push(FmtTask::Node(a, 2), alloc);
+                            stack.push(FmtTask::Node(b, 3));
+                            stack.push(FmtTask::Str(" / "));
+                            stack.push(FmtTask::Node(a, 2));
                         }
                         Op::Pow(a, b) => {
-                            stack.push(FmtTask::Node(b, 4), alloc);
-                            stack.push(FmtTask::Str("^"), alloc);
+                            stack.push(FmtTask::Node(b, 4));
+                            stack.push(FmtTask::Str("^"));
                             // Powers associate to the right, so a power used
                             // as the base must keep its parentheses.
-                            stack.push(FmtTask::Node(a, 5), alloc);
+                            stack.push(FmtTask::Node(a, 5));
                         }
-                        Op::Sin(a) => push_call(&mut out, &mut stack, "sin", a, alloc),
-                        Op::Cos(a) => push_call(&mut out, &mut stack, "cos", a, alloc),
-                        Op::Tan(a) => push_call(&mut out, &mut stack, "tan", a, alloc),
-                        Op::Exp(a) => push_call(&mut out, &mut stack, "exp", a, alloc),
-                        Op::Ln(a) => push_call(&mut out, &mut stack, "ln", a, alloc),
-                        Op::Sqrt(a) => push_call(&mut out, &mut stack, "sqrt", a, alloc),
-                        Op::Tanh(a) => push_call(&mut out, &mut stack, "tanh", a, alloc),
-                        Op::Abs(a) => push_call(&mut out, &mut stack, "abs", a, alloc),
+                        Op::Sin(a) => push_call(&mut out, &mut stack, "sin", a),
+                        Op::Cos(a) => push_call(&mut out, &mut stack, "cos", a),
+                        Op::Tan(a) => push_call(&mut out, &mut stack, "tan", a),
+                        Op::Exp(a) => push_call(&mut out, &mut stack, "exp", a),
+                        Op::Ln(a) => push_call(&mut out, &mut stack, "ln", a),
+                        Op::Sqrt(a) => push_call(&mut out, &mut stack, "sqrt", a),
+                        Op::Tanh(a) => push_call(&mut out, &mut stack, "tanh", a),
+                        Op::Abs(a) => push_call(&mut out, &mut stack, "abs", a),
                         Op::Select(c, t, e) => {
                             out.push_str("select(");
-                            stack.push(FmtTask::Str(")"), alloc);
-                            stack.push(FmtTask::Node(e, 0), alloc);
-                            stack.push(FmtTask::Str(", "), alloc);
-                            stack.push(FmtTask::Node(t, 0), alloc);
-                            stack.push(FmtTask::Str(", "), alloc);
-                            stack.push(FmtTask::Node(c, 0), alloc);
+                            stack.push(FmtTask::Str(")"));
+                            stack.push(FmtTask::Node(e, 0));
+                            stack.push(FmtTask::Str(", "));
+                            stack.push(FmtTask::Node(t, 0));
+                            stack.push(FmtTask::Str(", "));
+                            stack.push(FmtTask::Node(c, 0));
                         }
                         Op::Fma(a, b, c) => {
                             out.push_str("fma(");
-                            stack.push(FmtTask::Str(")"), alloc);
-                            stack.push(FmtTask::Node(c, 0), alloc);
-                            stack.push(FmtTask::Str(", "), alloc);
-                            stack.push(FmtTask::Node(b, 0), alloc);
-                            stack.push(FmtTask::Str(", "), alloc);
-                            stack.push(FmtTask::Node(a, 0), alloc);
+                            stack.push(FmtTask::Str(")"));
+                            stack.push(FmtTask::Node(c, 0));
+                            stack.push(FmtTask::Str(", "));
+                            stack.push(FmtTask::Node(b, 0));
+                            stack.push(FmtTask::Str(", "));
+                            stack.push(FmtTask::Node(a, 0));
                         }
                     }
                 }
@@ -133,13 +133,12 @@ fn push_call<A: Allocator + Copy>(
     out: &mut OwnString<A>,
     stack: &mut cap::Vec<FmtTask>,
     name: &str,
-    arg: ExprId,
-    alloc: Alloc<'_>,
+    arg: ExprId
 ) {
     out.push_str(name);
     out.push('(');
-    stack.push(FmtTask::Str(")"), alloc);
-    stack.push(FmtTask::Node(arg, 0), alloc);
+    stack.push(FmtTask::Str(")"));
+    stack.push(FmtTask::Node(arg, 0));
 }
 
 fn op_prec(op: Op) -> u8 {
@@ -171,8 +170,7 @@ pub fn emit_rust_fn<A: Allocator + Copy>(
     fn_name: &str,
     root: ExprId,
 ) -> Result<OwnString<A>, AlgebraError> {
-    let storage = Erased::new(g.alloc());
-    { let alloc = storage.handle(); emit_ssa_body(g, fn_name, &[root], false, alloc) }
+    {  emit_ssa_body(g, fn_name, &[root], false) }
 }
 
 /// Emit a zero-allocation, multi-output CSE-shared SSA Rust function returning `[f64; K]`
@@ -183,16 +181,14 @@ pub fn emit_rust_multi_fn<A: Allocator + Copy>(
     fn_name: &str,
     roots: &[ExprId],
 ) -> Result<OwnString<A>, AlgebraError> {
-    let storage = Erased::new(g.alloc());
-    { let alloc = storage.handle(); emit_ssa_body(g, fn_name, roots, true, alloc) }
+    {  emit_ssa_body(g, fn_name, roots, true) }
 }
 
 fn emit_ssa_body<A: Allocator + Copy>(
     g: &ExprGraph<A>,
     fn_name: &str,
     roots: &[ExprId],
-    as_array: bool,
-    alloc: Alloc<'_>,
+    as_array: bool
 ) -> Result<OwnString<A>, AlgebraError> {
     let mut n = 0;
     for &root in roots {
@@ -200,10 +196,10 @@ fn emit_ssa_body<A: Allocator + Copy>(
     }
     // Topological post-order walk across ALL roots (guarantees every child precedes its parent
     // and every node shared across multiple outputs is emitted exactly once).
-    let mut visited = filled_table(n, false, alloc)?;
+    let mut visited = filled_table(n, false)?;
     let mut order = cap::Vec::<ExprId>::new();
     for &root in roots {
-        collect_reachable_postorder(g, root, visited.as_mut_slice(), &mut order, alloc)?;
+        collect_reachable_postorder(g, root, visited.as_mut_slice(), &mut order)?;
     }
 
     let mut out = OwnString::new_in(g.alloc());

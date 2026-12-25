@@ -79,13 +79,13 @@ const _: () = assert!(core::mem::size_of::<css::CssSheet<'static>>() == 40);
 
 impl<'a> RenderBuffer<'a> {
     pub fn new_in(cap: usize, alloc: Alloc<'a>) -> Self {
-        let reserved = { String::try_with_capacity(cap.min(MAX_INITIAL_BYTES), alloc) };
+        let reserved = { <String as blaze_own::cap::TryAlloc>::try_reserved(cap.min(MAX_INITIAL_BYTES)) };
         Self { state: reserved.map(|text| (text, alloc)) }
     }
 
     fn push_str(&mut self, value: &str) {
         let Ok((text, alloc)) = &mut self.state else { return };
-        let result = { let alloc = *alloc; text.try_push_str(value, alloc) };
+        let result = {  Ok::<_, blaze_own::AllocFailure>(text.push_str(value)) };
         if let Err(err) = result {
             // Failed writes make the partial text unreachable. Release it now.
             if let Ok((partial, owner)) = replace_linear(&mut self.state, Err(err)) {

@@ -6,6 +6,7 @@
 //! exemptions, read over tokens instead of bytes; where the two read differently, the comment at
 //! the rule says how (docs/plan/design/lints-stage.md lists them all).
 
+use blaze_own::cap::VecCompat;
 use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
 use memchr::{memchr, memrchr};
 use blaze_own::cap::Vec;
@@ -605,13 +606,13 @@ fn run<'a>(
     count(bytes.checked_add(unit.holes.len()).ok_or(LintError::TooMany)?)?;
     let need_toks = bytes / 5 + 8;
     if scratch.toks.capacity() < need_toks {
-        scratch.toks.try_reserve(need_toks, alloc)?;
+        scratch.toks.try_reserve(need_toks).map_err(blaze_own::AllocFailure::from)?;
     }
     if scratch.match_pos.capacity() < need_toks {
-        scratch.match_pos.try_reserve(need_toks, alloc)?;
+        scratch.match_pos.try_reserve(need_toks).map_err(blaze_own::AllocFailure::from)?;
     }
     if scratch.children.capacity() < unit.holes.len() {
-        scratch.children.try_reserve(unit.holes.len(), alloc)?;
+        scratch.children.try_reserve(unit.holes.len()).map_err(blaze_own::AllocFailure::from)?;
     }
     let mut pass = Pass {
         refused: None,
@@ -668,7 +669,7 @@ fn run<'a>(
         battery_bound: unit.scope.battery_bound,
         cap_types: unit.scope.cap_types,
     };
-    pass.lex(unit.holes, tokens, alloc)?;
+    pass.lex(unit.holes, tokens)?;
     match wave1.active.waves() {
         (false, false) => pass.walk::<false, false>(false, wave1, alloc),
         (true, false) => pass.walk::<true, false>(false, wave1, alloc),
@@ -678,7 +679,7 @@ fn run<'a>(
     crate::large_result::record_cost(rules, unit.scope, &mut pass.cost);
     let test_at_end = pass.test_at(low_u32(unit.text.len().saturating_sub(1)));
     let from = count(out.list.len())?;
-    { let alloc = out.allocator(); pass.emit(out.columns_mut(), alloc)?; }
+    {  pass.emit(out.columns_mut())?; }
     let to = count(out.list.len())?;
     // Holes are tokens of the walk too, but not of the lex: the item's own tokens alone.
     let tokens = count(pass.toks.len().saturating_sub(unit.holes.len()))?;
@@ -760,10 +761,10 @@ pub(crate) fn run_file_imports<'a>(
         battery_bound: scope.battery_bound,
         cap_types: scope.cap_types,
     };
-    pass.lex(&[], None, alloc)?;
+    pass.lex(&[], None)?;
     pass.walk::<false, false>(true, &mut crate::wave1::Stream::disabled(), alloc)?;
     let from = count(out.list.len())?;
-    { let alloc = out.allocator(); pass.emit(out.columns_mut(), alloc)?; }
+    {  pass.emit(out.columns_mut())?; }
     let to = count(out.list.len())?;
     let tokens = count(pass.toks.len())?;
     Ok(PassDone {
@@ -952,7 +953,7 @@ impl LexState {
 impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     // ---- the lex ------------------------------------------------------------------------
 
-    fn lex(&mut self, holes: &[Span], mut tokens: Option<ZirTokens<'_>>, alloc: Alloc<'_>) -> Result<(), LintError> {
+    fn lex(&mut self, holes: &[Span], mut tokens: Option<ZirTokens<'_>>) -> Result<(), LintError> {
         let len = self.text.len();
         let mut at = 0usize;
         let mut st = LexState::new();
@@ -966,9 +967,9 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             if !fits {
                 return Err(LintError::BadHole { index, hole: *hole });
             }
-            self.read_run(at, start, &mut st, tokens.as_mut(), alloc)?;
-            self.toks.try_push(Tok::new(hole.start, hole.end, K::Hole, NO_WORD, 0), alloc)?;
-            self.match_pos.try_push(NO_MATCH_POS, alloc)?;
+            self.read_run(at, start, &mut st, tokens.as_mut())?;
+            self.toks.push(Tok::new(hole.start, hole.end, K::Hole, NO_WORD, 0));
+            self.match_pos.push(NO_MATCH_POS);
             st.prev_dot = 0;
             st.prev_colon = 0;
             st.prev_decl_intro = false;
@@ -979,9 +980,9 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             st.prev_end = hole.end;
             at = end;
         }
-        self.read_run(at, len, &mut st, tokens.as_mut(), alloc)?;
+        self.read_run(at, len, &mut st, tokens.as_mut())?;
         self.delim_stack.clear();
-        self.index_angles(alloc)?;
+        self.index_angles()?;
         if self.saw_allow_attr {
             let view = crate::rules::View {
                 text: self.text,
@@ -991,7 +992,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 local_allows: &[],
                 scope: self.scope,
             };
-            crate::rules::scope_track::index(&view, self.local_allows, alloc)?;
+            crate::rules::scope_track::index(&view, self.local_allows)?;
         }
         Ok(())
     }
@@ -1001,14 +1002,13 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         from: usize,
         to: usize,
         st: &mut LexState,
-        tokens: Option<&mut ZirTokens<'_>>,
-        alloc: Alloc<'_>,
+        tokens: Option<&mut ZirTokens<'_>>
     ) -> Result<(), LintError> {
         if from >= to {
             return Ok(());
         }
         let Some(tokens) = tokens else {
-            return self.lex_run(from, to, st, alloc);
+            return self.lex_run(from, to, st);
         };
         let bad = LintError::BadZirUnit { unit: tokens.unit };
         let file_start = tokens.base.checked_add(low_u32(from)).ok_or(bad)?;
@@ -1035,15 +1035,15 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             if crate::index(start) < at {
                 return Err(bad);
             }
-            self.read_zir_trivia(at, crate::index(start), st, alloc)?;
+            self.read_zir_trivia(at, crate::index(start), st)?;
             let kind = word_kind(word);
             if matches!(kind, SyntaxKind::INNER_DOC_COMMENT | SyntaxKind::OUTER_DOC_COMMENT | SyntaxKind::COMMENT) {
-                self.read_zir_trivia(crate::index(start), crate::index(end), st, alloc)?;
+                self.read_zir_trivia(crate::index(start), crate::index(end), st)?;
             } else if matches!(kind, SyntaxKind::FRONTMATTER | SyntaxKind::SHEBANG)
                 || (text.len() > 1 && kind.is_punct())
             {
                 // Grouped operators like `..=` need individual punctuation spans.
-                self.lex_run(crate::index(start), crate::index(end), st, alloc)?;
+                self.lex_run(crate::index(start), crate::index(end), st)?;
             } else {
                 let k = if kind == SyntaxKind::IDENT && (text.starts_with("r#") || text.starts_with("k#")) {
                     K::Raw
@@ -1062,35 +1062,35 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 } else {
                     K::Other
                 };
-                self.push_token(k, start, end, st, alloc)?;
+                self.push_token(k, start, end, st)?;
             }
             at = crate::index(end);
             consumed += 1;
         }
         tokens.words = &tokens.words[consumed..];
         tokens.ranges = &tokens.ranges[consumed..];
-        self.read_zir_trivia(at, to, st, alloc)?;
+        self.read_zir_trivia(at, to, st)?;
         Ok(())
     }
 
     // Whitespace and ordinary comments aren't included in the packed parser words.
     // The lexer distinguishes line comments
     // from `//` inside a block comment, and visits only gaps containing a comment opener.
-    fn read_zir_trivia(&mut self, from: usize, to: usize, st: &mut LexState, alloc: Alloc<'_>) -> Result<(), LintError> {
+    fn read_zir_trivia(&mut self, from: usize, to: usize, st: &mut LexState) -> Result<(), LintError> {
         if memchr(b'/', &self.bytes[from..to]).is_some() {
-            self.lex_run(from, to, st, alloc)?;
+            self.lex_run(from, to, st)?;
         }
         Ok(())
     }
 
-    fn lex_run(&mut self, from: usize, to: usize, st: &mut LexState, alloc: Alloc<'_>) -> Result<(), LintError> {
+    fn lex_run(&mut self, from: usize, to: usize, st: &mut LexState) -> Result<(), LintError> {
         if from >= to {
             return Ok(());
         }
         let slice = &self.bytes[from..to];
         if is_ignorable_gap(slice) {
             if memchr(b'/', slice).is_some() {
-                self.scan_gap_comments(from, to, alloc)?;
+                self.scan_gap_comments(from, to)?;
             }
             return Ok(());
         }
@@ -1102,19 +1102,19 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             let k = match token.kind {
                 TokenKind::Whitespace | TokenKind::BlockComment { .. } => continue,
                 TokenKind::LineComment { .. } => {
-                    self.line_comment(start, end, alloc)?;
+                    self.line_comment(start, end)?;
                     continue;
                 }
                 TokenKind::Eof => break,
                 kind => token_kind(kind),
             };
-            self.push_token(k, start, end, st, alloc)?;
+            self.push_token(k, start, end, st)?;
         }
         Ok(())
     }
 
     #[inline]
-    fn push_token(&mut self, k: K, start: u32, end: u32, st: &mut LexState, alloc: Alloc<'_>) -> Result<(), LintError> {
+    fn push_token(&mut self, k: K, start: u32, end: u32, st: &mut LexState) -> Result<(), LintError> {
         // The one probe per identifier: its number in the rules' word table, or none.
         let mut trig = 0u64;
         let word = match k {
@@ -1308,7 +1308,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         st.prefix_matches -= 1;
                     }
                     let resume = !loop_body && !item;
-                    self.lex_blocks.try_push(LexBlock {
+                    self.lex_blocks.push(LexBlock {
                         in_loop_body: st.in_loop_body,
                         in_comptime: st.in_comptime,
                         pending_item: st.pending_item && !item,
@@ -1317,8 +1317,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         header: if resume { st.header } else { LoopHeader::None },
                         prefix_matches: if resume { st.prefix_matches } else { 0 },
                         loop_group_depth: st.loop_group_depth,
-                    },
-                    alloc)?;
+                    });
                     st.in_loop_body |= st.header == LoopHeader::While;
                     st.header = LoopHeader::None;
                     st.prefix_matches = 0;
@@ -1404,11 +1403,11 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
 
         // Record O(1) delimiter match positions (`(` `[` `{` <-> `)` `]` `}`).
         let tok_idx = self.toks.len();
-        self.toks.try_push(Tok::new(start, end, k, word, flags), alloc)?;
-        self.match_pos.try_push(NO_MATCH_POS, alloc)?;
+        self.toks.push(Tok::new(start, end, k, word, flags));
+        self.match_pos.push(NO_MATCH_POS);
         match k {
             K::P(b'(' | b'[' | b'{') => {
-                self.delim_stack.try_push(low_u32(tok_idx), alloc)?;
+                self.delim_stack.push(low_u32(tok_idx));
             }
             K::P(close_ch @ (b')' | b']' | b'}')) => {
                 let want_open = match close_ch {
@@ -1463,8 +1462,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         false
     }
 
-    fn line_comment(&mut self, start: u32, end: u32, alloc: Alloc<'_>) -> Result<(), LintError> {
-        self.line_comments.try_push(Span::new(start, end), alloc)?;
+    fn line_comment(&mut self, start: u32, end: u32) -> Result<(), LintError> {
+        self.line_comments.push(Span::new(start, end));
         if self.rules.runs(Rule::Allocs) {
             self.cost.add(Rule::Allocs);
             self.alloc_comment(start, end);
@@ -1477,7 +1476,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
 
     /// Records each `//` line comment inside a gap already verified by
     /// `is_ignorable_gap` to contain only ASCII whitespace and `//` line comments.
-    fn scan_gap_comments(&mut self, from: usize, to: usize, alloc: Alloc<'_>) -> Result<(), LintError> {
+    fn scan_gap_comments(&mut self, from: usize, to: usize) -> Result<(), LintError> {
         let mut i = from;
         // Bounded: each turn advances `i` past whitespace or one line comment.
         while i < to {
@@ -1486,7 +1485,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 b'/' => {
                     let Some(rest) = self.bytes.get(i + 2..to) else { break };
                     let end = memchr(b'\n', rest).map_or(to, |nl| i + 2 + nl);
-                    self.line_comment(low_u32(i), low_u32(end), alloc)?;
+                    self.line_comment(low_u32(i), low_u32(end))?;
                     i = if end < to { end + 1 } else { to };
                 }
                 _ => break,
@@ -1645,7 +1644,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     }
 
     #[inline]
-    fn push_region(&mut self, span: Span, flavor: TestBits, alloc: Alloc<'_>) {
+    fn push_region(&mut self, span: Span, flavor: TestBits) {
         let mut region = self.regions.last().copied().unwrap_or(TestRegion { start: 0, cfg_end: 0, attr_end: 0 });
         region.start = span.start;
         if flavor.meets(TestBits::CFG) {
@@ -1654,9 +1653,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         if flavor.meets(TestBits::ATTR) {
             region.attr_end = region.attr_end.max(span.end);
         }
-        if let Err(blaze_own::Refused { why, .. }) = self.regions.try_push(region, alloc) {
-            self.refused.get_or_insert(why);
-        }
+        self.regions.push(region);
     }
 
     #[inline]
@@ -1769,7 +1766,6 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 if let Err(error) = wave1.token::<WAVE1, WAVE2>(
                     self.text, self.toks, self.match_pos, i, self.in_use, function_end,
                     self.frames.last().map_or(usize::MAX, |frame| crate::index(frame.open_tok)),
-                    alloc,
                 ) {
                     break Err(error);
                 }
@@ -1781,7 +1777,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             }
             if top_level_imports {
                 match t.k {
-                    K::P(b'{') if run_imports => self.open_brace(i, alloc),
+                    K::P(b'{') if run_imports => self.open_brace(i),
                     K::P(b'}') if run_imports => { self.frames.pop(); }
                     K::Ident | K::Raw | K::Life | K::Int | K::Float | K::Lit | K::P(_) | K::Hole | K::Other => {}
                 }
@@ -1806,9 +1802,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             }
             while self.cands.len() > before {
                 if let Some(cand) = self.cands.pop() {
-                    if let Err(error) = deferred.try_push(cand, alloc) {
-                        break 'walk Err(error.into());
-                    }
+                    deferred.push(cand);
                 }
             }
             // Snapshot before processing `!`. The bang can start a quoted input
@@ -1885,9 +1879,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     if let Some(body) = end.filter(|&j| view.punct(j, b'{')) {
                         let mask = crate::rules::unchecked_slice_copy_cast::impl_copy_params(&view, i, body, alloc);
                         if mask != 0 {
-                            if let Err(error) = pending_impls.try_push((body, mask), alloc) {
-                                break Err(error.into());
-                            }
+                            pending_impls.push((body, mask));
                         }
                     }
                 }
@@ -1979,11 +1971,11 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                             }
                         }
                     }
-                    self.hole(i, t, inherited, alloc);
+                    self.hole(i, t, inherited);
                     self.defining = false;
                 }
                 K::P(b'{') => {
-                    self.open_brace(i, alloc);
+                    self.open_brace(i);
                     // Only direct methods inherit impl bounds. Nested items start fresh.
                     self.scope.impl_copy_params = 0;
                     if pending_impls.last().is_some_and(|&(body, _)| body == i) {
@@ -2043,7 +2035,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 }
                 K::P(b'#') => {
                     if run_attr {
-                        self.attribute(i, t, alloc);
+                        self.attribute(i, t);
                     } else if !t.in_attr() && self.rules.runs(Rule::UnprovenUnsafe) {
                         self.unsafe_proven_attr(i);
                     }
@@ -2173,8 +2165,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         if let Some(index) = mutations {
             index.free(alloc);
         }
-        pending_impls.free(alloc);
-        mut_borrows.active.free(alloc);
+        drop(pending_impls);
+        drop(mut_borrows.active);
         mut_borrows.names.free(alloc);
         handles.fields.free(alloc);
         handles.owners.free(alloc);
@@ -2182,30 +2174,27 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             uses.free(alloc);
         }
         handles.locals.free(alloc);
-        mut_borrows.pending.free(alloc);
+        drop(mut_borrows.pending);
         if walk_result.is_ok() && self.refused.is_none() {
             self.finish_io_refs(io_refs, alloc);
             self.finish_imports(imports, alloc);
             self.finish_parallel_vecs(vec_runs, alloc);
         } else {
-            io_refs.free(alloc);
+            io_refs.free();
             imports.free(alloc);
         }
         linear_methods.finish(alloc);
         while self.cands.len() > before {
             if let Some(cand) = self.cands.pop() {
-                if let Err(blaze_own::Refused { why, .. }) = deferred.try_push(cand, alloc) {
-                    self.refused.get_or_insert(why);
-                    break;
-                }
+                deferred.push(cand);
             }
         }
         deferred.sort_unstable_by_key(|cand| {
             let rank = DEFERRED_RANK[cand.template.rule().index()];
             (rank, cand.range.start, cand.range.end, cand.template.id())
         });
-        let append_result = self.cands.try_extend_from_slice(&deferred, alloc);
-        deferred.free(alloc);
+        let append_result = self.cands.try_extend_from_slice(&deferred);
+        drop(deferred);
         let capture_result = map_errors.finish(self.cands, alloc);
         store_bindings.free(alloc);
         let stream_result = module_stream.finish(self.cands, alloc);
@@ -2276,7 +2265,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         }
     }
 
-    fn open_brace(&mut self, open_tok: usize, alloc: Alloc<'_>) {
+    fn open_brace(&mut self, open_tok: usize) {
         let mut in_is_empty = self.frames.last().is_some_and(|f| f.in_is_empty);
         let mut in_const = self.const_depth.is_some() || self.frames.last().is_some_and(|f| f.in_const)
             || self.is_word(self.back(open_tok, 1), "const");
@@ -2290,7 +2279,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     if let Some(s) = &mut self.sig {
                         s.depth += 1;
                     }
-                    if let Err(blaze_own::Refused { why, .. }) = self.frames.try_push(Frame {
+                    self.frames.push(Frame {
                         import_prefix: None,
                         in_module,
                         assoc,
@@ -2305,10 +2294,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         saved_digest_context: self.scope.has_digest_context,
                         saved_impl_copy_params: self.scope.impl_copy_params,
                         in_sig: true,
-                    },
-                    alloc) {
-                        self.refused.get_or_insert(why);
-                    }
+                    });
                     return;
                 }
                 in_is_empty = self.tok(sig.fn_at + 1)
@@ -2324,10 +2310,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 in_const = self.is_word(self.back(at, 1), "const");
                 self.sig = None;
                 if sig.item != u32::MAX {
-                    if let Err(blaze_own::Refused { why, .. }) = self.bodies.try_push(sig.item, alloc) {
-                        self.refused.get_or_insert(why);
-                        return;
-                    }
+                    self.bodies.push(sig.item);
                 }
                 Block::Fn
             }
@@ -2339,7 +2322,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         self.header = None;
         self.header_query = false;
         let import_prefix = self.import_prefix(open_tok);
-        if let Err(blaze_own::Refused { why, .. }) = self.frames.try_push(Frame {
+        self.frames.push(Frame {
             import_prefix,
             in_module: in_module || block == Block::Module,
             assoc: block.container() || (block != Block::Fn && assoc),
@@ -2354,11 +2337,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             saved_digest_context: self.scope.has_digest_context,
             saved_impl_copy_params: self.scope.impl_copy_params,
             in_sig: false,
-        },
-        alloc) {
-            self.refused.get_or_insert(why);
-            return;
-        }
+        });
         // Split modules have already resolved direct use items in their keyed scope.
         let module = block == Block::Module && !self.has_holes;
         let end = self.closing(open_tok).unwrap_or(self.toks.len());
@@ -2470,7 +2449,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     }
 
     /// A child inherits marks above its first line and after its last line.
-    fn hole(&mut self, i: usize, t: Tok, inherited: u16, alloc: Alloc<'_>) {
+    fn hole(&mut self, i: usize, t: Tok, inherited: u16) {
         let first = self.line_context(t.start);
         let last = self.line_context(t.end);
         let context = crate::Context {
@@ -2511,9 +2490,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             impl_copy_params: self.scope.impl_copy_params,
             context,
         };
-        if let Err(blaze_own::Refused { why, .. }) = self.children.try_push(scope, alloc) {
-            self.refused.get_or_insert(why);
-        }
+        self.children.push(scope);
     }
 
     fn on_word(
@@ -2635,7 +2612,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     self.push(Template::AllocGlobal, t.start, t.end, None);
                 }
                 W_FN if !t.in_attr() => {
-                    self.fn_word(i, t, alloc);
+                    self.fn_word(i, t);
                     if self.saw & crate::sequences::SAW_KEY_BUILDER != 0
                         && !t.in_attr()
                         && rules.runs(Rule::IncompleteKeyHashDestructure)
@@ -3228,10 +3205,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         if self.refused.is_some() {
             return;
         }
-        { let alloc = self.alloc;
-            if let Err(blaze_own::Refused { why, .. }) = self.cands.try_push(cand, alloc) {
-                self.refused.get_or_insert(why);
-            }
+        { 
+            self.cands.push(cand);
         }
     }
 
@@ -3243,7 +3218,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     // ---- test code ----------------------------------------------------------------------
 
     /// Test attributes apply even mid-line. Only the allocator mark is line-based.
-    fn attribute(&mut self, i: usize, t: Tok, alloc: Alloc<'_>) {
+    fn attribute(&mut self, i: usize, t: Tok) {
         if t.in_attr() {
             return;
         }
@@ -3275,11 +3250,11 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         }
         if inner {
             let end = self.enclosing_brace_end().map_or(low_u32(self.text.len()), |at| self.toks[at].end);
-            self.push_region(Span::new(t.start, end), flavor, alloc);
+            self.push_region(Span::new(t.start, end), flavor);
             return;
         }
         let region_end = self.item_end(close + 1);
-        self.push_region(Span::new(t.start, region_end), flavor, alloc);
+        self.push_region(Span::new(t.start, region_end), flavor);
     }
 
     fn test_attribute(&self, head: usize, close: usize, inner: bool) -> Option<TestBits> {
@@ -3405,7 +3380,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     let Some(name) = self.word(self.tok(k)) else { continue };
                     if let Some(ty) = self.handle_type(k) {
                         if !index.fields.contains_key(name) {
-                            if let Err(blaze_own::Refused { why, .. }) = index.fields.try_insert(name, ty, alloc) {
+                            if let Err(blaze_own::Refused { why, .. }) = index.fields.try_put(name, ty, alloc) {
                                 self.refused.get_or_insert(why);
                                 return None;
                             }
@@ -3422,7 +3397,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             let ty = self.handle_type(k).or_else(|| self.handle_value(k));
             if let Some(ty) = ty {
                 if !index.locals.get(name).is_some_and(|&(decl, _)| decl >= from) {
-                    if let Err(blaze_own::Refused { why, .. }) = index.locals.try_insert(name, (k, ty), alloc) {
+                    if let Err(blaze_own::Refused { why, .. }) = index.locals.try_put(name, (k, ty), alloc) {
                         self.refused.get_or_insert(why);
                         return None;
                     }
@@ -3505,7 +3480,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
 
     // ---- fn and type: allocs, untyped, recursion ----------------------------------------
 
-    fn fn_word(&mut self, i: usize, t: Tok, alloc: Alloc<'_>) {
+    fn fn_word(&mut self, i: usize, t: Tok) {
         self.last_fn = Some(i);
         let name = self.tok(i + 1);
         let named = match name {
@@ -3558,7 +3533,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 let marked = run_rec && self.line_context(t.start).recursion_above != 0;
                 let has_contract = run_unproven && self.fn_has_contract(i);
                 let idx = low_u32(self.fns.len());
-                if let Err(blaze_own::Refused { why, .. }) = self.fns.try_push(FnRec {
+                self.fns.push(FnRec {
                     at: low_u32(i),
                     name: Span::new(n.start, n.end),
                     assoc: self.assoc_now(),
@@ -3566,11 +3541,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     recursive: false,
                     marked,
                     has_contract,
-                },
-                alloc) {
-                    self.refused.get_or_insert(why);
-                    return;
-                }
+                });
                 idx
             } else {
                 u32::MAX
@@ -4148,11 +4119,11 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     /// Pair candidate type angles once for every rule. Ordinary groups isolate
     /// comparisons from outer types. Only '<' needs a forward link, so reuse
     /// its vacant delimiter slot and the lexer's stack.
-    fn index_angles(&mut self, alloc: Alloc<'_>) -> Result<(), LintError> {
+    fn index_angles(&mut self) -> Result<(), LintError> {
         let Some(first) = self.toks.iter().position(|t| t.k == K::P(b'<')) else { return Ok(()) };
         for (i, tok) in self.toks.iter().enumerate().skip(first) {
             match tok.k {
-                K::P(b'<') => self.delim_stack.try_push(low_u32(i), alloc)?,
+                K::P(b'<') => self.delim_stack.push(low_u32(i)),
                 K::P(b'>') if !self.after_pipe(i + 1) && !self.arrow(i)
                     && !self.token_view().pair(i - 1, b'=', b'>') =>
                 {
@@ -4163,7 +4134,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         }
                     }
                 }
-                K::P(b'(' | b'[' | b'{') => self.delim_stack.try_push(NO_MATCH_POS, alloc)?,
+                K::P(b'(' | b'[' | b'{') => self.delim_stack.push(NO_MATCH_POS),
                 // A generic default uses a single '='. The first '=' of
                 // '==' or '=>' invalidates pending angles at this depth.
                 K::P(b'=') if !self.token_view().pair(i, b'=', b'=') && !self.token_view().pair(i, b'=', b'>') => {}
@@ -5948,7 +5919,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             Some(_) => return,
             None => owner,
         };
-        if let Err(blaze_own::Refused { why, .. }) = handles.owners.try_insert(key, agreed, alloc) {
+        if let Err(blaze_own::Refused { why, .. }) = handles.owners.try_put(key, agreed, alloc) {
             self.refused.get_or_insert(why);
         }
     }
@@ -6081,7 +6052,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         if let Some(binding) = state.active.pop() {
                             let name = self.str_of(binding.name);
                             if let Some(previous) = binding.previous {
-                                let _shadow = state.names.try_insert(name, previous, alloc)?;
+                                let _shadow = state.names.try_put(name, previous, alloc)?;
                             } else {
                                 // No shadowed binding to restore. Only absence matters.
                                 let _removed = state.names.remove(name);
@@ -6096,8 +6067,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 while state.pending.last().is_some_and(|b| b.depth == state.delimiter_depth) {
                     if let Some(mut binding) = state.pending.pop() {
                         binding.depth = state.brace_depth;
-                        binding.previous = state.names.try_insert(self.str_of(binding.name), state.active.len(), alloc)?;
-                        state.active.try_push(binding, alloc)?;
+                        binding.previous = state.names.try_put(self.str_of(binding.name), state.active.len(), alloc)?;
+                        state.active.push(binding);
                     }
                 }
             }
@@ -6110,7 +6081,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 if (is_mut || state.names.contains_key(spelling)) && !spelling.starts_with('_')
                     && self.tok(i + 2 + usize::from(is_mut)).is_some_and(|t| matches!(t.k, K::P(b'=' | b':')))
                 {
-                    state.pending.try_push(MutBinding {
+                    state.pending.push(MutBinding {
                         range: Span::new(tok.start, name.end),
                         name,
                         mut_start: next.start,
@@ -6119,8 +6090,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         rebound: false,
                         shadowed: !is_mut,
                         previous: None,
-                    },
-                    alloc)?;
+                    });
                 }
             }
             K::Ident if !state.active.is_empty() => {
@@ -6881,7 +6851,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 if a.word() == W_FOR {
                     if let (Some(idx), Some(xs)) = (self.tok(j + 1), self.tok(j + 6)) {
                         if let Some(&at) = nearest.get(&(self.str_of(xs), self.str_of(idx))) {
-                            if let Err(blaze_own::Refused { why, .. }) = uses.try_insert(j, at, alloc) {
+                            if let Err(blaze_own::Refused { why, .. }) = uses.try_put(j, at, alloc) {
                                 self.refused.get_or_insert(why);
                                 break;
                             }
@@ -6892,7 +6862,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     && self.tok(j + 3).is_some_and(|t| t.k == K::P(b']'))
                 {
                     if let Some(b) = self.tok(j + 2).filter(|t| t.k == K::Ident) {
-                        if let Err(blaze_own::Refused { why, .. }) = nearest.try_insert((self.str_of(a), self.str_of(b)), j, alloc) {
+                        if let Err(blaze_own::Refused { why, .. }) = nearest.try_put((self.str_of(a), self.str_of(b)), j, alloc) {
                             self.refused.get_or_insert(why);
                             break;
                         }
@@ -7044,7 +7014,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     // ---- the end ------------------------------------------------------------------------
 
     /// The candidates outside the test code their rule exempts, written out.
-    fn emit(&mut self, out: &mut crate::FindingColumns, alloc: Alloc<'_>) -> Result<(), LintError> {
+    fn emit(&mut self, out: &mut crate::FindingColumns) -> Result<(), LintError> {
         if self.cands.is_empty() {
             return Ok(());
         }
@@ -7057,7 +7027,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             }
             let args_from = count(out.args.len())?;
             if let Some(arg) = c.arg {
-                out.args.try_push(arg, alloc)?;
+                out.args.push(arg);
             }
             let args = Run { from: args_from, to: count(out.args.len())? };
             let fixes_from = count(out.fixes.len())?;
@@ -7066,42 +7036,42 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 Plan::None => {}
                 Plan::Rename { row, name, after } => {
                     let rename = renames[crate::index(row)];
-                    out.push_edit(name, rename.new, alloc)?;
+                    out.push_edit(name, rename.new)?;
                     if after != u32::MAX {
-                        out.push_edit(Span::new(after, after), rename.suffix, alloc)?;
+                        out.push_edit(Span::new(after, after), rename.suffix)?;
                     }
                 }
                 Plan::Strip { tokens } => {
                     for token in tokens {
-                        out.push_edit(token, "", alloc)?;
+                        out.push_edit(token, "")?;
                     }
                 }
                 Plan::Replace { range, text } => {
-                    out.push_edit(range, text, alloc)?;
+                    out.push_edit(range, text)?;
                 }
                 Plan::WrapStartsWith { amp, middle, after_rhs } => {
-                    out.push_edit(amp, "", alloc)?;
-                    out.push_edit(middle, ".starts_with(", alloc)?;
-                    out.push_edit(Span::new(after_rhs, after_rhs), ")", alloc)?;
+                    out.push_edit(amp, "")?;
+                    out.push_edit(middle, ".starts_with(")?;
+                    out.push_edit(Span::new(after_rhs, after_rhs), ")")?;
                 }
                 Plan::WrapFrom { before_expr, after_expr, as_end, prefix, add_close } => {
-                    out.push_edit(Span::new(before_expr, before_expr), prefix, alloc)?;
-                    out.push_edit(Span::new(after_expr, as_end), if add_close { ")" } else { "" }, alloc)?;
+                    out.push_edit(Span::new(before_expr, before_expr), prefix)?;
+                    out.push_edit(Span::new(after_expr, as_end), if add_close { ")" } else { "" })?;
                 }
                 Plan::NegateReplace { bang_at, range, text } => {
-                    out.push_edit(Span::new(bang_at, bang_at), "!", alloc)?;
-                    out.push_edit(range, text, alloc)?;
+                    out.push_edit(Span::new(bang_at, bang_at), "!")?;
+                    out.push_edit(range, text)?;
                 }
                 Plan::ReplaceBuf { range, text } => {
-                    out.push_edit(range, fix_text(self.fix_buf.as_slice(), text)?, alloc)?;
+                    out.push_edit(range, fix_text(self.fix_buf.as_slice(), text)?)?;
                 }
             }
             if !matches!(c.plan, Plan::None) {
                 let edits = Run { from: edits_from, to: count(out.edits.len())? };
-                out.fixes.try_push(Fix { edits }, alloc)?;
+                out.fixes.push(Fix { edits });
             }
             let fixes = Run { from: fixes_from, to: count(out.fixes.len())? };
-            out.list.try_push(Finding { template: c.template, range: c.range, args, fixes }, alloc)?;
+            out.list.push(Finding { template: c.template, range: c.range, args, fixes });
         }
         Ok(())
     }

@@ -314,7 +314,7 @@ impl<'a, 's> ProductRow<'a, 's> {
     }
 
     fn with_slots(count: usize, tail: Option<RowVar>, alloc: Alloc<'a>) -> Self {
-        let slots = { Vec::with_capacity(count, alloc) };
+        let slots = { Vec::with_capacity(count) };
         Self { alloc, slots, tail, lacks: Vec::new() }
     }
 
@@ -340,7 +340,7 @@ impl<'a, 's> ProductRow<'a, 's> {
                 }
                 None => SlotKey::ByType(erased_ty),
             };
-            row.slots.push(ProductSlot { key, erased_ty, ty }, alloc);
+            row.slots.push(ProductSlot { key, erased_ty, ty });
         }
         row.slots.sort_unstable_by(|a, b| a.key.cmp(&b.key));
         for w in row.slots.windows(2) {
@@ -351,13 +351,13 @@ impl<'a, 's> ProductRow<'a, 's> {
             }
         }
 
-        { row.lacks.reserve_exact(lacks_raw.len(), alloc); }
+        { row.lacks.reserve_exact(lacks_raw.len()); }
         for &lk in lacks_raw {
             let norm = match lk {
                 SlotKey::Named(name) => SlotKey::Named(name),
                 SlotKey::ByType(t) => SlotKey::ByType(erase_regions(cx, t, alloc)),
             };
-            row.lacks.push(norm, alloc);
+            row.lacks.push(norm);
         }
         row.lacks.sort_unstable();
         row.lacks.dedup();
@@ -373,8 +373,7 @@ impl<'a, 's> ProductRow<'a, 's> {
                 key: SlotKey::Named(f.name),
                 erased_ty: f.key,
                 ty: f.ty,
-            },
-            alloc);
+            });
         }
         row
     }
@@ -387,12 +386,11 @@ impl<'a, 's> ProductRow<'a, 's> {
                 key: SlotKey::ByType(m.key),
                 erased_ty: m.key,
                 ty: m.ty,
-            },
-            alloc);
+            });
         }
-        row.lacks.reserve_exact(set.lacks_bounds().len(), alloc);
+        row.lacks.reserve_exact(set.lacks_bounds().len());
         for &k in set.lacks_bounds() {
-            row.lacks.push(SlotKey::ByType(k), alloc);
+            row.lacks.push(SlotKey::ByType(k));
         }
         row
     }
@@ -474,10 +472,10 @@ impl<'a, 's> ProductRow<'a, 's> {
                 }
                 let mut row = ProductRow::with_slots(self.slots.len() + 1, self.tail, alloc);
                 let (before, after) = self.slots.split_at(pos);
-                row.slots.extend_from_slice(before, alloc);
-                row.slots.push(ProductSlot { key, erased_ty, ty }, alloc);
-                row.slots.extend_from_slice(after, alloc);
-                row.lacks.extend_from_slice(&self.lacks, alloc);
+                row.slots.extend_from_slice(before);
+                row.slots.push(ProductSlot { key, erased_ty, ty });
+                row.slots.extend_from_slice(after);
+                row.lacks.extend_from_slice(&self.lacks);
                 Ok(row)
             }
         }
@@ -559,10 +557,10 @@ impl<'a, 's> ProductRow<'a, 's> {
             }
             // The remaining tail must be disjoint from both explicit prefixes.
             {
-                merged_lacks.extend_from_slice(&self.lacks, alloc);
-                merged_lacks.extend_from_slice(&other.lacks, alloc);
+                merged_lacks.extend_from_slice(&self.lacks);
+                merged_lacks.extend_from_slice(&other.lacks);
                 for slot in self.slots.iter().chain(other.slots.iter()) {
-                    merged_lacks.push(slot.key, alloc);
+                    merged_lacks.push(slot.key);
                 }
             }
             merged_lacks.sort_unstable();
@@ -572,9 +570,9 @@ impl<'a, 's> ProductRow<'a, 's> {
         let make_row = |entries: &[(SlotKey<'s>, ProductSlot<'s>)], tail: Option<RowVar>, lacks: &[SlotKey<'s>]| {
             let mut row = ProductRow::with_slots(entries.len(), tail, alloc);
             for &(_, s) in entries {
-                row.slots.push(s, alloc);
+                row.slots.push(s);
             }
-            row.lacks.extend_from_slice(lacks, alloc);
+            row.lacks.extend_from_slice(lacks);
             row
         };
 
@@ -639,11 +637,11 @@ pub(crate) fn layout_fields<'a>(
     fields: impl ExactSizeIterator<Item = (u32, u32)>,
     alloc: Alloc<'a>,
 ) -> ProductLayout<'a> {
-    let mut scratch = { guard(Vec::<(usize, u32, u32)>::with_capacity(fields.len(), alloc), alloc) };
+    let mut scratch = { guard(Vec::<(usize, u32, u32)>::with_capacity(fields.len()), alloc) };
     let order = &mut scratch.0;
     for (idx, (size, align)) in fields.enumerate() {
         assert!(align.is_power_of_two(), "invalid product field alignment");
-        order.push((idx, size, align), alloc);
+        order.push((idx, size, align));
     }
     order.sort_unstable_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
     let mut offsets = GuardedVec::with_capacity_in(order.len(), alloc);

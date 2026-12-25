@@ -10,6 +10,7 @@
 #![feature(min_specialization, register_tool)]
 #![register_tool(blaze)]
 
+use blaze_own::cap::VecCompat;
 use core::cmp::Ordering;
 use core::fmt::Debug;
 use core::hint::black_box;
@@ -118,9 +119,7 @@ fn buffer<T: Copy>(
     // A later allocation or sort can panic while earlier buffers are still live.
     let mut data = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
     {
-        if let Err(error) = data.try_extend_from_iter(items, alloc) {
-            panic!("benchmark buffer allocation failed: {error:?}");
-        }
+        data.extend(items);
     }
     data
 }

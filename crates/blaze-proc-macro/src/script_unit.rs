@@ -348,8 +348,7 @@ fn push_unit_deps<'g, 'u>(
     active_graph: &'g UnitGraph<'u>,
     u: &Unit<'_>,
     visited: &mut [bool],
-    stack: &mut CapVec<(&'g Unit<'u>, &'static str)>,
-    alloc: Alloc<'_>,
+    stack: &mut CapVec<(&'g Unit<'u>, &'static str)>
 ) {
     for dep in u.deps.iter() {
         let idx = dep.unit.index();
@@ -361,16 +360,16 @@ fn push_unit_deps<'g, 'u>(
                 | UnitKind::IntegrationTest(_) | UnitKind::Example(_) | UnitKind::Bench(_) => continue,
             };
             *slot = true;
-            stack.push((unit, kind_word), alloc);
+            stack.push((unit, kind_word));
         }
     }
 }
 
-fn enqueue_package<E>(id: LockId, seen: &mut [bool], stack: &mut CapVec<LockId>, alloc: Alloc<'_>) -> Result<(), DepsDigestError<E>> {
+fn enqueue_package<E>(id: LockId, seen: &mut [bool], stack: &mut CapVec<LockId>) -> Result<(), DepsDigestError<E>> {
     let slot = seen.get_mut(id.index()).ok_or(DepsDigestError::InvalidPackage(id))?;
     if !*slot {
         *slot = true;
-        stack.push(id, alloc);
+        stack.push(id);
     }
     Ok(())
 }
@@ -387,7 +386,7 @@ fn write_path_pin_cached<'a, S: AsRef<str>, E>(
         Some(hex) => hex,
         None => {
             let pin = path_files(pkg_id).map_err(|error| DepsDigestError::Path { package: pkg_id, error })?;
-            slot.insert(guard(CapString::from_str(pin.as_ref(), alloc), alloc))
+            slot.insert(guard(CapString::from(pin.as_ref()), alloc))
         }
     };
     format_into(row, format_args!("files:{}", hex.0.as_str()), alloc);
@@ -414,7 +413,7 @@ pub fn script_deps_digest_with<S: AsRef<str>, E, A: core::alloc::Allocator>(
     })? else {
         return Ok(None);
     };
-    Ok(Some(blaze_hex::encode_in(&digest, alloc)))
+    Ok(Some(blaze_own::String::from_str_in(&blaze_hex::encode(&digest), alloc)))
 }
 
 fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
@@ -488,13 +487,13 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
         }
 
         let mut visited = Scratch::with_capacity(active_graph.units.len(), alloc);
-        visited.resize(active_graph.units.len(), false, alloc);
+        visited.resize(active_graph.units.len(), false);
         let mut stack = Scratch::new(alloc);
         if let Some(slot) = visited.get_mut(active_root.index()) {
             *slot = true;
         }
         if let Some(active_root_unit) = active_root_unit {
-            push_unit_deps(active_graph, active_root_unit, &mut visited, &mut stack, alloc);
+            push_unit_deps(active_graph, active_root_unit, &mut visited, &mut stack);
         }
 
         // Memoize `path_files(pkg_id)` inside this call so each `LockId` is hashed at most once even
@@ -502,13 +501,13 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
         let mut path_cache: Scratch<'a, Option<Guarded<'a, CapString>>> =
             Scratch::with_capacity(lock.packages.len(), alloc);
         for _ in 0..lock.packages.len() {
-            path_cache.push(None, alloc);
+            path_cache.push(None);
         }
 
         let mut lock_seen = Scratch::with_capacity(if source.is_wasm() { 0 } else { lock.packages.len() }, alloc);
         let mut lock_stack = Scratch::new(alloc);
         if !source.is_wasm() {
-            lock_seen.resize(lock.packages.len(), false, alloc);
+            lock_seen.resize(lock.packages.len(), false);
             // Without a unique `wasm_graph` match, seed the lock walk from `root.package` so WASI-only
             // registry/git build-deps (absent from the host `UnitGraph`) still enter the digest.
             // Path packages NOT in `active_graph` are NEVER hashed via `path_files` here because
@@ -516,45 +515,45 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
             // (rule 21).
             *lock_seen.get_mut(root.package.index()).ok_or(DepsDigestError::InvalidPackage(root.package))? = true;
             for &child in root_package.deps.iter() {
-                enqueue_package(child, &mut lock_seen, &mut lock_stack, alloc)?;
+                enqueue_package(child, &mut lock_seen, &mut lock_stack)?;
             }
         }
 
         let mut lines = Scratch::new(alloc);
         if let Some(active_root_unit) = active_root_unit.filter(|_| source.has_extra_wasm_root_feats()) {
             let root_feats = sorted_unit_features(active_root_unit, alloc);
-            let mut row = guard(CapString::from_str("root-wasm-features ", alloc), scratch_alloc);
+            let mut row = guard(CapString::from("root-wasm-features "), scratch_alloc);
             for (i, f) in root_feats.iter().enumerate() {
                 if i > 0 {
-                    row.0.push(',', alloc);
+                    row.0.push(',');
                 }
-                row.0.push_str(f, alloc);
+                row.0.push_str(f);
             }
-            lines.push(row, alloc);
+            lines.push(row);
         }
         while let Some((u, kind_word)) = stack.pop() {
             let pkg = package(u.package)?;
-            push_unit_deps(active_graph, u, &mut visited, &mut stack, alloc);
+            push_unit_deps(active_graph, u, &mut visited, &mut stack);
             if let Some(dep_bs) = u.build_script {
                 if let Some(slot) = visited.get_mut(dep_bs.index()).filter(|slot| !**slot) {
                     *slot = true;
                     if let Some(bs_unit) = active_graph.units.get(dep_bs.index()) {
-                        push_unit_deps(active_graph, bs_unit, &mut visited, &mut stack, alloc);
+                        push_unit_deps(active_graph, bs_unit, &mut visited, &mut stack);
                     }
                 }
             }
             if !source.is_wasm() {
-                enqueue_package(u.package, &mut lock_seen, &mut lock_stack, alloc)?;
+                enqueue_package(u.package, &mut lock_seen, &mut lock_stack)?;
             }
             let feats = sorted_unit_features(u, alloc);
             let mut row = format_scratch(scratch_alloc, format_args!("{} {} {} ", u.name.as_str(), u.version.as_str(), kind_word));
             for (i, f) in feats.iter().enumerate() {
                 if i > 0 {
-                    row.0.push(',', alloc);
+                    row.0.push(',');
                 }
-                row.0.push_str(f, alloc);
+                row.0.push_str(f);
             }
-            row.0.push(' ', alloc);
+            row.0.push(' ');
             match (&pkg.checksum, &pkg.source) {
                 (Checksum::Sha256(sum), LockSource::Path | LockSource::Git { .. } | LockSource::Registry { .. }) => {
                     format_into(&mut row.0, format_args!("checksum:{} {}", sum.as_str(), pkg.source_text.as_str()), alloc);
@@ -567,14 +566,14 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
                     format_into(&mut row.0, format_args!("source:{}", pkg.source_text.as_str()), alloc);
                 }
             }
-            lines.push(row, alloc);
+            lines.push(row);
         }
 
         let mut lock_lines = Scratch::new(alloc);
         while let Some(pkg_id) = lock_stack.pop() {
             let pkg = package(pkg_id)?;
             for &child in pkg.deps.iter() {
-                enqueue_package(child, &mut lock_seen, &mut lock_stack, alloc)?;
+                enqueue_package(child, &mut lock_seen, &mut lock_stack)?;
             }
             let mut row = format_scratch(scratch_alloc, format_args!("lock {} {} ", pkg.name.as_str(), pkg.version));
             match (&pkg.checksum, &pkg.source) {
@@ -591,7 +590,7 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
                     if wasm_graph.is_some() {
                         write_path_pin_cached(&mut path_cache, &mut path_files, &mut row.0, pkg_id, alloc)?;
                     } else {
-                        row.0.push_str("path:lock", alloc);
+                        row.0.push_str("path:lock");
                     }
                 }
                 (Checksum::Absent, LockSource::Git { commit, .. }) => {
@@ -601,7 +600,7 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
                     format_into(&mut row.0, format_args!("source:{}", pkg.source_text.as_str()), alloc);
                 }
             }
-            lock_lines.push(row, alloc);
+            lock_lines.push(row);
         }
         if lines.is_empty() && lock_lines.is_empty() {
             return Ok(None);
@@ -616,9 +615,9 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
                     continue;
                 }
                 if !joined.0.is_empty() {
-                    joined.0.push('\n', alloc);
+                    joined.0.push('\n');
                 }
-                joined.0.push_str(text, alloc);
+                joined.0.push_str(text);
                 previous = Some(text);
             }
         }
@@ -1883,7 +1882,8 @@ pub fn outputs_by_served<'a>(
 
 #[cfg(test)]
 mod tests {
-    use crate::TestValue as _;
+    use bstd::cap::VecCompat;
+use crate::TestValue as _;
     use std::{env, fs, process};
 
     use blaze_build_script::{Given, Outputs, env::PackageFacts, instr::OutputLimits};
@@ -1904,7 +1904,7 @@ mod tests {
         let sys = Outputs::read(printed, "/target/debug/build/sys-0123456789abcdef/out", OutputLimits::DEFAULT, alloc).unwrap_or_else(|e| panic!("{e:?}"));
         let deps = {
             let mut deps = crate::guarded::Scratch::new(alloc);
-            deps.extend_from_iter(dep_metadata("aws-lc", &sys), alloc);
+            deps.extend(dep_metadata("aws-lc", &sys));
             deps
         };
         let given = |deps| Given {
@@ -1924,7 +1924,7 @@ mod tests {
         let other = Outputs::read(b"cargo:include=/workspace/other\n", "/target/debug/build/sys-0123456789abcdef/out", OutputLimits::DEFAULT, alloc).unwrap_or_else(|e| panic!("{e:?}"));
         let changed = {
             let mut changed = crate::guarded::Scratch::new(alloc);
-            changed.extend_from_iter(dep_metadata("aws-lc", &other), alloc);
+            changed.extend(dep_metadata("aws-lc", &other));
             changed
         };
         assert_ne!(blaze_build_script::env(&given(changed.as_slice()), alloc), env);
@@ -2590,8 +2590,8 @@ mod tests {
         crate::guarded::Scratch::new(alloc)
     }
 
-    fn push_lock_id(out: &mut crate::guarded::Scratch<'_, LockId>, id: LockId, alloc: blaze_own::Alloc<'_>) {
-        out.push(id, alloc);
+    fn push_lock_id(out: &mut crate::guarded::Scratch<'_, LockId>, id: LockId) {
+        out.push(id);
     }
 
     #[test]
@@ -2647,7 +2647,7 @@ mod tests {
         let graph_zero = UnitGraph { units: units_zero, resolver: Resolver::V2, meta: graph_column(alloc), left_out: graph_column(alloc) };
         let mut zero_calls = new_lock_scratch(alloc);
         let zero_digest = super::script_deps_digest(&graph_zero, Some(&graph_zero), &lock, UnitId(0), |id| {
-            push_lock_id(&mut zero_calls, id, alloc);
+            push_lock_id(&mut zero_calls, id);
             Some(format!("digest-{}", id.0))
         })
         .required("frame ok");
@@ -2674,7 +2674,7 @@ mod tests {
         let run = |d1: &str, d2: &str, d3_normal: &str, d4_bs: &str| {
             let mut calls = new_lock_scratch(alloc);
             let digest = super::script_deps_digest(&wg, Some(&wg), &lock, UnitId(0), |id| {
-                push_lock_id(&mut calls, id, alloc);
+                push_lock_id(&mut calls, id);
                 match id {
                     LockId(1) => Some(d1.to_owned()),
                     LockId(2) => Some(d2.to_owned()),
@@ -2710,7 +2710,7 @@ mod tests {
         // even when a package appears in both `lines` and `lock_lines`.
         let mut fallback_calls = new_lock_scratch(alloc);
         let _ = super::script_deps_digest(&wg, None, &lock, UnitId(0), |id| {
-            push_lock_id(&mut fallback_calls, id, alloc);
+            push_lock_id(&mut fallback_calls, id);
             Some(format!("fb-{}", id.0))
         })
         .required("frame ok");
@@ -2843,10 +2843,10 @@ mod tests {
         let wire = {
             let mut wire = crate::guarded::Scratch::new(alloc);
             for (p, b) in &entries {
-                wire.extend_from_slice(p.as_bytes(), alloc);
-                wire.push(0, alloc);
-                wire.extend_from_slice(&u64::try_from(b.len()).required("file length").to_le_bytes(), alloc);
-                wire.extend_from_slice(b, alloc);
+                wire.extend_from_slice(p.as_bytes());
+                wire.push(0);
+                wire.extend_from_slice(&u64::try_from(b.len()).required("file length").to_le_bytes());
+                wire.extend_from_slice(b);
             }
             wire
         };

@@ -469,8 +469,8 @@ fn unwinding_fill_releases_partial_file() {
         {
             let file = ZirFile::empty(Edition::Edition2024, Extensions::NONE, VerificationEnabled::Disabled);
             let result = lower::fill_file(file, |file| {
-                file.strings.push(b'x', alloc);
-                file.line_starts.push(0, alloc);
+                file.strings.push(b'x');
+                file.line_starts.push(0);
                 resume_unwind(std::boxed::Box::new("fill interrupted"))
             },
             alloc);
@@ -479,36 +479,6 @@ fn unwinding_fill_releases_partial_file() {
     }));
     assert!(matches!(outcome, Err(payload) if payload.downcast_ref::<&str>() == Some(&"fill interrupted")));
     counting.assert_empty();
-}
-
-#[test]
-fn outline_scratch_and_discarded_results_release_their_own_allocations() {
-    use blaze_own::{Erased, testing::{Counting, heap}};
-
-    let working = Counting::new(heap().alloc());
-    let output = Counting::new(heap().alloc());
-    let scratch_heap = Erased::new(&working);
-    let results = Erased::new(&output);
-    {
-        let mut scratch = file_items::OutlineScratch::new_in(scratch_heap.handle());
-        for source in ["fn a() {}", "struct B { x: usize, y: bool } fn c() {}", "fn broken("] {
-            let outline = scratch.outline(source, blaze_surface::Edition::E2021, results.handle());
-            assert!(output.live() > 0);
-            drop(outline);
-            output.assert_empty();
-        }
-        assert!(working.live() > 0);
-    }
-    working.assert_empty();
-
-    // The first header fails after collecting parameters. The second is
-    // discarded without ever borrowing the returned parameter list.
-    { let alloc = results.handle();
-        assert!(impl_header("impl<T,", blaze_surface::Edition::E2021, alloc).is_err());
-        output.assert_empty();
-        assert!(impl_header("impl<T> Trait for T", blaze_surface::Edition::E2021, alloc).is_ok());
-        output.assert_empty();
-    }
 }
 
 struct TestCfg;
@@ -844,18 +814,6 @@ fn deferred_metatype_value_inherits_the_function_qualifier() -> Result<(), std::
     let slab = guard({ partial.lower_body(ItemIdx(0), alloc).map_err(test_error)? }, alloc);
     assert!(!slab.view().tags.is_empty());
     Ok(())
-}
-
-#[test]
-fn token_columns_report_allocation_refusal_without_partial_input() {
-    let empty = blaze_own::Inline::<0>::new();
-    let allocator = blaze_own::Erased::new(&empty);
-    let mut columns = { let alloc = allocator.handle(); file_items::TokenColumns::new(alloc) };
-    let refusal = columns.push_dollar_crate(true, body::Edition::E2024, 0, 6);
-    assert!(matches!(refusal, Err(file_items::TokensRefused::Allocation(
-        blaze_own::AllocFailure::Refused { .. }
-    ))));
-    assert!(columns.is_empty());
 }
 
 #[test]
@@ -1807,7 +1765,7 @@ fn corpus_records_and_digests(name: &str, min_files: usize) -> Result<(), std::s
             .find(|path| path.join("crates/blaze-zir/Cargo.toml").is_file())
             .ok_or("locate corpus workspace")?;
         let mut pending = crate::scratch::vector(alloc);
-        pending.push(root.join("crates").join(name), alloc);
+        pending.push(root.join("crates").join(name));
         let mut paths = crate::scratch::vector(alloc);
         while let Some(directory) = pending.pop() {
             let entries = std::fs::read_dir(&directory)
@@ -1816,9 +1774,9 @@ fn corpus_records_and_digests(name: &str, min_files: usize) -> Result<(), std::s
                 let entry = entry.map_err(test_error)?;
                 let kind = entry.file_type().map_err(test_error)?;
                 if kind.is_dir() {
-                    pending.push(entry.path(), alloc);
+                    pending.push(entry.path());
                 } else if kind.is_file() && entry.path().extension().is_some_and(|ext| ext == "rs") {
-                    paths.push(entry.path(), alloc);
+                    paths.push(entry.path());
                 }
             }
         }

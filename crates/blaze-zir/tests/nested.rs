@@ -16,7 +16,7 @@ mod tests {
         let mut buf = guarded(Vec::<u8>::new(), alloc);
         let whole = {
             nested::digest_body_blocks(text, &mut |bytes| {
-                buf.extend_from_slice(bytes, alloc)
+                buf.extend_from_slice(bytes)
             },
             alloc)
         };
@@ -972,8 +972,8 @@ fn h() {
             heap.alloc(),
             |piece| {
                 match piece {
-                    nested::CfgEmit::Lit(s) => cfgs.push_str(s, alloc),
-                    nested::CfgEmit::Src(r) => cfgs.push_str(&fn_src[r.to_usize()], alloc),
+                    nested::CfgEmit::Lit(s) => cfgs.push_str(s),
+                    nested::CfgEmit::Src(r) => cfgs.push_str(&fn_src[r.to_usize()]),
                 }
             },
         );
@@ -991,8 +991,8 @@ fn h() {
                 heap.alloc(),
                 |piece| {
                     match piece {
-                        nested::CfgEmit::Lit(s) => out.push_str(s, alloc),
-                        nested::CfgEmit::Src(r) => out.push_str(&src[r.to_usize()], alloc),
+                        nested::CfgEmit::Lit(s) => out.push_str(s),
+                        nested::CfgEmit::Src(r) => out.push_str(&src[r.to_usize()]),
                     }
                 },
             );
@@ -1019,17 +1019,17 @@ fn h() {
         // 20 nested `cfg_attr(all(), ...)` levels ending in `cfg(any())` must not be truncated.
         let mut deep = guarded(String::new(), alloc);
         let mut expected = guarded(String::new(), alloc);
-        deep.push_str("#[", alloc);
+        deep.push_str("#[");
         for _ in 0..20 {
-            deep.push_str("cfg_attr(all(), ", alloc);
+            deep.push_str("cfg_attr(all(), ");
         }
-        deep.push_str("cfg(any())", alloc);
+        deep.push_str("cfg(any())");
         for _ in 0..20 {
-            deep.push_str(")", alloc);
+            deep.push_str(")");
         }
-        deep.push_str("]", alloc);
-        expected.push_str(deep.as_str(), alloc);
-        expected.push_str("\n", alloc);
+        deep.push_str("]");
+        expected.push_str(deep.as_str());
+        expected.push_str("\n");
         check_cfg(deep.as_str(), expected.as_str());
 
         // Tuple struct fields: cfg(any()) stays on field 0 and clears on `,`.
@@ -1090,13 +1090,13 @@ fn h() {
         let alloc = heap.alloc();
         let make = |cfg: &str| {
             let mut text = guarded(String::new(), alloc);
-            text.push_str("fn many(", alloc);
+            text.push_str("fn many(");
             for _ in 0..=usize::from(u16::MAX) {
-                text.push_str("_: u8,", alloc);
+                text.push_str("_: u8,");
             }
-            text.push_str("#[cfg(", alloc);
-            text.push_str(cfg, alloc);
-            text.push_str(")] _: [u8; { usize::from(matches!(0, 0)) }], _: [u8; 1]) { println!(); }", alloc);
+            text.push_str("#[cfg(");
+            text.push_str(cfg);
+            text.push_str(")] _: [u8; { usize::from(matches!(0, 0)) }], _: [u8; 1]) { println!(); }");
             text
         };
         let any = make("any()");

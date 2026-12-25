@@ -13,6 +13,8 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_own::{Alloc, AllocFailure, BTreeMap, DropWith, FixedVec, String, cap, replace_linear};
@@ -41,7 +43,7 @@ impl<'a, T> Payload<'a, T> {
     where
         T: Clone,
     {
-        let data = { cap::Vec::try_from_slice(items, alloc)? };
+        let data = { blaze_own::cap::try_to_vec(items)? };
         Ok(Self::seal(data, alloc))
     }
 
@@ -57,7 +59,7 @@ impl<'a> Payload<'a, u8> {
     }
 
     pub(crate) fn try_extend_from_slice(&mut self, bytes: &[u8]) -> Result<(), AllocFailure> {
-        { let alloc = self.alloc; self.data.try_extend_from_slice(bytes, alloc) }
+        {  self.data.try_extend_from_slice(bytes) }
     }
 }
 

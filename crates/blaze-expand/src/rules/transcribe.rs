@@ -1,6 +1,7 @@
 //! The transcriber: an arm's template operations run on an explicit stack, each token written
 //! straight into the expansion with its origin, its context made once per source context.
 
+use blaze_own::cap::VecCompat;
 use crate::atoms::wide;
 use crate::frame::Frame;
 use blaze_own::Alloc;
@@ -93,8 +94,8 @@ impl<'f> Scratch<'f> {
     }
 
     fn push_stack(&mut self, entry: Entry) -> Result<(), Bound> {
-        { let alloc = self.stack.1;
-            push_match(&mut self.stack.0, entry, alloc)
+        { 
+            push_match(&mut self.stack.0, entry)
         }
     }
 
@@ -157,12 +158,10 @@ fn memo_ctx(
     origin: TokenOrigin,
     key: (u8, u32),
 ) -> Result<Ctx, ExpandError> {
-    let alloc = scratch.memo.1;
     let memo = &mut scratch.memo.0;
     if memo.is_empty() {
         let ctx = out.ctx_for(origin)?;
-        memo.try_push(Memo { key, ctx, at: out.exp.tokens.len() }, alloc)
-            .map_err(|_| StreamError::TooLarge { table: Table::Contexts })?;
+        memo.push(Memo { key, ctx, at: out.exp.tokens.len() });
         return Ok(ctx);
     }
     if let Some(entry) = memo.get(scratch.last) {
@@ -173,7 +172,7 @@ fn memo_ctx(
     let slot = probe_row(
         &mut scratch.slots.0, memo.len(), memo_hash(key),
         |at| memo.get(at).map_or(0, |entry| memo_hash(entry.key)),
-        |at| matches!(memo.get(at), Some(entry) if entry.key == key), alloc,
+        |at| matches!(memo.get(at), Some(entry) if entry.key == key),
     );
     let invalid = ExpandError::ForeignOrigin { origin };
     let cell = scratch.slots.0.get_mut(slot).ok_or(StreamError::TooLarge { table: Table::Contexts })?;
@@ -184,8 +183,7 @@ fn memo_ctx(
     let ctx = out.ctx_for(origin)?;
     scratch.last = memo.len();
     crate::limit::check_table::<Memo>(memo.len(), 1, Table::Contexts)?;
-    memo.try_push(Memo { key, ctx, at: out.exp.tokens.len() }, alloc)
-        .map_err(|_| StreamError::TooLarge { table: Table::Contexts })?;
+    memo.push(Memo { key, ctx, at: out.exp.tokens.len() });
     *cell = index(memo.len());
     Ok(ctx)
 }
@@ -436,8 +434,8 @@ pub(crate) fn transcribe<'f, B: Copying>(
                     if len >= REP_LIMIT {
                         return Ok(Ok(Some(CallError::LimitExceeded)));
                     }
-                    { let alloc = scratch.nesting.1;
-                        push_match(&mut scratch.nesting.0, Nesting { idx: 0, len }, alloc)?;
+                    { 
+                        push_match(&mut scratch.nesting.0, Nesting { idx: 0, len })?;
                     }
                     let seq = Seq::Repeat { body: at + 1, sep };
                     push_entry(scratch, Entry { at: at + 1, end, seq })?;
@@ -673,7 +671,7 @@ fn count<B: Values>(
     match bindings.kind(binding) {
         NodeKind::Nested(len) => match max == 0 {
             true => return Ok(len),
-            false => push_match(stack, (binding, 0, 0, len), alloc)?,
+            false => push_match(stack, (binding, 0, 0, len))?,
         },
         NodeKind::Empty => return Ok(0),
         NodeKind::Fragment(_) | NodeKind::Missing(_) => return Ok(1),
@@ -691,7 +689,7 @@ fn count<B: Values>(
         match bindings.kind(child) {
             NodeKind::Nested(n) => match next_d == max {
                 true => total = total.checked_add(n).ok_or(Bound::Limit(crate::error::RulesLimit::Steps))?,
-                false => push_match(stack, (child, next_d, 0, n), alloc)?,
+                false => push_match(stack, (child, next_d, 0, n))?,
             },
             NodeKind::Empty => {}
             NodeKind::Fragment(_) | NodeKind::Missing(_) => {

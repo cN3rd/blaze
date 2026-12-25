@@ -23,6 +23,9 @@
 
 #![blaze::host_glue]
 
+use blaze_own::cap::SharedSliceIn;
+use blaze_own::cap::SharedStrIn;
+use blaze_own::cap::VecCompat;
 use core::fmt;
 #[cfg(target_os = "linux")]
 use core::num::NonZeroUsize;
@@ -1259,11 +1262,11 @@ impl RootFiles for ProbeFiles {
 /// leading-zero (`01`), invalid, or out-of-range values resolve to `ClockSpec::InvalidEnv` and
 /// reach Clang cleanly.
 #[cfg(any(target_os = "linux", test))]
-fn resolve_source_date_epoch(env: &mut Vec<(&str, &str)>, alloc: Alloc<'_>) -> ClockSpec {
+fn resolve_source_date_epoch(env: &mut Vec<(&str, &str)>) -> ClockSpec {
     if let Some((_, val)) = env.iter().find(|(key, _)| *key == "SOURCE_DATE_EPOCH") {
         ClockSpec::from_source_date_epoch(val)
     } else {
-        env.push(("SOURCE_DATE_EPOCH", "0"), alloc);
+        env.push(("SOURCE_DATE_EPOCH", "0"));
         ClockSpec::Fixed { unix_secs: 0 }
     }
 }
@@ -1520,7 +1523,7 @@ impl HermeticClangProbe {
             task_dir
                 .publish(stage_cx, &file_rel, bstd::fs::Content::bytes(bytes), bstd::fs::Durable::No)
                 .map_err(|e| own_fmt(format_args!("write probe input {}: {e}", host_file.0.as_str()), alloc))?;
-            placeholders.push((spelled.as_str(), host_file), alloc);
+            placeholders.push((spelled.as_str(), host_file));
         }
 
         // Collect output placeholders strictly from structural `Segment::Placeholder` nodes so
@@ -1532,7 +1535,7 @@ impl HermeticClangProbe {
                     && !placeholders.iter().any(|(k, _)| *k == spelled.as_str()) {
                     let local_name = placeholder_filename(spelled.as_str(), alloc);
                     let host_file = format_scratch(alloc, format_args!("{task_real}/{}", local_name.0.as_str()));
-                    placeholders.push((spelled.as_str(), host_file), alloc);
+                    placeholders.push((spelled.as_str(), host_file));
                 }
             }
         }
@@ -1547,33 +1550,33 @@ impl HermeticClangProbe {
         let sdk_str = self.sdk_dir.as_ref().map(OwnString::as_str);
         for segs in probe.exec_args.iter() {
             let rendered = render_segments(segs.as_slice(), task_real, sdk_str, placeholders.as_slice(), alloc)?;
-            owned_args.push(rendered, alloc);
+            owned_args.push(rendered);
         }
         let mut arg_refs = Scratch::with_capacity(owned_args.len() + 7, alloc);
         if matches!(probe.row.program.as_str(), "c++" | "clang++" | "g++") {
-            arg_refs.push("--driver-mode=g++", alloc);
+            arg_refs.push("--driver-mode=g++");
         }
-        arg_refs.extend_from_slice(&["-fintegrated-cc1", "--no-default-config", "-resource-dir", resource_dir.0.as_str()], alloc);
+        arg_refs.extend_from_slice(&["-fintegrated-cc1", "--no-default-config", "-resource-dir", resource_dir.0.as_str()]);
         // Canonicalization refuses explicit sysroot flags. Place the implicit
         // root before guest arguments so neither "--" nor an option operand
         // such as "-D --sysroot" can consume or suppress it.
         if let Some(sdk) = sdk_str {
-            arg_refs.extend_from_slice(&["-isysroot", sdk], alloc);
+            arg_refs.extend_from_slice(&["-isysroot", sdk]);
         }
-        arg_refs.extend_from_iter(owned_args.iter().map(|arg| arg.0.as_str()), alloc);
+        arg_refs.extend(owned_args.iter().map(|arg| arg.0.as_str()));
 
         // Build strictly ascending environment (`CLANG_ENV` + synchronized `SOURCE_DATE_EPOCH`).
         let mut owned_env = Scratch::with_capacity(probe.exec_env.len(), alloc);
         for (k, segs) in probe.exec_env.iter() {
             let value = render_segments(segs.as_slice(), task_real, sdk_str, placeholders.as_slice(), alloc)?;
-            owned_env.push((k.as_str(), value), alloc);
+            owned_env.push((k.as_str(), value));
         }
         // Always give Clang its own confined output directory as `TMPDIR` (ambient host `TMPDIR`
         // values are intentionally excluded from `CLANG_ENV` / `ProbeKey` for machine independence).
         let mut env_refs = Scratch::with_capacity(owned_env.len() + 2, alloc);
-        env_refs.extend_from_iter(owned_env.iter().map(|(key, value)| (*key, value.0.as_str())), alloc);
-        env_refs.push(("TMPDIR", task_real), alloc);
-        let epoch_clock = resolve_source_date_epoch(&mut env_refs, alloc);
+        env_refs.extend(owned_env.iter().map(|(key, value)| (*key, value.0.as_str())));
+        env_refs.push(("TMPDIR", task_real));
+        let epoch_clock = resolve_source_date_epoch(&mut env_refs);
         env_refs.sort_unstable_by(|a, b| a.0.cmp(b.0));
         let mut previous = None;
         env_refs.retain_mut(|entry| previous.replace(entry.0) != Some(entry.0));
@@ -1581,16 +1584,16 @@ impl HermeticClangProbe {
         // Build hermetic roots: shelf (Tree), optional sdk (Tree), task dir (Output).
         let mut roots_vec = Scratch::with_capacity(3, alloc);
         let mut mounts_vec = Scratch::with_capacity(3, alloc);
-        roots_vec.push(Root { name: "clang shelf", kind: RootKind::Tree { tree: Digest(self.shelf_digest) } }, alloc);
-        mounts_vec.push(Mount { spelling: self.shelf_dir.as_bytes(), root: RootId(0) }, alloc);
+        roots_vec.push(Root { name: "clang shelf", kind: RootKind::Tree { tree: Digest(self.shelf_digest) } });
+        mounts_vec.push(Mount { spelling: self.shelf_dir.as_bytes(), root: RootId(0) });
         if let (Some(sdk_dir), Some(sdk_digest)) = (sdk_str, self.sdk_digest) {
             let id = RootId::from_index(roots_vec.len()).map_err(|e| own_fmt(format_args!("too many roots: {e:?}"), alloc))?;
-            roots_vec.push(Root { name: "sdk", kind: RootKind::Tree { tree: Digest(sdk_digest) } }, alloc);
-            mounts_vec.push(Mount { spelling: sdk_dir.as_bytes(), root: id }, alloc);
+            roots_vec.push(Root { name: "sdk", kind: RootKind::Tree { tree: Digest(sdk_digest) } });
+            mounts_vec.push(Mount { spelling: sdk_dir.as_bytes(), root: id });
         }
         let out_id = RootId::from_index(roots_vec.len()).map_err(|e| own_fmt(format_args!("too many roots: {e:?}"), alloc))?;
-        roots_vec.push(Root { name: "c-probe output", kind: RootKind::Output }, alloc);
-        mounts_vec.push(Mount { spelling: task_real.as_bytes(), root: out_id }, alloc);
+        roots_vec.push(Root { name: "c-probe output", kind: RootKind::Output });
+        mounts_vec.push(Mount { spelling: task_real.as_bytes(), root: out_id });
         let roots = Roots::new(roots_vec.as_slice()).map_err(|e| own_fmt(format_args!("c-probe roots refused: {e:?}"), alloc))?;
 
         let spawner = self
@@ -1692,13 +1695,13 @@ fn normalize_reply<'a, 'p>(
     alloc: Alloc<'a>,
 ) -> GuardedString<'a> {
     let mut rev_pairs = Scratch::new(alloc);
-    rev_pairs.extend_from_iter(placeholders.map(|(spelled, host_file)| (host_file, spelled)), alloc);
+    rev_pairs.extend(placeholders.map(|(spelled, host_file)| (host_file, spelled)));
     let driver_name = if requested_program.is_empty() { "clang-23" } else { requested_program };
-    rev_pairs.push((clang_path, driver_name), alloc);
-    rev_pairs.push((shelf_dir, CLANG_SHELF), alloc);
-    rev_pairs.push((task_dir, OUT_DIR), alloc);
+    rev_pairs.push((clang_path, driver_name));
+    rev_pairs.push((shelf_dir, CLANG_SHELF));
+    rev_pairs.push((task_dir, OUT_DIR));
     if let Some(sdk) = sdk_dir {
-        rev_pairs.push((sdk, SDKROOT), alloc);
+        rev_pairs.push((sdk, SDKROOT));
     }
     rev_pairs.sort_unstable_by(|a, b| b.0.len().cmp(&a.0.len()));
     replace_pairs_escape_dollar(raw, rev_pairs.as_slice(), alloc)
@@ -1715,10 +1718,10 @@ fn render_segments<'a>(
     let mut out = guard(String::new(), alloc);
     for seg in segs {
         match seg {
-            Segment::Literal(lit) => out.0.push_str(lit.as_str(), alloc),
-            Segment::OutDir => out.0.push_str(task_dir, alloc),
+            Segment::Literal(lit) => out.0.push_str(lit.as_str()),
+            Segment::OutDir => out.0.push_str(task_dir),
             Segment::SdkRoot => match sdk_dir {
-                Some(sdk) => out.0.push_str(sdk, alloc),
+                Some(sdk) => out.0.push_str(sdk),
                 None => {
                     return Err(GuardedString::from_str_in(
                         "c-probe references SDKROOT without a configured SDK root (rule 3)",
@@ -1726,10 +1729,10 @@ fn render_segments<'a>(
                     ));
                 }
             },
-            Segment::Mount => out.0.push_str("/package", alloc),
+            Segment::Mount => out.0.push_str("/package"),
             Segment::Placeholder(spelled) => {
                 if let Some((_, host_file)) = placeholders.iter().find(|(key, _)| *key == spelled.as_str()) {
-                    out.0.push_str(host_file.0.as_str(), alloc);
+                    out.0.push_str(host_file.0.as_str());
                 } else {
                     return Err(own_fmt(format_args!("unbound c-probe placeholder `{}`", spelled.as_str()), alloc));
                 }
@@ -1773,7 +1776,7 @@ fn placeholder_filename<'a>(spelled: &str, alloc: Alloc<'a>) -> Guarded<'a, Stri
     } else if let Some(rest) = spelled.strip_prefix(c_tasks_probe::OUTPUT) {
         format_scratch(alloc, format_args!("out{rest}"))
     } else {
-        guard(String::from_str("file", alloc), alloc)
+        guard(String::from("file"), alloc)
     }
 }
 
@@ -1824,7 +1827,9 @@ fn path_utf8<'a>(path: &Path, shared: SharedAlloc<'static>, alloc: Alloc<'a>) ->
 
 #[cfg(test)]
 mod tests {
-    use crate::TestValue as _;
+    use blaze_own::cap::SharedStrIn;
+use bstd::cap::VecCompat;
+use crate::TestValue as _;
     #[cfg(target_os = "linux")]
     use std::path::Path;
     #[cfg(target_os = "linux")]
@@ -2156,7 +2161,6 @@ mod tests {
         encode_answer(
             &ProbeAnswer { code: 1, stdout: GuardedString::new_in(alloc), stderr: GuardedString::from_str_in("error: unsupported", alloc) },
             &mut mutated,
-            alloc,
         );
         store.overwrite(res_a.key, mutated.as_slice());
 
@@ -2295,14 +2299,14 @@ mod tests {
         // `InvalidEnv` when `SOURCE_DATE_EPOCH` is valid or absent).
         let bad_clock = {
             let mut env_nz = super::Scratch::new(alloc);
-            env_nz.push(("SOURCE_DATE_EPOCH", "1700000000"), alloc);
-            assert_eq!(resolve_source_date_epoch(&mut env_nz, alloc), super::ClockSpec::Fixed { unix_secs: 1_700_000_000 });
+            env_nz.push(("SOURCE_DATE_EPOCH", "1700000000"));
+            assert_eq!(resolve_source_date_epoch(&mut env_nz), super::ClockSpec::Fixed { unix_secs: 1_700_000_000 });
             let mut env_default = super::Scratch::new(alloc);
-            assert_eq!(resolve_source_date_epoch(&mut env_default, alloc), super::ClockSpec::Fixed { unix_secs: 0 });
+            assert_eq!(resolve_source_date_epoch(&mut env_default), super::ClockSpec::Fixed { unix_secs: 0 });
             assert_eq!(env_default.len(), 1);
             let mut env_bad = super::Scratch::new(alloc);
-            env_bad.push(("SOURCE_DATE_EPOCH", "not-a-num"), alloc);
-            let clock = resolve_source_date_epoch(&mut env_bad, alloc);
+            env_bad.push(("SOURCE_DATE_EPOCH", "not-a-num"));
+            let clock = resolve_source_date_epoch(&mut env_bad);
             assert_eq!(clock, super::ClockSpec::InvalidEnv);
             assert_eq!(env_bad[0].1, "not-a-num", "invalid SOURCE_DATE_EPOCH must be preserved for Clang");
             clock
@@ -2340,8 +2344,8 @@ mod tests {
         // so it resolves to `ClockSpec::InvalidEnv` and reaches Clang instead of `ClockNotInEnv`.
         let lz_clock = {
             let mut env_lz = super::Scratch::new(alloc);
-            env_lz.push(("SOURCE_DATE_EPOCH", "01"), alloc);
-            resolve_source_date_epoch(&mut env_lz, alloc)
+            env_lz.push(("SOURCE_DATE_EPOCH", "01"));
+            resolve_source_date_epoch(&mut env_lz)
         };
         assert_eq!(lz_clock, super::ClockSpec::InvalidEnv);
         assert!(
@@ -2896,9 +2900,9 @@ mod tests {
                             core.on_spawn_failed(first);
                         } else {
                             {
-                                workers.push(first, alloc);
+                                workers.push(first);
                                 while let Some(extra) = core.take_spawnable() {
-                                    workers.push(extra, alloc);
+                                    workers.push(extra);
                                 }
                             }
                         }
@@ -2954,7 +2958,7 @@ mod tests {
                             }
                         }
                         None => {
-                            let _ = workers.remove_swap(idx);
+                            let _ = workers.swap_remove(idx);
                         }
                     }
                 }
@@ -2963,7 +2967,7 @@ mod tests {
             // Recover any items queued during earlier transient spawn failures once OS thread
             // spawn succeeds again (`take_spawnable`).
             while let Some(item) = core.take_spawnable() {
-                workers.push(item, alloc);
+                workers.push(item);
             }
             // Drain all remaining non-wedged workers and verify every non-wedged item was reaped
             // even while permanently wedged mounts remain blocked in their own workers.
@@ -2986,7 +2990,7 @@ mod tests {
                         }
                     }
                     None => {
-                        let _ = workers.remove_swap(idx);
+                        let _ = workers.swap_remove(idx);
                     }
                 }
             }
@@ -4089,7 +4093,7 @@ mod tests {
                 let mut bytes = crate::guarded::Scratch::new(alloc);
                 for j in 0..48usize {
                     let s = std::format!("libprobe_sim_{idx}_{j:02}.so.1\0");
-                    bytes.extend_from_slice(s.as_bytes(), alloc);
+                    bytes.extend_from_slice(s.as_bytes());
                 }
                 bytes
             };
@@ -4240,7 +4244,7 @@ mod tests {
                     let mut bytes = crate::guarded::Scratch::new(alloc);
                     for j in 0..32u32 {
                         let s = std::format!("libsim_{idx}_{j:02}.so.1\0");
-                        bytes.extend_from_slice(s.as_bytes(), alloc);
+                        bytes.extend_from_slice(s.as_bytes());
                     }
                     bytes
                 };

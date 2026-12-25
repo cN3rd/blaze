@@ -3,6 +3,7 @@
 //! the previous one with the same hash. One `blaze_hash` table (rule 30); a lookup compares
 //! content only among lists of equal hash.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx;
 use blaze_hash::ByHash;
 use blaze_own::Alloc;
@@ -21,7 +22,7 @@ pub(crate) struct ListIndex<'a> {
 
 impl Drop for ListIndex<'_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc(); self.prev.clear_and_free(alloc); }
+        {  self.prev.clear(); self.prev.shrink_to_fit(); }
     }
 }
 
@@ -56,16 +57,15 @@ impl<'a> ListIndex<'a> {
             return Err(CheckError::Limit(Limit::Table));
         }
         self.newest.try_reserve(1).map_err(table_alloc)?;
-        ({ let alloc = self.alloc(); self.prev.try_reserve(1, alloc) }).map_err(table_alloc)
+        ({  self.prev.try_reserve(1) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)
     }
 
     /// Adds the next list, numbered in insertion order, under `hash`.
     pub(crate) fn push(&mut self, hash: u64) -> Result<u32, CheckError> {
         self.reserve_one()?;
         let id = crate::table_index(self.prev.len())?;
-        let alloc = self.alloc();
         let head = self.newest.try_get_or_insert_with(&hash, |&key| (key, NONE)).map_err(table_alloc)?;
-        ({ self.prev.try_push(*head, alloc) }).map_err(|r| table_alloc(r.why))?;
+        self.prev.push(*head);
         *head = id;
         Ok(id)
     }
@@ -78,7 +78,7 @@ impl<'a> ListIndex<'a> {
         }
         self.prev.clear();
         if self.prev.capacity() > 2048 {
-            { let alloc = self.alloc(); self.prev.clear_and_free(alloc); }
+            {  self.prev.clear(); self.prev.shrink_to_fit(); }
         }
     }
 }

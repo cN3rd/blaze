@@ -11,6 +11,7 @@
 //! A read is not given its digest here: the merge decides each cell's digest from the same
 //! tables a later run checks it against (names_cells.rs `seen_in`), so the two cannot disagree.
 
+use blaze_own::cap::VecCompat;
 use core::cell::{Cell, OnceCell, RefCell};
 
 pub use super::dense_reads::BodyReadScratch;
@@ -573,7 +574,7 @@ impl<'a> BindingSeenFilter<'a> {
         }
         let prev_head = state.buckets.get().0.get(&hash).copied().unwrap_or(u32::MAX);
         { let alloc = state.names.get().1;
-            state.names.extend_from_slice(name_bytes, alloc);
+            state.names.extend_from_slice(name_bytes);
             state.entries.push(BindingSeenEntry {
                 hash,
                 module,
@@ -581,8 +582,7 @@ impl<'a> BindingSeenFilter<'a> {
                 at,
                 len,
                 next: prev_head,
-            },
-            alloc);
+            });
             state.buckets.insert(hash, idx, alloc);
         }
         l0.set(idx.saturating_add(1));
@@ -935,8 +935,8 @@ impl<'a> Recorder<'a> {
         let mut rows = self.mod_blooms.borrow_mut();
         rows.clear();
         self.allocating.set(Some("the sorted module bloom list"));
-        { let alloc = self.alloc;
-            rows.extend_from_iter(masks.iter().map(|(&module, &mask)| (module, mask)), alloc);
+        { 
+            rows.extend(masks.iter().map(|(&module, &mask)| (module, mask)));
         }
         self.allocating.set(None);
         rows.as_mut_slice().sort_unstable_by_key(|row| row.0);
@@ -1495,7 +1495,7 @@ impl Recorder<'_> {
         let fresh = scratch.seen.insert(key);
         if fresh {
             self.allocating.set(Some("the distinct read list"));
-            { let alloc = reads.get().1; reads.push(read, alloc); }
+            {  reads.push(read); }
             self.note_coverage(read);
         }
         self.allocating.set(None);
@@ -1967,8 +1967,8 @@ mod tests {
             bytes[30..32].copy_from_slice(&i.to_be_bytes());
             bytes[3] = i.wrapping_mul(37).to_le_bytes()[0];
             let read = TableRead::Names(NameCell::Module { module: ItemKey(ContentId(bytes)) });
-            pool.push(read, alloc);
-            oracle.push(read, alloc);
+            pool.push(read);
+            oracle.push(read);
         }
         for _ in 0..4 {
             for &rd in pool.iter() {

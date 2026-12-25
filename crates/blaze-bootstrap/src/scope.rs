@@ -115,7 +115,7 @@ impl<'a> BodyLocations<'a> {
                 move |items| blaze_own::DropWith::drop_with(items, alloc),
             );
             let rendered = blaze_scope::blocks::module_text(
-                text, &nested, &mut |copy| { copies.push(copy, alloc) }, alloc,
+                text, &nested, &mut |copy| { copies.push(copy) }, alloc,
             );
             if rendered.as_str() == made.text {
                 Some(Buffer::from_slice_in(copies.as_slice(), self.names.alloc()))

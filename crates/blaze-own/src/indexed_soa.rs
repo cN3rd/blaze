@@ -1454,7 +1454,8 @@ impl_bind_col!(['a, 'id] cap::BitCol =>
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::cap::VecInCompat;
+use super::*;
     use crate::{Inline, Soa, Vec};
 
     #[test]

@@ -16,6 +16,7 @@
 
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecInCompat;
 const DOC: &str = r#"scripts/src/bin/kb.rs: code-anchored knowledge base CLI over agents/kb/*.jsonl.
 
     blaze run -q -p scripts --bin kb -- '{"command":"query", ...}'

@@ -69,6 +69,7 @@
 //! own scope (blaze-cli body_types.rs `prepare`, every crate whose root reaches the file), and
 //! its read list names each owner's `CrateScope` by that key, so the side is in what it reads.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, AllocFailure};
 
@@ -79,7 +80,7 @@ use crate::{Scoped, Side, World};
 // during traversal. All the vectors in a walk share its single allocator.
 impl<'a, T> Scoped<'a, T> {
     fn try_with_capacity(count: usize, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
-        Ok(Self::new(Vec::try_with_capacity(count, alloc)?, alloc))
+        Ok(Self::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(count)?, alloc))
     }
 }
 
@@ -301,7 +302,7 @@ fn walk<'n, 'a, G: CrateGraph<'n>>(graph: &G, owner: usize, no_core: bool, alloc
     let mut order: Scoped<'a, usize> = Scoped::try_with_capacity(n, alloc).map_err(memory)?;
     let missing = |krate| ScopeError::NoSuchCrate { krate, crates: n };
     *seen.get_mut(owner).ok_or_else(|| missing(owner))? = Some(Seen::Owner);
-    order.push(owner, alloc);
+    order.push(owner);
     // The target side's sysroot, which the extern prelude adds (unless `#![no_core]`); the
     // macro side's toolchain crates are the owner's own dependencies in the list.
     if !no_core && side == Side::Target {
@@ -309,7 +310,7 @@ fn walk<'n, 'a, G: CrateGraph<'n>>(graph: &G, owner: usize, no_core: bool, alloc
             let mark = seen.get_mut(at).ok_or_else(|| missing(at))?;
             if mark.is_none() {
                 *mark = Some(seen_as(graph, owner, owner, at, side)?);
-                order.push(at, alloc);
+                order.push(at);
             }
         }
     }
@@ -323,7 +324,7 @@ fn walk<'n, 'a, G: CrateGraph<'n>>(graph: &G, owner: usize, no_core: bool, alloc
             let mark = seen.get_mut(dep).ok_or_else(|| missing(dep))?;
             if mark.is_none() {
                 *mark = Some(seen_as(graph, owner, at, dep, side)?);
-                order.push(dep, alloc);
+                order.push(dep);
             }
         }
     }
@@ -332,7 +333,7 @@ fn walk<'n, 'a, G: CrateGraph<'n>>(graph: &G, owner: usize, no_core: bool, alloc
     let mut readers: Scoped<'a, (usize, Seen)> = Scoped::try_with_capacity(order.as_slice().len(), alloc).map_err(memory)?;
     for at in order.as_slice().iter().copied() {
         let how = seen.as_slice().get(at).copied().flatten().ok_or_else(|| missing(at))?;
-        readers.push((at, how), alloc);
+        readers.push((at, how));
     }
     Ok(CheckScope { readers: Readers::Owned(readers), side, no_core })
 }
@@ -363,17 +364,17 @@ impl<'n, 'a> WorkspaceScopes<'n, 'a> {
             Err(krate) => {
                 // An invalid edge prevents computing a complete workspace closure.
                 let error = ScopeError::NoSuchCrate { krate, crates: count };
-                scopes.try_resize(count, [Err(error), Err(error)], alloc)?;
+                scopes.try_resize(count, [Err(error), Err(error)])?;
                 return Ok(Self { readers, scopes, #[cfg(test)] closure_order: Scoped::try_with_capacity(0, alloc)? });
             }
         };
         let sysroot = graph.sysroot();
         let mut reached = WordSet::new(count, alloc)?;
         'owners: for owner in 0..count {
-            let side = match closure.reach_owner(graph, owner, &mut reached, alloc) {
+            let side = match closure.reach_owner(graph, owner, &mut reached) {
                 Ok(side) => side,
                 Err(error) => {
-                    scopes.push([Err(error), Err(error)], alloc);
+                    scopes.push([Err(error), Err(error)]);
                     continue;
                 }
             };
@@ -381,8 +382,8 @@ impl<'n, 'a> WorkspaceScopes<'n, 'a> {
             let mut changed = false;
             if side == Side::Target {
                 for root in sysroot.into_iter().flatten().filter(|&root| root != owner) {
-                    let Some(added) = closure.extend(root, &mut reached, alloc) else {
-                        scopes.push([Err(ScopeError::NoSuchCrate { krate: root, crates: count }), without], alloc);
+                    let Some(added) = closure.extend(root, &mut reached) else {
+                        scopes.push([Err(ScopeError::NoSuchCrate { krate: root, crates: count }), without]);
                         continue 'owners;
                     };
                     changed |= added;
@@ -393,7 +394,7 @@ impl<'n, 'a> WorkspaceScopes<'n, 'a> {
             } else {
                 without.clone()
             };
-            scopes.push([with, without], alloc);
+            scopes.push([with, without]);
         }
         Ok(Self {
             readers,
@@ -423,7 +424,7 @@ fn append_readers<'n, G: CrateGraph<'n>>(
     alloc: Alloc<'_>,
 ) -> Result<Result<(Side, ReaderSpan), ScopeError<'n>>, AllocFailure> {
     let start = readers.len();
-    readers.try_push((owner, Seen::Owner), alloc).map_err(|refused| refused.why)?;
+    readers.push((owner, Seen::Owner));
     reached.touched.sort_unstable();
     for &word in reached.touched.as_slice().iter() {
         let Some(mut bits) = reached.bits.as_slice().get(word).copied() else {
@@ -448,12 +449,12 @@ fn append_readers<'n, G: CrateGraph<'n>>(
                     Err(ScopeError::Memory { why, .. }) => Err(why),
                     Err(error) => Ok(Err(error)),
                     Ok(scope) => {
-                        readers.try_extend_from_slice(scope.readers(), alloc)?;
+                        readers.try_extend_from_slice(scope.readers())?;
                         Ok(Ok((scope.side(), start..readers.len())))
                     }
                 };
             };
-            readers.try_push((at, seen), alloc).map_err(|refused| refused.why)?;
+            readers.push((at, seen));
         }
     }
     Ok(Ok((side, start..readers.len())))
@@ -461,7 +462,7 @@ fn append_readers<'n, G: CrateGraph<'n>>(
 
 fn filled<'a, T: Copy>(count: usize, value: T, alloc: Alloc<'a>) -> Result<Scoped<'a, T>, AllocFailure> {
     let mut values = Scoped::try_with_capacity(count, alloc)?;
-    values.try_resize(count, value, alloc)?;
+    values.try_resize(count, value)?;
     Ok(values)
 }
 
@@ -486,23 +487,23 @@ impl<'a> WordSet<'a> {
         Some(())
     }
 
-    fn add(&mut self, word: usize, bits: u64, alloc: Alloc<'_>) -> Option<bool> {
+    fn add(&mut self, word: usize, bits: u64) -> Option<bool> {
         let slot = self.bits.get_mut(word)?;
         let old = *slot;
         if (old | bits) == old {
             return Some(false);
         }
         if old == 0 {
-            self.touched.push(word, alloc);
+            self.touched.push(word);
         }
         *slot = old | bits;
         Some(true)
     }
 
-    fn union(&mut self, row: &[(usize, u64)], alloc: Alloc<'_>) -> Option<bool> {
+    fn union(&mut self, row: &[(usize, u64)]) -> Option<bool> {
         let mut changed = false;
         for &(word, bits) in row {
-            changed |= self.add(word, bits, alloc)?;
+            changed |= self.add(word, bits)?;
         }
         Some(changed)
     }
@@ -545,29 +546,29 @@ impl<'a> DependencyClosure<'a> {
         let mut edges = Scoped::try_with_capacity(0, alloc)?;
         let mut incoming = Scoped::try_with_capacity(0, alloc)?;
         let mut ends = Scoped::try_with_capacity(boundaries, alloc)?;
-        ends.push(0, alloc);
+        ends.push(0);
         for from in 0..count {
             let terminal = graph.proc_macro(from);
             for to in graph.deps(from) {
                 if to >= count {
                     return Ok(Err(to));
                 }
-                edges.try_push(to, alloc).map_err(|refused| refused.why)?;
+                edges.push(to);
                 if !terminal {
-                    incoming.try_push((to, from), alloc).map_err(|refused| refused.why)?;
+                    incoming.push((to, from));
                 }
             }
-            ends.push(edges.as_slice().len(), alloc);
+            ends.push(edges.as_slice().len());
         }
         incoming.sort_unstable();
         let mut back_ends = Scoped::try_with_capacity(boundaries, alloc)?;
-        back_ends.push(0, alloc);
+        back_ends.push(0);
         let mut back = 0;
         for to in 0..count {
             while matches!(incoming.as_slice().get(back), Some(edge) if edge.0 == to) {
                 back += 1;
             }
-            back_ends.push(back, alloc);
+            back_ends.push(back);
         }
 
         // Kosaraju's first pass: iterative postorder, without recursion on long dependency chains.
@@ -579,11 +580,11 @@ impl<'a> DependencyClosure<'a> {
             if core::mem::replace(mark, true) {
                 continue;
             }
-            stack.push((root, start), alloc);
+            stack.push((root, start));
             while let Some((at, next)) = stack.last_mut() {
                 let Some(&end) = ends.as_slice().get(*at + 1) else { return Ok(Err(*at)) };
                 if graph.proc_macro(*at) || *next == end {
-                    finish.push(*at, alloc);
+                    finish.push(*at);
                     stack.pop();
                     continue;
                 }
@@ -592,7 +593,7 @@ impl<'a> DependencyClosure<'a> {
                 let Some(mark) = seen.get_mut(dep) else { return Ok(Err(dep)) };
                 if !core::mem::replace(mark, true) {
                     let Some(&start) = ends.as_slice().get(dep) else { return Ok(Err(dep)) };
-                    stack.push((dep, start), alloc);
+                    stack.push((dep, start));
                 }
             }
         }
@@ -602,7 +603,7 @@ impl<'a> DependencyClosure<'a> {
         let mut components = filled(count, usize::MAX, alloc)?;
         let mut members = Scoped::try_with_capacity(count, alloc)?;
         let mut component_ends = Scoped::try_with_capacity(boundaries, alloc)?;
-        component_ends.push(0, alloc);
+        component_ends.push(0);
         for &root in finish.as_slice().iter().rev() {
             let Some(root_component) = components.get_mut(root) else { return Ok(Err(root)) };
             if *root_component != usize::MAX {
@@ -611,7 +612,7 @@ impl<'a> DependencyClosure<'a> {
             let component = component_ends.as_slice().len() - 1;
             let mut next = members.as_slice().len();
             *root_component = component;
-            members.push(root, alloc);
+            members.push(root);
             while let Some(&at) = members.as_slice().get(next) {
                 next += 1;
                 let Some(parents) = segment(incoming.as_slice(), back_ends.as_slice(), at) else { return Ok(Err(at)) };
@@ -619,11 +620,11 @@ impl<'a> DependencyClosure<'a> {
                     let Some(found) = components.get_mut(from) else { return Ok(Err(from)) };
                     if *found == usize::MAX {
                         *found = component;
-                        members.push(from, alloc);
+                        members.push(from);
                     }
                 }
             }
-            component_ends.push(members.as_slice().len(), alloc);
+            component_ends.push(members.as_slice().len());
         }
         let components_count = component_ends.as_slice().len() - 1;
         let mut bits = Scoped::try_with_capacity(0, alloc)?;
@@ -644,8 +645,8 @@ impl<'a> DependencyClosure<'a> {
             }
             for &at in group {
                 #[cfg(test)]
-                order.push(at, alloc);
-                if row.add(at / 64, 1 << (at % 64), alloc).is_none() {
+                order.push(at);
+                if row.add(at / 64, 1 << (at % 64)).is_none() {
                     return Ok(Err(at));
                 }
                 if graph.proc_macro(at) {
@@ -656,7 +657,7 @@ impl<'a> DependencyClosure<'a> {
                     let Some(&other) = components.as_slice().get(dep) else { return Ok(Err(dep)) };
                     if component != other {
                         let Some(words) = component_words(bits.as_slice(), row_bounds.as_slice(), other) else { return Ok(Err(dep)) };
-                        if row.union(words, alloc).is_none() {
+                        if row.union(words).is_none() {
                             return Ok(Err(dep));
                         }
                     }
@@ -664,7 +665,7 @@ impl<'a> DependencyClosure<'a> {
             }
             for &word in row.touched.as_slice().iter() {
                 let Some(&value) = row.bits.as_slice().get(word) else { return Ok(Err(component)) };
-                bits.try_push((word, value), alloc).map_err(|refused| refused.why)?;
+                bits.push((word, value));
             }
         }
         let Some(end) = row_bounds.get_mut(0) else { return Ok(Err(0)) };
@@ -672,7 +673,7 @@ impl<'a> DependencyClosure<'a> {
         Ok(Ok(Self { edges, ends, components, bits, row_bounds, #[cfg(test)] order }))
     }
 
-    fn reach_owner<'n, G: CrateGraph<'n>>(&self, graph: &G, owner: usize, reached: &mut WordSet<'_>, alloc: Alloc<'_>) -> Result<Side, ScopeError<'n>> {
+    fn reach_owner<'n, G: CrateGraph<'n>>(&self, graph: &G, owner: usize, reached: &mut WordSet<'_>) -> Result<Side, ScopeError<'n>> {
         let missing = |krate| ScopeError::NoSuchCrate { krate, crates: self.components.as_slice().len() };
         let deps = segment(self.edges.as_slice(), self.ends.as_slice(), owner).ok_or_else(|| missing(owner))?;
         let side = check_side_with(graph, owner, || deps.iter().copied())?;
@@ -680,17 +681,17 @@ impl<'a> DependencyClosure<'a> {
         // A proc macro is terminal for other owners. Expand its own direct edges only here.
         if graph.proc_macro(owner) {
             for &dep in deps {
-                self.extend(dep, reached, alloc).ok_or_else(|| missing(dep))?;
+                self.extend(dep, reached).ok_or_else(|| missing(dep))?;
             }
         } else {
-            self.extend(owner, reached, alloc).ok_or_else(|| missing(owner))?;
+            self.extend(owner, reached).ok_or_else(|| missing(owner))?;
         }
         Ok(side)
     }
 
-    fn extend(&self, at: usize, reached: &mut WordSet<'_>, alloc: Alloc<'_>) -> Option<bool> {
+    fn extend(&self, at: usize, reached: &mut WordSet<'_>) -> Option<bool> {
         let component = *self.components.as_slice().get(at)?;
-        reached.union(component_words(self.bits.as_slice(), self.row_bounds.as_slice(), component)?, alloc)
+        reached.union(component_words(self.bits.as_slice(), self.row_bounds.as_slice(), component)?)
     }
 }
 

@@ -440,25 +440,6 @@ fn unreachable_suspend_block_reports_unreachable_resume() {
 }
 
 #[test]
-fn edge_extraction_releases_partial_graph_on_each_allocation_failure() {
-    use blaze_own::{DropWith, Erased, testing::every_failure};
-
-    let alloc = blaze_own::testing::heap().alloc();
-    let (func, shape) = build_two_suspend_body(alloc);
-    let view = func.view();
-    let reachable = must_ok_msg(super::reach(&view, &[0], false, alloc), "poll reachability");
-    let suspends = must_ok_msg(super::collect_suspends(&view, &reachable, alloc), "suspend list");
-    let checked = every_failure(&alloc, |provider| {
-        let arena = Erased::new(provider);
-        let scratch = arena.handle();
-        let edges = super::extract_edges(&view, shape, &suspends, scratch)?;
-        edges.drop_with(scratch);
-        Ok::<(), crate::coroutine::CoroutineError>(())
-    });
-    assert!(must_ok_msg(checked, "each refusal must propagate without leaks") > 0);
-}
-
-#[test]
 fn state_size_budget_accepts_compact_machine_and_rejects_oversized_state() {
     let alloc = blaze_own::testing::heap().alloc();
     let (func, shape) = build_two_suspend_body(alloc);

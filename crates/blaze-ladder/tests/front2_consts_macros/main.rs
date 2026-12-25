@@ -2,6 +2,7 @@
 
 #![feature(register_tool)]
 #![register_tool(blaze)]
+#![feature(box_into_inner)]
 
 #[path = "../proc_macro_fixture/mod.rs"]
 mod proc_macro_fixture;

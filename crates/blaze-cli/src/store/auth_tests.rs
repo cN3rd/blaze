@@ -1,3 +1,4 @@
+use blaze_own::cap::VecCompat;
 use core::time::Duration;
 use std::sync::Arc;
 
@@ -123,7 +124,7 @@ impl RemoteCasTransport for RecordingAuthTransport {
             return Ok(false);
         }
         out_buf
-            .try_extend_from_slice(self.ribbon_wire.as_slice(), alloc)
+            .try_extend_from_slice(self.ribbon_wire.as_slice())
             .map_err(|_| RemoteCasClientError::AllocFailure)?;
         Ok(true)
     }
@@ -162,7 +163,7 @@ impl RemoteCasTransport for RecordingAuthTransport {
             );
             let diff = LinearGuard::new(
                 server
-                    .subtract(client, alloc)
+                    .subtract(client)
                     .map_err(|e| RemoteCasClientError::Cas(RemoteCasError::DeltaSync(e)))?,
                 move |s: RatelessSketch| s.drop_with(alloc),
             );
@@ -178,7 +179,7 @@ impl RemoteCasTransport for RecordingAuthTransport {
                     .map_err(|e| RemoteCasClientError::Cas(RemoteCasError::DeltaSync(e)))?,
                 move |v: blaze_own::cap::Vec<u8>| v.drop_with(alloc),
             );
-            return out_buf.try_extend_from_slice(wire.as_slice(), alloc)
+            return out_buf.try_extend_from_slice(wire.as_slice())
                 .map_err(|_| RemoteCasClientError::AllocFailure);
         }
 
@@ -213,7 +214,7 @@ impl RemoteCasTransport for RecordingAuthTransport {
                 .map_err(RemoteCasClientError::Cas)?,
             move |v: blaze_own::cap::Vec<u8>| v.drop_with(alloc),
         );
-        out_buf.try_extend_from_slice(resp.as_slice(), alloc)
+        out_buf.try_extend_from_slice(resp.as_slice())
             .map_err(|_| RemoteCasClientError::AllocFailure)
     }
 }
@@ -242,7 +243,7 @@ impl LocalCasRecordSink for SingleRecordSink {
         alloc: blaze_own::Alloc<'_>,
     ) -> Result<bool, RemoteCasClientError> {
         if let Some((_, bytes)) = self.stored.as_ref().filter(|(k, _)| k == key) {
-            out.try_extend_from_slice(bytes.as_slice(), alloc)
+            out.try_extend_from_slice(bytes.as_slice())
                 .map_err(|_| RemoteCasClientError::AllocFailure)?;
             return Ok(true);
         }
@@ -271,7 +272,7 @@ fn logged_out_default_makes_zero_network_calls() {
             assert!(remote.bearer_token.is_none());
             BrandedAlloc::scope(&TestHeap, |alloc| {
                 let mut client = LinearGuard::new(
-                    must_ok(RemoteCasClient::start(remote.endpoint, false, alloc), "client start"),
+                    must_ok(RemoteCasClient::start(remote.endpoint, false), "client start"),
                     |c| c.free(alloc),
                 );
                 assert!(!must_ok(client.prefetch_boot_ribbon(&mut transport, None, 0, alloc), "absent ribbon"));
@@ -351,7 +352,7 @@ fn logged_in_attaches_bearer_auth_on_ribbon_and_iblt_without_leaking_secret() {
         let mut transport = RecordingAuthTransport::new(ribbon_wire, remote_key, payload);
         let mut sink = SingleRecordSink { stored: None };
         let mut client = LinearGuard::new(
-            must_ok(RemoteCasClient::start(resolved.endpoint, false, alloc), "client start"),
+            must_ok(RemoteCasClient::start(resolved.endpoint, false), "client start"),
             |c| c.free(alloc),
         );
         assert!(must_ok(

@@ -60,7 +60,7 @@ pub(crate) fn template_value<'a>(contents: &str, raw: bool, alloc: blaze_own::Al
     let mut value = string(alloc);
     let mut src = vector(alloc);
     if u32::try_from(contents.len()).is_err() {
-        src.push((0, 0), alloc);
+        src.push((0, 0));
         return TemplateValue { value, src, bad: Some(0..contents.len()) };
     }
     let mut bad = None;
@@ -69,9 +69,9 @@ pub(crate) fn template_value<'a>(contents: &str, raw: bool, alloc: blaze_own::Al
             {
                 let span = (idx(r.start), idx(r.end));
                 for _ in 0..c.len_utf8() {
-                    src.push(span, alloc);
+                    src.push(span);
                 }
-                value.push(c, alloc);
+                value.push(c);
             }
         }
         Err(e) if e.is_fatal() && bad.is_none() => bad = Some(r),
@@ -84,7 +84,7 @@ pub(crate) fn template_value<'a>(contents: &str, raw: bool, alloc: blaze_own::Al
         parser::unescape::unescape_str(contents, &mut each);
     }
     let end = idx(contents.len());
-    src.push((end, end), alloc);
+    src.push((end, end));
     TemplateValue { value, src, bad }
 }
 
@@ -242,11 +242,11 @@ impl Machine<'_, '_, '_, '_> {
         let padded = slots.checked_add(parser::Tokens::PAD).ok_or(Why::TooMany)?;
         // Trivia contributes to the lexer length but never reaches the parser.
         // Bound the initial reservation and grow only for actual input tokens.
-        let mut words = guard(cap::Vec::with_capacity(padded.min(1024), alloc), alloc);
-        let mut ranges = guard(cap::Vec::with_capacity(slots.min(1024), alloc), alloc);
+        let mut words = guard(cap::Vec::with_capacity(padded.min(1024)), alloc);
+        let mut ranges = guard(cap::Vec::with_capacity(slots.min(1024)), alloc);
         for (kind, contextual) in [(IDENT, BUILTIN_KW), (POUND, EOF), (IDENT, FORMAT_ARGS_KW), (L_PAREN, EOF)] {
-            words.push(parser::word(kind, contextual, pe), alloc);
-            ranges.push(Range::new(r.start, r.start), alloc);
+            words.push(parser::word(kind, contextual, pe));
+            ranges.push(Range::new(r.start, r.start));
         }
         lexed.each_input_token(pe, &mut parser::Joiner::new(), |word, bytes, joins| {
             if joins {
@@ -255,13 +255,13 @@ impl Machine<'_, '_, '_, '_> {
                 }
             }
             {
-                words.push(word, alloc);
-                ranges.push(Range::new(inner.start + idx(bytes.start), inner.start + idx(bytes.end)), alloc);
+                words.push(word);
+                ranges.push(Range::new(inner.start + idx(bytes.start), inner.start + idx(bytes.end)));
             }
         });
-        words.push(parser::word(R_PAREN, EOF, pe), alloc);
-        ranges.push(Range::new(r.end, r.end), alloc);
-        words.extend_from_slice(&[parser::Tokens::EOF_WORD; parser::Tokens::PAD], alloc);
+        words.push(parser::word(R_PAREN, EOF, pe));
+        ranges.push(Range::new(r.end, r.end));
+        words.extend_from_slice(&[parser::Tokens::EOF_WORD; parser::Tokens::PAD]);
         let tokens = parser::Tokens::new(&words, false).with_verification(self.verification());
         let output = PrefixEntryPoint::Expr.parse(tokens);
 
@@ -318,7 +318,7 @@ impl Machine<'_, '_, '_, '_> {
             self.diag(DiagKind::Syntax, tok_range);
             return self.put_expr(Expr::Missing, r);
         };
-        owned.push_str(contents, alloc);
+        owned.push_str(contents);
         let pe = crate::body::parser_edition(self.edition);
         let options = crate::skip_options(self.edition);
         let bytes = owned.as_bytes();
@@ -355,7 +355,7 @@ impl Machine<'_, '_, '_, '_> {
                 b'{' => {
                     if run < i {
                         let piece = BodyRange::building(Range::new(base + idx(run), base + idx(i)));
-                        pieces.push((FmtPiece::Text(piece).encode(), template), alloc);
+                        pieces.push((FmtPiece::Text(piece).encode(), template));
                     }
                     let Some((colon_pos, close)) = interpolation(owned.as_str(), i + 1, options) else {
                         self.diag(DiagKind::Syntax, Range::new(base + idx(i), template.end));
@@ -415,9 +415,9 @@ impl Machine<'_, '_, '_, '_> {
                         None => Range::new(base + idx(close), base + idx(close)),
                     };
                     let arg_index = idx(args.len());
-                    args.push((FmtArg { name: None, expr, captured: false }.encode(), expr_range), alloc);
+                    args.push((FmtArg { name: None, expr, captured: false }.encode(), expr_range));
                     let piece = FmtPiece::Arg { arg: arg_index, spec: BodyRange::building(spec_range) };
-                    pieces.push((piece.encode(), Range::new(base + idx(i), base + idx(close + 1))), alloc);
+                    pieces.push((piece.encode(), Range::new(base + idx(i), base + idx(close + 1))));
                     i = close + 1;
                     run = i;
                 }
@@ -432,10 +432,10 @@ impl Machine<'_, '_, '_, '_> {
         }
         if run < bytes.len() {
             let piece = BodyRange::building(Range::new(base + idx(run), template.end));
-            pieces.push((FmtPiece::Text(piece).encode(), template), alloc);
+            pieces.push((FmtPiece::Text(piece).encode(), template));
         }
         let pieces = self.put_rows_of(&pieces);
-        args.extend_from_slice(&captured, alloc);
+        args.extend_from_slice(&captured);
         let args = self.put_rows_of(&args);
         let row = self.put_row(FormatArgs { template: BodyRange::building(template), pieces, args, newline: false }.encode(), r);
         self.put_expr(Expr::FormatArgs { row }, r)
@@ -475,7 +475,7 @@ impl Machine<'_, '_, '_, '_> {
                 let hash = *self.out.buffers.0.names.get(index).ok_or(Why::NonStringTemplate)?;
                 names.entry(hash, alloc).or_insert(idx(args.len()));
             }
-            args.push((node, range), alloc);
+            args.push((node, range));
         }
         let mut next = 0u32;
         let mut i = 0usize;
@@ -487,7 +487,7 @@ impl Machine<'_, '_, '_, '_> {
                 b'{' => {
                     if run < i {
                         let piece = BodyRange::building(Range::new(at(run), end(i)));
-                        pieces.push((FmtPiece::Text(piece).encode(), template), alloc);
+                        pieces.push((FmtPiece::Text(piece).encode(), template));
                     }
                     let Some(close) = bytes.get(i + 1..).ok_or(Why::NonStringTemplate)?.iter().position(|b| *b == b'}').map(|p| i + 1 + p) else {
                         self.diag(DiagKind::Syntax, Range::new(at(i), template.end));
@@ -567,7 +567,7 @@ impl Machine<'_, '_, '_, '_> {
                         self.fmt_named(&mut names, &mut args, arg_text, Range::new(at(ws), end(we)), alloc)
                     };
                     let piece = FmtPiece::Arg { arg: index, spec: BodyRange::building(spec) };
-                    pieces.push((piece.encode(), Range::new(at(i), end(close + 1))), alloc);
+                    pieces.push((piece.encode(), Range::new(at(i), end(close + 1))));
                     i = close + 1;
                     run = i;
                 }
@@ -581,7 +581,7 @@ impl Machine<'_, '_, '_, '_> {
         }
         if run < bytes.len() {
             let piece = BodyRange::building(Range::new(at(run), end(bytes.len())));
-            pieces.push((FmtPiece::Text(piece).encode(), template), alloc);
+            pieces.push((FmtPiece::Text(piece).encode(), template));
         }
         let pieces = self.put_rows_of(&pieces);
         let args = self.put_rows_of(&args);
@@ -624,7 +624,7 @@ impl Machine<'_, '_, '_, '_> {
         let e = self.path_expr(path);
         let e = self.put_expr(e, wr);
         let at = idx(args.len());
-        args.push((FmtArg { name: Some(name), expr: e, captured: true }.encode(), wr), alloc);
+        args.push((FmtArg { name: Some(name), expr: e, captured: true }.encode(), wr));
         names.insert(hash, at, alloc);
         at
     }
@@ -884,8 +884,8 @@ mod tests {
         ] {
             let alloc = blaze_own::testing::heap().alloc();
             let mut text = crate::scratch::string(alloc);
-            text.push_str(expr, alloc);
-            text.push_str(":x}more", alloc);
+            text.push_str(expr);
+            text.push_str(":x}more");
             assert_eq!(interpolation(text.as_str(), 0, SkipOptions::CURRENT), Some((Some(expr.len()), expr.len() + 2)), "{expr}");
         }
         assert_eq!(interpolation("1 /* } */ + 2}", 0, SkipOptions::CURRENT), Some((None, 13)));
@@ -928,15 +928,15 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         for depth in [MAX_FORMAT_DEPTH, MAX_FORMAT_DEPTH + 1] {
             let mut src = crate::scratch::string(alloc);
-            src.push_str("fn f() { let _ = ", alloc);
+            src.push_str("fn f() { let _ = ");
             for _ in 0..depth {
-                src.push_str("f\"{", alloc);
+                src.push_str("f\"{");
             }
-            src.push_str("1", alloc);
+            src.push_str("1");
             for _ in 0..depth {
-                src.push_str("}\"", alloc);
+                src.push_str("}\"");
             }
-            src.push_str("; }", alloc);
+            src.push_str("; }");
             let body = lower_body(src.as_str(), Edition::E2024, &mut Enabled, &mut NoModule, alloc)
                 .map_err(|_| "failed to lower nested interpolation")?;
             let view = body.view();
@@ -958,13 +958,13 @@ mod tests {
             let alloc = blaze_own::testing::heap().alloc();
             let mut text = crate::scratch::string(alloc);
             for _ in 0..depth {
-                text.push_str("f\"{", alloc);
+                text.push_str("f\"{");
             }
-            text.push_str("x", alloc);
+            text.push_str("x");
             for _ in 0..depth {
-                text.push_str("}\"", alloc);
+                text.push_str("}\"");
             }
-            text.push_str("}", alloc);
+            text.push_str("}");
             let expected = (depth == 127).then_some((None, text.len() - 1));
             assert_eq!(interpolation(text.as_str(), 0, SkipOptions::CURRENT), expected);
         }

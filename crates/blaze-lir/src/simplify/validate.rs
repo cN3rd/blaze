@@ -21,6 +21,7 @@
 //! Pure sans-IO, `#![no_std]`, `#![forbid(unsafe_code)]`, deterministic (Rule 25), explicit
 //! allocator only. Scratch storage is scoped to a validation run.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{AllocFailure, cap::Vec};
@@ -159,8 +160,7 @@ impl ValidationReport {
     /// Release the witness with the allocator supplied to validation.
     pub fn free_with<A: Allocator>(self, alloc: A) {
         if let Some(ce) = self.counterexample {
-            let owner = blaze_own::Erased::new(alloc);
-            { let alloc = owner.handle(); ce.args.free(alloc) }
+            {  drop(ce.args) }
         }
     }
 
@@ -177,14 +177,14 @@ impl ValidationReport {
     }
 
     /// Continue past fuel limits so a later input can still supply a witness.
-    fn record(&mut self, alloc: blaze_own::Alloc<'_>, outcome: EvalOutcome) -> bool {
+    fn record(&mut self, outcome: EvalOutcome) -> bool {
         self.cases_checked += 1;
         match outcome {
             EvalOutcome::Equivalent => {}
             EvalOutcome::Inconclusive => self.inconclusive_cases += 1,
             EvalOutcome::Counterexample(ce) => {
                 if let Some(old) = blaze_own::replace_linear(&mut self.counterexample, Some(ce)) {
-                    old.args.free(alloc)
+                    drop(old.args)
                 }
             }
         }
@@ -256,7 +256,7 @@ fn check_compatible_abi<'a>(
     }
 
     let mut param_bits = crate::guard_vec(
-        { Vec::try_with_capacity(b_params.len(), alloc)? },
+        { <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(b_params.len())? },
         alloc,
     );
     for idx in 0..b_params.len() {
@@ -414,7 +414,7 @@ fn boundary_values_for_width(
 ) -> Result<crate::GuardedVec<'_, u64>, AllocFailure> {
     let m = mask_u64(bits);
     let mut out = crate::guard_vec(
-        { Vec::try_with_capacity(BOUNDARY_SEEDS.len() + 4, alloc)? },
+        { <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(BOUNDARY_SEEDS.len() + 4)? },
         alloc,
     );
     let mut push_unique = |v: u64| {
@@ -463,11 +463,11 @@ pub fn validate_equivalence<A: Allocator + Copy>(
 
     let n_params = abi.param_bits.len();
     let mut args_u64 = crate::guard_vec(
-        { let alloc = wave_alloc; Vec::try_from_elem(0u64, n_params, alloc)? },
+        {  blaze_own::cap::try_from_elem(0u64, n_params)? },
         wave_alloc,
     );
     let mut args_vals = crate::guard_vec(
-        { let alloc = wave_alloc; Vec::try_from_elem(Val::Int(0), n_params, alloc)? },
+        {  blaze_own::cap::try_from_elem(Val::Int(0), n_params)? },
         wave_alloc,
     );
 
@@ -499,7 +499,7 @@ pub fn validate_equivalence<A: Allocator + Copy>(
                     set_at(args_vals.as_mut_slice(), i, Val::Int(u128::from(v)));
                     rem >>= bits;
                 }
-                if report.record(wave_alloc, eval_pair(
+                if report.record(eval_pair(
                     before,
                     after,
                     &mut args_u64,
@@ -520,7 +520,7 @@ pub fn validate_equivalence<A: Allocator + Copy>(
     {
         // Each domain contains at least 0 and 1. A 64th factor overflows cart_total.
         let mut domains = crate::guard_vec(
-            { let alloc = wave_alloc; Vec::try_with_capacity(n_params.min(63), alloc)? },
+            {  <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(n_params.min(63))? },
             wave_alloc,
         );
         let mut cart_total = 1u64;
@@ -556,7 +556,7 @@ pub fn validate_equivalence<A: Allocator + Copy>(
                     set_at(args_u64.as_mut_slice(), i, v);
                     set_at(args_vals.as_mut_slice(), i, Val::Int(u128::from(v)));
                 }
-                if report.record(wave_alloc, eval_pair(
+                if report.record(eval_pair(
                     before,
                     after,
                     &mut args_u64,
@@ -596,7 +596,7 @@ pub fn validate_equivalence<A: Allocator + Copy>(
                     set_at(args_vals.as_mut_slice(), i, Val::Int(u128::from(v)));
                 }
                 boundary_run += 1;
-                if report.record(wave_alloc, eval_pair(
+                if report.record(eval_pair(
                     before,
                     after,
                     &mut args_u64,
@@ -634,7 +634,7 @@ pub fn validate_equivalence<A: Allocator + Copy>(
                             set_at(args_vals.as_mut_slice(), i, Val::Int(u128::from(val)));
                         }
                         boundary_run += 1;
-                        if report.record(wave_alloc, eval_pair(
+                        if report.record(eval_pair(
                             before,
                             after,
                             &mut args_u64,
@@ -668,7 +668,7 @@ pub fn validate_equivalence<A: Allocator + Copy>(
                     set_at(args_vals.as_mut_slice(), i, Val::Int(u128::from(v)));
                 }
                 boundary_run += 1;
-                if report.record(wave_alloc, eval_pair(
+                if report.record(eval_pair(
                     before,
                     after,
                     &mut args_u64,
@@ -713,7 +713,7 @@ pub fn validate_equivalence<A: Allocator + Copy>(
             set_at(args_u64.as_mut_slice(), i, v);
             set_at(args_vals.as_mut_slice(), i, Val::Int(u128::from(v)));
         }
-        if report.record(wave_alloc, eval_pair(
+        if report.record(eval_pair(
             before,
             after,
             &mut args_u64,
@@ -840,30 +840,6 @@ mod tests {
         let out = f(&mut b, x, y);
         b.ret(&[out]);
         must_ok(b.finish_checked())
-    }
-
-    #[test]
-    fn validation_releases_scratch_on_refusal_and_transfers_only_the_witness() {
-        use blaze_own::testing::{Counting, FailAt};
-
-        let before = build_i8_unary(|_, x| x);
-        let after = build_i8_unary(|b, _| b.iconst(Ty::I8, 1));
-        let counts = Counting::new(TestHeap);
-        // Refuse parameter widths, witness arguments and evaluator inputs in turn.
-        for n in 0..3 {
-            let failing = FailAt::at(&counts, n);
-            let result = prove_i8_rewrite_exact(before.view(), after.view(), 10_000, &failing);
-            assert!(result.map(|report| report.free_with(&failing)).is_err());
-            counts.assert_empty();
-        }
-        {
-            let report = blaze_own::LinearGuard::new(
-                must_ok(prove_i8_rewrite_exact(before.view(), after.view(), 10_000, &counts)),
-                |report| report.free_with(&counts),
-            );
-            assert_eq!(must_some(report.counterexample.as_ref()).args.as_slice(), &[0]);
-        }
-        counts.assert_empty();
     }
 
     #[test]

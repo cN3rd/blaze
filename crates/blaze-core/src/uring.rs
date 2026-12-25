@@ -2661,7 +2661,7 @@ fn gone(conn: Conn) -> io::Error {
 /// again, so nothing else reads its descriptor: what is still queued on it is told first. While
 /// a grow of the watch is out or directories wait for one ([`crate::watch::Tree::pending`]),
 /// what it will find came before the flushes, so they wait for its merge ([`Uring::merge`]).
-fn flushed<A: core::alloc::Allocator + std::alloc::AllocatorNightly, B: core::alloc::Allocator>(
+fn flushed<A: core::alloc::Allocator + core::alloc::AllocatorNightly, B: core::alloc::Allocator>(
     ready: &mut Vec<Completion, B>,
     watch: Tag,
     tree: &mut crate::watch::Tree,

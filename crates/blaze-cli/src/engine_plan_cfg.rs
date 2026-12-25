@@ -1,5 +1,6 @@
 //! Decode CLI outline records and memoize the driver's cfg decisions for one plan.
 
+use blaze_own::cap::VecCompat;
 use blaze_drive::{Kind, Locate, Name};
 use blaze_ids::ContentId;
 use blaze_own::Alloc;
@@ -65,7 +66,7 @@ impl<'o, 'h, 'g> PlanCuts<'o, 'h, 'g> {
     pub(crate) fn of(outlined: &'o [Outlined<'h>], g: Alloc<'g>) -> PlanCuts<'o, 'h, 'g> {
         let files = { let alloc = g;
             let mut files = Scratch::with_capacity(outlined.len(), alloc);
-            files.extend_from_iter((0..outlined.len()).map(|_| core::cell::OnceCell::new()), alloc);
+            files.extend((0..outlined.len()).map(|_| core::cell::OnceCell::new()));
             files
         };
         PlanCuts { outlined, files, alloc: g }

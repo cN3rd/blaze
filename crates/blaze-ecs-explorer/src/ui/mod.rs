@@ -12,6 +12,8 @@
 
 // Rendering stops at the first failed write. Keep the underlying allocation
 // error available even where the WASM host requires an empty string on failure.
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 pub mod graph;
 pub mod icons;
 
@@ -215,9 +217,7 @@ impl<'a> ExplorerApp<'a> {
         for (i, value) in entities.iter().enumerate() {
             let Some(row) = value.as_map() else { return false };
             let Some((slot, generation)) = snapshot_identity(row) else { return false };
-            if index.0.try_push((slot, i, generation), alloc).is_err() {
-                return false;
-            }
+            index.0.push((slot, i, generation));
         }
         index.0.as_mut_slice().sort_unstable();
         for pair in index.0.as_slice().windows(2) {
@@ -320,9 +320,9 @@ impl<'a> ExplorerApp<'a> {
             "toggle_tree" => {
                 if let Some(slot) = map_u32(map, "slot") {
                     if let Some(pos) = self.collapsed_tree.as_slice().iter().position(|&s| s == slot) {
-                        let _: u32 = self.collapsed_tree.remove_swap(pos);
-                    } else if self.collapsed_tree.try_push(slot, alloc).is_err() {
-                        return false;
+                        let _: u32 = self.collapsed_tree.swap_remove(pos);
+                    } else {
+                        self.collapsed_tree.push(slot);
                     }
                     true
                 } else {
@@ -335,14 +335,11 @@ impl<'a> ExplorerApp<'a> {
                     let pos = self.collapsed_comps.as_slice().iter().position(|s| s.as_str() == name);
                     match (want_open, pos) {
                         (Some(true), Some(i)) | (None, Some(i)) => {
-                            self.collapsed_comps.remove_swap(i).free(alloc);
+                            drop(self.collapsed_comps.swap_remove(i));
                         }
                         (Some(false), None) | (None, None) => {
-                            let Ok(s) = CapString::try_from_str(name, alloc) else { return false };
-                            if let Err(r) = self.collapsed_comps.try_push(s, alloc) {
-                                r.value.free(alloc);
-                                return false;
-                            }
+                            let Ok(s) = blaze_own::cap::try_to_owned(name) else { return false };
+                            self.collapsed_comps.push(s);
                         }
                         (Some(true), None) | (Some(false), Some(_)) => {}
                     }
@@ -383,14 +380,14 @@ impl<'a> ExplorerApp<'a> {
             }
             "find_query" => {
                 if let Some(q) = map_str(map, "q") {
-                    let Ok(query) = CapString::try_from_str(q, alloc) else { return false };
+                    let Ok(query) = blaze_own::cap::try_to_owned(q) else { return false };
                     let mut previous = guard(query, alloc);
                     swap_linear(&mut self.find_query, &mut previous.0);
                     if self.recompute_find(false, alloc).is_err() {
                         swap_linear(&mut self.find_query, &mut previous.0);
                         return false;
                     }
-                    self.reveal_current_match(alloc);
+                    self.reveal_current_match();
                     true
                 } else {
                     false
@@ -399,7 +396,7 @@ impl<'a> ExplorerApp<'a> {
             "find_step" => {
                 if !self.find_open { return false; }
                 let delta = map.get("delta").and_then(Value::as_i64).unwrap_or(1);
-                self.step_find(delta, alloc);
+                self.step_find(delta);
                 true
             }
             "query_result" => {
@@ -419,8 +416,8 @@ impl<'a> ExplorerApp<'a> {
                 // Keep the filters and their result together on a rejected action.
                 let mut required = guard(CapString::new(), alloc);
                 let mut excluded = guard(CapString::new(), alloc);
-                if required.0.try_push_str(map_str(map, "with").unwrap_or(self.query_with.as_str()), alloc).is_err()
-                    || excluded.0.try_push_str(map_str(map, "without").unwrap_or(self.query_without.as_str()), alloc).is_err()
+                if Ok::<_, blaze_own::AllocFailure>(required.0.push_str(map_str(map, "with").unwrap_or(self.query_with.as_str()))).is_err()
+                    || Ok::<_, blaze_own::AllocFailure>(excluded.0.push_str(map_str(map, "without").unwrap_or(self.query_without.as_str()))).is_err()
                 {
                     return false;
                 }
@@ -516,7 +513,7 @@ impl<'a> ExplorerApp<'a> {
         for e in self.entries.as_slice() {
             if let Some(gb) = self.world.get::<GraphNode>(e.entity)? {
                 if let Some((_, _, generation)) = lookup_sorted(self.snapshot_index.as_slice(), e.slot, |p| p.0) {
-                    prev_pos.0.try_push(((e.slot, generation), *gb), alloc).map_err(|r| r.why)?;
+                    prev_pos.0.push(((e.slot, generation), *gb));
                 }
             }
         }
@@ -553,7 +550,7 @@ impl<'a> ExplorerApp<'a> {
                     .and_then(|l| l.first())
                     .and_then(val_u32);
 
-                let ent = new_world.0.spawn(alloc)?;
+                let ent = new_world.0.spawn()?;
                 let identity = (slot, map_u32(em, "gen"));
                 let (x, y, vx, vy, pinned) = lookup_sorted(prev_pos.0.as_slice(), identity, |p| p.0)
                     .map(|(_, g)| (g.x, g.y, g.vx, g.vy, g.pinned))
@@ -595,23 +592,22 @@ impl<'a> ExplorerApp<'a> {
                         return Err(EcsError::InvalidSnapshot { reason: "failed to format entity slot" });
                     }
                 } else {
-                    new_entry_names.0.try_push_str(name_str, alloc)?;
+                    Ok::<_, blaze_own::AllocFailure>(new_entry_names.0.push_str(name_str))?;
                 }
                 let name_end = new_entry_names.0.len();
-                new_entries.0.try_push(NodeEntry {
+                new_entries.0.push(NodeEntry {
                     entity: ent,
                     slot,
                     name_start,
                     name_end,
                     parent_slot,
                     prefab_slot,
-                },
-                alloc).map_err(|r| r.why)?;
+                });
             }
 
             let mut visible = guard(CapVec::<(u32, Entity)>::new(), alloc);
             for entry in new_entries.0.as_slice() {
-                visible.0.try_push((entry.slot, entry.entity), alloc).map_err(|r| r.why)?;
+                visible.0.push((entry.slot, entry.entity));
             }
             visible.0.as_mut_slice().sort_unstable_by_key(|p| p.0);
             let child_of = new_world.0.builtins().child_of;
@@ -650,10 +646,7 @@ impl<'a> ExplorerApp<'a> {
         if self.find_open {
             for m in self.find_matches.as_slice() {
                 // Keep the last complete frame if the hit list cannot be built.
-                if let Err(refused) = hit_slots.0.try_push(m.slot, alloc) {
-                    self.graph_error = Some(EcsError::Alloc(refused.why));
-                    return;
-                }
+                hit_slots.0.push(m.slot);
             }
             cur_slot =
                 self.find_cur.and_then(|i| self.find_matches.as_slice().get(i)).map(|m| m.slot);
@@ -877,7 +870,7 @@ impl<'a> ExplorerApp<'a> {
         };
         let mut vis_slots = guard(CapVec::<u32>::new(), alloc);
         for e in self.entries.as_slice() {
-            vis_slots.0.try_push(e.slot, alloc).map_err(|r| r.why)?;
+            vis_slots.0.push(e.slot);
         }
         if vis_slots.0.is_empty() {
             out.write_str(r#"<div class="empty-sm">No entities</div>"#)?;
@@ -886,7 +879,7 @@ impl<'a> ExplorerApp<'a> {
 
         vis_slots.0.as_mut_slice().sort_unstable();
         let mut seen = guard(CapVec::<u32>::new(), alloc);
-        seen.0.try_extend_from_slice(vis_slots.0.as_slice(), alloc)?;
+        seen.0.try_extend_from_slice(vis_slots.0.as_slice())?;
         // Per-visible-slot flags keep malformed cyclic child lists from revisiting a subtree.
         const VISITED: u32 = 1;
         const COLLAPSED: u32 = 2;
@@ -923,11 +916,11 @@ impl<'a> ExplorerApp<'a> {
                         .any(|p| vis_slots.0.as_slice().binary_search(&p).is_ok())
                 });
             if !has_vis_parent {
-                roots.0.try_push(slot, alloc).map_err(|r| r.why)?;
+                roots.0.push(slot);
             }
         }
         for &rslot in roots.0.as_slice().iter().rev() {
-            stack.0.try_push((rslot, false), alloc).map_err(|r| r.why)?;
+            stack.0.push((rslot, false));
         }
 
         let cur_match_slot = if self.find_open {
@@ -959,7 +952,7 @@ impl<'a> ExplorerApp<'a> {
                 for cv in cl {
                     if let Some(cs) = val_u32(cv) {
                         if vis_slots.0.as_slice().binary_search(&cs).is_ok() {
-                            kids.0.try_push(cs, alloc).map_err(|r| r.why)?;
+                            kids.0.push(cs);
                         }
                     }
                 }
@@ -1017,9 +1010,9 @@ impl<'a> ExplorerApp<'a> {
 
             if has_kids && !is_shut {
                 out.write_str(r#"<div class="kids">"#)?;
-                stack.0.try_push((slot, true), alloc).map_err(|r| r.why)?;
+                stack.0.push((slot, true));
                 for &kslot in kids.0.as_slice().iter().rev() {
-                    stack.0.try_push((kslot, false), alloc).map_err(|r| r.why)?;
+                    stack.0.push((kslot, false));
                 }
             }
         }
@@ -1073,7 +1066,7 @@ impl<'a> ExplorerApp<'a> {
                 break;
             }
             depth_guard += 1;
-            chain.0.try_push(ws, alloc).map_err(|r| r.why)?;
+            chain.0.push(ws);
             walk = self
                 .entity_map_by_slot(ws)
                 .and_then(|m| m.get("parents"))
@@ -1355,7 +1348,7 @@ impl<'a> ExplorerApp<'a> {
                             let fname = map_str(fm, "name").unwrap_or("");
                             let ftype = map_str(fm, "type").unwrap_or("str");
                             let v = val_map.and_then(|vm| vm.get(fname));
-                            fields.0.try_push((fname, ftype, v), alloc).map_err(|r| r.why)?;
+                            fields.0.push((fname, ftype, v));
                         }
                     }
                 }
@@ -1371,7 +1364,7 @@ impl<'a> ExplorerApp<'a> {
                         Value::Float(_) => "f64",
                         Value::Null | Value::Text(_) | Value::Bytes(_) | Value::List(_) | Value::Map(_) => "str",
                     };
-                    fields.0.try_push((fk, ftype, Some(fv)), alloc).map_err(|r| r.why)?;
+                    fields.0.push((fk, ftype, Some(fv)));
                 }
             } else {
                 let ftype = schema
@@ -1794,29 +1787,27 @@ impl<'a> ExplorerApp<'a> {
                         continue;
                     }
                     if contains_icase(name, q) {
-                        new_matches.0.try_push(FindMatch {
+                        new_matches.0.push(FindMatch {
                             slot,
                             kind: MatchKind::Entity,
                             comp_start: 0,
                             comp_end: 0,
                             field_start: 0,
                             field_end: 0,
-                        },
-                        alloc).map_err(|r| r.why)?;
+                        });
                     }
                     if let Some(tags) = em.get("tags").and_then(Value::as_list) {
                         for tv in tags {
                             if let Some(t) = tv.as_str() {
                                 if contains_icase(t, q) {
-                                    new_matches.0.try_push(FindMatch {
+                                    new_matches.0.push(FindMatch {
                                         slot,
                                         kind: MatchKind::Tag,
                                         comp_start: 0,
                                         comp_end: 0,
                                         field_start: 0,
                                         field_end: 0,
-                                    },
-                                    alloc).map_err(|r| r.why)?;
+                                    });
                                 }
                             }
                         }
@@ -1825,17 +1816,16 @@ impl<'a> ExplorerApp<'a> {
                         for (cn, cv) in cm.iter() {
                             if contains_icase(cn, q) {
                                 let comp_start = new_match_text.0.len();
-                                new_match_text.0.try_push_str(cn, alloc)?;
+                                Ok::<_, blaze_own::AllocFailure>(new_match_text.0.push_str(cn))?;
                                 let comp_end = new_match_text.0.len();
-                                new_matches.0.try_push(FindMatch {
+                                new_matches.0.push(FindMatch {
                                     slot,
                                     kind: MatchKind::Comp,
                                     comp_start,
                                     comp_end,
                                     field_start: 0,
                                     field_end: 0,
-                                },
-                                alloc).map_err(|r| r.why)?;
+                                });
                             }
                             if let Some(vm) = cv.as_map() {
                                 for (fk, fv) in vm.iter() {
@@ -1850,20 +1840,19 @@ impl<'a> ExplorerApp<'a> {
                                         || contains_icase(val_str.0.as_str(), q)
                                     {
                                         let comp_start = new_match_text.0.len();
-                                        new_match_text.0.try_push_str(cn, alloc)?;
+                                        Ok::<_, blaze_own::AllocFailure>(new_match_text.0.push_str(cn))?;
                                         let comp_end = new_match_text.0.len();
                                         let field_start = new_match_text.0.len();
-                                        new_match_text.0.try_push_str(fk, alloc)?;
+                                        Ok::<_, blaze_own::AllocFailure>(new_match_text.0.push_str(fk))?;
                                         let field_end = new_match_text.0.len();
-                                        new_matches.0.try_push(FindMatch {
+                                        new_matches.0.push(FindMatch {
                                             slot,
                                             kind: MatchKind::Field,
                                             comp_start,
                                             comp_end,
                                             field_start,
                                             field_end,
-                                        },
-                                        alloc).map_err(|r| r.why)?;
+                                        });
                                     }
                                 }
                             }
@@ -1893,7 +1882,7 @@ impl<'a> ExplorerApp<'a> {
         Ok(())
     }
 
-    fn step_find(&mut self, delta: i64, alloc: Alloc<'_>) {
+    fn step_find(&mut self, delta: i64) {
         let n = self.find_matches.len();
         if n == 0 {
             return;
@@ -1905,10 +1894,10 @@ impl<'a> ExplorerApp<'a> {
             (cur + 1) % n
         };
         self.find_cur = Some(next);
-        self.reveal_current_match(alloc);
+        self.reveal_current_match();
     }
 
-    fn reveal_current_match(&mut self, alloc: Alloc<'_>) {
+    fn reveal_current_match(&mut self) {
         let Some(idx) = self.find_cur else { return };
         let Some(&m) = self.find_matches.as_slice().get(idx) else { return };
         let slot = m.slot;
@@ -1919,7 +1908,7 @@ impl<'a> ExplorerApp<'a> {
             self.collapsed_comps.as_slice().iter().position(|c| c.as_str() == comp)
         };
         if let Some(p) = comp_pos {
-            self.collapsed_comps.remove_swap(p).free(alloc);
+            drop(self.collapsed_comps.swap_remove(p));
         }
         self.expand_ancestors(slot);
         self.selected_slot = Some(slot);
@@ -1944,7 +1933,7 @@ impl<'a> ExplorerApp<'a> {
                 .and_then(val_u32);
             if let Some(p) = parent {
                 if let Some(pos) = self.collapsed_tree.as_slice().iter().position(|&c| c == p) {
-                    let _: u32 = self.collapsed_tree.remove_swap(pos);
+                    let _: u32 = self.collapsed_tree.swap_remove(pos);
                 }
             }
             cur = parent;
@@ -1960,11 +1949,8 @@ impl<'a> ExplorerApp<'a> {
             .and_then(Value::as_map)
         {
             for (cn, _) in cm.iter() {
-                let s = CapString::try_from_str(cn, alloc)?;
-                if let Err(r) = names.0.try_push(s, alloc) {
-                    r.value.free(alloc);
-                    return Err(r.why);
-                }
+                let s = blaze_own::cap::try_to_owned(cn)?;
+                names.0.push(s);
             }
         }
         if names.0.is_empty() {
@@ -1980,17 +1966,16 @@ impl<'a> ExplorerApp<'a> {
                 if let Some(p) =
                     self.collapsed_comps.as_slice().iter().position(|c| c.as_str() == n.as_str())
                 {
-                    self.collapsed_comps.remove_swap(p).free(alloc);
+                    drop(self.collapsed_comps.swap_remove(p));
                 }
             }
         } else {
-            self.collapsed_comps.try_reserve(names.0.len(), alloc)?;
+            self.collapsed_comps.try_reserve(names.0.len())?;
             while let Some(s) = names.0.pop() {
                 if self.collapsed_comps.as_slice().iter().any(|c| c.as_str() == s.as_str()) {
-                    s.free(alloc);
-                } else if let Err(r) = self.collapsed_comps.try_push(s, alloc) {
-                    r.value.free(alloc);
-                    return Err(r.why);
+                    drop(s);
+                } else {
+                    self.collapsed_comps.push(s);
                 }
             }
         }

@@ -3,6 +3,7 @@
 //! Use [`guard_in`] for a lifetime-bound owner such as a world, [`guard`] for an
 //! independent value, and [`guard_vec_linear`] for a vector of linear elements.
 
+use blaze_own::cap::VecCompat;
 use core::fmt::{self, Write as _};
 
 use blaze_own::cap::{
@@ -87,11 +88,10 @@ pub(crate) fn guard_flatmap_linear_key<'a, K: DropWith<Alloc<'a>>, V>(
 #[blaze::consumes]
 pub(crate) fn push_linear<T: for<'b> DropWith<Alloc<'b>>>(
     #[blaze::consumes] vec: &mut cap::Vec<T>,
-    #[blaze::consumes] value: T,
-    alloc: Alloc<'_>,
+    #[blaze::consumes] value: T
 ) -> Result<(), EcsError>
 {
-    push_linear_in(vec, value, alloc)
+    push_linear_in(vec, value)
 }
 
 /// Push a `#[blaze::linear]` element onto a [`cap::Vec`] where `T: DropWith<Alloc<'a>>` (for `'a`-bound
@@ -100,14 +100,10 @@ pub(crate) fn push_linear<T: for<'b> DropWith<Alloc<'b>>>(
 #[blaze::consumes]
 pub(crate) fn push_linear_in<'a, T: DropWith<Alloc<'a>>>(
     #[blaze::consumes] vec: &mut cap::Vec<T>,
-    #[blaze::consumes] value: T,
-    alloc: Alloc<'a>,
+    #[blaze::consumes] value: T
 ) -> Result<(), EcsError>
 {
-    if let Err(refused) = vec.try_push(value, alloc) {
-        refused.value.drop_with(alloc);
-        return Err(EcsError::Alloc(refused.why));
-    }
+    vec.push(value);
     Ok(())
 }
 
@@ -127,7 +123,7 @@ pub(crate) fn insert_linear_key<'a, K: Ord + DropWith<Alloc<'a>>, V>(
         key.drop_with(alloc);
         return Ok(Some(prev));
     }
-    match map.try_insert(key, value, alloc) {
+    match map.try_insert(key, value) {
         Ok(prev) => Ok(prev),
         Err(refused) => {
             refused.value.0.drop_with(alloc);
@@ -147,7 +143,7 @@ pub(crate) fn insert_linear_val<'a, K: Ord, V: DropWith<Alloc<'a>>>(
     alloc: Alloc<'a>,
 ) -> Result<(), EcsError>
 {
-    match map.try_insert(key, value, alloc) {
+    match map.try_insert(key, value) {
         Ok(Some(prev)) => {
             prev.drop_with(alloc);
             Ok(())
@@ -219,10 +215,10 @@ mod sealed {
 /// determine whether a drained buffer needs a separate deallocation.
 pub trait Release: Copy + sealed::Context {
     #[blaze::consumes]
-    fn buffer<T, I: LenIdx>(self, items: VecIdx<T, I>);
+    fn buffer<T>(self, items: cap::Vec<T>);
 
     #[blaze::consumes]
-    fn drain<T, I: LenIdx>(self, items: VecIdx<T, I>, release: impl FnMut(T)) {
+    fn drain<T>(self, items: cap::Vec<T>, release: impl FnMut(T)) {
         // Pop before calling user teardown. If it unwinds, the guard resumes
         // at the preceding element and returns the empty buffer to its context.
         let mut pending = LinearGuard::new((items, release), |(mut items, mut release)| {
@@ -269,14 +265,14 @@ impl<'a> ReleaseIn<'a> for Alloc<'a> {}
 impl Release for Alloc<'_> {
     #[inline]
     #[blaze::consumes]
-    fn buffer<T, I: LenIdx>(self, items: VecIdx<T, I>) {
+    fn buffer<T>(self, items: cap::Vec<T>) {
         items.drop_with(self);
     }
 
     #[inline]
     #[blaze::consumes]
-    fn drain<T, I: LenIdx>(self, items: VecIdx<T, I>, release: impl FnMut(T)) {
-        items.drop_with_fn(self, release);
+    fn drain<T>(self, items: cap::Vec<T>, release: impl FnMut(T)) {
+        items.into_iter().rev().for_each(release);
     }
 
     #[inline]
@@ -303,7 +299,7 @@ impl<'a> ReleaseIn<'a> for Bump<'a> {}
 impl Release for Bump<'_> {
     #[inline]
     #[blaze::consumes]
-    fn buffer<T, I: LenIdx>(self, items: VecIdx<T, I>) {
+    fn buffer<T>(self, items: cap::Vec<T>) {
         items.drop_with(self);
     }
 
@@ -331,7 +327,7 @@ impl<'a> ReleaseIn<'a> for Arena<'a> {}
 impl Release for Arena<'_> {
     #[inline]
     #[blaze::consumes]
-    fn buffer<T, I: LenIdx>(self, items: VecIdx<T, I>) {
+    fn buffer<T>(self, items: cap::Vec<T>) {
         items.drop_with(self);
     }
 
@@ -401,7 +397,7 @@ impl fmt::Write for CapStringWriter<'_, '_> {
             return Err(fmt::Error);
         }
         {
-            if let Err(e) = self.out.try_push_str(s, self.alloc) {
+            if let Err(e) = Ok::<_, blaze_own::AllocFailure>(self.out.push_str(s)) {
                 self.err = Some(e);
                 return Err(fmt::Error);
             }
@@ -434,13 +430,13 @@ pub fn f64_to_f32_no_cast(v: f64) -> Option<f32> {
 #[test]
 fn bump_and_arena_drain_each_element_once_in_reverse() -> Result<(), AllocFailure> {
     blaze_own::testing::with_arena(|arena| {
-        { let alloc = arena.alloc();
-            let items = cap::Vec::try_from_slice(&[1, 2, 3], alloc)?;
+        { 
+            let items = blaze_own::cap::try_to_vec(&[1, 2, 3])?;
             let mut expected = [3, 2, 1].into_iter();
             arena.bump().drain(items, |item| assert_eq!(expected.next(), Some(item)));
             assert_eq!(expected.next(), None);
 
-            let items = VecIdx::<u8, u32>::try_from_slice(&[4, 5, 6], alloc)?;
+            let items = <[_]>::to_vec(&[4u8, 5, 6]);
             let mut expected = [6, 5, 4].into_iter();
             arena.drain(items, |item| assert_eq!(expected.next(), Some(item)));
             assert_eq!(expected.next(), None);

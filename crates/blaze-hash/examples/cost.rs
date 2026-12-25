@@ -117,12 +117,12 @@ fn with_probes<R>(len: usize, alloc: Alloc<'_>, measure: impl FnOnce(&[Digest], 
     // Only teardown observes the buffers after an allocation or measurement panics.
     let result = catch_unwind(AssertUnwindSafe(|| {
         {
-            digests.reserve(len, alloc);
-            ids.reserve(len, alloc);
+            digests.reserve(len);
+            ids.reserve(len);
             let mut at = 0u64;
             for _ in 0..len {
-                digests.push(digest_of(at), alloc);
-                ids.push(id_of(at), alloc);
+                digests.push(digest_of(at));
+                ids.push(id_of(at));
                 at = if at >= n - step { at - (n - step) } else { at + step };
             }
         };

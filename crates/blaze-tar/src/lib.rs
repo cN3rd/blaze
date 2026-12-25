@@ -9,7 +9,6 @@
 //! `.crate` file is a gzip member: `blaze_deflate::GzipDecoder` feeds this reader.
 
 #![no_std]
-#![cfg_attr(test, feature(allocator_api))]
 // `#![blaze::sans_io]` names blaze's tool; inert under rustc.
 #![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
@@ -20,7 +19,6 @@
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
-#[cfg(test)]
 extern crate alloc;
 
 mod error;

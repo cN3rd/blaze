@@ -15,7 +15,10 @@
 #![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
+#![feature(allocator_ext)]
+#![feature(box_into_inner)]
 
+use blaze_own::cap::VecCompat;
 #[cfg(any(test, feature = "testing"))]
 extern crate std;
 
@@ -124,13 +127,9 @@ fn guard_nested_vec<'a, T: blaze_own::DropWith<Alloc<'a>>>(
 /// An unsuccessful push leaves ownership of the row with the caller.
 fn push_linear<'a, T: blaze_own::DropWith<Alloc<'a>>>(
     rows: &mut blaze_own::cap::Vec<T>,
-    #[blaze::consumes] row: T,
-    alloc: Alloc<'a>,
+    #[blaze::consumes] row: T
 ) -> Result<(), CheckError> {
-    ({ rows.try_push(row, alloc) }).map_err(|r| {
-        r.value.drop_with(alloc);
-        error::table_alloc(r.why)
-    })
+    Ok(rows.push(row))
 }
 
 pub use infer::{InferCtx, InferCtxIn, InferScratch, InferSnapshot};
@@ -514,7 +513,7 @@ pub fn check_with_extras<'a, W: World, C: TypeCtx>(
 ) -> Result<(Outcome<'a>, CheckExtrasReport), CheckError> {
     use blaze_own::LinearGuard;
     let mut sorted = scratch_vec::<CallArgSpec>(alloc);
-    ({ sorted.try_extend_from_slice(extras.named_specs.unwrap_or_default(), alloc) }).map_err(error::table_alloc)?;
+    ({ sorted.try_extend_from_slice(extras.named_specs.unwrap_or_default()) }).map_err(error::table_alloc)?;
     sorted.sort_unstable_by_key(|spec| spec.expr.0);
     let mut previous = None;
     for spec in sorted.iter() {
@@ -597,10 +596,10 @@ fn run_with_reports<'a, 'w, W: World, C: TypeCtx>(
             // The caller guards the buffers across writeback, which may still
             // suspend the check or reject a malformed type handle.
             if let Some(report) = report {
-                ({ report.bindings.try_reserve_exact(m.bindings.0.len(), alloc) })
+                ({ report.bindings.try_reserve_exact(m.bindings.0.len()) }).map_err(blaze_own::AllocFailure::from)
                     .map_err(error::table_alloc)?;
                 while let Some((call, plan)) = m.bindings.value_mut().0.pop() {
-                    push_linear(&mut report.bindings, CallArgBinding { call, plan }, alloc)?;
+                    push_linear(&mut report.bindings, CallArgBinding { call, plan })?;
                 }
                 report.bindings.sort_unstable_by_key(|binding| binding.call);
                 if extras.collect_named {
@@ -633,7 +632,7 @@ fn machine_boxed<'b, 'w, 'c, 'a, W: World, C: TypeCtx>(
     plant: Plant,
     alloc: Alloc<'a>,
 ) -> Result<blaze_own::Box<Machine<'b, 'w, 'c, 'a, W, C>, Alloc<'a>>, CheckError> {
-    blaze_own::Box::try_new_in(Machine::new_in(body, reads, ty, plant, alloc)?, alloc)
+    blaze_own::try_box_in(Machine::new_in(body, reads, ty, plant, alloc)?, alloc)
         .map_err(|r| error::table_alloc(r.why))
 }
 

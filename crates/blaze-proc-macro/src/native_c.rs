@@ -30,6 +30,7 @@
 //! write equal bytes (rule 25). The depfile names host paths; it is never in the object, and
 //! its reads are made guest paths before any key sees them.
 
+use blaze_own::cap::VecCompat;
 use core::time::Duration;
 use std::io::{Read as _, Write as _};
 
@@ -156,8 +157,7 @@ impl<'a> DiskFacts<'a> {
     fn keep(&self, key: ContentId, fact: Fact) -> Result<(), u16> {
         let mut memo = self.memo.try_lock_for(LOCK_MOST).ok_or(BUSY)?;
         if let Err(at) = memo.0.binary_search_by(|(k, _)| k.0.cmp(&key.0)) {
-            let alloc = memo.1;
-            memo.0.insert_shift(at, (key, fact), alloc);
+            memo.0.insert(at, (key, fact));
         }
         Ok(())
     }
@@ -299,7 +299,7 @@ impl Area for FileArea<'_> {
         Ok(file)
     }
 
-    fn read(&self, file: FileRef, into: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), StoreFailed> {
+    fn read(&self, file: FileRef, into: &mut CapVec<u8>) -> Result<(), StoreFailed> {
         // Stored files can be larger, but an archive member is materialized in memory.
         if file.len > FileLimits::DEFAULT.bytes {
             return Err(StoreFailed);
@@ -307,7 +307,7 @@ impl Area for FileArea<'_> {
         let mut opened = self.open(file)?;
         let len = usize::try_from(file.len).map_err(|_| StoreFailed)?;
         into.clear();
-        into.try_resize(len, 0, alloc).map_err(|_| StoreFailed)?;
+        into.try_resize(len, 0).map_err(|_| StoreFailed)?;
         opened.read_exact(into).map_err(|_| StoreFailed)?;
         // One byte more would be a file other than the one named.
         if opened.read(&mut [0u8; 1]).map_err(|_| StoreFailed)? != 0 || blaze_sha256::digest(into.as_slice()) != file.sha256 {
@@ -421,7 +421,7 @@ impl RootFiles for CFiles<'_> {
         }
         into.clear();
         let size = usize::try_from(len).map_err(|_| refused(TOO_LONG))?;
-        into.try_resize(size, 0, alloc).map_err(|_| Fault::OutOfMemory)?;
+        into.try_resize(size, 0).map_err(|_| Fault::OutOfMemory)?;
         let mut input = opened.take(len + 1);
         input.read_exact(into).map_err(|e| refused(os_code(&e)))?;
         if input.read(&mut [0; 1]).map_err(|e| refused(os_code(&e)))? != 0 {
@@ -500,8 +500,8 @@ impl<'s> ShelfClang<'s> {
         let Some((laid, rest)) = laid_of(self.laid(), guest) else {
             return Err(refused(alloc, &["a path under no laid root: ", guest]));
         };
-        let mut out = guard(CapString::from_str(laid.host, alloc), alloc);
-        out.0.push_str(rest, alloc);
+        let mut out = guard(CapString::from(laid.host), alloc);
+        out.0.push_str(rest);
         Ok(out)
     }
 
@@ -512,41 +512,41 @@ impl<'s> ShelfClang<'s> {
         }
         if let Some((flag, value)) = PREFIX_MAPS.iter().find_map(|&flag| arg.strip_prefix(flag).map(|value| (flag, value))) {
             let (from, to) = value.split_once('=').unwrap_or((value, ""));
-            let mut out = guard(CapString::from_str(flag, alloc), alloc);
+            let mut out = guard(CapString::from(flag), alloc);
             if from.starts_with('/') {
                 let host = self.host(from, alloc)?;
-                out.0.push_str(host.0.as_str(), alloc);
+                out.0.push_str(host.0.as_str());
             } else {
-                out.0.push_str(from, alloc);
+                out.0.push_str(from);
             }
-            out.0.push('=', alloc);
-            out.0.push_str(to, alloc);
+            out.0.push('=');
+            out.0.push_str(to);
             return Ok(out);
         }
         if arg.contains('=') {
             let mut out = guard(CapString::new(), alloc);
             for (at, part) in arg.split('=').enumerate() {
                 if at > 0 {
-                    out.0.push('=', alloc);
+                    out.0.push('=');
                 }
                 match part.starts_with('/') {
-                    true => out.0.push_str(self.host(part, alloc)?.0.as_str(), alloc),
-                    false => out.0.push_str(part, alloc),
+                    true => out.0.push_str(self.host(part, alloc)?.0.as_str()),
+                    false => out.0.push_str(part),
                 }
             }
             return Ok(out);
         }
         if let Some((flag, path)) = JOINED.iter().find_map(|&flag| arg.strip_prefix(flag).filter(|path| path.starts_with('/')).map(|path| (flag, path))) {
-            let mut out = guard(CapString::from_str(flag, alloc), alloc);
-            out.0.push_str(self.host(path, alloc)?.0.as_str(), alloc);
+            let mut out = guard(CapString::from(flag), alloc);
+            out.0.push_str(self.host(path, alloc)?.0.as_str());
             return Ok(out);
         }
-        Ok(guard(CapString::from_str(arg, alloc), alloc))
+        Ok(guard(CapString::from(arg), alloc))
     }
 
     /// `text` with each laid host folder (and the task folder) shown as its guest spelling.
     fn shown<'a>(&self, text: &str, alloc: Alloc<'a>) -> Guarded<'a, CapString> {
-        let mut shown = guard(CapString::from_str(text, alloc), alloc);
+        let mut shown = guard(CapString::from(text), alloc);
         for laid in self.laid() {
             shown = replace_all(shown.0.as_str(), laid.host, laid.guest, alloc);
         }
@@ -591,20 +591,20 @@ fn push_linux_sysroot_flags<'a>(
     alloc: Alloc<'a>,
 ) {
     match sdk_host.strip_suffix("/usr") {
-        Some("") => out.push(guard(CapString::from_str("--sysroot=/", alloc), alloc), alloc),
+        Some("") => out.push(guard(CapString::from("--sysroot=/"), alloc)),
         Some(parent) => {
-            let mut flag = guard(CapString::from_str(CLANG_SYSROOT_EQ, alloc), alloc);
-            flag.0.push_str(parent, alloc);
-            out.push(flag, alloc);
+            let mut flag = guard(CapString::from(CLANG_SYSROOT_EQ), alloc);
+            flag.0.push_str(parent);
+            out.push(flag);
         }
         None => {
-            let mut sysroot = guard(CapString::from_str(CLANG_SYSROOT_EQ, alloc), alloc);
-            sysroot.0.push_str(sdk_host, alloc);
-            out.push(sysroot, alloc);
-            out.push(guard(CapString::from_str("-idirafter", alloc), alloc), alloc);
-            let mut inc = guard(CapString::from_str(sdk_host, alloc), alloc);
-            inc.0.push_str("/include", alloc);
-            out.push(inc, alloc);
+            let mut sysroot = guard(CapString::from(CLANG_SYSROOT_EQ), alloc);
+            sysroot.0.push_str(sdk_host);
+            out.push(sysroot);
+            out.push(guard(CapString::from("-idirafter"), alloc));
+            let mut inc = guard(CapString::from(sdk_host), alloc);
+            inc.0.push_str("/include");
+            out.push(inc);
         }
     }
 }
@@ -626,21 +626,21 @@ pub(crate) fn push_pinned_sysroot_flags<'a>(
         .iter()
         .any(|arg| *arg == target_flag || arg.starts_with(CLANG_TARGET_EQ) || *arg == "-target");
     if !has_target && !target.is_empty() {
-        let mut flag = guard(CapString::from_str(CLANG_TARGET_EQ, alloc), alloc);
-        flag.0.push_str(target, alloc);
-        out.push(flag, alloc);
+        let mut flag = guard(CapString::from(CLANG_TARGET_EQ), alloc);
+        flag.0.push_str(target);
+        out.push(flag);
     }
     let has_sysroot = existing_args
         .iter()
         .any(|arg| arg.starts_with("-isysroot") || arg.starts_with(sysroot_flag));
     if !has_sysroot {
-        out.push(guard(CapString::from_str(sysroot_flag, alloc), alloc), alloc);
-        out.push(guard(CapString::from_str(sdk_host, alloc), alloc), alloc);
+        out.push(guard(CapString::from(sysroot_flag), alloc));
+        out.push(guard(CapString::from(sdk_host), alloc));
         if target.contains("-linux-") {
-            out.push(guard(CapString::from_str("-idirafter", alloc), alloc), alloc);
-            let mut inc = guard(CapString::from_str(sdk_host.trim_end_matches('/'), alloc), alloc);
-            inc.0.push_str("/include", alloc);
-            out.push(inc, alloc);
+            out.push(guard(CapString::from("-idirafter"), alloc));
+            let mut inc = guard(CapString::from(sdk_host.trim_end_matches('/')), alloc);
+            inc.0.push_str("/include");
+            out.push(inc);
         }
     }
     if target.contains("-apple-darwin") {
@@ -648,9 +648,9 @@ pub(crate) fn push_pinned_sysroot_flags<'a>(
             .iter()
             .any(|arg| arg.starts_with("-mmacosx-version-min"));
         if !has_min {
-            let mut flag = guard(CapString::from_str("-mmacosx-version-min=", alloc), alloc);
-            flag.0.push_str(toolchain::DARWIN_CROSS_MIN, alloc);
-            out.push(flag, alloc);
+            let mut flag = guard(CapString::from("-mmacosx-version-min="), alloc);
+            flag.0.push_str(toolchain::DARWIN_CROSS_MIN);
+            out.push(flag);
         }
     }
 }
@@ -671,26 +671,26 @@ impl ShelfClang<'_> {
             {
                 let mut out = guard(CapString::new(), alloc);
                 for part in parts {
-                    out.0.push_str(part, alloc);
+                    out.0.push_str(part);
                 }
                 out
             }
         };
         if self.sysroot != Sysroot::MacosSdk {
             if matches!(unit.lang, Lang::Cxx) {
-                held.push(text(&["--driver-mode=g++"]), alloc);
+                held.push(text(&["--driver-mode=g++"]));
             }
-            held.push(text(&["-fintegrated-cc1"]), alloc);
-            held.push(text(&["--no-default-config"]), alloc);
+            held.push(text(&["-fintegrated-cc1"]));
+            held.push(text(&["--no-default-config"]));
             // Under Linux Landlock `/proc/self/exe` is outside the roots, so pin Clang's builtin
             // resource directory explicitly to the shelf.
             let major = toolchain::clang_major(blaze_pins::CLANG_JSON)
                 .map_err(|error| refused(alloc, &["invalid clang toolchain pin: ", &format!("{error:?}")]))?;
-            held.push(text(&["-resource-dir"]), alloc);
-            held.push(text(&[self.shelf.host, "/lib/clang/", major]), alloc);
+            held.push(text(&["-resource-dir"]));
+            held.push(text(&[self.shelf.host, "/lib/clang/", major]));
         } else {
-            held.push(text(&["-fintegrated-cc1"]), alloc);
-            held.push(text(&["--no-default-config"]), alloc);
+            held.push(text(&["-fintegrated-cc1"]));
+            held.push(text(&["--no-default-config"]));
         }
         let mut skip_value = false;
         let mut has_sysroot = false;
@@ -709,7 +709,7 @@ impl ShelfClang<'_> {
                 continue;
             }
             has_sysroot |= arg.starts_with("-isysroot") || arg.starts_with(CLANG_SYSROOT_EQ.trim_end_matches('='));
-            held.push(self.host_arg(arg, alloc)?, alloc);
+            held.push(self.host_arg(arg, alloc)?);
         }
         if skip_value {
             return Err(refused(alloc, &["missing value for a clang dependency flag"]));
@@ -717,8 +717,8 @@ impl ShelfClang<'_> {
         match self.sysroot {
             Sysroot::MacosSdk => {
                 if !has_sysroot {
-                    held.push(text(&["-isysroot"]), alloc);
-                    held.push(text(&[self.sdk.host]), alloc);
+                    held.push(text(&["-isysroot"]));
+                    held.push(text(&[self.sdk.host]));
                 }
             }
             Sysroot::LinuxHost => {
@@ -732,9 +732,9 @@ impl ShelfClang<'_> {
         }
         // The maps last: a later map wins where two match (clang applies them last first).
         for laid in self.laid() {
-            held.push(text(&["-ffile-prefix-map=", laid.host, "=", laid.guest]), alloc);
+            held.push(text(&["-ffile-prefix-map=", laid.host, "=", laid.guest]));
         }
-        held.push(text(&["-ffile-prefix-map=", self.task_out, "=", self.roots.out]), alloc);
+        held.push(text(&["-ffile-prefix-map=", self.task_out, "=", self.roots.out]));
         // Flat in the task folder: cc-rs's objects are in a folder of `OUT_DIR` the run does not
         // make; the object's path in the archive is its file name alone.
         let object = text(&[self.task_out, "/", object_name]);
@@ -744,9 +744,9 @@ impl ShelfClang<'_> {
         let text_at;
         // What every run of this compile shares (the flags above), then each run's own tail.
         let mut first = Scratch::with_capacity(held.len() + 8, alloc);
-        first.extend_from_iter(held.iter().map(|a| a.0.as_str()), alloc);
+        first.extend(held.iter().map(|a| a.0.as_str()));
         let mut second = Scratch::new(alloc);
-        first.extend_from_iter(["-MD", "-MF", depfile.0.as_str()], alloc);
+        first.extend(["-MD", "-MF", depfile.0.as_str()]);
         match jobs_of(unit.lang, self.sysroot) {
             // Assembly through the preprocessor (`.S`: aws-lc's, ring's) is two jobs in one
             // clang: the preprocessor writes its text to a TEMPORARY file, which the assembler
@@ -758,8 +758,8 @@ impl ShelfClang<'_> {
             // `OUT_DIR` by the prefix map below; it is not stored (only the object is). macOS:
             // Seatbelt lets the program exec itself, so the driver's two jobs run as it starts them.
             Jobs::One => {
-                first.extend_from_iter(lang_flags(unit.lang).iter().copied(), alloc);
-                first.extend_from_iter(["-c", source.0.as_str(), "-o", object.0.as_str()], alloc);
+                first.extend(lang_flags(unit.lang).iter().copied());
+                first.extend(["-c", source.0.as_str(), "-o", object.0.as_str()]);
             }
             // Linux: the driver runs `-fintegrated-cc1` in its own process only when it has ONE
             // job; with two (preprocess, then `-cc1as`) it `posix_spawn`s itself for each, and
@@ -774,11 +774,11 @@ impl ShelfClang<'_> {
             Jobs::PreprocessThenAssemble => {
                 let stem = preprocessed_stem(unit.source).ok_or_else(|| refused(alloc, &["a source with no file name: ", unit.source]))?;
                 text_at = text(&[self.task_out, "/", stem, ".s"]);
-                first.extend_from_iter(["-E", source.0.as_str(), "-o", text_at.0.as_str()], alloc);
-                second.extend_from_iter(held.iter().map(|a| a.0.as_str()), alloc);
+                first.extend(["-E", source.0.as_str(), "-o", text_at.0.as_str()]);
+                second.extend(held.iter().map(|a| a.0.as_str()));
                 // The flags only the preprocessor reads (`-D`, `-std=`, warnings) are unused by
                 // the assembler's run; the driver would say so on each, and `-Werror` would fail it.
-                second.extend_from_iter(["-Wno-unused-command-line-argument", "-x", "assembler", "-c", text_at.0.as_str(), "-o", object.0.as_str()], alloc);
+                second.extend(["-Wno-unused-command-line-argument", "-x", "assembler", "-c", text_at.0.as_str(), "-o", object.0.as_str()]);
             }
         }
 
@@ -788,13 +788,13 @@ impl ShelfClang<'_> {
         let mut folders = Scratch::new(alloc);
         for laid in self.laid() {
             let id = RootId::from_index(roots.len()).map_err(|e| refused(alloc, &["too many folders laid: ", &format!("{e:?}")]))?;
-            roots.push(Root { name: laid.name, kind: RootKind::Tree { tree: Digest(laid.digest) } }, alloc);
-            mounts.push(Mount { spelling: laid.host.as_bytes(), root: id }, alloc);
-            folders.push(laid.host, alloc);
+            roots.push(Root { name: laid.name, kind: RootKind::Tree { tree: Digest(laid.digest) } });
+            mounts.push(Mount { spelling: laid.host.as_bytes(), root: id });
+            folders.push(laid.host);
         }
         let output = RootId::from_index(roots.len()).map_err(|e| refused(alloc, &["too many folders laid: ", &format!("{e:?}")]))?;
-        roots.push(Root { name: "a C task's folder", kind: RootKind::Output }, alloc);
-        mounts.push(Mount { spelling: self.task_out.as_bytes(), root: output }, alloc);
+        roots.push(Root { name: "a C task's folder", kind: RootKind::Output });
+        mounts.push(Mount { spelling: self.task_out.as_bytes(), root: output });
         let roots = Roots::new(&roots).map_err(|e| refused(alloc, &["the roots of a C task were refused: ", &format!("{e:?}")]))?;
 
         let task_out_dir = subdir_for_abs(self.fs_root, self.task_out)
@@ -932,16 +932,16 @@ fn preprocessed_stem(source: &str) -> Option<&str> {
 
 pub(super) fn replace_all<'a>(text: &str, from: &str, to: &str, alloc: Alloc<'a>) -> Guarded<'a, CapString> {
     if from.is_empty() {
-        return guard(CapString::from_str(text, alloc), alloc);
+        return guard(CapString::from(text), alloc);
     }
     let mut out = guard(CapString::new(), alloc);
     let mut rest = text;
     while let Some((before, after)) = rest.split_once(from) {
-        out.0.push_str(before, alloc);
-        out.0.push_str(to, alloc);
+        out.0.push_str(before);
+        out.0.push_str(to);
         rest = after;
     }
-    out.0.push_str(rest, alloc);
+    out.0.push_str(rest);
     out
 }
 
@@ -966,11 +966,11 @@ mod tests {
         let path = &root.join(blaze_hex::Hex(&file.sha256).to_string());
         let alloc = blaze_own::testing::heap().alloc();
         let mut bytes = super::guard(super::CapVec::new(), alloc);
-        area.read(file, &mut bytes.0, alloc).required("read object");
+        area.read(file, &mut bytes.0).required("read object");
         assert_eq!(bytes.0.as_slice(), b"object");
         fs::write(path, b"broken").required("corrupt object");
         assert!(!area.has(file));
-        assert!(area.read(file, &mut bytes.0, alloc).is_err());
+        assert!(area.read(file, &mut bytes.0).is_err());
         assert_eq!(area.put(b"object").required("repair object"), file);
         assert!(area.has(file));
         fs::remove_file(path).required("remove object");
@@ -980,7 +980,7 @@ mod tests {
             fs::write(&target, b"object").required("write link target");
             std::os::unix::fs::symlink(&target, path).required("link object");
             assert!(!area.has(file));
-            assert!(area.read(file, &mut bytes.0, alloc).is_err());
+            assert!(area.read(file, &mut bytes.0).is_err());
             fs::remove_file(path).required("remove link");
             fs::remove_file(target).required("remove target");
         }

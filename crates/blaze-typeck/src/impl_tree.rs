@@ -4,6 +4,7 @@
 //! It is owned by the FactCache row whose ordered columns it indexes. It
 //! never reads a header, changes a read witness or outlives those columns.
 
+use blaze_own::cap::VecCompat;
 use crate::error::{CheckError, table_alloc};
 use blaze_own::blaze_int::idx;
 use blaze_own::cap::CompactVec;
@@ -129,14 +130,14 @@ const _: () = assert!(
         == 4 * core::mem::size_of::<CompactVec<u32>>() + 2 * core::mem::size_of::<usize>() + 16
 );
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::size_of::<ImplTree<'static>>() == 96);
+const _: () = assert!(core::mem::size_of::<ImplTree<'static>>() == 128);
 
 impl Drop for ImplTree<'_> {
     fn drop(&mut self) {
-        self.keys.clear_and_free(self.alloc);
-        self.entries.clear_and_free(self.alloc);
-        self.postings.clear_and_free(self.alloc);
-        self.wildcards.clear_and_free(self.alloc);
+        self.keys.clear(); self.keys.shrink_to_fit();
+        self.entries.clear(); self.entries.shrink_to_fit();
+        self.postings.clear(); self.postings.shrink_to_fit();
+        self.wildcards.clear(); self.wildcards.shrink_to_fit();
     }
 }
 
@@ -229,29 +230,29 @@ impl<'a> ImplTree<'a> {
             return Ok(tree);
         }
         {
-            tree.keys.try_reserve_exact(keys, alloc).map_err(table_alloc)?;
-            tree.entries.try_reserve_exact(keys, alloc).map_err(table_alloc)?;
-            tree.postings.try_reserve_exact(words, alloc).map_err(table_alloc)?;
-            tree.wildcards.try_reserve_exact(blankets.len(), alloc).map_err(table_alloc)?;
+            tree.keys.try_reserve_exact(keys).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+            tree.entries.try_reserve_exact(keys).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+            tree.postings.try_reserve_exact(words).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+            tree.wildcards.try_reserve_exact(blankets.len()).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
             for &(_, row) in blankets {
-                tree.wildcards.try_push(row, alloc).map_err(|r| table_alloc(r.why))?;
+                tree.wildcards.push(row);
             }
             for (key, first, run) in runs() {
                 let (word, flag) = Self::presence_bit(key);
                 let [lo, hi] = &mut tree.present_mask;
                 let mask = if word == 0 { lo } else { hi };
                 *mask |= flag;
-                tree.keys.try_push(key, alloc).map_err(|r| table_alloc(r.why))?;
+                tree.keys.push(key);
                 if inline(run) {
-                    tree.entries.try_push(first, alloc).map_err(|r| table_alloc(r.why))?;
+                    tree.entries.push(first);
                 } else {
                     let (Ok(at), Ok(count)) = (u32::try_from(tree.postings.len()), u32::try_from(run.len())) else {
                         return Ok(empty());
                     };
-                    tree.entries.try_push(POSTING | at, alloc).map_err(|r| table_alloc(r.why))?;
-                    tree.postings.try_push(count, alloc).map_err(|r| table_alloc(r.why))?;
+                    tree.entries.push(POSTING | at);
+                    tree.postings.push(count);
                     for &(_, row) in run {
-                        tree.postings.try_push(row, alloc).map_err(|r| table_alloc(r.why))?;
+                        tree.postings.push(row);
                     }
                 }
             }
@@ -307,14 +308,14 @@ impl<'a> ImplTree<'a> {
             return Self::from_sorted(&[], lane, alloc);
         }
         let mut rows = crate::scratch_vec(alloc);
-        ({ rows.try_reserve_exact(len, alloc) }).map_err(table_alloc)?;
+        ({ rows.try_reserve_exact(len) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for i in 0..cols.len {
             let at = lane * stride + idx(i);
             let Some(bytes @ [first, ..]) = cols.bytes.get(at..) else {
                 return Self::from_sorted(&[], DEEP, alloc);
             };
             let key = if lane == DEEP { deep_key(bytes, stride) } else { u32::from(*first) };
-            ({ rows.try_push((key, i), alloc) }).map_err(|r| table_alloc(r.why))?;
+            rows.push((key, i));
         }
         // Ordinal is the tie-breaker, including within the wildcard run.
         rows.sort_unstable();
@@ -352,7 +353,7 @@ impl<'a> ImplTree<'a> {
     pub(crate) fn filter(&self, goal: &Fingerprint, cols: Columns<'_>, out: &mut Vec<u32, Alloc<'_>>) -> Result<(), CheckError> {
         let Some(rows) = cols.valid_layout().then(|| self.candidates(goal)).flatten() else {
             // The external SIMD filter appends each ordinal at most once.
-            out.try_reserve(idx(cols.len)).map_err(table_alloc)?;
+            out.try_reserve(idx(cols.len)).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
             prefilter::filter(goal, cols, out);
             return Ok(());
         };

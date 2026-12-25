@@ -8,6 +8,8 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
+use core::str::FromStr;
 use core::alloc::Allocator;
 use core::fmt;
 use core::ops::ControlFlow;
@@ -161,9 +163,8 @@ pub struct ComponentSchemas<A: Allocator> {
 impl<A: Allocator> ComponentSchemas<A> {
     pub fn new(entries: impl IntoIterator<Item = SchemaDesc<A>>, alloc: A) -> Result<Self, StateError> {
         let mut result = Self { entries: CapVec::new(), alloc };
-        let erased = Erased::new(&result.alloc);
         for entry in entries {
-            push_scratch(erased.handle(), &mut result.entries, entry)?;
+            push_scratch(&mut result.entries, entry)?;
         }
         Ok(result)
     }
@@ -206,7 +207,7 @@ impl<A: Allocator> TypeDesc<A> {
     }
 }
 
-impl<A: Allocator + Clone> TypeDesc<A> {
+impl<A: core::alloc::AllocatorClone> TypeDesc<A> {
     // Build one level at a time. Only take references into a destination vector
     // after all its entries are in place, so the queued slots never move.
     fn clone_fields(fields: &[FieldDesc<A>], owner: &A) -> CapVec<FieldDesc<A>> {
@@ -214,7 +215,7 @@ impl<A: Allocator + Clone> TypeDesc<A> {
         let storage = erased.handle();
         let mut out = scratch(storage);
         for field in fields {
-            { let alloc = storage; out.push(field.clone_with_type(Self::Prim(PrimTy::Bool)), alloc) };
+            {  out.push(field.clone_with_type(Self::Prim(PrimTy::Bool))) };
         }
         LinearGuard::dismiss(out)
     }
@@ -223,13 +224,13 @@ impl<A: Allocator + Clone> TypeDesc<A> {
         let alloc = s.alloc.clone();
         let erased = Erased::new(&alloc);
         let storage = erased.handle();
-        let name = { let alloc = storage; CapString::from_str(s.name.as_str(), alloc) };
+        let name = {  CapString::from(s.name.as_str()) };
         let name = LinearGuard::new(name, move |s| s.drop_with(storage));
         let fields = Self::clone_fields(s.fields.as_slice(), &alloc);
         SchemaDesc { name: LinearGuard::dismiss(name), version: s.version, fields, hash: s.hash, alloc }
     }
 
-    fn clone_level<'s, 'd>(&'s self, dst: &'d mut Self, slots: &mut CloneSlots<'s, 'd, A>, alloc: Alloc<'_>)
+    fn clone_level<'s, 'd>(&'s self, dst: &'d mut Self, slots: &mut CloneSlots<'s, 'd, A>)
 {
         let slot = |b: &NestedType<A>| {
             let owner = b.alloc.clone();
@@ -246,7 +247,7 @@ impl<A: Allocator + Clone> TypeDesc<A> {
                 *dst = Self::Option(slot(b));
                 if let Self::Option(target) = dst {
                     if let (Some(src), Some(dst)) = (b.child.as_deref(), target.child.as_deref_mut()) {
-                        slots.push((src, dst), alloc);
+                        slots.push((src, dst));
                     }
                 }
             }
@@ -254,7 +255,7 @@ impl<A: Allocator + Clone> TypeDesc<A> {
                 *dst = Self::List(slot(b));
                 if let Self::List(target) = dst {
                     if let (Some(src), Some(dst)) = (b.child.as_deref(), target.child.as_deref_mut()) {
-                        slots.push((src, dst), alloc);
+                        slots.push((src, dst));
                     }
                 }
             }
@@ -262,14 +263,14 @@ impl<A: Allocator + Clone> TypeDesc<A> {
                 *dst = Self::Map { key: *key, value: slot(value) };
                 if let Self::Map { value: target, .. } = dst {
                     if let (Some(src), Some(dst)) = (value.child.as_deref(), target.child.as_deref_mut()) {
-                        slots.push((src, dst), alloc);
+                        slots.push((src, dst));
                     }
                 }
             }
             Self::Struct(s) => {
                 *dst = Self::Struct(Self::clone_schema(s));
                 if let Self::Struct(target) = dst {
-                    queue_fields(s.fields.as_slice(), target.fields.as_mut_slice(), slots, alloc);
+                    queue_fields(s.fields.as_slice(), target.fields.as_mut_slice(), slots);
                 }
             }
             Self::Enum(e) => {
@@ -281,9 +282,9 @@ impl<A: Allocator + Clone> TypeDesc<A> {
                     let variant_owner = v.alloc.clone();
                     let fields = Self::clone_fields(v.fields.as_slice(), &variant_owner);
                     let variant = v.clone_with_fields(fields, variant_owner);
-                    { let alloc = storage; variants.push(variant, alloc) };
+                    {  variants.push(variant) };
                 }
-                let name = { let alloc = storage; CapString::from_str(e.name.as_str(), alloc) };
+                let name = {  CapString::from(e.name.as_str()) };
                 *dst = Self::Enum(EnumDesc {
                     name,
                     variants: LinearGuard::dismiss(variants),
@@ -291,7 +292,7 @@ impl<A: Allocator + Clone> TypeDesc<A> {
                 });
                 if let Self::Enum(target) = dst {
                     for (x, y) in e.variants.as_slice().iter().zip(target.variants.as_mut_slice()) {
-                        queue_fields(x.fields.as_slice(), y.fields.as_mut_slice(), slots, alloc);
+                        queue_fields(x.fields.as_slice(), y.fields.as_mut_slice(), slots);
                     }
                 }
             }
@@ -301,13 +302,13 @@ impl<A: Allocator + Clone> TypeDesc<A> {
                 let storage = erased.handle();
                 let mut copied = scratch(storage);
                 for c in components.as_slice() {
-                    { let alloc = storage; copied.push(Self::clone_schema(c), alloc) };
+                    {  copied.push(Self::clone_schema(c)) };
                 }
                 let entries = LinearGuard::dismiss(copied);
                 *dst = Self::EcsWorld { components: ComponentSchemas { entries, alloc: owner } };
                 if let Self::EcsWorld { components: target } = dst {
                     for (x, y) in components.as_slice().iter().zip(target.entries.as_mut_slice()) {
-                        queue_fields(x.fields.as_slice(), y.fields.as_mut_slice(), slots, alloc);
+                        queue_fields(x.fields.as_slice(), y.fields.as_mut_slice(), slots);
                     }
                 }
             }
@@ -320,15 +321,14 @@ type CloneSlots<'s, 'd, A> = CapVec<(&'s TypeDesc<A>, &'d mut TypeDesc<A>)>;
 fn queue_fields<'s, 'd, A: Allocator>(
     source: &'s [FieldDesc<A>],
     target: &'d mut [FieldDesc<A>],
-    slots: &mut CloneSlots<'s, 'd, A>,
-    alloc: Alloc<'_>,
+    slots: &mut CloneSlots<'s, 'd, A>
 ) {
     for (a, b) in source.iter().zip(target) {
-        slots.push((&a.ty, &mut b.ty), alloc);
+        slots.push((&a.ty, &mut b.ty));
     }
 }
 
-impl<A: Allocator + Clone> Clone for TypeDesc<A> {
+impl<A: core::alloc::AllocatorClone> Clone for TypeDesc<A> {
     fn clone(&self) -> Self {
         let alloc = match self.walk_allocator() {
             ControlFlow::Break(p) => return Self::Prim(p),
@@ -337,11 +337,11 @@ impl<A: Allocator + Clone> Clone for TypeDesc<A> {
         let mut out = Self::Prim(PrimTy::Bool);
         let erased = Erased::new(alloc);
         let storage = erased.handle();
-        { let alloc = storage;
+        { 
             let mut slots = scratch(storage);
-            slots.push((self, &mut out), alloc);
+            slots.push((self, &mut out));
             while let Some((src, dst)) = slots.pop() {
-                src.clone_level(dst, &mut slots, alloc);
+                src.clone_level(dst, &mut slots);
             }
         }
         out
@@ -354,8 +354,7 @@ fn compare_fields<'a, A: Allocator>(
     a: &'a [FieldDesc<A>],
     b: &'a [FieldDesc<A>],
     depth: usize,
-    pairs: &mut TypePairs<'a, A>,
-    alloc: Alloc<'_>,
+    pairs: &mut TypePairs<'a, A>
 ) -> bool {
     if a.len() != b.len() {
         return false;
@@ -368,7 +367,7 @@ fn compare_fields<'a, A: Allocator>(
         {
             return false;
         }
-        pairs.push((&x.ty, &y.ty, depth), alloc);
+        pairs.push((&x.ty, &y.ty, depth));
     }
     true
 }
@@ -377,11 +376,10 @@ fn compare_schema<'a, A: Allocator>(
     a: &'a SchemaDesc<A>,
     b: &'a SchemaDesc<A>,
     depth: usize,
-    pairs: &mut TypePairs<'a, A>,
-    alloc: Alloc<'_>,
+    pairs: &mut TypePairs<'a, A>
 ) -> bool {
     a.name.as_str() == b.name.as_str() && a.version == b.version && a.hash == b.hash
-        && compare_fields(a.fields.as_slice(), b.fields.as_slice(), depth, pairs, alloc)
+        && compare_fields(a.fields.as_slice(), b.fields.as_slice(), depth, pairs)
 }
 
 impl<A: Allocator> TypeDesc<A> {
@@ -392,9 +390,9 @@ impl<A: Allocator> TypeDesc<A> {
         };
         let erased = Erased::new(alloc);
         let storage = erased.handle();
-        { let alloc = storage;
+        { 
             let mut pairs = scratch(storage);
-            pairs.push((self, other, 0usize), alloc);
+            pairs.push((self, other, 0usize));
             while let Some((left, right, depth)) = pairs.pop() {
                 if depth >= limit {
                     return false;
@@ -404,22 +402,22 @@ impl<A: Allocator> TypeDesc<A> {
                     (Self::Prim(a), Self::Prim(b)) => a == b,
                     (Self::Option(a), Self::Option(b)) | (Self::List(a), Self::List(b)) => {
                         let (Ok(a), Ok(b)) = (a.get(), b.get()) else { return false };
-                        pairs.push((a, b, next), alloc);
+                        pairs.push((a, b, next));
                         true
                     }
                     (Self::Map { key: ka, value: a }, Self::Map { key: kb, value: b }) => {
                         let (Ok(a), Ok(b)) = (a.get(), b.get()) else { return false };
-                        pairs.push((a, b, next), alloc);
+                        pairs.push((a, b, next));
                         ka == kb
                     }
-                    (Self::Struct(a), Self::Struct(b)) => compare_schema(a, b, next, &mut pairs, alloc),
+                    (Self::Struct(a), Self::Struct(b)) => compare_schema(a, b, next, &mut pairs),
                     (Self::Enum(a), Self::Enum(b)) => {
                         if a.name.as_str() != b.name.as_str() || a.variants.len() != b.variants.len() {
                             return false;
                         }
                         for (x, y) in a.variants.as_slice().iter().zip(b.variants.as_slice()) {
                             if x.name.as_str() != y.name.as_str() || x.discriminant != y.discriminant
-                                || !compare_fields(x.fields.as_slice(), y.fields.as_slice(), next, &mut pairs, alloc)
+                                || !compare_fields(x.fields.as_slice(), y.fields.as_slice(), next, &mut pairs)
                             {
                                 return false;
                             }
@@ -432,7 +430,7 @@ impl<A: Allocator> TypeDesc<A> {
                             return false;
                         }
                         for (x, y) in a.iter().zip(b) {
-                            if !compare_schema(x, y, next, &mut pairs, alloc) {
+                            if !compare_schema(x, y, next, &mut pairs) {
                                 return false;
                             }
                         }
@@ -507,10 +505,10 @@ impl<A: Allocator> FieldDesc<A> {
         }
         let erased = Erased::new(&alloc);
         let storage = erased.handle();
-        let name = { let alloc = storage; CapString::try_from_str(name, alloc) }?;
+        let name = {  blaze_own::cap::try_to_owned(name) }?;
         let name = LinearGuard::new(name, move |s| s.drop_with(storage));
         let renamed_from = match renamed_from {
-            Some(old) => Some({ let alloc = storage; CapString::try_from_str(old, alloc) }?),
+            Some(old) => Some({  blaze_own::cap::try_to_owned(old) }?),
             None => None,
         };
         Ok(Self { id, name: LinearGuard::dismiss(name), ty, default, renamed_from, alloc })
@@ -534,23 +532,23 @@ impl<A: Allocator> Drop for FieldDesc<A> {
     }
 }
 
-impl<A: Allocator + Clone> FieldDesc<A> {
+impl<A: core::alloc::AllocatorClone> FieldDesc<A> {
     fn clone_with_type(&self, ty: TypeDesc<A>) -> Self {
         let default = self.default.clone();
         let owner = self.alloc.clone();
         let erased = Erased::new(&owner);
         let storage = erased.handle();
-        let name = { let alloc = storage; CapString::from_str(self.name.as_str(), alloc) };
+        let name = {  CapString::from(self.name.as_str()) };
         let name = LinearGuard::new(name, move |s| s.drop_with(storage));
         let renamed_from = match self.renamed_from() {
-            Some(old) => Some({ let alloc = storage; CapString::from_str(old, alloc) }),
+            Some(old) => Some({  CapString::from(old) }),
             None => None,
         };
         Self { id: self.id, name: LinearGuard::dismiss(name), ty, default, renamed_from, alloc: owner }
     }
 }
 
-impl<A: Allocator + Clone> Clone for FieldDesc<A> {
+impl<A: core::alloc::AllocatorClone> Clone for FieldDesc<A> {
     fn clone(&self) -> Self {
         self.clone_with_type(self.ty.clone())
     }
@@ -608,11 +606,9 @@ impl<A: Allocator> EnumVariantDesc<A> {
         let mut result = Self {
             name: CapString::new(), discriminant, fields: CapVec::new(), alloc,
         };
-        let erased = Erased::new(&result.alloc);
-        let storage = erased.handle();
-        ({ let alloc = storage; result.name.try_push_str(name, alloc) })?;
+        ({  Ok::<_, blaze_own::AllocFailure>(result.name.push_str(name)) })?;
         for item in fields {
-            push_scratch(storage, &mut result.fields, item)?;
+            push_scratch(&mut result.fields, item)?;
         }
         Ok(result)
     }
@@ -626,21 +622,20 @@ impl<A: Allocator> Drop for EnumVariantDesc<A> {
     }
 }
 
-impl<A: Allocator + Clone> EnumVariantDesc<A> {
+impl<A: core::alloc::AllocatorClone> EnumVariantDesc<A> {
     fn clone_with_fields(&self, fields: CapVec<FieldDesc<A>>, owner: A) -> Self {
         let erased = Erased::new(&owner);
         let storage = erased.handle();
         let fields = LinearGuard::new(fields, move |v| v.drop_with(storage));
-        let name = { let alloc = storage; CapString::from_str(self.name.as_str(), alloc) };
+        let name = {  CapString::from(self.name.as_str()) };
         Self { name, discriminant: self.discriminant, fields: LinearGuard::dismiss(fields), alloc: owner }
     }
 }
 
-impl<A: Allocator + Clone> Clone for EnumVariantDesc<A> {
+impl<A: core::alloc::AllocatorClone> Clone for EnumVariantDesc<A> {
     fn clone(&self) -> Self {
         let owner = self.alloc.clone();
-        let erased = Erased::new(&owner);
-        let fields = { let alloc = erased.handle(); self.fields.clone_in(alloc) };
+        let fields = {  self.fields.clone() };
         self.clone_with_fields(fields, owner)
     }
 }
@@ -690,11 +685,9 @@ impl<A: Allocator> EnumDesc<A> {
         let mut result = Self {
             name: CapString::new(), variants: CapVec::new(), alloc,
         };
-        let erased = Erased::new(&result.alloc);
-        let storage = erased.handle();
-        ({ let alloc = storage; result.name.try_push_str(name, alloc) })?;
+        ({  Ok::<_, blaze_own::AllocFailure>(result.name.push_str(name)) })?;
         for item in variants {
-            push_scratch(storage, &mut result.variants, item)?;
+            push_scratch(&mut result.variants, item)?;
         }
         Ok(result)
     }
@@ -708,14 +701,14 @@ impl<A: Allocator> Drop for EnumDesc<A> {
     }
 }
 
-impl<A: Allocator + Clone> Clone for EnumDesc<A> {
+impl<A: core::alloc::AllocatorClone> Clone for EnumDesc<A> {
     fn clone(&self) -> Self {
         let owner = self.alloc.clone();
         let erased = Erased::new(&owner);
         let storage = erased.handle();
-        let name = { let alloc = storage; CapString::from_str(self.name.as_str(), alloc) };
+        let name = {  CapString::from(self.name.as_str()) };
         let name = LinearGuard::new(name, move |s| s.drop_with(storage));
-        let variants = { let alloc = storage; self.variants.clone_in(alloc) };
+        let variants = {  self.variants.clone() };
         Self { name: LinearGuard::dismiss(name), variants, alloc: owner }
     }
 }
@@ -766,14 +759,14 @@ impl<A: Allocator> Drop for SchemaDesc<A> {
     }
 }
 
-impl<A: Allocator + Clone> Clone for SchemaDesc<A> {
+impl<A: core::alloc::AllocatorClone> Clone for SchemaDesc<A> {
     fn clone(&self) -> Self {
         let owner = self.alloc.clone();
         let erased = Erased::new(&owner);
         let storage = erased.handle();
-        let name = { let alloc = storage; CapString::from_str(self.name.as_str(), alloc) };
+        let name = {  CapString::from(self.name.as_str()) };
         let name = LinearGuard::new(name, move |s| s.drop_with(storage));
-        let fields = { let alloc = storage; self.fields.clone_in(alloc) };
+        let fields = {  self.fields.clone() };
         Self { name: LinearGuard::dismiss(name), version: self.version, hash: self.hash, fields, alloc: owner }
     }
 }
@@ -862,7 +855,7 @@ impl<A: Allocator> TypeDesc<A> {
     }
 }
 
-impl<A: Allocator + Copy> SchemaDesc<A> {
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> SchemaDesc<A> {
     pub(crate) fn clear_iteratively(&mut self) {
         for field in self.fields.as_mut_slice() {
             field.ty.clear_iteratively();
@@ -884,10 +877,10 @@ impl<A: Allocator + Copy> SchemaDesc<A> {
             if out.len() >= MAX_SCHEMA_WALK {
                 return Err(StateError::WalkLimitExceeded { limit: MAX_SCHEMA_WALK });
             }
-            push_scratch(storage, &mut out, field)?;
+            push_scratch(&mut out, field)?;
         }
         let hash = compute_struct_schema_hash(name, version, out.as_slice(), alloc)?;
-        let name = { let alloc = storage; CapString::try_from_str(name, alloc) }?;
+        let name = {  blaze_own::cap::try_to_owned(name) }?;
         Ok(Self { name, version, fields: LinearGuard::dismiss(out), hash, alloc })
     }
 
@@ -941,7 +934,7 @@ impl<A: Allocator + Copy> SchemaDesc<A> {
         let erased = Erased::new(alloc);
         let storage = erased.handle();
         let mut out = scratch(storage);
-        ({ let alloc = storage; out.try_reserve_exact(fields.len().min(64), alloc) })?;
+        ({  out.try_reserve_exact(fields.len().min(64)) }).map_err(blaze_own::AllocFailure::from)?;
         for rf in fields {
             tick_walk(&mut steps)?;
             compute_type_hash(&rf.ty, &mut steps, alloc)?;
@@ -953,10 +946,10 @@ impl<A: Allocator + Copy> SchemaDesc<A> {
                 rf.renamed_from,
                 alloc,
             )?;
-            push_scratch(storage, &mut out, field)?;
+            push_scratch(&mut out, field)?;
         }
         let hash = compute_struct_schema_hash(name, version, out.as_slice(), alloc)?;
-        let name = { let alloc = storage; CapString::try_from_str(name, alloc) }?;
+        let name = {  blaze_own::cap::try_to_owned(name) }?;
         Ok(Self { name, version, fields: LinearGuard::dismiss(out), hash, alloc })
     }
 }
@@ -1023,12 +1016,12 @@ fn validate_scope<'a, A: Allocator, K: Copy + Ord>(
     let erased = Erased::new(alloc);
     let storage = erased.handle();
     let mut keys = scratch(storage);
-    ({ let alloc = storage; keys.try_reserve_exact(entries.len().min(64), alloc) })?;
+    ({  keys.try_reserve_exact(entries.len().min(64)) }).map_err(blaze_own::AllocFailure::from)?;
     for (name, id) in entries {
         if name.is_empty() || name.contains('.') || matches!(name, "*" | "?") || name.ends_with("[*]") {
             return Err(StateError::migration_failed(name, "ambiguous schema path segment"));
         }
-        push_scratch(storage, &mut keys, (name, id))?;
+        push_scratch(&mut keys, (name, id))?;
     }
     keys.sort_unstable_by_key(|key| key.0);
     for (a, b) in keys.iter().zip(keys.iter().skip(1)) {
@@ -1047,7 +1040,7 @@ fn validate_scope<'a, A: Allocator, K: Copy + Ord>(
 
 /// Compute the canonical [`SchemaHash`] of a struct schema iteratively (zero recursion on deep
 /// nesting, bounded by [`MAX_SCHEMA_WALK`]).
-pub fn compute_struct_schema_hash<A: Allocator + Copy>(
+pub fn compute_struct_schema_hash<A: Allocator + Copy + core::alloc::AllocatorClone>(
     name: &str,
     version: u32,
     fields: &[FieldDesc<A>],
@@ -1056,7 +1049,7 @@ pub fn compute_struct_schema_hash<A: Allocator + Copy>(
     hash_struct_with_limit(name, version, fields, alloc, MAX_SCHEMA_WALK)
 }
 
-fn hash_struct_with_limit<A: Allocator + Copy>(
+fn hash_struct_with_limit<A: Allocator + Copy + core::alloc::AllocatorClone>(
     name: &str,
     version: u32,
     fields: &[FieldDesc<A>],
@@ -1107,7 +1100,7 @@ enum HashTask<'a, A: Allocator> {
 }
 
 /// Iteratively compute the canonical [`SchemaHash`] of any [`TypeDesc`] under [`SCHEMA_DOMAIN`].
-pub fn compute_type_hash<A: Allocator + Copy>(
+pub fn compute_type_hash<A: Allocator + Copy + core::alloc::AllocatorClone>(
     ty: &TypeDesc<A>,
     steps: &mut usize,
     alloc: A,
@@ -1120,7 +1113,7 @@ pub fn compute_type_hash<A: Allocator + Copy>(
     let storage = erased.handle();
     let mut stack = scratch(storage);
     let mut results = scratch(storage);
-    push_scratch(storage, &mut stack, HashTask::Enter(ty))?;
+    push_scratch(&mut stack, HashTask::Enter(ty))?;
 
     while let Some(task) = stack.pop() {
         tick_walk(steps)?;
@@ -1138,22 +1131,22 @@ pub fn compute_type_hash<A: Allocator + Copy>(
         match task {
             HashTask::Enter(node) => match node {
                 TypeDesc::Prim(p) => {
-                    push_scratch(storage, &mut results, p.type_hash())?;
+                    push_scratch(&mut results, p.type_hash())?;
                 }
                 TypeDesc::Option(inner) => {
-                    push_scratch(storage, &mut stack, HashTask::FinishOption)?;
-                    push_scratch(storage, &mut stack, HashTask::Enter(inner.get()?))?;
+                    push_scratch(&mut stack, HashTask::FinishOption)?;
+                    push_scratch(&mut stack, HashTask::Enter(inner.get()?))?;
                 }
                 TypeDesc::List(inner) => {
-                    push_scratch(storage, &mut stack, HashTask::FinishList)?;
-                    push_scratch(storage, &mut stack, HashTask::Enter(inner.get()?))?;
+                    push_scratch(&mut stack, HashTask::FinishList)?;
+                    push_scratch(&mut stack, HashTask::Enter(inner.get()?))?;
                 }
                 TypeDesc::Map { key, value } => {
-                    push_scratch(storage, &mut stack, HashTask::FinishMap { key: *key })?;
-                    push_scratch(storage, &mut stack, HashTask::Enter(value.get()?))?;
+                    push_scratch(&mut stack, HashTask::FinishMap { key: *key })?;
+                    push_scratch(&mut stack, HashTask::Enter(value.get()?))?;
                 }
                 TypeDesc::Struct(s) => {
-                    push_scratch(storage, &mut stack, HashTask::EnterStruct(s))?;
+                    push_scratch(&mut stack, HashTask::EnterStruct(s))?;
                 }
                 TypeDesc::Enum(e) => {
                     validate_scope(
@@ -1164,7 +1157,7 @@ pub fn compute_type_hash<A: Allocator + Copy>(
                     let mut hasher = Hasher::new(SCHEMA_DOMAIN);
                     hasher.part(b"state_enum");
                     hasher.part(e.name.as_bytes());
-                    push_scratch(storage, &mut stack, HashTask::FinishEnum {
+                    push_scratch(&mut stack, HashTask::FinishEnum {
                         name: e.name.as_str(),
                         variants: e.variants.as_slice(),
                         v_idx: 0,
@@ -1180,7 +1173,7 @@ pub fn compute_type_hash<A: Allocator + Copy>(
                     )?;
                     let mut hasher = Hasher::new(SCHEMA_DOMAIN);
                     hasher.part(b"ecs_world");
-                    push_scratch(storage, &mut stack, HashTask::FinishEcsWorld {
+                    push_scratch(&mut stack, HashTask::FinishEcsWorld {
                         components: components.as_slice(),
                         next: 0,
                         hasher,
@@ -1192,21 +1185,21 @@ pub fn compute_type_hash<A: Allocator + Copy>(
                 let inner = results.pop().ok_or_else(|| StateError::invalid_phase("missing option inner hash"))?;
                 let mut h = Hasher::new(SCHEMA_DOMAIN);
                 h.part(b"option").part(&inner.0.0);
-                push_scratch(storage, &mut results, SchemaHash(h.finish()))?;
+                push_scratch(&mut results, SchemaHash(h.finish()))?;
             }
             HashTask::FinishList => {
                 depth -= 1;
                 let inner = results.pop().ok_or_else(|| StateError::invalid_phase("missing list inner hash"))?;
                 let mut h = Hasher::new(SCHEMA_DOMAIN);
                 h.part(b"list").part(&inner.0.0);
-                push_scratch(storage, &mut results, SchemaHash(h.finish()))?;
+                push_scratch(&mut results, SchemaHash(h.finish()))?;
             }
             HashTask::FinishMap { key } => {
                 depth -= 1;
                 let val = results.pop().ok_or_else(|| StateError::invalid_phase("missing map value hash"))?;
                 let mut h = Hasher::new(SCHEMA_DOMAIN);
                 h.part(b"map").part(&key.type_hash().0.0).part(&val.0.0);
-                push_scratch(storage, &mut results, SchemaHash(h.finish()))?;
+                push_scratch(&mut results, SchemaHash(h.finish()))?;
             }
             HashTask::EnterStruct(schema) => {
                 validate_scope(
@@ -1218,20 +1211,20 @@ pub fn compute_type_hash<A: Allocator + Copy>(
                 hasher.part(b"state_struct");
                 hasher.part(schema.name.as_bytes());
                 hasher.part(&u64::from(schema.version).to_le_bytes());
-                push_scratch(storage, &mut stack, HashTask::FinishStruct { schema, next: 0, hasher })?;
+                push_scratch(&mut stack, HashTask::FinishStruct { schema, next: 0, hasher })?;
             }
             HashTask::FinishStruct { schema, next, hasher } => {
                 if let Some(field) = schema.fields.get(next) {
-                    push_scratch(storage, &mut stack, HashTask::FinishStruct {
+                    push_scratch(&mut stack, HashTask::FinishStruct {
                         schema,
                         next: next + 1,
                         hasher,
                     })?;
-                    push_scratch(storage, &mut stack, HashTask::FinishStructField {
+                    push_scratch(&mut stack, HashTask::FinishStructField {
                         name: field.name.as_str(),
                         id: field.id,
                     })?;
-                    push_scratch(storage, &mut stack, HashTask::Enter(&field.ty))?;
+                    push_scratch(&mut stack, HashTask::Enter(&field.ty))?;
                 } else {
                     depth -= 1;
                     let wanted = SchemaHash(hasher.finish());
@@ -1241,7 +1234,7 @@ pub fn compute_type_hash<A: Allocator + Copy>(
                     if let Some(HashTask::FinishEcsWorld { hasher, .. }) = stack.last_mut() {
                         hasher.part(&wanted.0.0);
                     } else {
-                        push_scratch(storage, &mut results, wanted)?;
+                        push_scratch(&mut results, wanted)?;
                     }
                 }
             }
@@ -1267,20 +1260,20 @@ pub fn compute_type_hash<A: Allocator + Copy>(
                         hasher.part(&variant.discriminant.to_le_bytes());
                     }
                     if let Some(field) = variant.fields.get(f_idx) {
-                        push_scratch(storage, &mut stack, HashTask::FinishEnum {
+                        push_scratch(&mut stack, HashTask::FinishEnum {
                             name,
                             variants,
                             v_idx,
                             f_idx: f_idx + 1,
                             hasher,
                         })?;
-                        push_scratch(storage, &mut stack, HashTask::FinishEnumField {
+                        push_scratch(&mut stack, HashTask::FinishEnumField {
                             name: field.name.as_str(),
                             id: field.id,
                         })?;
-                        push_scratch(storage, &mut stack, HashTask::Enter(&field.ty))?;
+                        push_scratch(&mut stack, HashTask::Enter(&field.ty))?;
                     } else {
-                        push_scratch(storage, &mut stack, HashTask::FinishEnum {
+                        push_scratch(&mut stack, HashTask::FinishEnum {
                             name,
                             variants,
                             v_idx: v_idx + 1,
@@ -1290,7 +1283,7 @@ pub fn compute_type_hash<A: Allocator + Copy>(
                     }
                 } else {
                     depth -= 1;
-                    push_scratch(storage, &mut results, SchemaHash(hasher.finish()))?;
+                    push_scratch(&mut results, SchemaHash(hasher.finish()))?;
                 }
             }
             HashTask::FinishEnumField { name, id } => {
@@ -1304,15 +1297,15 @@ pub fn compute_type_hash<A: Allocator + Copy>(
             }
             HashTask::FinishEcsWorld { components, next, hasher } => {
                 if let Some(comp) = components.get(next) {
-                    push_scratch(storage, &mut stack, HashTask::FinishEcsWorld {
+                    push_scratch(&mut stack, HashTask::FinishEcsWorld {
                         components,
                         next: next + 1,
                         hasher,
                     })?;
-                    push_scratch(storage, &mut stack, HashTask::EnterStruct(comp))?;
+                    push_scratch(&mut stack, HashTask::EnterStruct(comp))?;
                 } else {
                     depth -= 1;
-                    push_scratch(storage, &mut results, SchemaHash(hasher.finish()))?;
+                    push_scratch(&mut results, SchemaHash(hasher.finish()))?;
                 }
             }
         }
@@ -1331,7 +1324,7 @@ fn tick_walk(steps: &mut usize) -> Result<(), StateError> {
 }
 
 /// Bounded structured rendering of a [`SchemaDesc`] as a [`Value`] (for `blaze-tab` prompts).
-fn schema_to_value_bounded<A: Allocator + Copy>(
+fn schema_to_value_bounded<A: Allocator + Copy + core::alloc::AllocatorClone>(
     schema: &SchemaDesc<A>,
     steps: &mut usize,
     alloc: A,
@@ -1348,7 +1341,7 @@ fn schema_to_value_bounded<A: Allocator + Copy>(
     );
 
     let mut hex_hash = OwnString::new_in(alloc);
-    blaze_hex::encode_append(&schema.hash.0.0, &mut hex_hash);
+    hex_hash.push_str(&blaze_hex::encode(&schema.hash.0.0));
     let _ = root.insert(
         OwnString::try_from_str_in("hash", alloc)?,
         Value::Text(hex_hash),
@@ -1357,7 +1350,7 @@ fn schema_to_value_bounded<A: Allocator + Copy>(
     if schema.fields.len() > MAX_SCHEMA_WALK - *steps {
         return Err(StateError::WalkLimitExceeded { limit: MAX_SCHEMA_WALK });
     }
-    let mut field_list = OwnVec::try_with_capacity_in(schema.fields.len().min(64), alloc)?;
+    let mut field_list = OwnVec::try_with_capacity_in(schema.fields.len().min(64), alloc).map_err(blaze_own::AllocFailure::from)?;
     for f in schema.fields.as_slice() {
         let mut fm = Map::new_in(alloc);
         let _ = fm.insert(
@@ -1391,7 +1384,7 @@ fn schema_to_value_bounded<A: Allocator + Copy>(
 
 /// Format a type without recursion. Only unary wrappers need a closing delimiter
 /// after their child, so one counter suffices regardless of the number of variants.
-pub(crate) fn format_type_desc_iterative<A: Allocator + Copy>(
+pub(crate) fn format_type_desc_iterative<A: Allocator + Copy + core::alloc::AllocatorClone>(
     ty: &TypeDesc<A>,
     steps: &mut usize,
     mut write: impl FnMut(&str) -> Result<(), AllocFailure>,
@@ -1470,13 +1463,13 @@ pub trait StateSchema: Sized + 'static {
     const SCHEMA_HASH: SchemaHash;
 
     /// Build the full queryable/diffable [`SchemaDesc`] in `alloc`.
-    fn schema_desc<A: Allocator + Copy>(alloc: A) -> Result<SchemaDesc<A>, StateError>;
+    fn schema_desc<A: Allocator + Copy + core::alloc::AllocatorClone>(alloc: A) -> Result<SchemaDesc<A>, StateError>;
 
     /// Serialize this state root into a format-neutral [`blaze_data::Value`].
-    fn to_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError>;
+    fn to_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError>;
 
     /// Strictly decode this state root from a [`blaze_data::Cursor`].
-    fn from_state_value<A: Allocator + Copy>(
+    fn from_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(
         cursor: &Cursor<'_, '_, A>,
     ) -> Result<Self, StateError>;
 
@@ -1492,13 +1485,13 @@ pub trait StateFieldType {
     const TYPE_HASH: SchemaHash;
 
     /// Construct the corresponding [`TypeDesc`] in `alloc`.
-    fn type_desc<A: Allocator + Copy>(alloc: A) -> Result<TypeDesc<A>, StateError>;
+    fn type_desc<A: Allocator + Copy + core::alloc::AllocatorClone>(alloc: A) -> Result<TypeDesc<A>, StateError>;
 }
 
 /// Value codec bridging Rust field types in a state root with [`blaze_data::Value`].
 pub trait StateValueCodec: Sized {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError>;
-    fn decode_state_value<A: Allocator + Copy>(
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError>;
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(
         cursor: &Cursor<'_, '_, A>,
     ) -> Result<Self, StateError>;
 }
@@ -1543,19 +1536,19 @@ impl<const N: usize> Default for StateBytes<N> {
 impl<const N: usize> StateFieldType for StateBytes<N> {
     const TYPE_HASH: SchemaHash = PrimTy::Bytes.type_hash();
 
-    fn type_desc<A: Allocator + Copy>(_alloc: A) -> Result<TypeDesc<A>, StateError> {
+    fn type_desc<A: Allocator + Copy + core::alloc::AllocatorClone>(_alloc: A) -> Result<TypeDesc<A>, StateError> {
         Ok(TypeDesc::Prim(PrimTy::Bytes))
     }
 }
 
 impl<const N: usize> StateValueCodec for StateBytes<N> {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         let mut out = OwnVec::new_in(alloc);
         out.try_extend_from_slice(self.bytes.as_slice())?;
         Ok(Value::Bytes(out))
     }
 
-    fn decode_state_value<A: Allocator + Copy>(
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(
         cursor: &Cursor<'_, '_, A>,
     ) -> Result<Self, StateError> {
         let raw = cursor.bytes()?;
@@ -1570,7 +1563,7 @@ trait Primitive {
 impl<T: Primitive> StateFieldType for T {
     const TYPE_HASH: SchemaHash = T::KIND.type_hash();
 
-    fn type_desc<A: Allocator + Copy>(_alloc: A) -> Result<TypeDesc<A>, StateError> {
+    fn type_desc<A: Allocator + Copy + core::alloc::AllocatorClone>(_alloc: A) -> Result<TypeDesc<A>, StateError> {
         Ok(TypeDesc::Prim(T::KIND))
     }
 }
@@ -1593,121 +1586,121 @@ impl Primitive for f32 { const KIND: PrimTy = PrimTy::F32; }
 impl Primitive for f64 { const KIND: PrimTy = PrimTy::F64; }
 
 impl StateValueCodec for bool {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         Ok(blaze_data::ToValue::to_value(self, alloc))
     }
 
-    fn decode_state_value<A: Allocator + Copy>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
         Ok(blaze_data::FromValue::from_value(cursor)?)
     }
 }
 
 impl StateValueCodec for u8 {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         Ok(blaze_data::ToValue::to_value(self, alloc))
     }
 
-    fn decode_state_value<A: Allocator + Copy>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
         Ok(blaze_data::FromValue::from_value(cursor)?)
     }
 }
 
 impl StateValueCodec for u16 {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         Ok(blaze_data::ToValue::to_value(self, alloc))
     }
 
-    fn decode_state_value<A: Allocator + Copy>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
         Ok(blaze_data::FromValue::from_value(cursor)?)
     }
 }
 
 impl StateValueCodec for u32 {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         Ok(blaze_data::ToValue::to_value(self, alloc))
     }
 
-    fn decode_state_value<A: Allocator + Copy>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
         Ok(blaze_data::FromValue::from_value(cursor)?)
     }
 }
 
 impl StateValueCodec for u64 {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         Ok(blaze_data::ToValue::to_value(self, alloc))
     }
 
-    fn decode_state_value<A: Allocator + Copy>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
         Ok(blaze_data::FromValue::from_value(cursor)?)
     }
 }
 
 impl StateValueCodec for usize {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         Ok(blaze_data::ToValue::to_value(self, alloc))
     }
 
-    fn decode_state_value<A: Allocator + Copy>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
         Ok(blaze_data::FromValue::from_value(cursor)?)
     }
 }
 
 impl StateValueCodec for i8 {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         Ok(blaze_data::ToValue::to_value(self, alloc))
     }
 
-    fn decode_state_value<A: Allocator + Copy>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
         Ok(blaze_data::FromValue::from_value(cursor)?)
     }
 }
 
 impl StateValueCodec for i16 {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         Ok(blaze_data::ToValue::to_value(self, alloc))
     }
 
-    fn decode_state_value<A: Allocator + Copy>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
         Ok(blaze_data::FromValue::from_value(cursor)?)
     }
 }
 
 impl StateValueCodec for i32 {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         Ok(blaze_data::ToValue::to_value(self, alloc))
     }
 
-    fn decode_state_value<A: Allocator + Copy>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
         Ok(blaze_data::FromValue::from_value(cursor)?)
     }
 }
 
 impl StateValueCodec for i64 {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         Ok(blaze_data::ToValue::to_value(self, alloc))
     }
 
-    fn decode_state_value<A: Allocator + Copy>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
         Ok(blaze_data::FromValue::from_value(cursor)?)
     }
 }
 
 impl StateValueCodec for f64 {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         Ok(blaze_data::ToValue::to_value(self, alloc))
     }
 
-    fn decode_state_value<A: Allocator + Copy>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(cursor: &Cursor<'_, '_, A>) -> Result<Self, StateError> {
         Ok(blaze_data::FromValue::from_value(cursor)?)
     }
 }
 
 impl StateValueCodec for isize {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         Ok(blaze_data::ToValue::to_value(self, alloc))
     }
 
-    fn decode_state_value<A: Allocator + Copy>(
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(
         cursor: &Cursor<'_, '_, A>,
     ) -> Result<Self, StateError> {
         let n = cursor.value().as_int().ok_or_else(|| cursor.expected(Kind::Int))?;
@@ -1745,11 +1738,11 @@ fn exact_f32(value: f64) -> Option<f32> {
 }
 
 impl StateValueCodec for f32 {
-    fn encode_state_value<A: Allocator + Copy>(&self, _alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, _alloc: A) -> Result<Value<A>, StateError> {
         Ok(Value::Float(f64::from(*self)))
     }
 
-    fn decode_state_value<A: Allocator + Copy>(
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(
         cursor: &Cursor<'_, '_, A>,
     ) -> Result<Self, StateError> {
         let f = match cursor.value() {
@@ -1767,11 +1760,11 @@ impl StateValueCodec for f32 {
 }
 
 impl StateValueCodec for char {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         Ok(blaze_data::ToValue::to_value(self, alloc))
     }
 
-    fn decode_state_value<A: Allocator + Copy>(
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(
         cursor: &Cursor<'_, '_, A>,
     ) -> Result<Self, StateError> {
         let text = cursor.text()?;
@@ -1786,18 +1779,18 @@ impl StateValueCodec for char {
 }
 
 impl StateValueCodec for u128 {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         match u64::try_from(*self) {
             Ok(small) => Ok(Value::Int(Int::from_u64(small))),
             Err(_) => {
-                let mut bytes = OwnVec::try_with_capacity_in(16, alloc)?;
+                let mut bytes = OwnVec::try_with_capacity_in(16, alloc).map_err(blaze_own::AllocFailure::from)?;
                 bytes.try_extend_from_slice(&self.to_le_bytes())?;
                 Ok(Value::Bytes(bytes))
             }
         }
     }
 
-    fn decode_state_value<A: Allocator + Copy>(
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(
         cursor: &Cursor<'_, '_, A>,
     ) -> Result<Self, StateError> {
         match cursor.value() {
@@ -1824,18 +1817,18 @@ impl StateValueCodec for u128 {
 }
 
 impl StateValueCodec for i128 {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         match i64::try_from(*self) {
             Ok(small) => Ok(Value::Int(Int::from_i64(small))),
             Err(_) => {
-                let mut bytes = OwnVec::try_with_capacity_in(16, alloc)?;
+                let mut bytes = OwnVec::try_with_capacity_in(16, alloc).map_err(blaze_own::AllocFailure::from)?;
                 bytes.try_extend_from_slice(&self.to_le_bytes())?;
                 Ok(Value::Bytes(bytes))
             }
         }
     }
 
-    fn decode_state_value<A: Allocator + Copy>(
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(
         cursor: &Cursor<'_, '_, A>,
     ) -> Result<Self, StateError> {
         match cursor.value() {
@@ -1861,17 +1854,17 @@ impl StateValueCodec for i128 {
 impl<const N: usize> StateFieldType for FixedString<N> {
     const TYPE_HASH: SchemaHash = PrimTy::Str.type_hash();
 
-    fn type_desc<A: Allocator + Copy>(_alloc: A) -> Result<TypeDesc<A>, StateError> {
+    fn type_desc<A: Allocator + Copy + core::alloc::AllocatorClone>(_alloc: A) -> Result<TypeDesc<A>, StateError> {
         Ok(TypeDesc::Prim(PrimTy::Str))
     }
 }
 
 impl<const N: usize> StateValueCodec for FixedString<N> {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         Ok(Value::Text(OwnString::try_from_str_in(self.as_str(), alloc)?))
     }
 
-    fn decode_state_value<A: Allocator + Copy>(
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(
         cursor: &Cursor<'_, '_, A>,
     ) -> Result<Self, StateError> {
         let s = cursor.text()?;
@@ -1888,7 +1881,7 @@ impl<const N: usize> StateValueCodec for FixedString<N> {
 impl<T: StateFieldType> StateFieldType for Option<T> {
     const TYPE_HASH: SchemaHash = schema_of(&[Part::Str("option"), Part::Schema(T::TYPE_HASH)]);
 
-    fn type_desc<A: Allocator + Copy>(alloc: A) -> Result<TypeDesc<A>, StateError> {
+    fn type_desc<A: Allocator + Copy + core::alloc::AllocatorClone>(alloc: A) -> Result<TypeDesc<A>, StateError> {
         let inner = T::type_desc(alloc)?;
         let boxed = NestedType::new(inner, alloc)?;
         Ok(TypeDesc::Option(boxed))
@@ -1896,7 +1889,7 @@ impl<T: StateFieldType> StateFieldType for Option<T> {
 }
 
 impl<T: StateValueCodec> StateValueCodec for Option<T> {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
         match self {
             Some(v) => {
                 let encoded = v.encode_state_value(alloc)?;
@@ -1909,7 +1902,7 @@ impl<T: StateValueCodec> StateValueCodec for Option<T> {
         }
     }
 
-    fn decode_state_value<A: Allocator + Copy>(
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(
         cursor: &Cursor<'_, '_, A>,
     ) -> Result<Self, StateError> {
         if cursor.is_null() {
@@ -1923,7 +1916,7 @@ impl<T: StateValueCodec> StateValueCodec for Option<T> {
 impl<T: StateFieldType, const N: usize> StateFieldType for FixedVec<T, N> {
     const TYPE_HASH: SchemaHash = schema_of(&[Part::Str("list"), Part::Schema(T::TYPE_HASH)]);
 
-    fn type_desc<A: Allocator + Copy>(alloc: A) -> Result<TypeDesc<A>, StateError> {
+    fn type_desc<A: Allocator + Copy + core::alloc::AllocatorClone>(alloc: A) -> Result<TypeDesc<A>, StateError> {
         let inner = T::type_desc(alloc)?;
         let boxed = NestedType::new(inner, alloc)?;
         Ok(TypeDesc::List(boxed))
@@ -1931,8 +1924,8 @@ impl<T: StateFieldType, const N: usize> StateFieldType for FixedVec<T, N> {
 }
 
 impl<T: StateValueCodec, const N: usize> StateValueCodec for FixedVec<T, N> {
-    fn encode_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
-        let mut out = OwnVec::try_with_capacity_in(self.len().min(64), alloc)?;
+    fn encode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
+        let mut out = OwnVec::try_with_capacity_in(self.len().min(64), alloc).map_err(blaze_own::AllocFailure::from)?;
         for item in self.as_slice() {
             let encoded = item.encode_state_value(alloc)?;
             out.try_push(encoded).map_err(|r| StateError::Alloc(r.why))?;
@@ -1940,7 +1933,7 @@ impl<T: StateValueCodec, const N: usize> StateValueCodec for FixedVec<T, N> {
         Ok(Value::List(out))
     }
 
-    fn decode_state_value<A: Allocator + Copy>(
+    fn decode_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(
         cursor: &Cursor<'_, '_, A>,
     ) -> Result<Self, StateError> {
         let mut out = FixedVec::new();

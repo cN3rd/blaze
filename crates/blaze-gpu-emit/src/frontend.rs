@@ -2,6 +2,7 @@
 //! verified [`ComputeGraph`], running bounded e-graph fusion, hardware schedule synthesis, and
 //! automatic CPU/GPU placement.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use crate::gpu::{
@@ -145,7 +146,7 @@ pub fn parse_and_lower_compute(src: &str, alloc: Alloc<'_>) -> Result<ComputeGra
     parse_block_items(&mut parser, &mut ctx, NumericPolicy::STRICT, alloc)?;
 
     let out_id = ctx.explicit_output.or(ctx.last_binding).ok_or(FrontendError::EmptyKernel)?;
-    ctx.graph.set_output(out_id, alloc);
+    ctx.graph.set_output(out_id);
     ctx.graph.verify().map_err(FrontendError::InvalidGraph)?;
     Ok(LinearGuard::dismiss(graph))
 }
@@ -702,11 +703,11 @@ fn parse_block_items<'src>(
         } else if p.eat_kw("with") {
             let new_policy = parse_with_numeric(p)?;
             if p.eat_byte(b'{') {
-                scopes.try_push(policy, alloc).map_err(|err| FrontendError::Allocation(err.why))?;
+                scopes.push(policy);
             }
             policy = new_policy;
         } else if p.eat_kw("input") {
-            parse_input_decl(p, ctx, policy, alloc)?;
+            parse_input_decl(p, ctx, policy)?;
         } else if p.eat_kw("let") {
             let name = p.parse_ident()?;
             p.expect_byte(b'=', "`=`")?;
@@ -813,8 +814,7 @@ fn parse_const_decls<'src>(
 fn parse_input_decl<'src>(
     p: &mut Parser<'src>,
     ctx: &mut LowerCtx<'_, 'src>,
-    policy: NumericPolicy,
-    alloc: Alloc<'_>,
+    policy: NumericPolicy
 ) -> Result<(), FrontendError> {
     let name = p.parse_ident()?;
     p.expect_byte(b':', "`:`")?;
@@ -840,7 +840,7 @@ fn parse_input_decl<'src>(
     };
     let ty = p.parse_scalar_ty()?;
     let slot = ctx.take_slot()?;
-    let id = ctx.graph.input(slot, shape, ty, policy, alloc);
+    let id = ctx.graph.input(slot, shape, ty, policy);
     ctx.bind_node(name, id)?;
     Ok(())
 }
@@ -872,7 +872,7 @@ fn parse_expr<'src>(
     if let Some(op_byte @ (b'*' | b'+' | b'-')) = p.peek() {
         // Peek ahead only when not followed by newline starting a new statement.
         p.pos += 1;
-        node_id = lower_infix_tensor_op(p, ctx, policy, node_id, op_byte, alloc)?;
+        node_id = lower_infix_tensor_op(p, ctx, policy, node_id, op_byte)?;
     }
 
     Ok(node_id)
@@ -883,21 +883,20 @@ fn lower_infix_tensor_op<'src>(
     ctx: &mut LowerCtx<'_, 'src>,
     policy: NumericPolicy,
     lhs: ComputeNodeId,
-    op_byte: u8,
-    alloc: Alloc<'_>,
+    op_byte: u8
 ) -> Result<ComputeNodeId, FrontendError> {
     let line = p.line;
     if op_byte == b'*' {
         if p.peek_number_start() {
             let factor = p.parse_f32()?;
-            return Ok(ctx.graph.scale(lhs, factor, policy, alloc));
+            return Ok(ctx.graph.scale(lhs, factor, policy));
         }
         let rhs_name = p.parse_ident()?;
         if let Some(factor) = ctx.lookup_float_const(rhs_name) {
-            return Ok(ctx.graph.scale(lhs, factor, policy, alloc));
+            return Ok(ctx.graph.scale(lhs, factor, policy));
         }
         let rhs = ctx.lookup_node(rhs_name).ok_or(FrontendError::UnknownIdentifier { line })?;
-        return Ok(ctx.graph.map_binary(lhs, rhs, ElemOp::Mul, policy, alloc));
+        return Ok(ctx.graph.map_binary(lhs, rhs, ElemOp::Mul, policy));
     }
 
     let rhs_name = p.parse_ident()?;
@@ -907,7 +906,7 @@ fn lower_infix_tensor_op<'src>(
         b'-' => ElemOp::Sub,
         _ => return Err(FrontendError::UnexpectedToken { line, expected: "`+`, `-`, or `*`" }),
     };
-    Ok(ctx.graph.map_binary(lhs, rhs, elem_op, policy, alloc))
+    Ok(ctx.graph.map_binary(lhs, rhs, elem_op, policy))
 }
 
 fn parse_builtin_call<'src>(
@@ -922,19 +921,19 @@ fn parse_builtin_call<'src>(
         "causal_mask" => {
             let arg = parse_arg_node(p, ctx)?;
             p.expect_byte(b')', "`)`")?;
-            Ok(ctx.graph.causal_mask(arg, policy, alloc))
+            Ok(ctx.graph.causal_mask(arg, policy))
         }
         "exp" => {
             let arg = parse_arg_node(p, ctx)?;
             p.expect_byte(b')', "`)`")?;
-            Ok(ctx.graph.exp(arg, policy, alloc))
+            Ok(ctx.graph.exp(arg, policy))
         }
         "scale" => {
             let arg = parse_arg_node(p, ctx)?;
             p.expect_byte(b',', "`,`")?;
             let factor = p.parse_scalar_f32(ctx)?;
             p.expect_byte(b')', "`)`")?;
-            Ok(ctx.graph.scale(arg, factor, policy, alloc))
+            Ok(ctx.graph.scale(arg, factor, policy))
         }
         "softmax" => {
             let arg = parse_arg_node(p, ctx)?;
@@ -948,14 +947,14 @@ fn parse_builtin_call<'src>(
                 default_axis
             };
             p.expect_byte(b')', "`)`")?;
-            Ok(ctx.graph.softmax(arg, axis, policy, alloc))
+            Ok(ctx.graph.softmax(arg, axis, policy))
         }
         "matmul" | "matmul_t" => {
             let lhs = parse_arg_node(p, ctx)?;
             p.expect_byte(b',', "`,`")?;
             let rhs = parse_arg_node(p, ctx)?;
             p.expect_byte(b')', "`)`")?;
-            Ok(ctx.graph.matmul(lhs, rhs, name == "matmul_t", policy, alloc))
+            Ok(ctx.graph.matmul(lhs, rhs, name == "matmul_t", policy))
         }
         "sum" | "max" | "min" | "mul" | "prod" => {
             let monoid =
@@ -971,12 +970,12 @@ fn parse_builtin_call<'src>(
                 default_axis
             };
             p.expect_byte(b')', "`)`")?;
-            Ok(ctx.graph.reduce(arg, monoid, axis, policy, alloc))
+            Ok(ctx.graph.reduce(arg, monoid, axis, policy))
         }
         "fft2d" | "ifft2d" => {
             let arg = parse_arg_node(p, ctx)?;
             p.expect_byte(b')', "`)`")?;
-            Ok(ctx.graph.fft2d(arg, name == "ifft2d", policy, alloc))
+            Ok(ctx.graph.fft2d(arg, name == "ifft2d", policy))
         }
         "stencil2d" => {
             let arg = parse_arg_node(p, ctx)?;
@@ -1002,7 +1001,7 @@ fn parse_builtin_call<'src>(
                 pos_idx = pos_idx.saturating_add(1);
             }
             p.expect_byte(b')', "`)`")?;
-            Ok(ctx.graph.stencil2d(arg, radius, boundary, policy, alloc))
+            Ok(ctx.graph.stencil2d(arg, radius, boundary, policy))
         }
         "grad" => {
             let out_id = parse_arg_node(p, ctx)?;
@@ -1088,7 +1087,7 @@ fn lower_grad_builtin(
     line: usize,
     alloc: Alloc<'_>,
 ) -> Result<ComputeNodeId, FrontendError> {
-    ctx.graph.set_output(out_id, alloc);
+    ctx.graph.set_output(out_id);
     let rev = differentiate_reverse(ctx.graph, out_id, CotangentSeed::Unit, alloc)
         .map_err(|error| FrontendError::DiffFailed { line, error })?;
     let rev = LinearGuard::new(rev, |r: ReverseDiffResult| r.drop_with(alloc));
@@ -1098,7 +1097,7 @@ fn lower_grad_builtin(
 
     let invalid = FrontendError::DiffFailed { line, error: DiffError::InvalidNode };
     let mut slot_to_existing = LinearGuard::new(
-        Vec::try_from_elem(None, usize::from(ctx.next_slot), alloc).map_err(FrontendError::Allocation)?,
+        blaze_own::cap::try_from_elem(None, usize::from(ctx.next_slot)).map_err(FrontendError::Allocation)?,
         |v: Vec<Option<ComputeNodeId>>| v.drop_with(alloc),
     );
     for (idx, node) in ctx.graph.nodes().iter().enumerate() {
@@ -1112,7 +1111,7 @@ fn lower_grad_builtin(
 
     let rev_nodes = rev.graph.nodes();
     let mut remap = LinearGuard::new(
-        Vec::try_from_elem(None, rev_nodes.len(), alloc).map_err(FrontendError::Allocation)?,
+        blaze_own::cap::try_from_elem(None, rev_nodes.len()).map_err(FrontendError::Allocation)?,
         |v: Vec<Option<ComputeNodeId>>| v.drop_with(alloc),
     );
     // Reverse differentiation produces every input's gradient. Mark the requested
@@ -1164,8 +1163,7 @@ fn lower_grad_builtin(
                     shape: node.shape,
                     ty: node.ty,
                     policy: node.policy,
-                },
-                alloc)
+                })
             }
         };
         *remap.as_mut_slice().get_mut(idx).ok_or(invalid)? = Some(mapped);
@@ -1314,11 +1312,11 @@ fn parse_for_body<'src>(
         p.expect_byte(b')', "`)`")?;
 
         if let Some(factor) = leading_scale {
-            node = ctx.graph.scale(node, factor, policy, alloc);
+            node = ctx.graph.scale(node, factor, policy);
         }
         if p.eat_byte(b'*') {
             let factor = p.parse_scalar_f32(ctx)?;
-            node = ctx.graph.scale(node, factor, policy, alloc);
+            node = ctx.graph.scale(node, factor, policy);
         }
         return Ok(node);
     }
@@ -1327,7 +1325,7 @@ fn parse_for_body<'src>(
     // Elementwise map body over `outer`.
     let mut node = parse_map_body_expr(p, ctx, policy, outer, line, alloc)?;
     if let Some(factor) = leading_scale {
-        node = ctx.graph.scale(node, factor, policy, alloc);
+        node = ctx.graph.scale(node, factor, policy);
     }
     Ok(node)
 }
@@ -1380,7 +1378,7 @@ fn lower_reduction_body<'src>(
             return Err(FrontendError::UnsupportedShape { line });
         }
 
-        return Ok(ctx.graph.matmul(lhs.node, rhs.node, transpose_rhs, policy, alloc));
+        return Ok(ctx.graph.matmul(lhs.node, rhs.node, transpose_rhs, policy));
     }
 
     // 1D outer `[i: M]` + `op[j: N](expr)` -> Reduce (optionally preceded by inline Map).
@@ -1400,7 +1398,7 @@ fn lower_reduction_body<'src>(
             Err(error) => return Err(error),
         };
 
-        return Ok(ctx.graph.reduce(input_id, monoid, axis, policy, alloc));
+        return Ok(ctx.graph.reduce(input_id, monoid, axis, policy));
     }
 
     Err(FrontendError::UnsupportedShape { line })
@@ -1423,14 +1421,14 @@ fn parse_map_body_expr<'src>(
             *p = save;
             break;
         }
-        calls.try_push(name, alloc).map_err(|err| FrontendError::Allocation(err.why))?;
+        calls.push(name);
     }
-    let mut inner = parse_map_operands(p, ctx, policy, expected_dims, line, alloc)?;
+    let mut inner = parse_map_operands(p, ctx, policy, expected_dims, line)?;
     while let Some(name) = calls.pop() {
         p.expect_byte(b')', "`)`")?;
         inner = match name {
-            "exp" => ctx.graph.exp(inner, policy, alloc),
-            "causal_mask" => ctx.graph.causal_mask(inner, policy, alloc),
+            "exp" => ctx.graph.exp(inner, policy),
+            "causal_mask" => ctx.graph.causal_mask(inner, policy),
             _ => return Err(FrontendError::UnknownIdentifier { line }),
         };
     }
@@ -1442,8 +1440,7 @@ fn parse_map_operands<'src>(
     ctx: &mut LowerCtx<'_, 'src>,
     policy: NumericPolicy,
     expected_dims: &[LoopDim<'src>],
-    line: usize,
-    alloc: Alloc<'_>,
+    line: usize
 ) -> Result<ComputeNodeId, FrontendError> {
     let lhs_ref = parse_indexed_ref(p, ctx)?;
     verify_indexed_ref(ctx.graph, &lhs_ref, expected_dims, line)?;
@@ -1456,13 +1453,13 @@ fn parse_map_operands<'src>(
         if op_byte == b'*' {
             if p.peek_number_start() {
                 let factor = p.parse_f32()?;
-                return Ok(ctx.graph.scale(lhs, factor, policy, alloc));
+                return Ok(ctx.graph.scale(lhs, factor, policy));
             }
             let save_rhs = *p;
             let rhs_ident = p.parse_ident()?;
             if !p.eat_byte(b'[') {
                 if let Some(factor) = ctx.lookup_float_const(rhs_ident) {
-                    return Ok(ctx.graph.scale(lhs, factor, policy, alloc));
+                    return Ok(ctx.graph.scale(lhs, factor, policy));
                 }
             }
             *p = save_rhs;
@@ -1476,7 +1473,7 @@ fn parse_map_operands<'src>(
             b'*' => ElemOp::Mul,
             _ => return Err(FrontendError::UnexpectedToken { line, expected: "`+`, `-`, or `*`" }),
         };
-        return Ok(ctx.graph.map_binary(lhs, rhs_ref.node, elem_op, policy, alloc));
+        return Ok(ctx.graph.map_binary(lhs, rhs_ref.node, elem_op, policy));
     }
 
     Ok(lhs)

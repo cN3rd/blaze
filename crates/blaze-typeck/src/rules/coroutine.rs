@@ -26,6 +26,7 @@
 //! A failed auto-trait obligation on that superset can be decided only on the saved locals
 //! and captures, including the pending `IntoFuture` at the suspend point.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::Vec;
 use core::ops::Range;
 
@@ -195,12 +196,12 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     return Err(CheckError::Malformed(Malformed::Expr(expr)).into());
                 };
                 for i in 0..self.ty.list_len(fields) {
-                    ({ let alloc = self.alloc; held.try_push(self.ty.list_get(fields, i), alloc) }).map_err(|r| table_alloc(r.why))?;
+                    held.push(self.ty.list_get(fields, i));
                 }
             }
             if future.witness == crate::CoroutineWitness::NeedsSavedLocals {
                 if let Some(pending) = self.forwarded_await(expr, body)? {
-                    ({ let alloc = self.alloc; held.try_push(pending, alloc) }).map_err(|r| table_alloc(r.why))?;
+                    held.push(pending);
                     let state = self.witness_tuple(&mut held)?;
                     self.demand_eq(At::Expr(expr), interior, state)?;
                     self.futures.get_mut(fi).ok_or(CheckError::Malformed(Malformed::Expr(expr)))?.witness =
@@ -212,7 +213,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             bound.clear();
             locals.clear();
             exprs.clear();
-            ({ let alloc = self.alloc; exprs.try_push(body, alloc) }).map_err(|r| table_alloc(r.why))?;
+            exprs.push(body);
             let mut steps = 0usize;
             while let Some(x) = exprs.pop() {
                 steps += 1;
@@ -221,9 +222,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
                 seen_expr.insert(x);
                 let expr_ty = self.checked_expr_ty(x)?;
-                ({ let alloc = self.alloc; held.try_push(expr_ty, alloc) }).map_err(|r| table_alloc(r.why))?;
+                held.push(expr_ty);
                 if let Expr::Local(p) = self.body.expr(x)? {
-                    ({ let alloc = self.alloc; locals.try_push((p, expr_ty), alloc) }).map_err(|r| table_alloc(r.why))?;
+                    locals.push((p, expr_ty));
                 }
                 pats.clear();
                 self.expr_children(x, &mut exprs, &mut pats)?;
@@ -234,8 +235,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         return Err(CheckError::Limit(Limit::Steps).into());
                     }
                     bound.insert(p);
-                    ({ let alloc = self.alloc; held.try_push(self.checked_pat_ty(p)?, alloc) }).map_err(|r| table_alloc(r.why))?;
-                    ({ let alloc = self.alloc; held.try_push(self.checked_local_ty(p)?, alloc) }).map_err(|r| table_alloc(r.why))?;
+                    held.push(self.checked_pat_ty(p)?);
+                    held.push(self.checked_local_ty(p)?);
                     self.pat_children(p, &mut pats)?;
                 }
             }
@@ -245,13 +246,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     self.body.pat(p)?;
                     if !bound.contains(&p) {
                         let r = self.mk(TyView::Ref(Mutbl::Not, t))?;
-                        ({ let alloc = self.alloc; held.try_push(r, alloc) }).map_err(|r| table_alloc(r.why))?;
+                        held.push(r);
                     }
                 }
             }
             for &(aw, t) in self.awaited.iter() {
                 if seen_expr.contains(&aw) {
-                    ({ let alloc = self.alloc; held.try_push(t, alloc) }).map_err(|r| table_alloc(r.why))?;
+                    held.push(t);
                 }
             }
             let witness = self.witness_tuple(&mut held)?;
@@ -407,7 +408,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
         let needs_places = self.captures.get(rows.clone()).ok_or(CheckError::Malformed(Malformed::Expr(body)))?
             .iter().any(|&(_, p, _)| !whole.contains(p));
-        ({ let alloc = self.alloc; exprs.try_push(body, alloc) }).map_err(|r| table_alloc(r.why))?;
+        exprs.push(body);
         let mut steps = 0;
         let mut suspends = false;
         while let Some(e) = exprs.pop() {
@@ -662,7 +663,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             | Expr::Continue { .. }
             | Expr::Underscore
             | Expr::OffsetOf { .. } => {}
-            Expr::Paren(i) | Expr::Loop { body: i } | Expr::Await(i) | Expr::Do(i) | Expr::Defer(i) | Expr::OutRef { operand: i } => { let alloc = self.alloc; exprs.try_push(i, alloc) }.map_err(|r| table_alloc(r.why))?,
+            Expr::Paren(i) | Expr::Loop { body: i } | Expr::Await(i) | Expr::Do(i) | Expr::Defer(i) | Expr::OutRef { operand: i } => exprs.push(i),
             Expr::Block { stmts, tail, .. } | Expr::ConstBlock { stmts, tail, .. } => {
                 for &s in b.stmt_list(stmts)? {
                     if !include_logical && b.ghost_let(s) {
@@ -670,78 +671,78 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     }
                     match b.stmt(s)? {
                         Stmt::Let { pat, init, else_, .. } => {
-                            ({ let alloc = self.alloc; pats.try_push(pat, alloc) }).map_err(|r| table_alloc(r.why))?;
-                            ({ let alloc = self.alloc; exprs.try_extend_from_iter(init, alloc) }).map_err(table_alloc)?;
-                            ({ let alloc = self.alloc; exprs.try_extend_from_iter(else_, alloc) }).map_err(table_alloc)?;
+                            pats.push(pat);
+                            exprs.extend(init);
+                            exprs.extend(else_);
                         }
-                        Stmt::Expr { expr, .. } => { let alloc = self.alloc; exprs.try_push(expr, alloc) }.map_err(|r| table_alloc(r.why))?,
+                        Stmt::Expr { expr, .. } => exprs.push(expr),
                         Stmt::Item => {}
                     }
                 }
-                ({ let alloc = self.alloc; exprs.try_extend_from_iter(tail, alloc) }).map_err(table_alloc)?;
+                exprs.extend(tail);
             }
             Expr::If { cond, then, else_ } => {
-                ({ let alloc = self.alloc; exprs.try_push(cond, alloc) }).map_err(|r| table_alloc(r.why))?;
-                ({ let alloc = self.alloc; exprs.try_push(then, alloc) }).map_err(|r| table_alloc(r.why))?;
-                ({ let alloc = self.alloc; exprs.try_extend_from_iter(else_, alloc) }).map_err(table_alloc)?;
+                exprs.push(cond);
+                exprs.push(then);
+                exprs.extend(else_);
             }
             Expr::Let { pat, init } => {
-                ({ let alloc = self.alloc; pats.try_push(pat, alloc) }).map_err(|r| table_alloc(r.why))?;
-                ({ let alloc = self.alloc; exprs.try_push(init, alloc) }).map_err(|r| table_alloc(r.why))?;
+                pats.push(pat);
+                exprs.push(init);
             }
             Expr::Match { scrutinee, arms } => {
-                ({ let alloc = self.alloc; exprs.try_push(scrutinee, alloc) }).map_err(|r| table_alloc(r.why))?;
+                exprs.push(scrutinee);
                 for arm in b.arm_list(arms)? {
-                    ({ let alloc = self.alloc; pats.try_push(arm.pat, alloc) }).map_err(|r| table_alloc(r.why))?;
-                    ({ let alloc = self.alloc; exprs.try_extend_from_iter(arm.guard, alloc) }).map_err(table_alloc)?;
-                    ({ let alloc = self.alloc; exprs.try_push(arm.body, alloc) }).map_err(|r| table_alloc(r.why))?;
+                    pats.push(arm.pat);
+                    exprs.extend(arm.guard);
+                    exprs.push(arm.body);
                 }
             }
-            Expr::Break { value, .. } | Expr::Return { value } => { let alloc = self.alloc; exprs.try_extend_from_iter(value, alloc) }.map_err(table_alloc)?,
-            Expr::Become { value } => { let alloc = self.alloc; exprs.try_push(value, alloc) }.map_err(|r| table_alloc(r.why))?,
+            Expr::Break { value, .. } | Expr::Return { value } => exprs.extend(value),
+            Expr::Become { value } => exprs.push(value),
             Expr::Call { callee, args } => {
-                ({ let alloc = self.alloc; exprs.try_push(callee, alloc) }).map_err(|r| table_alloc(r.why))?;
-                ({ let alloc = self.alloc; exprs.try_extend_from_slice(b.expr_list(args)?, alloc) }).map_err(table_alloc)?;
+                exprs.push(callee);
+                ({  exprs.try_extend_from_slice(b.expr_list(args)?) }).map_err(table_alloc)?;
             }
             Expr::MethodCall { receiver, args, .. } => {
-                ({ let alloc = self.alloc; exprs.try_push(receiver, alloc) }).map_err(|r| table_alloc(r.why))?;
-                ({ let alloc = self.alloc; exprs.try_extend_from_slice(b.expr_list(args)?, alloc) }).map_err(table_alloc)?;
+                exprs.push(receiver);
+                ({  exprs.try_extend_from_slice(b.expr_list(args)?) }).map_err(table_alloc)?;
             }
-            Expr::Field { base, .. } | Expr::TupleField { base, .. } => { let alloc = self.alloc; exprs.try_push(base, alloc) }.map_err(|r| table_alloc(r.why))?,
+            Expr::Field { base, .. } | Expr::TupleField { base, .. } => exprs.push(base),
             Expr::Unary { operand, .. }
             | Expr::Ref { operand, .. }
             | Expr::RawRef { operand, .. }
-            | Expr::Cast { operand, .. } => { let alloc = self.alloc; exprs.try_push(operand, alloc) }.map_err(|r| table_alloc(r.why))?,
+            | Expr::Cast { operand, .. } => exprs.push(operand),
             Expr::Binary { lhs, rhs, .. } | Expr::Assign { lhs, rhs } | Expr::AssignOp { lhs, rhs, .. } => {
-                ({ let alloc = self.alloc; exprs.try_push(lhs, alloc) }).map_err(|r| table_alloc(r.why))?;
-                ({ let alloc = self.alloc; exprs.try_push(rhs, alloc) }).map_err(|r| table_alloc(r.why))?;
+                exprs.push(lhs);
+                exprs.push(rhs);
             }
-            Expr::Tuple { elems } | Expr::Array { elems } => { let alloc = self.alloc; exprs.try_extend_from_slice(b.expr_list(elems)?, alloc) }.map_err(table_alloc)?,
-            Expr::FormatArgs { args, .. } => { let alloc = self.alloc; exprs.try_extend_from_slice(b.expr_list(args)?, alloc) }.map_err(table_alloc)?,
+            Expr::Tuple { elems } | Expr::Array { elems } => {  exprs.try_extend_from_slice(b.expr_list(elems)?) }.map_err(table_alloc)?,
+            Expr::FormatArgs { args, .. } => {  exprs.try_extend_from_slice(b.expr_list(args)?) }.map_err(table_alloc)?,
             Expr::Asm { operands, .. } => {
                 for o in b.asm_operand_list(operands)? {
-                    ({ let alloc = self.alloc; exprs.try_push(o.expr, alloc) }).map_err(|r| table_alloc(r.why))?;
+                    exprs.push(o.expr);
                     if let Some(x) = o.out_expr {
-                        ({ let alloc = self.alloc; exprs.try_push(x, alloc) }).map_err(|r| table_alloc(r.why))?;
+                        exprs.push(x);
                     }
                 }
             }
-            Expr::Repeat { elem, .. } => { let alloc = self.alloc; exprs.try_push(elem, alloc) }.map_err(|r| table_alloc(r.why))?,
+            Expr::Repeat { elem, .. } => exprs.push(elem),
             Expr::Struct { fields, base, .. } | Expr::Record { fields, base } => {
                 for fi in b.field_init_list(fields)? {
-                    ({ let alloc = self.alloc; exprs.try_push(fi.expr, alloc) }).map_err(|r| table_alloc(r.why))?;
+                    exprs.push(fi.expr);
                 }
-                ({ let alloc = self.alloc; exprs.try_extend_from_iter(base.expr(), alloc) }).map_err(table_alloc)?;
+                exprs.extend(base.expr());
             }
             Expr::Index { base, index } => {
-                ({ let alloc = self.alloc; exprs.try_push(base, alloc) }).map_err(|r| table_alloc(r.why))?;
-                ({ let alloc = self.alloc; exprs.try_push(index, alloc) }).map_err(|r| table_alloc(r.why))?;
+                exprs.push(base);
+                exprs.push(index);
             }
             Expr::Closure { params, body, .. } => {
-                ({ let alloc = self.alloc; pats.try_extend_from_slice(b.pat_list(params)?, alloc) }).map_err(table_alloc)?;
-                ({ let alloc = self.alloc; exprs.try_push(body, alloc) }).map_err(|r| table_alloc(r.why))?;
+                ({  pats.try_extend_from_slice(b.pat_list(params)?) }).map_err(table_alloc)?;
+                exprs.push(body);
             }
-            Expr::AsyncBlock { body, .. } => { let alloc = self.alloc; exprs.try_push(body, alloc) }.map_err(|r| table_alloc(r.why))?,
+            Expr::AsyncBlock { body, .. } => exprs.push(body),
         }
         Ok(())
     }
@@ -751,18 +752,18 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let b = self.body;
         match b.pat(p)? {
             Pat::Missing | Pat::Wild | Pat::Bind { sub: None, .. } | Pat::Lit(_) | Pat::NegLit(_) | Pat::Path(_) | Pat::Regex { .. } => {}
-            Pat::Bind { sub: Some(s), .. } | Pat::Ref { inner: s, .. } => { let alloc = self.alloc; pats.try_push(s, alloc) }.map_err(|r| table_alloc(r.why))?,
+            Pat::Bind { sub: Some(s), .. } | Pat::Ref { inner: s, .. } => pats.push(s),
             Pat::Tuple { elems, .. } | Pat::TupleStruct { elems, .. } | Pat::Or { alts: elems } | Pat::Slice { elems, .. } => {
-                ({ let alloc = self.alloc; pats.try_extend_from_slice(b.pat_list(elems)?, alloc) }).map_err(table_alloc)?;
+                ({  pats.try_extend_from_slice(b.pat_list(elems)?) }).map_err(table_alloc)?;
             }
             Pat::Struct { fields, .. } | Pat::Record { fields, .. } => {
                 for fp in b.field_pat_list(fields)? {
-                    ({ let alloc = self.alloc; pats.try_push(fp.pat, alloc) }).map_err(|r| table_alloc(r.why))?;
+                    pats.push(fp.pat);
                 }
             }
             Pat::Range { lo, hi, .. } => {
-                ({ let alloc = self.alloc; pats.try_extend_from_iter(lo, alloc) }).map_err(table_alloc)?;
-                ({ let alloc = self.alloc; pats.try_extend_from_iter(hi, alloc) }).map_err(table_alloc)?;
+                pats.extend(lo);
+                pats.extend(hi);
             }
         }
         Ok(())

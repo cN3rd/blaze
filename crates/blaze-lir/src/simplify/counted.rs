@@ -28,7 +28,7 @@ pub(super) fn edge_args_in<'a>(
     alloc: Alloc<'a>,
 ) -> Option<GuardedVec<'a, u32>> {
     let args = view.extra.get(start..start.checked_add(count)?)?;
-    Some(guard_vec({ Vec::from_slice(args, alloc) }, alloc))
+    Some(guard_vec({ <[_]>::to_vec(args) }, alloc))
 }
 
 /// Bound CFG, instruction and variable-length operand scans before building
@@ -70,13 +70,13 @@ impl<'a, A: Allocator + Copy> CfgInfo<'a, A> {
 
     /// Retain every reachable latch in RPO, even when there is no unique preheader.
     /// Both passes use these edges to exclude unsafe rewrites of unrecognized loops.
-    pub(super) fn loop_entries(&self, header: u32, latches: &mut Vec<u32>, alloc: Alloc<'_>) -> Option<u32> {
+    pub(super) fn loop_entries(&self, header: u32, latches: &mut Vec<u32>) -> Option<u32> {
         latches.clear();
         let mut outside = None;
         let mut unique = true;
         for &pred in self.graph.preds(header) {
             if self.dominates(header, pred) {
-                latches.push(pred, alloc);
+                latches.push(pred);
             } else {
                 unique = outside.is_none();
                 outside = Some(pred);

@@ -57,6 +57,7 @@
 //!
 //! Work lists only, no recursion. Every list is in the caller's allocator.
 
+use blaze_own::cap::VecCompat;
 use core::{alloc::Allocator, fmt};
 
 use blaze_own::{Alloc, Erased, cap};
@@ -198,9 +199,9 @@ pub struct OsrPlan<'a> {
 
 impl Drop for OsrPlan<'_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc;
-            self.headers.clear_and_free(alloc);
-            self.live.clear_and_free(alloc);
+        { 
+            self.headers.clear(); self.headers.shrink_to_fit();
+            self.live.clear(); self.live.shrink_to_fit();
         }
     }
 }
@@ -299,10 +300,10 @@ impl HeaderKeys<'_> {
             let desc = OsrHeaderDesc { header: Block(block), live_start: total, live_len };
             write(&mut self.counts, h, Some(index(total)?))?;
             total = total.checked_add(live_len).ok_or(LoopEntryError::TooLarge)?;
-            { let alloc = plan.alloc; plan.headers.push(desc, alloc); }
+            {  plan.headers.push(desc); }
         }
         let len = index(total)?;
-        { let alloc = plan.alloc; plan.live.resize(len, LiveKey(0), alloc); }
+        {  plan.live.resize(len, LiveKey(0)); }
         // Walks visit keys in ascending order and stamp each block once per
         // key. Stable scatter therefore produces strictly increasing rows.
         for &(h, key) in self.pairs.iter() {
@@ -549,7 +550,7 @@ impl<'a> Buckets<'a> {
             *cursor = cursor.checked_sub(1).ok_or(LoopEntryError::TooLarge)?;
             write(&mut self.data, *cursor, block)?;
         }
-        { let alloc = self.pairs.1; self.pairs.0.clear_and_free(alloc) }
+        {  self.pairs.0.clear(); self.pairs.0.shrink_to_fit() }
         Ok(())
     }
 

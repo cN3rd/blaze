@@ -150,7 +150,6 @@ fn trivial_fields(
             PNode::Tuple(fields) | PNode::Record(_, fields) | PNode::Union(fields) => {
                 work.extend_from_slice(
                     tys.list(fields).map_err(BuildError::Erasure)?,
-                    alloc,
                 );
             }
             PNode::Adt(..) | PNode::Closure { .. } | PNode::Param(_) => {
@@ -204,7 +203,7 @@ impl<A: Allocator> Products<'_, A> {
     }
 }
 
-impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
+impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
     // Discover products before creating any projections. A tuple or struct
     // with only ordinary glue keeps its single, possibly partial DropPlace.
     pub(super) fn product_drop(
@@ -275,7 +274,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         // A closure dropped before invocation owns its captures too. The
         // environment tuple is layout storage, not a user tuple receiver.
         let captures = matches!(node, PNode::Closure { .. });
-        let product = if captures { self.field_ground_type(ty, 0, 0, alloc)? } else { ty };
+        let product = if captures { self.field_ground_type(ty, 0, 0)? } else { ty };
         let mut shape = ProductShape::Ordinary;
         let count = if captures {
             let PNode::Tuple(fields) = self.subst.ground.view().node(product).map_err(BuildError::Erasure)? else {
@@ -307,7 +306,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                     AdtKind::Enum => {
                         'variants: for (index, variant) in adt.variants.iter().enumerate() {
                             for i in 0..variant.fields.len {
-                                let field = self.field_ground_type(ty, ix(index)?, i, alloc)?;
+                                let field = self.field_ground_type(ty, ix(index)?, i)?;
                                 if self.contextual_field(field, provider, products, depth, alloc)? {
                                     shape = ProductShape::Unsupported("contextual drop of live enum fields");
                                     break 'variants;
@@ -340,14 +339,14 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             // A whole unresolved drop lets move analysis discharge consumed
             // closures without reading a possibly uninitialized environment.
             let mut providers = super::scratch(Vec::new(), alloc);
-            providers.push(None, alloc);
+            providers.push(None);
             for i in 0..count {
-                let field = self.field_ground_type(product, 0, i, alloc)?;
+                let field = self.field_ground_type(product, 0, i)?;
                 if !providers.contains(&Some(field)) {
-                    providers.push(Some(field), alloc);
+                    providers.push(Some(field));
                 }
                 if let PNode::Ref(_, inner) = self.subst.ground.view().node(field).map_err(BuildError::Erasure)? {
-                    if !providers.contains(&Some(inner)) { providers.push(Some(inner), alloc); }
+                    if !providers.contains(&Some(inner)) { providers.push(Some(inner)); }
                 }
             }
             'owners: for i in 0..count {
@@ -357,7 +356,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                         continue;
                     }
                 }
-                let field = self.field_ground_type(product, 0, i, alloc)?;
+                let field = self.field_ground_type(product, 0, i)?;
                 for &candidate in providers.iter() {
                     if self.contextual_field(field, candidate, products, depth, alloc)? {
                         shape = ProductShape::Unsupported(
@@ -369,14 +368,14 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             }
         } else {
             for i in 0..count {
-                let field = self.field_ground_type(product, 0, i, alloc)?;
+                let field = self.field_ground_type(product, 0, i)?;
                 if self.contextual_field(field, provider, products, depth, alloc)? {
                     shape = ProductShape::Fields { count };
                 }
             }
         }
         let index = products.rows.len();
-        products.rows.push((provider, shape, products.heads.get(ty)), alloc);
+        products.rows.push((provider, shape, products.heads.get(ty)));
         products.heads.set(ty, index);
         Ok(!matches!(shape, ProductShape::Ordinary))
     }
@@ -409,12 +408,12 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 what: "contextual drop field expansion exceeds its limit",
             })?;
             let field_ty = self.field_type(ty, 0, i, alloc)?;
-            let child = self.intern_projection(place, Proj::Field(i), field_ty, alloc)?;
+            let child = self.intern_projection(place, Proj::Field(i), field_ty)?;
             let action = self.scheduled_drop_in_scope(child, scope)?;
             let action = self.project_drop_fields(child, action, scope, products, depth + 1, remaining, alloc)?;
             self.remember_drop(child, action)?;
             if !matches!(action, DropAction::None | DropAction::Fields { .. }) {
-                self.work.0.drop_fields.push((child, action), alloc);
+                self.work.0.drop_fields.push((child, action));
             }
         }
         let end = self.work.0.drop_fields.len();
@@ -436,16 +435,16 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             if replacement.is_none() && resolved == action {
                 continue;
             }
-            { let alloc = self.air.1;
+            { 
                 let fields = &mut self.work.0.drop_fields;
                 if replacement.is_none() {
                     replacement = Some(fields.len());
                     for j in start..i {
                         let row = *fields.get(j).ok_or(malformed("an AIR drop field prefix"))?;
-                        fields.push(row, alloc);
+                        fields.push(row);
                     }
                 }
-                fields.push((field, resolved), alloc);
+                fields.push((field, resolved));
             }
         }
         Ok(match replacement {
@@ -522,7 +521,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         let facts = self.adts.facts();
         let mut work = super::scratch(Vec::new(), alloc);
         let mut visited = PtyMap::new_in(alloc);
-        work.push(ty, alloc);
+        work.push(ty);
         while let Some(ty) = work.pop() {
             if visited.get(ty).is_some() {
                 continue;
@@ -537,11 +536,10 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             visited.set(ty, ());
             let view = types.view();
             match view.node(ty).map_err(BuildError::Erasure)? {
-                PNode::Pat(base, _) | PNode::Array(base, _) | PNode::Slice(base) => work.push(base, alloc),
+                PNode::Pat(base, _) | PNode::Array(base, _) | PNode::Slice(base) => work.push(base),
                 PNode::Tuple(fields) | PNode::Record(_, fields) | PNode::Union(fields) => {
                     work.extend_from_slice(
                         view.list(fields).map_err(BuildError::Erasure)?,
-                        alloc,
                     );
                 }
                 PNode::Adt(item, args) => {
@@ -555,27 +553,26 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                     if args.len() != generics {
                         return Err(malformed("AIR ADT generic argument count"));
                     }
-                    let owned_args = super::scratch(Vec::from_slice(args, alloc), alloc);
+                    let owned_args = super::scratch(<[_]>::to_vec(args), alloc);
                     for (i, field) in adt.fields.iter().enumerate() {
                         let i = ix(i)?;
                         work.push(ground(adt.types, field.ty, &owned_args, &mut types, scratch, facts)
-                            .map_err(|error| error.in_field(item, i))?,
-                            alloc);
+                            .map_err(|error| error.in_field(item, i))?);
                     }
                 }
                 PNode::Closure { owner, ordinal, args } => {
                     let closure = facts.closure(owner, ordinal).ok_or(malformed("AIR closure fields"))?;
                     let args = view.list(args).map_err(BuildError::Erasure)?;
-                    let owned_args = super::scratch(Vec::from_slice(args, alloc), alloc);
-                    work.push(ground(closure.types, closure.env, &owned_args, &mut types, scratch, facts)?, alloc);
+                    let owned_args = super::scratch(<[_]>::to_vec(args), alloc);
+                    work.push(ground(closure.types, closure.env, &owned_args, &mut types, scratch, facts)?);
                 }
-                PNode::Future(_, _, interior) => work.push(interior, alloc),
+                PNode::Future(_, _, interior) => work.push(interior),
                 PNode::Coroutine { owner, ordinal, args } => {
                     let coroutine = facts.coroutine(owner, ordinal)
                         .ok_or(malformed("AIR coroutine captures"))?;
                     let args = view.list(args).map_err(BuildError::Erasure)?;
-                    let owned_args = super::scratch(Vec::from_slice(args, alloc), alloc);
-                    work.push(ground(coroutine.types, coroutine.env, &owned_args, &mut types, scratch, facts)?, alloc);
+                    let owned_args = super::scratch(<[_]>::to_vec(args), alloc);
+                    work.push(ground(coroutine.types, coroutine.env, &owned_args, &mut types, scratch, facts)?);
                 }
                 PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_)
                 | PNode::Str | PNode::Never | PNode::Ref(..) | PNode::OutRef(_) | PNode::Ptr(..)

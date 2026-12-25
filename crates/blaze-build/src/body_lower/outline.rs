@@ -17,7 +17,7 @@ fn subst_has_symbolic_param(tys: PTys<'_>, args: &[PTy]) -> bool {
     args.iter().any(|&ty| matches!(tys.get(ty), Some(PNode::Param(_) | PNode::ConstParam(_))))
 }
 
-impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
+impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
     pub(super) fn plan_outlines(
         &mut self,
         exec: &blaze_typeck::CheckedExecBody<'_>,
@@ -91,11 +91,11 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         let mark = self.expr_scratch.0.operands.len();
         for live in region.live_ins() {
             let place = self.binding(live.pat)?;
-            self.expr_scratch.0.operands.push(if live.is_copy { Operand::Copy(place) } else { Operand::Move(place) }, alloc);
+            self.expr_scratch.0.operands.push(if live.is_copy { Operand::Copy(place) } else { Operand::Move(place) });
         }
         let instance = mono_outline_instance(target, self.subst.ground)?;
         let callee = self.direct_callee(instance.item, instance.args, false, alloc)?;
-        let args = self.commit_operands(mark, alloc)?;
+        let args = self.commit_operands(mark)?;
         self.emit_call_ranges(callee, args, Range::EMPTY, dest, expr, false, alloc)
     }
 }

@@ -12,6 +12,9 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::BTreeSetCompat;
+use blaze_own::cap::VecCompat;
 use blaze_cas::plain::Namespace;
 use blaze_ids::ContentId;
 use blaze_own::{Alloc, BTreeMap, BTreeSet, DropWith, LinearGuard, String, cap};
@@ -141,10 +144,10 @@ impl<'a> Cache<'a> {
             return Ok(None);
         }
         let mut out = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
-        out.try_reserve_exact(count, alloc)?;
+        out.try_reserve_exact(count)?;
         for i in 0..head.blocks().len() {
             let Some(block) = self.block(&shard.digest, i) else { return Ok(None) };
-            out.try_extend_from_slice(block, alloc)?;
+            out.try_extend_from_slice(block)?;
         }
         Ok(Some(LinearGuard::dismiss(out)))
     }
@@ -247,7 +250,7 @@ impl<'a> Find<'a> {
     /// stepped with reads that toolchain), in `alloc`.
     pub fn new(namespace: Namespace, root_name: &str, keys: &[[u8; 32]], toolchain: Toolchain, alloc: Alloc<'a>) -> Result<Find<'a>, Failure<'a>> {
         let root_object = name::root(namespace, &toolchain, root_name).map_err(|it| Refusal::new(root_name, None, Why::Name(it)))?;
-        let mut keys = { cap::Vec::try_from_slice(keys, alloc)? };
+        let mut keys = { blaze_own::cap::try_to_vec(keys)? };
         keys.sort_unstable();
         keys.dedup();
         Ok(Find {
@@ -460,7 +463,7 @@ impl<'a> Find<'a> {
                             let (at, _) = head.block_range(first);
                             let (last_at, last_len) = head.block_range(last);
                             let len = last_at + last_len - at;
-                            asks.try_push((shard, first, last - first + 1, at, len), alloc).map_err(|err| err.why)?;
+                            asks.push((shard, first, last - first + 1, at, len));
                         }
                     }
                     for &(shard, first, n, at, len) in asks.as_slice() {
@@ -485,7 +488,7 @@ impl<'a> Find<'a> {
         let alloc = self.alloc;
         // Detach from the negative cache before updating block recency.
         let mut open = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
-        open.try_extend_from_iter(self.open_keys(seen, cache), alloc)?;
+        open.extend(self.open_keys(seen, cache));
         let mut found = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
         let mut absent = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
         for &key in open.as_slice() {
@@ -520,10 +523,10 @@ impl<'a> Find<'a> {
             }
             match hit {
                 Some(entry) => {
-                    found.try_push(entry, alloc).map_err(|err| err.why)?;
+                    found.push(entry);
                 }
                 None => {
-                    absent.try_push(key, alloc).map_err(|err| err.why)?;
+                    absent.push(key);
                 }
             }
         }

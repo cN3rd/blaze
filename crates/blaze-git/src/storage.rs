@@ -7,6 +7,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::{alloc::Allocator, cmp::Ordering};
 
 use blaze_git_fetch::{Kind as ObjectKind, Oid, oid_of};
@@ -299,7 +300,7 @@ pub fn encode_tree_into(entries: &[TreeBuildEntry<'_>], out: &mut CapVec<u8>, al
 {
     out.clear();
     write_tree(entries, |bytes| {
-        ({ out.try_extend_from_slice(bytes, alloc) })
+        ({ out.try_extend_from_slice(bytes) })
             .map_err(|why| GitError::allocation(GitFile::Worktree, out.len(), why))
     },
     alloc)
@@ -311,7 +312,7 @@ fn write_tree(entries: &[TreeBuildEntry<'_>], mut write: impl FnMut(&[u8]) -> Re
         return Err(GitError { file: GitFile::Worktree, at: 0, kind: ErrorKind::BudgetExceeded });
     }
     let mut order = Scratch::new(alloc);
-    order.try_reserve(entries.len(), alloc).map_err(|why| GitError::allocation(GitFile::Worktree, 0, why))?;
+    order.try_reserve(entries.len()).map_err(|why| GitError::allocation(GitFile::Worktree, 0, why.into()))?;
     let mut remaining = crate::slab::MAX_OBJECT_BYTES;
     let bad = |i: usize| GitError {
         file: GitFile::Worktree, at: crate::offset(i), kind: ErrorKind::Malformed,
@@ -327,7 +328,7 @@ fn write_tree(entries: &[TreeBuildEntry<'_>], mut write: impl FnMut(&[u8]) -> Re
         remaining = remaining.checked_sub(entry.name.len() + overhead).ok_or(GitError {
             file: GitFile::Worktree, at: crate::offset(i), kind: ErrorKind::BudgetExceeded,
         })?;
-        order.push((i, entry), alloc);
+        order.push((i, entry));
     }
     // A file and a directory of the same name need not be adjacent in Git tree order.
     order.sort_unstable_by(|a, b| a.1.name.cmp(b.1.name));
@@ -387,12 +388,11 @@ pub fn encode_commit_into(
     author: Signature<'_>,
     committer: Signature<'_>,
     message: &str,
-    out: &mut CapVec<u8>,
-    alloc: Alloc<'_>,
+    out: &mut CapVec<u8>
 ) {
     out.clear();
     write_commit(tree, parents, author, committer, message, |bytes| {
-        out.extend_from_slice(bytes, alloc);
+        out.extend_from_slice(bytes);
     });
 }
 
@@ -639,7 +639,7 @@ impl<'a> ObjectStore<'a> for MemStore<'a> {
         let Some(obj) = self.objects.0.get(oid) else {
             return Ok(None);
         };
-        out.try_extend_from_slice(&obj.body.0, alloc)
+        out.try_extend_from_slice(&obj.body.0)
             .map_err(|why| GitError::allocation(GitFile::LooseObject(*oid), 0, why))?;
         Ok(Some(obj.kind))
     }
@@ -662,10 +662,10 @@ impl<'a> ObjectStore<'a> for MemStore<'a> {
             return Ok(oid);
         }
         { let alloc = self.objects.1;
-            let bytes = CapVec::try_from_slice(body, alloc)
+            let bytes = blaze_own::cap::try_to_vec(body)
                 .map_err(|why| GitError::allocation(GitFile::LooseObject(oid), 0, why))?;
             let body = guard(bytes, alloc);
-            self.objects.0.try_insert(oid, StoredObject { kind, body }, alloc)
+            self.objects.0.try_put(oid, StoredObject { kind, body }, alloc)
                 .map_err(|err| GitError::allocation(GitFile::LooseObject(oid), 0, err.why))?;
         }
         Ok(oid)
@@ -673,10 +673,10 @@ impl<'a> ObjectStore<'a> for MemStore<'a> {
 
     fn list_oids_into(&self, out: &mut CapVec<Oid>, alloc: Alloc<'a>) -> Result<(), GitError> {
         let start = out.len();
-        out.try_reserve(self.objects.0.len(), alloc)
-            .map_err(|why| GitError::allocation(GitFile::SlabIndex, start, why))?;
+        out.try_reserve(self.objects.0.len())
+            .map_err(|why| GitError::allocation(GitFile::SlabIndex, start, why.into()))?;
         for oid in self.objects.0.keys() {
-            out.push(*oid, alloc);
+            out.push(*oid);
         }
         out.get_mut(start..).ok_or(GitError {
             file: GitFile::SlabIndex, at: crate::offset(start), kind: ErrorKind::Malformed,
@@ -721,8 +721,7 @@ impl<'a> RefStore<'a> for MemStore<'a> {
                     name: Text::from_str_in(name.as_str(), alloc),
                     target: target.clone_in(alloc),
                     peeled: None,
-                },
-                alloc);
+                });
             }
         }
         out.sort_unstable_by(|a, b| a.name.as_str().cmp(b.name.as_str()));
@@ -763,7 +762,7 @@ impl<'a> MemStore<'a> {
         let mut seen = guard(Map::new(), alloc);
         for u in updates {
             if !valid_ref_name(u.name.as_bytes()) || seen.0.insert(u.name.as_str(), (), alloc).is_some() {
-                statuses.push(RefUpdateStatus::InvalidName, alloc);
+                statuses.push(RefUpdateStatus::InvalidName);
                 all_ok = false;
                 continue;
             }
@@ -775,12 +774,12 @@ impl<'a> MemStore<'a> {
                     actual == Some(expected)
                 };
                 if !matches {
-                    statuses.push(RefUpdateStatus::CasMismatch { expected, actual }, alloc);
+                    statuses.push(RefUpdateStatus::CasMismatch { expected, actual });
                     all_ok = false;
                     continue;
                 }
             }
-            statuses.push(RefUpdateStatus::Ok, alloc);
+            statuses.push(RefUpdateStatus::Ok);
         }
         if atomic && !all_ok {
             for s in statuses.iter_mut() {

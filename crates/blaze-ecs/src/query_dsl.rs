@@ -34,6 +34,9 @@
 //!      iteration executes purely over `ComponentId` / `Entity` / archetype tables with zero
 //!      string parsing.
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::BTreeSetCompat;
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_comptime::types::{
@@ -761,7 +764,7 @@ pub fn parse_ecs_query<'a>(dsl: &'a str, alloc: Alloc<'_>) -> Result<EcsQueryAst
         if ast.terms.len() >= MAX_DSL_TERMS {
             return Err(EcsQueryError::TooManyTerms { max: MAX_DSL_TERMS, span: first_term.span });
         }
-        ast.terms.try_push(first_term, alloc)?;
+        ast.terms.push(first_term);
 
         if cur.eat_two(b'|', b'|') {
             validate_or_branch(first_term)?;
@@ -786,17 +789,15 @@ pub fn parse_ecs_query<'a>(dsl: &'a str, alloc: Alloc<'_>) -> Result<EcsQueryAst
                         span: branch.span,
                     });
                 }
-                ast.terms.try_push(branch, alloc)?;
+                ast.terms.push(branch);
                 count = count.saturating_add(1);
                 if !cur.eat_two(b'|', b'|') {
                     break;
                 }
             }
-            ast.clauses
-                .try_push(EcsQueryClause::OrGroup { start: first_idx, len: count }, alloc)?;
+            ast.clauses.push(EcsQueryClause::OrGroup { start: first_idx, len: count });
         } else {
-            ast.clauses
-                .try_push(EcsQueryClause::Single(first_idx), alloc)?;
+            ast.clauses.push(EcsQueryClause::Single(first_idx));
         }
 
         cur.finish_clause("`,` or `||` or end of query")?;
@@ -1231,7 +1232,7 @@ fn span_text(text: &[u8], span: TextSpan) -> &str {
     text.get(lo..hi).and_then(|bytes| core::str::from_utf8(bytes).ok()).unwrap_or("")
 }
 
-fn intern_text(text: &mut cap::Vec<u8>, s: &str, alloc: Alloc<'_>) -> Result<TextSpan, EcsQueryError>
+fn intern_text(text: &mut cap::Vec<u8>, s: &str) -> Result<TextSpan, EcsQueryError>
 {
     let Ok(start) = u32::try_from(text.len()) else {
         return Err(EcsQueryError::AllocFailed);
@@ -1240,7 +1241,7 @@ fn intern_text(text: &mut cap::Vec<u8>, s: &str, alloc: Alloc<'_>) -> Result<Tex
         return Err(EcsQueryError::AllocFailed);
     };
     start.checked_add(len).ok_or(EcsQueryError::AllocFailed)?;
-    text.try_extend_from_slice(s.as_bytes(), alloc)?;
+    text.try_extend_from_slice(s.as_bytes())?;
     Ok(TextSpan { start, len })
 }
 
@@ -1363,18 +1364,11 @@ impl EcsSchema {
             return Err(EcsQueryError::DuplicateSchemaItem { name: TextHead::of(name) });
         }
         let saved_text = self.text.len();
-        let name_span = intern_text(&mut self.text, name, alloc)?;
-        if self.names.try_push(name_span, alloc).is_err() {
-            self.text.truncate(saved_text);
-            return Err(EcsQueryError::AllocFailed);
-        }
-        if self.kinds.try_push(kind, alloc).is_err() {
-            let _ = self.names.pop();
-            self.text.truncate(saved_text);
-            return Err(EcsQueryError::AllocFailed);
-        }
+        let name_span = intern_text(&mut self.text, name)?;
+        self.names.push(name_span);
+        self.kinds.push(kind);
         let index = self.names.len() - 1;
-        if self.by_name.try_insert(TypeKey::of_named(name), index, alloc).is_err() {
+        if self.by_name.try_insert(TypeKey::of_named(name), index).is_err() {
             let _ = self.kinds.pop();
             let _ = self.names.pop();
             self.text.truncate(saved_text);
@@ -1396,7 +1390,7 @@ impl EcsSchema {
             return Err(EcsQueryError::DuplicateSchemaItem { name: TextHead::of(name) });
         }
         let saved_text = self.text.len();
-        let rust_type_span = intern_text(&mut self.text, rust_type, alloc)?;
+        let rust_type_span = intern_text(&mut self.text, rust_type)?;
         if let Err(err) = self.push_item(
             name,
             EcsItemKind::Component { type_key, rust_type: rust_type_span },
@@ -1610,7 +1604,7 @@ fn collect_bound_vars<'a>(
                                 span: term.span,
                             });
                         }
-                        vars.try_push(BoundVar { name: v, depth: next_depth }, alloc)?;
+                        vars.push(BoundVar { name: v, depth: next_depth });
                         progress = true;
                     }
                 }
@@ -1761,14 +1755,12 @@ pub fn validate_ecs_query(schema: &EcsSchema, ast: &EcsQueryAst<'_>, alloc: Allo
                         }
                     }
 
-                    accesses
-                        .try_push(AccessRecord {
+                    accesses.push(AccessRecord {
                             subject: term.subject,
                             component: name,
                             mutable: is_mut,
                             span: term.span,
-                        },
-                        alloc)?;
+                        });
                 }
             }
             TermPred::Pair { rel, target } => {
@@ -1907,15 +1899,14 @@ pub fn synthesize_ecs_query_row(
         {
             continue;
         }
-        seen_comp_fields.try_push((term.subject, comp_name), alloc)?;
+        seen_comp_fields.push((term.subject, comp_name));
 
         let lo = name_buf.len();
-        push_component_field_name(&mut name_buf, term.subject, comp_name, alloc)?;
+        push_component_field_name(&mut name_buf, term.subject, comp_name)?;
         let hi = name_buf.len();
 
         let optional = matches!(term.oper, TermOper::Optional | TermOper::Or);
-        planned
-            .try_push(PlannedRowField {
+        planned.push(PlannedRowField {
                 name_lo: lo,
                 name_hi: hi,
                 span: term.span,
@@ -1925,22 +1916,19 @@ pub fn synthesize_ecs_query_row(
                     mutable: term.access.is_mutable(),
                     optional,
                 },
-            },
-            alloc)?;
+            });
     }
 
     for var in bound_vars.as_slice() {
         let lo = name_buf.len();
-        push_escaped_ident(&mut name_buf, var.name, "_var", alloc)?;
+        push_escaped_ident(&mut name_buf, var.name, "_var")?;
         let hi = name_buf.len();
-        planned
-            .try_push(PlannedRowField {
+        planned.push(PlannedRowField {
                 name_lo: lo,
                 name_hi: hi,
                 span: DslSpan::EMPTY,
                 kind: PlannedRowFieldKind::VarEntity,
-            },
-            alloc)?;
+            });
     }
 
     let buf_slice = name_buf.as_slice();
@@ -1996,7 +1984,7 @@ pub fn synthesize_ecs_query_row(
                 }
             },
         };
-        descs.try_push(ComptimeFieldDesc::new(fname, field_ty, FieldVis::Pub), alloc)?;
+        descs.push(ComptimeFieldDesc::new(fname, field_ty, FieldVis::Pub));
     }
 
     let schema_arg_ty = arena.named(schema.schema_key(), "EcsSchema", alloc)?;
@@ -2024,26 +2012,25 @@ pub fn synthesize_ecs_query_row(
 fn push_component_field_name(
     out: &mut cap::Vec<u8>,
     subject: TermSubject<'_>,
-    comp_name: &str,
-    alloc: Alloc<'_>,
+    comp_name: &str
 ) -> Result<(), EcsQueryError>
 {
     let start = out.len();
     match subject {
         TermSubject::This => {}
         TermSubject::Var(v) => {
-            push_snake_bytes(out, v, alloc)?;
-            out.try_push(b'_', alloc)?;
+            push_snake_bytes(out, v)?;
+            out.push(b'_');
         }
         TermSubject::Entity(e) => {
             let short_e = e.rsplit("::").next().unwrap_or(e);
-            push_snake_bytes(out, short_e, alloc)?;
-            out.try_push(b'_', alloc)?;
+            push_snake_bytes(out, short_e)?;
+            out.push(b'_');
         }
     }
     // Use the trailing segment if `comp_name` is a `::`-scoped path.
     let short = comp_name.rsplit("::").next().unwrap_or(comp_name);
-    push_snake_bytes(out, short, alloc)?;
+    push_snake_bytes(out, short)?;
 
     // Escape Rust keywords (`type` -> `r#type`) or disambiguate un-escapable keywords (`self`).
     let written = out
@@ -2052,11 +2039,11 @@ fn push_component_field_name(
         .and_then(|bytes| core::str::from_utf8(bytes).ok())
         .unwrap_or("");
     if matches!(written, "crate" | "self" | "Self" | "super" | "_") {
-        out.try_extend_from_slice(b"_comp", alloc)?;
+        out.try_extend_from_slice(b"_comp")?;
     } else if is_rust_keyword(written) {
-        out.try_reserve(2, alloc)?;
-        out.try_insert_shift(start, b'#', alloc)?;
-        out.try_insert_shift(start, b'r', alloc)?;
+        out.try_reserve(2).map_err(blaze_own::AllocFailure::from)?;
+        out.insert(start, b'#');
+        out.insert(start, b'r');
     }
     Ok(())
 }
@@ -2064,23 +2051,22 @@ fn push_component_field_name(
 fn push_escaped_ident(
     out: &mut cap::Vec<u8>,
     ident: &str,
-    unescapable_suffix: &str,
-    alloc: Alloc<'_>,
+    unescapable_suffix: &str
 ) -> Result<(), EcsQueryError>
 {
     if matches!(ident, "crate" | "self" | "Self" | "super" | "_") {
-        out.try_extend_from_slice(ident.as_bytes(), alloc)?;
-        out.try_extend_from_slice(unescapable_suffix.as_bytes(), alloc)?;
+        out.try_extend_from_slice(ident.as_bytes())?;
+        out.try_extend_from_slice(unescapable_suffix.as_bytes())?;
     } else if is_rust_keyword(ident) {
-        out.try_extend_from_slice(b"r#", alloc)?;
-        out.try_extend_from_slice(ident.as_bytes(), alloc)?;
+        out.try_extend_from_slice(b"r#")?;
+        out.try_extend_from_slice(ident.as_bytes())?;
     } else {
-        out.try_extend_from_slice(ident.as_bytes(), alloc)?;
+        out.try_extend_from_slice(ident.as_bytes())?;
     }
     Ok(())
 }
 
-fn push_snake_bytes(out: &mut cap::Vec<u8>, s: &str, alloc: Alloc<'_>) -> Result<(), EcsQueryError>
+fn push_snake_bytes(out: &mut cap::Vec<u8>, s: &str) -> Result<(), EcsQueryError>
 {
     let bytes = s.as_bytes();
     let mut prev: Option<u8> = None;
@@ -2093,12 +2079,12 @@ fn push_snake_bytes(out: &mut cap::Vec<u8>, s: &str, alloc: Alloc<'_>) -> Result
                         || p.is_ascii_digit()
                         || (p.is_ascii_uppercase() && next.is_ascii_lowercase()));
                 if boundary {
-                    out.try_push(b'_', alloc)?;
+                    out.push(b'_');
                 }
             }
-            out.try_push(b.to_ascii_lowercase(), alloc)?;
+            out.push(b.to_ascii_lowercase());
         } else {
-            out.try_push(b, alloc)?;
+            out.push(b);
         }
         prev = Some(b);
     }
@@ -2126,82 +2112,82 @@ fn format_row_type_bounded(
 ) -> Result<(), AllocFailure>
 {
     if depth >= 32 {
-        return out.try_extend_from_slice(b"...", alloc);
+        return out.try_extend_from_slice(b"...");
     }
     let Some(kind) = arena.kind_of(ty) else {
-        return out.try_extend_from_slice(b"<unknown>", alloc);
+        return out.try_extend_from_slice(b"<unknown>");
     };
     match kind {
-        TypeExprKind::Primitive(p) => out.try_extend_from_slice(p.as_str().as_bytes(), alloc),
+        TypeExprKind::Primitive(p) => out.try_extend_from_slice(p.as_str().as_bytes()),
         TypeExprKind::Named { name, .. } => {
-            out.try_extend_from_slice(arena.str_at(name).as_bytes(), alloc)
+            out.try_extend_from_slice(arena.str_at(name).as_bytes())
         }
         TypeExprKind::OptionOf(inner) => {
-            out.try_extend_from_slice(b"Option<", alloc)?;
+            out.try_extend_from_slice(b"Option<")?;
             format_row_type_bounded(arena, inner, out, depth + 1, alloc)?;
-            out.try_extend_from_slice(b">", alloc)
+            out.try_extend_from_slice(b">")
         }
         TypeExprKind::VecOf(inner) => {
-            out.try_extend_from_slice(b"Vec<", alloc)?;
+            out.try_extend_from_slice(b"Vec<")?;
             format_row_type_bounded(arena, inner, out, depth + 1, alloc)?;
-            out.try_extend_from_slice(b">", alloc)
+            out.try_extend_from_slice(b">")
         }
         TypeExprKind::SliceOf(inner) => {
-            out.try_extend_from_slice(b"[", alloc)?;
+            out.try_extend_from_slice(b"[")?;
             format_row_type_bounded(arena, inner, out, depth + 1, alloc)?;
-            out.try_extend_from_slice(b"]", alloc)
+            out.try_extend_from_slice(b"]")
         }
         TypeExprKind::RefOf { mutable, inner } => {
-            out.try_extend_from_slice(if mutable { b"&mut " } else { b"&" }, alloc)?;
+            out.try_extend_from_slice(if mutable { b"&mut " } else { b"&" })?;
             format_row_type_bounded(arena, inner, out, depth + 1, alloc)
         }
         TypeExprKind::ArrayOf { elem, len } => {
-            out.try_extend_from_slice(b"[", alloc)?;
+            out.try_extend_from_slice(b"[")?;
             format_row_type_bounded(arena, elem, out, depth + 1, alloc)?;
-            out.try_extend_from_slice(b"; ", alloc)?;
-            push_u64_decimal(out, len, alloc)?;
-            out.try_extend_from_slice(b"]", alloc)
+            out.try_extend_from_slice(b"; ")?;
+            push_u64_decimal(out, len)?;
+            out.try_extend_from_slice(b"]")
         }
         TypeExprKind::GenericApp { ctor_name, args_start, args_len, .. } => {
-            out.try_extend_from_slice(arena.str_at(ctor_name).as_bytes(), alloc)?;
-            out.try_extend_from_slice(b"<", alloc)?;
+            out.try_extend_from_slice(arena.str_at(ctor_name).as_bytes())?;
+            out.try_extend_from_slice(b"<")?;
             for (i, &arg) in arena.generic_args_of(args_start, args_len).iter().enumerate() {
                 if i > 0 {
-                    out.try_extend_from_slice(b", ", alloc)?;
+                    out.try_extend_from_slice(b", ")?;
                 }
                 format_row_type_bounded(arena, arg, out, depth + 1, alloc)?;
             }
-            out.try_extend_from_slice(b">", alloc)
+            out.try_extend_from_slice(b">")
         }
         TypeExprKind::Synthesized(key) => {
             let Some(entry) = arena.get_synthesized(key) else {
-                return out.try_extend_from_slice(b"{}", alloc);
+                return out.try_extend_from_slice(b"{}");
             };
             let fields = arena.synthesized_fields(entry);
             if fields.is_empty() {
-                return out.try_extend_from_slice(b"{}", alloc);
+                return out.try_extend_from_slice(b"{}");
             }
-            out.try_extend_from_slice(b"{ ", alloc)?;
+            out.try_extend_from_slice(b"{ ")?;
             for (i, field) in fields.iter().enumerate() {
                 if i > 0 {
-                    out.try_extend_from_slice(b", ", alloc)?;
+                    out.try_extend_from_slice(b", ")?;
                 }
-                out.try_extend_from_slice(arena.str_at(field.name).as_bytes(), alloc)?;
-                out.try_extend_from_slice(b": ", alloc)?;
+                out.try_extend_from_slice(arena.str_at(field.name).as_bytes())?;
+                out.try_extend_from_slice(b": ")?;
                 format_row_type_bounded(arena, field.ty, out, depth + 1, alloc)?;
             }
-            out.try_extend_from_slice(b" }", alloc)
+            out.try_extend_from_slice(b" }")
         }
-        TypeExprKind::PendingSelf(_) => out.try_extend_from_slice(b"<pending>", alloc),
+        TypeExprKind::PendingSelf(_) => out.try_extend_from_slice(b"<pending>"),
     }
 }
 
-fn push_u64_decimal(out: &mut cap::Vec<u8>, mut v: u64, alloc: Alloc<'_>) -> Result<(), AllocFailure>
+fn push_u64_decimal(out: &mut cap::Vec<u8>, mut v: u64) -> Result<(), AllocFailure>
 {
     let mut digits = [0u8; 20];
     let mut len = 0usize;
     if v == 0 {
-        return out.try_extend_from_slice(b"0", alloc);
+        return out.try_extend_from_slice(b"0");
     }
     while v > 0 {
         let d = u8::try_from(v % 10).unwrap_or(0);
@@ -2214,7 +2200,7 @@ fn push_u64_decimal(out: &mut cap::Vec<u8>, mut v: u64, alloc: Alloc<'_>) -> Res
     while len > 0 {
         len -= 1;
         if let Some(&ch) = digits.get(len) {
-            out.try_extend_from_slice(&[ch], alloc)?;
+            out.try_extend_from_slice(&[ch])?;
         }
     }
     Ok(())
@@ -2468,8 +2454,8 @@ where
     let mut plan = query_guard(EcsQueryPlan::empty(), alloc);
 
     for var in bound_vars.as_slice() {
-        let span = intern_text(&mut plan.text, var.name, alloc)?;
-        plan.var_names.try_push(span, alloc)?;
+        let span = intern_text(&mut plan.text, var.name)?;
+        plan.var_names.push(span);
     }
 
     for (clause_i, &clause) in ast.clauses().iter().enumerate() {
@@ -2482,7 +2468,7 @@ where
                     continue;
                 };
                 if let (TermTraversal::Cascade { rel }, None) = (term.traversal, plan.cascade_rel) {
-                    plan.cascade_rel = Some(intern_text(&mut plan.text, rel, alloc)?);
+                    plan.cascade_rel = Some(intern_text(&mut plan.text, rel)?);
                 }
                 let tier = classify_term_tier(schema, term);
                 let depth = term_required_depth(term, bound_vars.as_slice());
@@ -2510,16 +2496,14 @@ where
         };
 
         let (estimated_tables, estimated_rows) = estimate(clause, tier);
-        plan.steps
-            .try_push(PlanStep {
+        plan.steps.push(PlanStep {
                 clause_index,
                 term_index,
                 tier,
                 join_depth,
                 estimated_tables,
                 estimated_rows,
-            },
-            alloc)?;
+            });
     }
 
     // Deterministic dependency-safe cost sort:
@@ -2858,7 +2842,7 @@ impl CachedDslQuery {
     }
 
     /// Incrementally sync newly created tables since the last sync.
-    pub fn sync(&mut self, world: &World<'_>, alloc: Alloc<'_>) -> Result<(), EcsQueryError> {
+    pub fn sync(&mut self, world: &World<'_>) -> Result<(), EcsQueryError> {
         let tables = world.tables();
         if self.restore_epoch.is_some_and(|epoch| epoch != world.restore_epoch) {
             self.last_exec_tick = 0;
@@ -2879,8 +2863,7 @@ impl CachedDslQuery {
             if (self.compiled.include_prefabs || !table.has_id(Id::Tag(prefab_tag)))
                 && table_passes_static_steps(table, &self.compiled, wildcard)
             {
-                self.matched_tables
-                    .try_push(table.id(), alloc)?;
+                self.matched_tables.push(table.id());
             }
             self.last_table_count += 1;
         }
@@ -3041,8 +3024,8 @@ fn compile_parsed_ecs_query(
 
     for i in 0..plan.var_count() {
         if let Some(name) = plan.var_name(i) {
-            let span = intern_text(&mut compiled.var_text, name, alloc)?;
-            compiled.var_names.try_push(span, alloc)?;
+            let span = intern_text(&mut compiled.var_text, name)?;
+            compiled.var_names.push(span);
         }
     }
 
@@ -3107,16 +3090,14 @@ fn compile_parsed_ecs_query(
 
                                 if term.oper != TermOper::Not && term.access.is_fetched() {
                                     compiled
-                                        .accesses
-                                        .try_push(CompiledAccess {
+                                        .accesses.push(CompiledAccess {
                                             subject,
                                             cid,
                                             can_read: term.access.is_read(),
                                             can_write: false,
                                             optional: term.oper == TermOper::Optional,
                                             traversed_slot: Some(slot),
-                                        },
-                                        alloc)?;
+                                        });
                                 }
 
                                 let mode = match term.oper {
@@ -3133,31 +3114,27 @@ fn compile_parsed_ecs_query(
                                     traversed_slot: slot,
                                 };
                                 compiled
-                                    .steps
-                                    .try_push(CompiledStep {
+                                    .steps.push(CompiledStep {
                                         tier: step.tier,
                                         join_depth: step.join_depth,
                                         estimated_tables: step.estimated_tables,
                                         estimated_rows: step.estimated_rows,
                                         op,
-                                    },
-                                    alloc)?;
+                                    });
                             }
                             TermTraversal::SelfOnly | TermTraversal::Cascade { .. } => {
                                 if let (Id::Component(cid), true) =
                                     (id, term.oper != TermOper::Not && term.access.is_fetched())
                                 {
                                     compiled
-                                        .accesses
-                                        .try_push(CompiledAccess {
+                                        .accesses.push(CompiledAccess {
                                             subject,
                                             cid,
                                             can_read: term.access.is_read(),
                                             can_write: term.access.is_mutable(),
                                             optional: term.oper == TermOper::Optional,
                                             traversed_slot: None,
-                                        },
-                                        alloc)?;
+                                        });
                                 }
 
                                 let is_sparse_comp = match id {
@@ -3184,15 +3161,13 @@ fn compile_parsed_ecs_query(
                                     TermOper::Optional => CompiledOp::OptionalCheck,
                                 };
                                 compiled
-                                    .steps
-                                    .try_push(CompiledStep {
+                                    .steps.push(CompiledStep {
                                         tier: step.tier,
                                         join_depth: step.join_depth,
                                         estimated_tables: step.estimated_tables,
                                         estimated_rows: step.estimated_rows,
                                         op,
-                                    },
-                                    alloc)?;
+                                    });
                             }
                         }
                     }
@@ -3275,15 +3250,13 @@ fn compile_parsed_ecs_query(
                         };
 
                         compiled
-                            .steps
-                            .try_push(CompiledStep {
+                            .steps.push(CompiledStep {
                                 tier: step.tier,
                                 join_depth: step.join_depth,
                                 estimated_tables: step.estimated_tables,
                                 estimated_rows: step.estimated_rows,
                                 op,
-                            },
-                            alloc)?;
+                            });
                     }
                 }
             }
@@ -3312,16 +3285,14 @@ fn compile_parsed_ecs_query(
                                 }
                                 if term.access.is_fetched() {
                                     compiled
-                                        .accesses
-                                        .try_push(CompiledAccess {
+                                        .accesses.push(CompiledAccess {
                                             subject,
                                             cid,
                                             can_read: true,
                                             can_write: false,
                                             optional: true,
                                             traversed_slot: None,
-                                        },
-                                        alloc)?;
+                                        });
                                 }
                             }
                             let branch = match term.traversal {
@@ -3355,8 +3326,7 @@ fn compile_parsed_ecs_query(
                                 }
                             };
                             compiled
-                                .or_branches
-                                .try_push(branch, alloc)?;
+                                .or_branches.push(branch);
                             len = len.saturating_add(1);
                         }
                         TermPred::Pair { rel, target } => {
@@ -3393,23 +3363,20 @@ fn compile_parsed_ecs_query(
                                 }
                             };
                             compiled
-                                .or_branches
-                                .try_push(branch, alloc)?;
+                                .or_branches.push(branch);
                             len = len.saturating_add(1);
                         }
                     }
                 }
 
                 compiled
-                    .steps
-                    .try_push(CompiledStep {
+                    .steps.push(CompiledStep {
                         tier: step.tier,
                         join_depth: step.join_depth,
                         estimated_tables: step.estimated_tables,
                         estimated_rows: step.estimated_rows,
                         op: CompiledOp::OrGroup { start, len, all_this_archetype },
-                    },
-                    alloc)?;
+                    });
             }
         }
     }
@@ -3729,7 +3696,7 @@ impl<'a> World<'a> {
             last_exec_tick: 0,
             table_sync_hits: 0,
         };
-        if let Err(err) = cached.sync(self, alloc) {
+        if let Err(err) = cached.sync(self) {
             cached.drop_with(alloc);
             return Err(err);
         }
@@ -3760,7 +3727,7 @@ impl<'a> World<'a> {
     where
         F: FnMut(&mut DslRow<'_, 'a>) -> Result<(), EcsError>,
     {
-        cached.sync(self, alloc)?;
+        cached.sync(self)?;
         let since = cached.last_exec_tick;
         let res = self.exec_compiled_query_on_tables(
             &cached.compiled,
@@ -3869,10 +3836,10 @@ impl<'a> World<'a> {
                 cur_vars.clear();
                 cur_trav.clear();
                 for _ in 0..var_count {
-                    cur_vars.try_push(Entity::NULL, alloc)?;
+                    cur_vars.push(Entity::NULL);
                 }
                 for _ in 0..trav_count {
-                    cur_trav.try_push(Entity::NULL, alloc)?;
+                    cur_trav.push(Entity::NULL);
                 }
                 let mut frame_count = 1usize;
 
@@ -3894,8 +3861,8 @@ impl<'a> World<'a> {
 
                         match step.op {
                             CompiledOp::OptionalCheck => {
-                                next_vars.try_extend_from_slice(frame_v, alloc)?;
-                                next_trav.try_extend_from_slice(frame_t, alloc)?;
+                                next_vars.try_extend_from_slice(frame_v)?;
+                                next_trav.try_extend_from_slice(frame_t)?;
                                 next_frame_count += 1;
                             }
                             CompiledOp::NotId {
@@ -3919,8 +3886,8 @@ impl<'a> World<'a> {
                                     wildcard,
                                     alloc,
                                 )? {
-                                    next_vars.try_extend_from_slice(frame_v, alloc)?;
-                                    next_trav.try_extend_from_slice(frame_t, alloc)?;
+                                    next_vars.try_extend_from_slice(frame_v)?;
+                                    next_trav.try_extend_from_slice(frame_t)?;
                                     next_frame_count += 1;
                                 }
                             }
@@ -3958,8 +3925,8 @@ impl<'a> World<'a> {
                                     wildcard,
                                     alloc,
                                 )? {
-                                    next_vars.try_extend_from_slice(frame_v, alloc)?;
-                                    next_trav.try_extend_from_slice(frame_t, alloc)?;
+                                    next_vars.try_extend_from_slice(frame_v)?;
+                                    next_trav.try_extend_from_slice(frame_t)?;
                                     next_frame_count += 1;
                                 }
                             }
@@ -4010,8 +3977,8 @@ impl<'a> World<'a> {
                                     }
                                 };
                                 if matched_id {
-                                    next_vars.try_extend_from_slice(frame_v, alloc)?;
-                                    next_trav.try_extend_from_slice(frame_t, alloc)?;
+                                    next_vars.try_extend_from_slice(frame_v)?;
+                                    next_trav.try_extend_from_slice(frame_t)?;
                                     next_frame_count += 1;
                                 }
                             }
@@ -4029,7 +3996,6 @@ impl<'a> World<'a> {
                                     (frame_v, frame_t),
                                     &mut next_vars,
                                     &mut next_trav,
-                                    alloc,
                                 )?;
                                 next_frame_count = next_frame_count.saturating_add(produced);
                             }
@@ -4049,8 +4015,8 @@ impl<'a> World<'a> {
                                     }
                                 }
                                 if any_ok {
-                                    next_vars.try_extend_from_slice(frame_v, alloc)?;
-                                    next_trav.try_extend_from_slice(frame_t, alloc)?;
+                                    next_vars.try_extend_from_slice(frame_v)?;
+                                    next_trav.try_extend_from_slice(frame_t)?;
                                     next_frame_count += 1;
                                 }
                             }
@@ -4082,9 +4048,9 @@ impl<'a> World<'a> {
                                 if !keep {
                                     continue;
                                 }
-                                next_vars.try_extend_from_slice(frame_v, alloc)?;
+                                next_vars.try_extend_from_slice(frame_v)?;
                                 let out_t_start = next_trav.len();
-                                next_trav.try_extend_from_slice(frame_t, alloc)?;
+                                next_trav.try_extend_from_slice(frame_t)?;
                                 if let Some(slot) = next_trav
                                     .get_mut(out_t_start.saturating_add(usize::from(traversed_slot)))
                                 {
@@ -4119,11 +4085,9 @@ impl<'a> World<'a> {
 
                     matched_vars.try_extend_from_slice(
                         cur_vars.as_slice().get(v_lo..v_hi).ok_or(EcsQueryError::AllocFailed)?,
-                        alloc,
                     )?;
                     matched_traversed.try_extend_from_slice(
                         cur_trav.as_slice().get(t_lo..t_hi).ok_or(EcsQueryError::AllocFailed)?,
-                        alloc,
                     )?;
 
                     let cascade_depth = match compiled.cascade_rel {
@@ -4155,15 +4119,13 @@ impl<'a> World<'a> {
                         None => 0,
                     };
 
-                    matched_rows
-                        .try_push(MatchedRow {
+                    matched_rows.push(MatchedRow {
                             entity,
                             group_id,
                             frame,
                             cascade_depth,
                             order_tick,
-                        },
-                        alloc)?;
+                        });
                 }
             }
         }
@@ -4480,8 +4442,7 @@ fn eval_bind_pair_step(
     max_emit: usize,
     (frame_v, frame_t): (&[Entity], &[Entity]),
     next_vars: &mut cap::Vec<Entity>,
-    next_trav: &mut cap::Vec<Entity>,
-    alloc: Alloc<'_>,
+    next_trav: &mut cap::Vec<Entity>
 ) -> Result<usize, EcsQueryError>
 {
     let PairBinding { rel: rel_elem, target: target_elem, any_only, rel_is_sparse } = binding;
@@ -4539,8 +4500,8 @@ fn eval_bind_pair_step(
             }));
         }
         let out_v_start = next_vars.len();
-        next_vars.try_extend_from_slice(frame_v, alloc)?;
-        next_trav.try_extend_from_slice(frame_t, alloc)?;
+        next_vars.try_extend_from_slice(frame_v)?;
+        next_trav.try_extend_from_slice(frame_t)?;
         for (idx, val) in [rel_bind, tgt_bind].into_iter().flatten() {
             let index = out_v_start.checked_add(idx).ok_or(EcsQueryError::AllocFailed)?;
             let slot = next_vars.get_mut(index).ok_or(EcsQueryError::AllocFailed)?;
@@ -4599,8 +4560,8 @@ fn find_component_up(
 {
     let mut queue = query_guard(cap::Vec::<Entity>::new(), alloc);
     let mut visited = query_guard(blaze_own::cap::BTreeSet::new(), alloc);
-    visited.try_insert(start, alloc).map_err(|r| EcsError::Alloc(r.why))?;
-    queue.try_push(start, alloc)?;
+    visited.try_insert(start).map_err(|r| EcsError::Alloc(r.why))?;
+    queue.push(start);
     let step_cap = world.live_count().saturating_add(1).min(MAX_TRAVERSAL_DEPTH);
     let mut head = 0usize;
     let mut steps = 0usize;
@@ -4624,8 +4585,8 @@ fn find_component_up(
             }
         }
         for next in world.relation_targets(cur, rel)? {
-            if visited.try_insert(next, alloc).map_err(|r| EcsError::Alloc(r.why))? {
-                queue.try_push(next, alloc)?;
+            if visited.try_insert(next).map_err(|r| EcsError::Alloc(r.why))? {
+                queue.push(next);
             }
         }
     }
@@ -4639,7 +4600,8 @@ fn find_component_up(
 
 #[cfg(test)]
 mod tests {
-    use blaze_comptime::types::{ComptimeTypeArena, FieldVis, TypeExprKind};
+    use blaze_own::cap::VecCompat;
+use blaze_comptime::types::{ComptimeTypeArena, FieldVis, TypeExprKind};
     use blaze_own::cap;
     use blaze_own::{Alloc, LinearGuard, testing::heap};
 
@@ -4949,27 +4911,27 @@ mod tests {
             world.set(parent_b, Position { x: 200, y: 0 }, a)?;
 
             // e1: child of parent_a, has Position + Velocity + Health (MATCHES, Some(Health))
-            let e1 = world.spawn(a)?;
+            let e1 = world.spawn()?;
             world.set(e1, Position { x: 1, y: 2 }, a)?;
             world.set(e1, Velocity { dx: 10, dy: 20 }, a)?;
             world.set(e1, Health(80), a)?;
             world.add_pair(e1, child_of, parent_a, a)?;
 
             // e2: child of parent_b, has Position + Velocity, NO Health (MATCHES, None Health)
-            let e2 = world.spawn(a)?;
+            let e2 = world.spawn()?;
             world.set(e2, Position { x: 3, y: 4 }, a)?;
             world.set(e2, Velocity { dx: 30, dy: 40 }, a)?;
             world.add_pair(e2, child_of, parent_b, a)?;
 
             // e3: child of parent_a, has Position + Velocity + Disabled (EXCLUDED by !Disabled)
-            let e3 = world.spawn(a)?;
+            let e3 = world.spawn()?;
             world.set(e3, Position { x: 5, y: 6 }, a)?;
             world.set(e3, Velocity { dx: 50, dy: 60 }, a)?;
             world.add_tag(e3, disabled_tag, a)?;
             world.add_pair(e3, child_of, parent_a, a)?;
 
             // e4: orphan (no ChildOf pair) with Position + Velocity (EXCLUDED by (ChildOf, $parent))
-            let e4 = world.spawn(a)?;
+            let e4 = world.spawn()?;
             world.set(e4, Position { x: 7, y: 8 }, a)?;
             world.set(e4, Velocity { dx: 70, dy: 80 }, a)?;
 
@@ -5046,9 +5008,9 @@ mod tests {
             let child_of = world.child_of();
             let is_a = world.is_a();
 
-            let leaf = world.spawn(a)?;
-            let mid = world.spawn(a)?;
-            let root = world.spawn(a)?;
+            let leaf = world.spawn()?;
+            let mid = world.spawn()?;
+            let root = world.spawn()?;
 
             world.set(root, Transform { world_x: 10 }, a)?;
             world.set(mid, Transform { world_x: 5 }, a)?;
@@ -5079,7 +5041,7 @@ mod tests {
             let prefab = world.spawn_prefab("EnemyPrefab", a)?;
             world.set(prefab, Color(0xFF00AA), a)?;
 
-            let unit = world.spawn(a)?;
+            let unit = world.spawn()?;
             world.set(unit, Position { x: 1, y: 1 }, a)?;
             world.add_pair(unit, is_a, prefab, a)?;
             world.add_pair(unit, child_of, root, a)?;
@@ -5113,9 +5075,9 @@ mod tests {
             let pos_cid = world.register_copy::<Position>(a)?;
             let _ = world.register_copy::<Velocity>(a)?;
 
-            let e_pos = world.spawn(a)?;
+            let e_pos = world.spawn()?;
             world.set(e_pos, Position { x: 9, y: 0 }, a)?;
-            let e_vel = world.spawn(a)?;
+            let e_vel = world.spawn()?;
             world.set(e_vel, Velocity { dx: 4, dy: 0 }, a)?;
 
             let mut found_pos = 0i32;
@@ -5178,11 +5140,11 @@ mod tests {
             let parent = world.spawn_named("Parent", a)?;
             world.add_pair(parent, child_of, grandparent, a)?;
 
-            let child = world.spawn(a)?;
+            let child = world.spawn()?;
             world.set(child, Position { x: 1, y: 2 }, a)?;
             world.add_pair(child, child_of, parent, a)?;
 
-            let orphan = world.spawn(a)?;
+            let orphan = world.spawn()?;
             world.set(orphan, Position { x: 3, y: 4 }, a)?;
 
             let mut seen_rel = None;
@@ -5228,19 +5190,19 @@ mod tests {
 
             let parent = world.spawn_named("Boss", a)?;
             for i in 0..5 {
-                let e = world.spawn(a)?;
+                let e = world.spawn()?;
                 world.set(e, Position { x: i, y: 0 }, a)?;
             }
-            let with_health = world.spawn(a)?;
+            let with_health = world.spawn()?;
             world.set(with_health, Position { x: 10, y: 0 }, a)?;
             world.set(with_health, Health(50), a)?;
 
-            let rare = world.spawn(a)?;
+            let rare = world.spawn()?;
             world.set(rare, Position { x: 99, y: 1 }, a)?;
             world.set(rare, Velocity { dx: 1, dy: 2 }, a)?;
             world.add_pair(rare, child_of, parent, a)?;
 
-            let traitor = world.spawn(a)?;
+            let traitor = world.spawn()?;
             world.set(traitor, Position { x: 42, y: 2 }, a)?;
             world.set(traitor, Velocity { dx: 3, dy: 4 }, a)?;
             world.add_pair(traitor, child_of, parent, a)?;
@@ -5278,15 +5240,15 @@ mod tests {
             let red = world.spawn_named("Red", a)?;
             let blue = world.spawn_named("Blue", a)?;
 
-            let e1 = world.spawn(a)?;
+            let e1 = world.spawn()?;
             world.set(e1, Position { x: 1, y: 0 }, a)?;
             world.add_pair(e1, faction, blue, a)?;
 
-            let e2 = world.spawn(a)?;
+            let e2 = world.spawn()?;
             world.set(e2, Position { x: 2, y: 0 }, a)?;
             world.add_pair(e2, faction, red, a)?;
 
-            let e3 = world.spawn(a)?;
+            let e3 = world.spawn()?;
             world.set(e3, Position { x: 3, y: 0 }, a)?;
             world.add_pair(e3, faction, blue, a)?;
 
@@ -5298,7 +5260,7 @@ mod tests {
             let mut groups = query_guard(cap::Vec::<Option<Entity>>::new(), a);
             let first = world
                 .exec_cached_dsl_query(&mut cached, |row| {
-                    groups.try_push(row.group_id(), a).map_err(|r| EcsError::Alloc(r.why))?;
+                    groups.push(row.group_id());
                     Ok(())
                 },
                 a)?;

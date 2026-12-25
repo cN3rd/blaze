@@ -216,7 +216,7 @@ pub struct CausalRow<A: Allocator> {
     pub failed: bool,
 }
 
-impl<A: Allocator + Clone> Clone for CausalRow<A> {
+impl<A: core::alloc::AllocatorClone> Clone for CausalRow<A> {
     fn clone(&self) -> Self {
         CausalRow {
             task_idx: self.task_idx,
@@ -342,7 +342,7 @@ pub struct RootAttribution<A: Allocator> {
     pub failed: bool,
 }
 
-impl<A: Allocator + Clone> Clone for RootAttribution<A> {
+impl<A: core::alloc::AllocatorClone> Clone for RootAttribution<A> {
     fn clone(&self) -> Self {
         RootAttribution {
             root_idx: self.root_idx,
@@ -411,7 +411,7 @@ pub struct OverbroadCell<A: Allocator> {
     pub waste_pct: f64,
 }
 
-impl<A: Allocator + Clone> Clone for OverbroadCell<A> {
+impl<A: core::alloc::AllocatorClone> Clone for OverbroadCell<A> {
     fn clone(&self) -> Self {
         OverbroadCell {
             definer_label: self.definer_label.clone(),
@@ -468,7 +468,7 @@ pub struct CausalHop<A: Allocator> {
     pub identical: bool,
 }
 
-impl<A: Allocator + Clone> Clone for CausalHop<A> {
+impl<A: core::alloc::AllocatorClone> Clone for CausalHop<A> {
     fn clone(&self) -> Self {
         CausalHop {
             task_idx: self.task_idx,

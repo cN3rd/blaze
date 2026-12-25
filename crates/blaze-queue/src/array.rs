@@ -12,7 +12,7 @@
 //! slots made at start and never used costs the address space, not 4,096 stamp writes and the
 //! faults under them. [`Slot::turn`] and [`Slot::set_turn`] are the only reads and writes.
 
-use alloc::alloc::Global;
+use alloc::{alloc::Global, boxed::Box};
 use core::alloc::{Allocator, Layout};
 use core::{
     cell::UnsafeCell,
@@ -21,10 +21,7 @@ use core::{
     ptr::NonNull,
 };
 
-use blaze_own::{
-    AllocFailure, Box,
-    planted::{NoPlant, Planted},
-};
+use blaze_own::planted::{NoPlant, Planted};
 use blaze_spin::SpinWait;
 
 use crate::{
@@ -69,50 +66,50 @@ impl Cursor {
     }
 }
 
-/// A bounded queue of `T` that any number of threads push to and pop from, its ring in `A`
-/// (no default: D170 C1). Shared between threads, `A` is `Send + Sync` (a `SharedAlloc`).
-pub struct ArrayQueue<T, A: Allocator> {
+/// A bounded queue of `T` that any number of threads push to and pop from.
+pub struct ArrayQueue<T> {
     head: Cursor,
     tail: Cursor,
-    buffer: Box<[Slot<T>], A>,
+    buffer: Box<[Slot<T>]>,
     cap: usize,
     one_lap: usize,
 }
 
 // SAFETY: a successful cursor CAS selects one writer or reader. Release/acquire
 // stamps transfer exclusive payload access between them, so only T: Send is
-// needed. Sharing the owning box shares its allocator (A: Sync).
-unsafe impl<T: Send, A: Allocator + Sync> Sync for ArrayQueue<T, A> {}
+// needed. The owning box is only freed after exclusive access to the queue.
+unsafe impl<T: Send> Sync for ArrayQueue<T> {}
 
-impl<T> ArrayQueue<T, Global> {
+/// A capacity determined by input can be invalid or too large for the heap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RingError {
+    CapacityOverflow { capacity: usize },
+    AllocationFailed { capacity: usize },
+}
+
+impl<T> ArrayQueue<T> {
     /// A ring of `cap` slots from the global heap.
-    ///
-    /// Deprecated: the global heap is an ambient allocator (D170 C1). Use
-    /// [`ArrayQueue::try_new_in`] with the caller's allocator. Kept for this wave's callers alone
-    /// (blaze-core cgroup.rs and chan.rs).
     ///
     /// # Panics
     ///
     /// When `cap` is 0, or the heap refuses the ring.
-    pub fn new(cap: usize) -> ArrayQueue<T, Global> {
-        match ArrayQueue::try_new_in(cap, Global) {
+    pub fn new(cap: usize) -> ArrayQueue<T> {
+        match ArrayQueue::try_new(cap) {
             Ok(queue) => queue,
-            Err(failure) => panic!("blaze_queue: {failure}"),
+            Err(failure) => panic!("blaze_queue: {failure:?}"),
         }
     }
-}
 
-impl<T, A: Allocator> ArrayQueue<T, A> {
     /// A ring of `cap` slots, returning any layout overflow or allocation refusal.
     ///
     /// # Panics
     ///
     /// When `cap` is 0.
-    pub fn try_new_in(cap: usize, alloc: A) -> Result<ArrayQueue<T, A>, AllocFailure> {
+    pub fn try_new(cap: usize) -> Result<ArrayQueue<T>, RingError> {
         assert!(cap > 0, "an ArrayQueue of no slots");
         // A valid layout of nonzero-sized slots bounds cap by isize::MAX, so both
         // the increment and rounding up to a power of two fit in usize.
-        let buffer = Self::slots(cap, alloc)?;
+        let buffer = Self::slots(cap)?;
         let one_lap = (cap + 1).next_power_of_two();
         Ok(ArrayQueue {
             head: Cursor::new(),
@@ -123,15 +120,14 @@ impl<T, A: Allocator> ArrayQueue<T, A> {
         })
     }
 
-    /// `cap` slots each at its first turn: zero bytes, from `alloc`'s zeroed allocation.
-    fn slots(cap: usize, alloc: A) -> Result<Box<[Slot<T>], A>, AllocFailure> {
-        const WHAT: &str = "an ArrayQueue's ring";
+    /// `cap` slots each at its first turn: zeroed allocation avoids touching unused pages.
+    fn slots(cap: usize) -> Result<Box<[Slot<T>]>, RingError> {
         let Ok(layout) = Layout::array::<Slot<T>>(cap) else {
-            return Err(AllocFailure::CapacityOverflow { what: WHAT, len: 0, additional: cap });
+            return Err(RingError::CapacityOverflow { capacity: cap });
         };
         // A slot holds an `AtomicUsize`, so the layout has a size (`cap > 0`).
-        let Ok(block) = alloc.allocate_zeroed(layout) else {
-            return Err(AllocFailure::Refused { what: WHAT, layout });
+        let Ok(block) = Global.allocate_zeroed(layout) else {
+            return Err(RingError::AllocationFailed { capacity: cap });
         };
         let first: NonNull<Slot<T>> = block.cast();
         // Under the model checker the atomics are not plain bytes: each is made in place.
@@ -146,12 +142,12 @@ impl<T, A: Allocator> ArrayQueue<T, A> {
                 });
             }
         }
-        // SAFETY: the block is `alloc`'s, for `Layout::array::<Slot<T>>(cap)`, which is the
+        // SAFETY: the block is from the global allocator for `Layout::array::<Slot<T>>(cap)`, which is the
         // layout of the slice of `cap` slots; each slot is valid: outside the model a slot of
         // zero bytes is one (its stamp an `AtomicUsize`, any bits one, 0 being slot `i`'s
         // first turn less `i`; its value a `MaybeUninit`, any bytes), and under it each was
         // written above. Nothing else owns the block.
-        Ok(unsafe { Box::from_non_null_in(NonNull::slice_from_raw_parts(first, cap), alloc) })
+        Ok(unsafe { Box::from_raw(core::ptr::slice_from_raw_parts_mut(first.as_ptr(), cap)) })
     }
 
     /// Pushes `value`, or hands it back when the ring is full.
@@ -341,7 +337,7 @@ impl<T, A: Allocator> ArrayQueue<T, A> {
     }
 }
 
-impl<T, A: Allocator> Drop for ArrayQueue<T, A> {
+impl<T> Drop for ArrayQueue<T> {
     fn drop(&mut self) {
         // Under `&mut self`, if `T` needs no drop (and not under the model checker which tracks
         // slot reads), skip the O(N) drop loop and 3 `SeqCst` loads in `self.len()` completely.
@@ -368,25 +364,25 @@ impl<T, A: Allocator> Drop for ArrayQueue<T, A> {
     }
 }
 
-impl<T, A: Allocator> fmt::Debug for ArrayQueue<T, A> {
+impl<T> fmt::Debug for ArrayQueue<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ArrayQueue").field("len", &self.len()).field("cap", &self.cap).finish()
     }
 }
 
 /// The values of an [`ArrayQueue`] taken by value, in order.
-pub struct IntoIter<T, A: Allocator>(ArrayQueue<T, A>);
+pub struct IntoIter<T>(ArrayQueue<T>);
 
-impl<T, A: Allocator> IntoIterator for ArrayQueue<T, A> {
+impl<T> IntoIterator for ArrayQueue<T> {
     type Item = T;
-    type IntoIter = IntoIter<T, A>;
+    type IntoIter = IntoIter<T>;
 
-    fn into_iter(self) -> IntoIter<T, A> {
+    fn into_iter(self) -> IntoIter<T> {
         IntoIter(self)
     }
 }
 
-impl<T, A: Allocator> Iterator for IntoIter<T, A> {
+impl<T> Iterator for IntoIter<T> {
     type Item = T;
 
     fn next(&mut self) -> Option<T> {
@@ -399,9 +395,9 @@ impl<T, A: Allocator> Iterator for IntoIter<T, A> {
     }
 }
 
-impl<T, A: Allocator> ExactSizeIterator for IntoIter<T, A> {}
+impl<T> ExactSizeIterator for IntoIter<T> {}
 
-impl<T, A: Allocator> fmt::Debug for IntoIter<T, A> {
+impl<T> fmt::Debug for IntoIter<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_tuple("IntoIter").field(&self.0).finish()
     }
@@ -409,8 +405,8 @@ impl<T, A: Allocator> fmt::Debug for IntoIter<T, A> {
 
 #[cfg(all(test, not(blaze_check)))]
 #[test]
-fn ring_reuses_slots_across_counter_rollover() -> Result<(), AllocFailure> {
-    let queue = ArrayQueue::try_new_in(3, blaze_own::testing::heap().shared())?;
+fn ring_reuses_slots_across_counter_rollover() -> Result<(), RingError> {
+    let queue = ArrayQueue::try_new(3)?;
     let lap = 0usize.wrapping_sub(queue.one_lap);
     queue.head.index.store(lap, Ordering::Relaxed);
     queue.tail.index.store(lap, Ordering::Relaxed);

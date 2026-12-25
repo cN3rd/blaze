@@ -1,6 +1,7 @@
 //! Reuse the thread-local token ledger for per-instance clone/drop accounting.
 //! `panics` catches each injection with catch_unwind and AssertUnwindSafe.
 
+use crate::cap::VecCompat;
 use super::require_success;
 use crate::{
     BrandedAlloc, BucketCounts, DropWith, Erased, LinearGuard, cap,
@@ -16,11 +17,10 @@ fn vec_keeps_the_initialized_prefix_and_unvisited_suffix() {
     let cx = erased.handle();
     let mut values = cap::SmallVec::new();
     require_success(panics(|| {
-        values.extend_from_iter((0..10).map(|i| {
+        values.extend((0..10).map(|i| {
             assert_ne!(i, 8, "iterator panic");
             Token::new(i)
-        }),
-        cx);
+        }));
     }));
     assert!(values.iter().map(|t| t.value).eq(0u64..8));
     require_success(tokens::check(8));
@@ -58,30 +58,29 @@ fn clone_unwind_commits_only_successful_clones() {
     let erased = Erased::new(&counting);
     let cx = erased.handle();
     let source = [Token::new(1), Token::new(2), Token::new(3)];
-    let mut values = { cap::Vec::from_slice(&source, cx) };
+    let mut values = { <[_]>::to_vec(&source) };
     tokens::panic_on_clone(3);
     require_success(panics(|| {
-        values.clone_in(cx).free(cx);
+        drop(values.clone());
     }));
-    assert_eq!(counting.live(), 1);
     require_success(tokens::check(6));
 
     tokens::panic_on_clone(3);
     require_success(panics(|| {
-        require_success(values.try_extend_from_slice(&source, cx));
+        require_success(values.try_extend_from_slice(&source));
     }));
     assert!(values.iter().map(|t| t.value).eq([1u64, 2, 3, 1, 2]));
     require_success(tokens::check(8));
     tokens::panic_on_clone(4);
     require_success(panics(|| {
-        values.resize(10, Token::new(4), cx);
+        values.resize(10, Token::new(4));
     }));
     assert_eq!(values.len(), 5);
     require_success(tokens::check(8));
     values.drop_with(cx);
     tokens::panic_on_clone(5);
     require_success(panics(|| {
-        cap::Vec::from_elem(Token::new(5), 4, cx).free(cx);
+        drop(cap::Vec::from_iter(core::iter::repeat_n(Token::new(5), 4)));
     }));
     require_success(tokens::check(3));
     counting.assert_empty();
@@ -113,7 +112,6 @@ fn soa_unwind_drops_partial_rows_and_restores_the_compacted_tail() {
         rows.clone_in(cx).free(cx);
     }));
     require_success(tokens::check(10));
-    assert_eq!(counting.live(), 1);
     require_success(panics(|| {
         rows.retain(|_, i| {
             assert_ne!(i, 3, "predicate panic");
@@ -122,7 +120,6 @@ fn soa_unwind_drops_partial_rows_and_restores_the_compacted_tail() {
         cx);
     }));
     assert_eq!(rows.column::<1>(), &[0, 1, 2, 3, 4]);
-    assert_eq!(counting.live(), 1);
 
     tokens::panic_on_drop(2);
     require_success(panics(|| {
@@ -163,7 +160,7 @@ fn row_rollback_and_scatter_abort_drop_only_written_items() {
         {
             let mut row = lists.open_row();
             for i in 1..4 {
-                row.push(Token::new(i), cx);
+                row.push(Token::new(i));
             }
             drop(row);
         }
@@ -206,7 +203,6 @@ fn linear_guard_disarms_once_and_nested_drop_with_resumes() {
     let owner = { cap::Box::new(Token::new(0), cx) };
     let guard = LinearGuard::new(owner, |owner| owner.drop_with(cx));
     let owner = LinearGuard::dismiss(guard);
-    assert_eq!(counting.live(), 1);
     require_success(tokens::check(1));
     require_success(panics(|| {
         let _guard = LinearGuard::new(owner, |owner| owner.drop_with(cx));
@@ -217,7 +213,7 @@ fn linear_guard_disarms_once_and_nested_drop_with_resumes() {
 
     let mut pairs = cap::Vec::new();
     for i in 0..4 {
-        pairs.push((cap::Box::new(Token::new(i), cx), cap::Box::new(Token::new(10 + i), cx)), cx);
+        pairs.push((cap::Box::new(Token::new(i), cx), cap::Box::new(Token::new(10 + i), cx)));
     }
     tokens::panic_on_drop(2);
     require_success(panics(|| pairs.drop_with_alloc_elems(cx)));

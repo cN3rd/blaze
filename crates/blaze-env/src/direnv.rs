@@ -5,6 +5,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::StringCompat;
 use blaze_own::{Arena, LinearGuard, cap::String};
 use blaze_text::{Put, Writes};
 
@@ -92,12 +93,12 @@ fn join_store_bin<'a>(
     store_rel_path: &str,
     arena: Arena<'a>,
 ) -> Result<&'a str, EnvError> {
-    let mut out = LinearGuard::new(String::new(), String::drop_in_bump);
+    let mut out = LinearGuard::new(String::new(), drop);
     let base = blaze_home.trim_end_matches('/');
-    { let alloc = arena.alloc();
-        out.try_push_str(base, alloc)?;
-        out.try_push('/', alloc)?;
-        out.try_push_str(store_rel_path.trim_start_matches('/'), alloc)?;
+    { 
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(base))?;
+        out.push('/');
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(store_rel_path.trim_start_matches('/')))?;
     }
     arena.try_put_str(out.as_str()).map_err(EnvError::from)
 }
@@ -150,7 +151,7 @@ pub fn compute_shell_delta<'a>(
         let lock = verified.lock();
         for pkg in core::iter::once(&lock.blaze_pin).chain(lock.packages.as_slice().iter()) {
             let index = paths.len();
-            ({ let alloc = arena.alloc(); paths.append((pkg.store_rel_path, index), alloc) })?;
+            ({  paths.append((pkg.store_rel_path, index)) })?;
         }
     }
     paths.as_mut_slice().sort_unstable();
@@ -158,7 +159,7 @@ pub fn compute_shell_delta<'a>(
     let mut previous = None;
     for &(path, index) in paths.as_slice() {
         if previous != Some(path) {
-            ({ let alloc = arena.alloc(); ordered.append((index, path), alloc) })?;
+            ({  ordered.append((index, path)) })?;
             previous = Some(path);
         }
     }
@@ -166,7 +167,7 @@ pub fn compute_shell_delta<'a>(
     let mut desired_paths = ArenaGuard::new();
     for &(_, path) in ordered.as_slice() {
         let bin = join_store_bin(opts.blaze_home, path, arena)?;
-        ({ let alloc = arena.alloc(); desired_paths.append(bin, alloc) })?;
+        ({  desired_paths.append(bin) })?;
     }
     let mut path_remove = ArenaGuard::new();
     for &old in opts.prev_state.applied_path_entries.as_slice() {
@@ -176,17 +177,17 @@ pub fn compute_shell_delta<'a>(
         let retained = old.strip_prefix(base).and_then(|suffix| suffix.strip_prefix('/'))
             .is_some_and(|path| paths.as_slice().binary_search_by_key(&path, |p| p.0).is_ok());
         if !retained {
-            ({ let alloc = arena.alloc(); path_remove.append(old, alloc) })?;
+            ({  path_remove.append(old) })?;
         }
     }
 
     // Verified locks have sorted unique keys. Overlay repo values once.
     let repo = opts.active_repo_lock.map(|v| v.lock().vars.as_slice()).unwrap_or(&[]);
-    let mut desired_vars = { let alloc = arena.alloc(); ArenaGuard::try_from_slice(repo, alloc) }?;
+    let mut desired_vars = {  ArenaGuard::try_from_slice(repo) }?;
     if let Some(global) = opts.global_lock {
         for &var in global.lock().vars.as_slice() {
             if repo.binary_search_by_key(&var.key, |v| v.key).is_err() {
-                ({ let alloc = arena.alloc(); desired_vars.append(var, alloc) })?;
+                ({  desired_vars.append(var) })?;
             }
         }
     }
@@ -194,8 +195,8 @@ pub fn compute_shell_delta<'a>(
 
     // Validate the prior snapshot before using it for binary searches. A duplicate
     // key could otherwise suppress an export depending on which row was found.
-    let mut prior = { let alloc = arena.alloc();
-        ArenaGuard::try_from_slice(opts.prev_state.applied_vars.as_slice(), alloc)
+    let mut prior = { 
+        ArenaGuard::try_from_slice(opts.prev_state.applied_vars.as_slice())
     }?;
     prior.as_mut_slice().sort_unstable_by_key(|v| v.key);
     let mut unsets: ArenaGuard<'a, &'a str> = ArenaGuard::new();
@@ -207,7 +208,7 @@ pub fn compute_shell_delta<'a>(
         }
         previous_key = Some(var.key);
         if desired_vars.as_slice().binary_search_by_key(&var.key, |v| v.key).is_err() {
-            ({ let alloc = arena.alloc(); unsets.append(var.key, alloc) })?;
+            ({  unsets.append(var.key) })?;
         }
     }
 
@@ -219,7 +220,7 @@ pub fn compute_shell_delta<'a>(
             Err(_) => None,
         };
         if prev_val != Some(var.value) {
-            ({ let alloc = arena.alloc(); exports.append(var, alloc) })?;
+            ({  exports.append(var) })?;
         }
     }
 
@@ -459,9 +460,9 @@ fn reject_invalid_shell_paths_and_ambiguous_previous_keys() {
         let opts = EnvDeltaOpts { blaze_home, global_lock: None, active_repo_lock: None, prev_state: &prev };
         assert!(compute_shell_delta(&opts, arena).is_err());
     }
-    { let alloc = arena.alloc();
-        prev.applied_vars.append(EnvVar { key: "EDITOR", value: "one" }, alloc).expect("first");
-        prev.applied_vars.append(EnvVar { key: "EDITOR", value: "two" }, alloc).expect("second");
+    { 
+        prev.applied_vars.append(EnvVar { key: "EDITOR", value: "one" }).expect("first");
+        prev.applied_vars.append(EnvVar { key: "EDITOR", value: "two" }).expect("second");
     }
     let opts = EnvDeltaOpts {
         blaze_home: "/home/dev/.blaze/",

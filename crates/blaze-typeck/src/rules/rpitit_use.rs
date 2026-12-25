@@ -26,6 +26,7 @@
 //! use that needs the impl's type is E0308 (a deferred obligation that projects once `Self` is
 //! known would close it).
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::Vec;
 use crate::error::{Stop, table_alloc};
 use crate::ids::ItemKey;
@@ -86,8 +87,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             if let Some(key) = trait_ {
                 if let Some(def) = self.reads.trait_def(key)? {
                     for a in def.assoc_types.iter().filter(|a| opaques.contains(&a.item)) {
-                        ({ rows.value_mut().try_push((a.item, key, a.name), alloc) })
-                            .map_err(|r| table_alloc(r.why))?;
+                        rows.value_mut().push((a.item, key, a.name));
                     }
                 }
             }

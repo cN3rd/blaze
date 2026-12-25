@@ -7,6 +7,7 @@
 
 #![blaze::sans_io]
 
+use bstd::cap::VecCompat;
 use core::fmt;
 
 use bstd::brand::LinearGuard;
@@ -491,14 +492,13 @@ impl<'a> DropWith<Alloc<'a>> for PolicyParseError {
 
 fn parse_policy_table(
     pkg_name: &str,
-    table: Item<'_, '_, '_>,
-    alloc: Alloc<'_>,
+    table: Item<'_, '_, '_>
 ) -> Result<PackageCapPolicy, PolicyParseError>
 {
     if !table.is_table() {
         return Err(PolicyParseError::InvalidType {
-            package: String::from_str(pkg_name, alloc),
-            field: String::from_str("capabilities", alloc),
+            package: String::from(pkg_name),
+            field: String::from("capabilities"),
         });
     }
     let mut allowed = CapMask::PURE;
@@ -509,21 +509,21 @@ fn parse_policy_table(
             "allowed" => {
                 if !child.is_array() {
                     return Err(PolicyParseError::InvalidType {
-                        package: String::from_str(pkg_name, alloc),
-                        field: String::from_str("allowed", alloc),
+                        package: String::from(pkg_name),
+                        field: String::from("allowed"),
                     });
                 }
                 for entry in child.children() {
                     let Some(cap_str) = entry.as_str() else {
                         return Err(PolicyParseError::InvalidType {
-                            package: String::from_str(pkg_name, alloc),
-                            field: String::from_str("allowed", alloc),
+                            package: String::from(pkg_name),
+                            field: String::from("allowed"),
                         });
                     };
                     let Some(kind) = CapKind::from_name(cap_str) else {
                         return Err(PolicyParseError::UnknownCapability {
-                            package: String::from_str(pkg_name, alloc),
-                            capability: String::from_str(cap_str, alloc),
+                            package: String::from(pkg_name),
+                            capability: String::from(cap_str),
                         });
                     };
                     allowed = allowed.with(kind);
@@ -532,23 +532,23 @@ fn parse_policy_table(
             "allow_transitive_escalation" => {
                 let Some(flag) = child.as_bool() else {
                     return Err(PolicyParseError::InvalidType {
-                        package: String::from_str(pkg_name, alloc),
-                        field: String::from_str("allow_transitive_escalation", alloc),
+                        package: String::from(pkg_name),
+                        field: String::from("allow_transitive_escalation"),
                     });
                 };
                 allow_transitive_escalation = flag;
             }
             other => {
                 return Err(PolicyParseError::UnknownField {
-                    package: String::from_str(pkg_name, alloc),
-                    field: String::from_str(other, alloc),
+                    package: String::from(pkg_name),
+                    field: String::from(other),
                 });
             }
         }
     }
 
     Ok(PackageCapPolicy {
-        package_name: String::from_str(pkg_name, alloc),
+        package_name: String::from(pkg_name),
         allowed,
         allow_transitive_escalation,
     })
@@ -583,18 +583,18 @@ pub fn parse_package_cap_policies(
             let Some(pkg_name) = name_item.as_str() else {
                 return Err(PolicyParseError::MissingPackageName);
             };
-            let policy = { let alloc = cap; parse_policy_table(pkg_name, caps, alloc) }?;
-            { let alloc = cap;
-                out.push(policy, alloc);
+            let policy = {  parse_policy_table(pkg_name, caps) }?;
+            { 
+                out.push(policy);
             }
         }
 
         if let Some((_, caps_tbl)) = capabilities("workspace") {
             if !caps_tbl.is_table() {
-                return Err({ let alloc = cap;
+                return Err({ 
                     PolicyParseError::InvalidType {
-                        package: String::from_str("workspace", alloc),
-                        field: String::from_str("capabilities", alloc),
+                        package: String::from("workspace"),
+                        field: String::from("capabilities"),
                     }
                 });
             }
@@ -602,16 +602,16 @@ pub fn parse_package_cap_policies(
                 let pkg_name = pkg_entry.key();
                 for existing in out.as_slice() {
                     if existing.package_name.as_str() == pkg_name {
-                        return Err({ let alloc = cap;
+                        return Err({ 
                             PolicyParseError::DuplicatePackage {
-                                package: String::from_str(pkg_name, alloc),
+                                package: String::from(pkg_name),
                             }
                         });
                     }
                 }
-                let policy = { let alloc = cap; parse_policy_table(pkg_name, pkg_entry, alloc) }?;
-                { let alloc = cap;
-                    out.push(policy, alloc);
+                let policy = {  parse_policy_table(pkg_name, pkg_entry) }?;
+                { 
+                    out.push(policy);
                 }
             }
         }
@@ -635,7 +635,7 @@ pub fn parse_package_cap_policy(
     let policies = parse_package_cap_policies(manifest_toml, alloc)?;
     let mut guard = LinearGuard::new(policies, |v| v.drop_with_alloc_elems(cap));
     if let Some(duplicate) = guard.as_slice().get(1) {
-        let dup_name = String::from_str(duplicate.package_name.as_str(), alloc);
+        let dup_name = String::from(duplicate.package_name.as_str());
         return Err(PolicyParseError::DuplicatePackage { package: dup_name });
     }
     let first = guard.pop();
@@ -650,15 +650,14 @@ fn visit_dependency<'a>(
     observed: &'a [ObservedPackageCaps],
     visited: &mut [bool],
     queue: &mut Vec<&'a ObservedPackageCaps>,
-    name: &str,
-    alloc: Alloc<'_>,
+    name: &str
 )
 {
     for (dep, seen) in observed.iter().zip(visited) {
         if dep.package_name.as_str() == name {
             if !*seen {
                 *seen = true;
-                queue.push(dep, alloc);
+                queue.push(dep);
             }
             break;
         }
@@ -693,13 +692,12 @@ pub fn verify_capability_sandbox(
         for other in remaining.as_slice() {
             if policy.package_name.as_str() == other.package_name.as_str() {
                 violations.push(CapViolation {
-                    package: String::from_str(other.package_name.as_str(), alloc),
-                    fn_path: String::from_str("<manifest:duplicate-policy>", alloc),
+                    package: String::from(other.package_name.as_str()),
+                    fn_path: String::from("<manifest:duplicate-policy>"),
                     cap: CapKind::Unsafe,
                     def_hash: [0u8; 32],
                     kind: ViolationKind::DuplicatePolicy,
-                },
-                alloc);
+                });
             }
         }
     }
@@ -710,13 +708,12 @@ pub fn verify_capability_sandbox(
         for other in remaining.as_slice() {
             if package.package_name.as_str() == other.package_name.as_str() {
                 violations.push(CapViolation {
-                    package: String::from_str(other.package_name.as_str(), alloc),
-                    fn_path: String::from_str("<graph:duplicate-package>", alloc),
+                    package: String::from(other.package_name.as_str()),
+                    fn_path: String::from("<graph:duplicate-package>"),
                     cap: CapKind::Unsafe,
                     def_hash: [0u8; 32],
                     kind: ViolationKind::DuplicateObservedPackage,
-                },
-                alloc);
+                });
             }
         }
     }
@@ -740,13 +737,12 @@ pub fn verify_capability_sandbox(
             workspace_caps = workspace_caps.with(site.cap);
             if !allowed.contains(site.cap) {
                 violations.push(CapViolation {
-                    package: String::from_str(pkg.package_name.as_str(), alloc),
-                    fn_path: String::from_str(site.fn_path.as_str(), alloc),
+                    package: String::from(pkg.package_name.as_str()),
+                    fn_path: String::from(site.fn_path.as_str()),
                     cap: site.cap,
                     def_hash: site.def_hash,
                     kind: ViolationKind::Direct,
-                },
-                alloc);
+                });
             }
         }
 
@@ -754,15 +750,14 @@ pub fn verify_capability_sandbox(
         for dep_name in pkg.dep_names.as_slice() {
             if !observed.iter().any(|dep| dep.package_name.as_str() == dep_name.as_str()) {
                 violations.push(CapViolation {
-                    package: String::from_str(pkg.package_name.as_str(), alloc),
-                    fn_path: String::from_str("<graph:missing-dependency>", alloc),
+                    package: String::from(pkg.package_name.as_str()),
+                    fn_path: String::from("<graph:missing-dependency>"),
                     cap: CapKind::Unsafe,
                     def_hash: [0u8; 32],
                     kind: ViolationKind::MissingDependency {
-                        missing_dep: String::from_str(dep_name.as_str(), alloc),
+                        missing_dep: String::from(dep_name.as_str()),
                     },
-                },
-                alloc);
+                });
             }
         }
 
@@ -770,11 +765,11 @@ pub fn verify_capability_sandbox(
         if !allow_transitive_escalation {
             visited.clear();
             for idx in 0..observed.len() {
-                visited.push(idx == pkg_idx, alloc);
+                visited.push(idx == pkg_idx);
             }
             queue.clear();
             for dep_name in pkg.dep_names.as_slice() {
-                visit_dependency(observed, visited.as_mut_slice(), &mut queue, dep_name.as_str(), alloc);
+                visit_dependency(observed, visited.as_mut_slice(), &mut queue, dep_name.as_str());
             }
 
             let mut head = 0usize;
@@ -784,20 +779,19 @@ pub fn verify_capability_sandbox(
                 for site in dep_pkg.direct_uses.as_slice() {
                     if !allowed.contains(site.cap) {
                         violations.push(CapViolation {
-                            package: String::from_str(pkg.package_name.as_str(), alloc),
-                            fn_path: String::from_str(site.fn_path.as_str(), alloc),
+                            package: String::from(pkg.package_name.as_str()),
+                            fn_path: String::from(site.fn_path.as_str()),
                             cap: site.cap,
                             def_hash: site.def_hash,
                             kind: ViolationKind::Transitive {
-                                via_package: String::from_str(dep_pkg.package_name.as_str(), alloc),
+                                via_package: String::from(dep_pkg.package_name.as_str()),
                             },
-                        },
-                        alloc);
+                        });
                     }
                 }
 
                 for next_dep in dep_pkg.dep_names.as_slice() {
-                    visit_dependency(observed, visited.as_mut_slice(), &mut queue, next_dep.as_str(), alloc);
+                    visit_dependency(observed, visited.as_mut_slice(), &mut queue, next_dep.as_str());
                 }
             }
         }
@@ -810,7 +804,7 @@ pub fn verify_capability_sandbox(
     // 4. Compute canonical order-independent BLAKE3 proof digest.
     let mut pol_order = LinearGuard::new(Vec::<&PackageCapPolicy>::new(), |v| v.drop_with(cap));
     for policy in policies {
-        pol_order.push(policy, alloc);
+        pol_order.push(policy);
     }
     pol_order.as_mut_slice().sort_unstable_by(|a, b| {
         a.package_name.as_str().cmp(b.package_name.as_str())
@@ -818,7 +812,7 @@ pub fn verify_capability_sandbox(
 
     let mut obs_order = LinearGuard::new(Vec::<&ObservedPackageCaps>::new(), |v| v.drop_with(cap));
     for package in observed {
-        obs_order.push(package, alloc);
+        obs_order.push(package);
     }
     obs_order.as_mut_slice().sort_unstable_by(|a, b| {
         a.package_name.as_str().cmp(b.package_name.as_str())
@@ -851,7 +845,7 @@ pub fn verify_capability_sandbox(
 
         site_order.clear();
         for site in o.direct_uses.as_slice() {
-            site_order.push(site, alloc);
+            site_order.push(site);
         }
         site_order.as_mut_slice().sort_unstable_by(|a, b| {
             a.fn_path.as_str().cmp(b.fn_path.as_str())
@@ -867,7 +861,7 @@ pub fn verify_capability_sandbox(
 
         dep_order.clear();
         for dep in o.dep_names.as_slice() {
-            dep_order.push(dep.as_str(), alloc);
+            dep_order.push(dep.as_str());
         }
         dep_order.as_mut_slice().sort_unstable();
         hash.length(dep_order.len());

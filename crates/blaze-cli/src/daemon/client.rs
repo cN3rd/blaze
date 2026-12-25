@@ -18,7 +18,7 @@ use bstd::args::Args;
 
 use super::protocol::{
     ClientMsg, DaemonStatus, Frame, MAX_ARGS, MAX_FRAME_BYTES, MAX_STR_LEN, OutputStream, PROTOCOL_VERSION,
-    ProtocolError, ServerMsg, run_request, text,
+    ProtocolError, ServerMsg, run_request,
 };
 use super::{
     ClientDispatch, DAEMONIZED_MARKER_VALUE, Endpoint, EnvKind, REFUSED, RESIDENT, invalid, owned, receive, route, send,
@@ -68,8 +68,8 @@ fn exchange(endpoint: &Endpoint) -> io::Result<Handshake> {
     verify_peer(&stream)?;
     send(&mut stream, &Frame::Client(ClientMsg::Hello {
         protocol_version: PROTOCOL_VERSION,
-        build_id: text(&endpoint.build_id)?,
-        store_id: text(&endpoint.store_id)?,
+        build_id: String::from(&endpoint.build_id),
+        store_id: String::from(&endpoint.store_id),
     }))?;
     let Frame::Server(reply) = receive(&mut stream, ATTACH)? else {
         return Err(invalid(ProtocolError::UnexpectedMessage));
@@ -281,7 +281,7 @@ fn submit(argv: Vec<String>, env_kind: EnvKind, version: &str) -> io::Result<Uni
         None
     };
     let env_subset = super::env::wire(env_kind, env::vars_os())?;
-    let frame = Frame::Client(run_request(&cwd, &argv, &env_subset, tty_cols, color)?);
+    let frame = Frame::Client(run_request(&cwd, &argv, &env_subset, tty_cols, color));
     let endpoint = Endpoint::resolve(version, true)?;
     let mut stream = daemon_start(&endpoint, idle_timeout(None)?)?;
     // The command cannot execute until the final rights marker arrives.

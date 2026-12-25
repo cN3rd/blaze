@@ -121,7 +121,9 @@
 #![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![deny(blaze::std_use)]
+#![feature(btreemap_alloc)]
 
+use blaze_own::cap::VecCompat;
 pub mod cfg_matrix;
 mod extra;
 pub mod implicit;
@@ -225,11 +227,11 @@ const MAX_INITIAL_CAPACITY: usize = 4096;
 fn scratch_capacity<'a, T>(capacity: usize, alloc: Alloc<'a>) -> Scratch<'a, T> {
     // Manifest and lock lengths are hints. Grow beyond the initial reservation
     // only as entries are inserted.
-    Scratch { values: CapVec::with_capacity(capacity.min(MAX_INITIAL_CAPACITY), alloc), alloc }
+    Scratch { values: CapVec::with_capacity(capacity.min(MAX_INITIAL_CAPACITY)), alloc }
 }
 
 fn try_scratch_capacity<'a, T>(capacity: usize, alloc: Alloc<'a>) -> Result<Scratch<'a, T>, blaze_own::AllocFailure> {
-    Ok(Scratch { values: CapVec::try_with_capacity(capacity, alloc)?, alloc })
+    Ok(Scratch { values: <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity)?, alloc })
 }
 
 impl<'a, T> Scratch<'a, T> {
@@ -286,25 +288,20 @@ impl<'a, T> Scratch<'a, T> {
         replace_linear(&mut self.values, CapVec::new())
     }
 
-    /// Hand the column's allocation to a consumer that owns its allocator handle.
-    /// `blaze-cli/src/graph.rs::hand_graph` calls `bytes.into_vec().into_global()`
-    /// to verify heap provenance and transfer the record without copying it.
-    /// Returning a bare CapVec would lose the grant needed by that caller.
-    #[expect(unsafe_code, reason = "transfer the CapVec buffer to Vec with its original grant")]
+    /// The column's values, moved into a vector in the column's allocator for a consumer that
+    /// owns its handle (`blaze-cli/src/graph.rs::hand_graph`). The column holds a std vector on
+    /// the global heap, so its buffer cannot be handed over: the values are moved, not copied.
     pub fn into_vec(self) -> blaze_own::Vec<T, Alloc<'a>> {
         let alloc = self.alloc;
-        let (ptr, len, cap) = self.into_inner().into_raw_parts();
-        // SAFETY: Scratch allocates and grows only with self.alloc, using the same
-        // Layout::array::<T>(cap) as RawBuf. Both use aligned dangling pointers
-        // for zero capacity and ZSTs (RawBuf normalizes ZST capacity to usize::MAX).
-        // Replacement leaves Drop an empty vector. into_raw_parts transfers the sole
-        // buffer and its initialized 0..len prefix (len <= cap) without freeing either.
-        unsafe { blaze_own::Vec::from_raw_parts_in(ptr, len, cap, alloc) }
+        let values = self.into_inner();
+        let mut out = blaze_own::Vec::with_capacity_in(values.len(), alloc);
+        out.extend(values);
+        out
     }
 
     /// Append a value with the column's own grant.
     pub fn push(&mut self, value: T) {
-        { let alloc = self.alloc; self.values_mut().push(value, alloc); }
+        {  self.values_mut().push(value); }
     }
 
     /// Drop all values while retaining the column's capacity.
@@ -318,25 +315,25 @@ impl<'a, T> Scratch<'a, T> {
     }
 
     fn remove_swap(&mut self, index: usize) -> T {
-        self.values_mut().remove_swap(index)
+        self.values_mut().swap_remove(index)
     }
 
     fn resize(&mut self, len: usize, value: T)
     where
         T: Clone,
     {
-        { let alloc = self.alloc; self.values_mut().resize(len, value, alloc); }
+        {  self.values_mut().resize(len, value); }
     }
 
     fn extend_from_iter(&mut self, values: impl IntoIterator<Item = T>) {
-        { let alloc = self.alloc; self.values_mut().extend_from_iter(values, alloc); }
+        {  self.values_mut().extend(values); }
     }
 
     fn extend_from_slice(&mut self, values: &[T])
     where
         T: Clone,
     {
-        { let alloc = self.alloc; self.values_mut().extend_from_slice(values, alloc); }
+        {  self.values_mut().extend_from_slice(values); }
     }
 
     /// Keep the first value of each consecutive run of equal values.
@@ -643,14 +640,14 @@ pub(crate) fn cycle(units: &[Unit<'_>], alloc: Alloc<'_>) -> Result<Option<UnitI
         Done,
     }
     let mut visits = try_scratch_capacity(units.len(), alloc)?;
-    visits.values_mut().try_resize(units.len(), Cell::new(Visit::Unseen), alloc)?;
+    visits.values_mut().try_resize(units.len(), Cell::new(Visit::Unseen))?;
     let mut stack = scratch(alloc);
     for (unit, root) in units.iter().zip(visits.iter()) {
         if matches!(root.get(), Visit::Done) {
             continue;
         }
         root.set(Visit::Active);
-        stack.values_mut().try_push((root, unit.deps.iter(), unit.build_script), alloc).map_err(|refused| refused.why)?;
+        stack.values_mut().push((root, unit.deps.iter(), unit.build_script));
         while let Some((visit, deps, script)) = stack.as_mut_slice().last_mut() {
             let edge = deps.next().map(|dep| dep.unit).or_else(|| script.take());
             let Some(child) = edge else {
@@ -668,7 +665,7 @@ pub(crate) fn cycle(units: &[Unit<'_>], alloc: Alloc<'_>) -> Result<Option<UnitI
                 Visit::Done => {}
                 Visit::Unseen => {
                     state.set(Visit::Active);
-                    stack.values_mut().try_push((state, unit.deps.iter(), unit.build_script), alloc).map_err(|refused| refused.why)?;
+                    stack.values_mut().push((state, unit.deps.iter(), unit.build_script));
                 }
             }
         }

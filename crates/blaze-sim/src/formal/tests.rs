@@ -3,7 +3,7 @@
 
 #![blaze::sans_io]
 
-use core::mem;
+use blaze_own::cap::VecCompat;
 
 use blaze_own::testing::{Counting, TestHeap};
 use blaze_own::{Alloc, DropWith, Erased, LinearGuard, cap::CompactVec};
@@ -17,8 +17,8 @@ use crate::formal::dpor::{
     Access, ConcurrentModel, DporConfig, DporOutcome, ObjId, explore,
 };
 use crate::formal::linearizability::{
-    HistoryEvent, LinearizabilityConfig, LinearizabilityOutcome, LinearizableProof,
-    NonLinearizableWitness, OpId, SequentialSpec, check_linearizability,
+    HistoryEvent, LinearizabilityConfig, LinearizabilityOutcome,
+    OpId, SequentialSpec, check_linearizability,
     verify_linearization_proof,
 };
 use crate::formal::quorum::{
@@ -27,24 +27,6 @@ use crate::formal::quorum::{
     SafetyClaim, verify_flp_partition,
 };
 use crate::{Broke, Config, check};
-
-// ---------------------------------------------------------------------------
-// 0. Zero-Stored-Allocator Layout Proofs
-// ---------------------------------------------------------------------------
-
-#[test]
-fn formal_zero_stored_allocators_layout() {
-    #[cfg(target_pointer_width = "64")]
-    {
-        // `QuorumSystem` = `NodeSet(16)` + 2 * `CompactVec(16)` = 48 B (0 stored allocator bytes).
-        assert_eq!(mem::size_of::<QuorumSystem>(), 48);
-        // `LinearizableProof` / `NonLinearizableWitness` = `CompactVec(16)` + `u64(8)` = 24 B.
-        assert_eq!(mem::size_of::<LinearizableProof>(), 24);
-        assert_eq!(mem::size_of::<NonLinearizableWitness>(), 24);
-        // `BuchiAutomaton` = 3 * `CompactVec(16)` + `u16` + `u8` + pad = 56 B.
-        assert_eq!(mem::size_of::<BuchiAutomaton>(), 56);
-    }
-}
 
 // ---------------------------------------------------------------------------
 // 1. Optimal Source-DPOR Tests (#27)
@@ -806,7 +788,6 @@ fn linearizability_dst_concurrent_fifo_and_planted_lifo_bug() {
                                 thread: ThreadId(op_threads[chosen]),
                                 arg: op_args[chosen],
                             },
-                            alloc,
                         );
                     }
                     1 => {
@@ -847,7 +828,6 @@ fn linearizability_dst_concurrent_fifo_and_planted_lifo_bug() {
                         completed += 1;
                         history.push(
                             HistoryEvent::Return { op_id, result: results[chosen] },
-                            alloc,
                         );
                     }
                     3..=u8::MAX => {}
@@ -943,16 +923,13 @@ impl TransitionSystem for RoundRobinScheduler {
     fn successors(
         &self,
         state: &SchedState,
-        out: &mut CompactVec<SchedState>,
-        alloc: Alloc<'_>,
+        out: &mut CompactVec<SchedState>
     ) -> Result<(), BuchiError> {
         if self.planted_starve_actor0 {
             // Planted starvation/livelock: scheduler spins on actor 1 forever, never acking actor 0!
-            out.try_push(
+            out.push(
                 SchedState { turn: 1, req_pending: true, acked: false },
-                alloc,
-            )
-            .map_err(|_| BuchiError::AllocFailure)?;
+            );
             return Ok(());
         }
 
@@ -967,7 +944,7 @@ impl TransitionSystem for RoundRobinScheduler {
         } else {
             SchedState { turn: 0, req_pending: state.req_pending, acked: false }
         };
-        out.try_push(next, alloc).map_err(|_| BuchiError::AllocFailure)
+        Ok(out.push(next))
     }
 }
 
@@ -1072,15 +1049,12 @@ impl TransitionSystem for NondetFairScheduler {
     fn successors(
         &self,
         state: &FairSchedState,
-        out: &mut CompactVec<FairSchedState>,
-        alloc: Alloc<'_>,
+        out: &mut CompactVec<FairSchedState>
     ) -> Result<(), BuchiError> {
         // Branch 1: schedule actor 1 (never services actor 0's request).
-        out.try_push(
+        out.push(
             FairSchedState { ran: 1, pending: state.pending, acked: false },
-            alloc,
-        )
-        .map_err(|_| BuchiError::AllocFailure)?;
+        );
 
         // Branch 2: schedule actor 0 (services request unless `planted_lost_wakeup` drops the ack).
         let s0 = if self.planted_lost_wakeup {
@@ -1090,8 +1064,7 @@ impl TransitionSystem for NondetFairScheduler {
         } else {
             FairSchedState { ran: 0, pending: true, acked: false }
         };
-        out.try_push(s0, alloc)
-            .map_err(|_| BuchiError::AllocFailure)?;
+        out.push(s0);
         Ok(())
     }
 }

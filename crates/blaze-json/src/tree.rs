@@ -11,7 +11,7 @@ use crate::{Duplicates, Error, Expected, Limits, Reader, What, read::Event};
 /// too); a duplicate key is refused at the second one unless the limits say
 /// [`Duplicates::LastWins`]; anything but blanks after the value is refused. The reader's and
 /// the build's stacks are in `alloc` too.
-pub fn read_in<A: Allocator + Clone>(bytes: &[u8], limits: Limits, alloc: A) -> Result<Value<A>, Error> {
+pub fn read_in<A: Allocator + Clone + core::alloc::AllocatorClone>(bytes: &[u8], limits: Limits, alloc: A) -> Result<Value<A>, Error> {
     let mut reader = Reader::new_in(bytes, limits, alloc.clone())?;
     let mut build = Build::new_in(alloc.clone(), alloc.clone());
     // The reader ends only after a whole value and the blanks after it, so `None` is the end.

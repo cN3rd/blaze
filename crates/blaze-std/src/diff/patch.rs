@@ -1,6 +1,7 @@
 //! Unified diff hunk construction, formatting, strict bounded parsing, and forward/reverse
 //! patch application (zero panicking indexes, zero casts, zero clones).
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 

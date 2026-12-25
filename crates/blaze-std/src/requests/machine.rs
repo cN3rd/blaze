@@ -11,6 +11,7 @@
 //!   cancellation via [`Machine::on_cancel`] — emits [`HttpStepReq::Close`] before terminating.
 //! - Zero ambient globals, `#![no_std]`, and explicit caller [`Alloc`] throughout (rule 11).
 
+use blaze_own::cap::VecCompat;
 use core::{fmt, num::NonZeroU32, time::Duration};
 
 use blaze_h1::{ContentRange, Range};
@@ -358,7 +359,7 @@ struct Active<'a> {
     plant: HttpExchangePlant,
     await_eof: bool,
     range_unchecked: bool,
-    parser: blaze_h1::Response<Alloc<'a>>,
+    parser: blaze_h1::Response,
     body: Vec<u8, Alloc<'a>>,
 }
 
@@ -406,7 +407,6 @@ impl<'a> HttpExchangeMachine<'a> {
         let parser = blaze_h1::Response::new(blaze_h1::ResponseOpts {
             limits,
             method: h1_method,
-            alloc: opts.alloc,
         });
         let body = Vec::new_in(opts.alloc);
         Self::Init(Active {

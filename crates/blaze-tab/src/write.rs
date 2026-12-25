@@ -5,6 +5,7 @@
 //! into homogeneous or sparse union-schema tables (`[[col1 col2]; [v1 v2] [v3 _]]`) according
 //! to [`TableMode`].
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -166,7 +167,7 @@ struct Columns<'v, 'a, A: Allocator> {
 impl<A: Allocator> Drop for Columns<'_, '_, A> {
     fn drop(&mut self) {
         replace_linear(&mut self.positions, cap::BTreeMap::new()).drop_with(self.alloc);
-        replace_linear(&mut self.cells, cap::Vec::new()).drop_with_fn(&self.alloc, drop);
+        drop(replace_linear(&mut self.cells, cap::Vec::new()));
     }
 }
 
@@ -214,7 +215,7 @@ impl Output for String<Alloc<'_>> {
     }
 
     fn push_hex(&mut self, bytes: &[u8]) {
-        blaze_hex::encode_append(bytes, self);
+        String::push_str(self, &blaze_hex::encode(bytes));
     }
 }
 
@@ -236,11 +237,11 @@ impl Output for CapOutput<'_, '_> {
     }
 
     fn push(&mut self, ch: char) {
-        { let alloc = self.alloc; self.text.push(ch, alloc) };
+        {  self.text.push(ch) };
     }
 
     fn push_str(&mut self, text: &str) {
-        { let alloc = self.alloc; self.text.push_str(text, alloc) };
+        {  self.text.push_str(text) };
     }
 
     fn push_hex(&mut self, bytes: &[u8]) {
@@ -265,7 +266,7 @@ fn render<'a, A: Allocator>(
     alloc: Alloc<'a>,
 ) -> Result<(), WriteError<Alloc<'a>>> {
     let mut frames = LinearGuard::new(cap::Vec::<WriteFrame<'_, 'a, A>>::new(), move |frames| {
-        frames.drop_with_fn(alloc, drop)
+        drop(frames)
     });
     let stack = &mut *frames;
     let mut pending: Option<&Value<A>> = Some(value);
@@ -300,7 +301,7 @@ fn render<'a, A: Allocator>(
                                 storage: alloc,
                                 what: WriteWhat::TooDeep { most: options.most_depth },
                             };
-                            error.path.push_str("[0]", alloc);
+                            error.path.push_str("[0]");
                             return Err(error);
                         }
                         out.push_str("[[");
@@ -311,11 +312,11 @@ fn render<'a, A: Allocator>(
                             write_key(col, out);
                         }
                         out.push_str("];");
-                        stack.push(WriteFrame::Table { items, cols, row: 0, col: 0, in_row: false }, alloc);
+                        stack.push(WriteFrame::Table { items, cols, row: 0, col: 0, in_row: false });
                         depth += 1;
                     } else {
                         out.push('[');
-                        stack.push(WriteFrame::List { items, next: 0 }, alloc);
+                        stack.push(WriteFrame::List { items, next: 0 });
                         depth += 1;
                     }
                 }
@@ -324,7 +325,7 @@ fn render<'a, A: Allocator>(
                         out.push_str("{}");
                     } else {
                         out.push('{');
-                        stack.push(WriteFrame::Map { map, next: 0 }, alloc);
+                        stack.push(WriteFrame::Map { map, next: 0 });
                         depth += 1;
                     }
                 }
@@ -333,7 +334,7 @@ fn render<'a, A: Allocator>(
         }
 
         let top = stack.len().saturating_sub(1);
-        let Some(frame) = stack.get_mut_at(top) else {
+        let Some(frame) = stack.get_mut(top) else {
             return Ok(());
         };
 
@@ -399,7 +400,7 @@ fn render<'a, A: Allocator>(
                         // header in every row can rescan long common prefixes.
                         for (key, value) in map.iter() {
                             if let Some(&index) = cols.positions.get(key) {
-                                if let Some((_, cell)) = cols.cells.get_mut_at(index) {
+                                if let Some((_, cell)) = cols.cells.get_mut(index) {
                                     *cell = Some(value);
                                 }
                             }
@@ -423,7 +424,7 @@ fn render<'a, A: Allocator>(
                     }
                 } else {
                     let col_idx = usize::from(*col);
-                    if let Some((_, cell)) = cols.cells.get_mut_at(col_idx) {
+                    if let Some((_, cell)) = cols.cells.get_mut(col_idx) {
                         *col += 1;
                         if col_idx > 0 {
                             out.push(' ');
@@ -488,7 +489,7 @@ fn detect_table<'v, 'a, A: Allocator>(
                 if header_bytes > Limits::MOST_HEADER_BYTES {
                     return None;
                 }
-                let _ = cols.positions.insert(k, next, alloc);
+                let _ = cols.positions.insert(k, next);
                 min_bytes = min_bytes.checked_add(k.len())?;
             }
         }
@@ -528,15 +529,15 @@ fn detect_table<'v, 'a, A: Allocator>(
     if copied_keys > Limits::copied_key_budget(min_bytes) {
         return None;
     }
-    cols.cells.reserve(col_count.min(256), alloc);
+    cols.cells.reserve(col_count.min(256));
     for _ in 0..col_count {
-        cols.cells.push(("", None), alloc);
+        cols.cells.push(("", None));
     }
     for (sorted, (&name, position)) in cols.positions.iter_mut().enumerate() {
         if options.keys == KeyOrder::Sorted {
             *position = sorted;
         }
-        cols.cells.get_mut_at(*position)?.0 = name;
+        cols.cells.get_mut(*position)?.0 = name;
     }
     *tables = TableSizes { copied_keys, min_bytes };
     Some(cols)

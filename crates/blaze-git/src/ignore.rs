@@ -7,6 +7,8 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
+use core::str::FromStr;
 use memchr::memchr;
 use blaze_own::{Alloc, cap::{String, Vec}, planted::Planted};
 
@@ -96,13 +98,12 @@ impl<'a> IgnoreStack<'a> {
                         return;
                     }
                     self.remaining_bytes -= base_dir.len();
-                    self.folders.0.insert_shift(
+                    self.folders.0.insert(
                         at,
                         IgnoreFile {
-                            base_dir: guard(String::from_str(base_dir, alloc), alloc),
+                            base_dir: guard(String::from(base_dir), alloc),
                             rules,
                         },
-                        alloc,
                     );
                 }
             }
@@ -128,7 +129,7 @@ impl<'a> IgnoreStack<'a> {
                     break;
                 }
                 self.total_rules += 1;
-                out.push(rule, alloc);
+                out.push(rule);
             }
         }
         out
@@ -227,7 +228,7 @@ fn parse_rule_line<'a>(
 
     let literal = !stripped.iter().any(|&b| matches!(b, b'*' | b'?' | b'[' | b'\\'));
     let mut pattern = Scratch::with_capacity(stripped.len(), alloc);
-    pattern.extend_from_slice(stripped, alloc);
+    pattern.extend_from_slice(stripped);
     Some(IgnoreRule {
         negated,
         only_dir,

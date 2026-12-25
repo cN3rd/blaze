@@ -16,6 +16,7 @@
 
 #![blaze::host_glue]
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::sync::atomic::{AtomicU64, Ordering};
 use core::time::Duration;
@@ -1090,11 +1091,7 @@ pub fn ensure_shelf_with(
     let archive_members = {
         let mut members = Scratch::new(alloc);
         for member in required_members {
-            members.try_push(cat_str(&[&paths.archive_top, "/", member]), alloc)
-                .map_err(|err| ClangShelfError::Unpack {
-                    archive: archive_path.display().to_string(),
-                    detail: std::format!("allocating archive member list: {}", err.why),
-                })?;
+            members.push(cat_str(&[&paths.archive_top, "/", member]));
         }
         members
     };
@@ -1180,7 +1177,7 @@ fn resolve_stage_symlink_target(
                 let s = seg.to_str().ok_or_else(|| {
                     std::format!("non-UTF-8 directory component in symlink `{}`", link_rel.display())
                 })?;
-                parts.try_push(s, alloc).map_err(|err| std::format!("allocating symlink components: {}", err.why))?;
+                parts.push(s);
             }
         }
     }
@@ -1195,7 +1192,7 @@ fn resolve_stage_symlink_target(
                         target.display()
                     )
                 })?;
-                parts.try_push(s, alloc).map_err(|err| std::format!("allocating symlink components: {}", err.why))?;
+                parts.push(s);
             }
             Component::ParentDir => {
                 if parts.pop().is_none() {
@@ -1252,7 +1249,7 @@ fn collect_dangling_symlinks<'a>(
     let mut dangling = Scratch::new(alloc);
     let mut dirs = Scratch::new(alloc);
     let dir_error = |err: blaze_own::Refused<PathBuf>| std::format!("allocating directory stack: {}", err.why);
-    dirs.try_push(PathBuf::new(), alloc).map_err(dir_error)?;
+    dirs.push(PathBuf::new());
     let mut entries_left = MAX_SHELF_ENTRIES;
     let mut bytes_left = MAX_SHELF_PATH_BYTES;
     let path_limit = || std::format!("staged clang paths exceed {MAX_SHELF_PATH_BYTES} bytes");
@@ -1276,7 +1273,7 @@ fn collect_dangling_symlinks<'a>(
             bytes_left = bytes_left.checked_sub(rel_dir.as_os_str().len())
                 .and_then(|left| left.checked_sub(name.len() + 1))
                 .ok_or_else(path_limit)?;
-            names.try_push(name, alloc).map_err(|err| std::format!("allocating directory entries: {}", err.why))?;
+            names.push(name);
         }
         names.as_mut_slice().sort_unstable();
         for name in names.as_slice() {
@@ -1301,15 +1298,14 @@ fn collect_dangling_symlinks<'a>(
                         "symlink `{}` escapes the shelf root via `{}`", rel_path.display(), path.display()
                     )),
                     Err(err) if err.kind() == io::ErrorKind::NotFound => {
-                        dangling.try_push((rel_path.to_string_lossy().into_owned(), target_rel), alloc)
-                            .map_err(|err| std::format!("allocating dangling symlinks: {}", err.why))?;
+                        dangling.push((rel_path.to_string_lossy().into_owned(), target_rel));
                     }
                     Err(err) => return Err(std::format!(
                         "resolving symlink `{}` (possible cycle): {err}", rel_path.display()
                     )),
                 }
             } else if sym_meta.file_type().is_dir() {
-                dirs.try_push(rel_path, alloc).map_err(dir_error)?;
+                dirs.push(rel_path);
             }
         }
     }
@@ -1354,8 +1350,7 @@ fn resolve_dangling_symlinks(
                     "symlink target `{target_rel}` remained missing after extraction from archive"
                 ));
             }
-            archive_targets.try_push(std::format!("{archive_top}/{target_rel}"), alloc)
-                .map_err(|err| std::format!("allocating archive targets: {}", err.why))?;
+            archive_targets.push(std::format!("{archive_top}/{target_rel}"));
         }
         unpacker.unpack(archive_path, stage_path, archive_targets.as_slice())?;
     }
@@ -1759,7 +1754,7 @@ fn hash_file(path: &Path, alloc: Alloc<'_>) -> io::Result<(u64, [u8; 32])> {
     let mut sha = blaze_sha256::Sha256::new();
     let mut buf = {
         let mut buf = Scratch::new(alloc);
-        buf.try_resize(HASH_BUF_BYTES, 0u8, alloc).map_err(|err| io::Error::new(io::ErrorKind::OutOfMemory, err))?;
+        buf.try_resize(HASH_BUF_BYTES, 0u8).map_err(|err| io::Error::new(io::ErrorKind::OutOfMemory, err))?;
         buf
     };
     loop {

@@ -469,17 +469,15 @@ impl<'a> Rows<'a> {
             return Err(CapError::Full { symbol: row.symbol });
         }
         let at = (self.data.len(), self.named.len(), self.values.len());
-        let alloc = self.groups.1;
-        self.data.extend_from_slice(data, alloc);
-        self.named.extend_from_slice(named, alloc);
-        self.values.extend_from_slice(values, alloc);
+        self.data.extend_from_slice(data);
+        self.named.extend_from_slice(named);
+        self.values.extend_from_slice(values);
         self.groups.0.push(Spans {
             data: span(at.0, self.data.len()),
             named: span(at.1, self.named.len()),
             values: span(at.2, self.values.len()),
             code: row,
-        },
-        alloc);
+        });
         self.rows += Rows::group_rows(data.len(), named.len(), values.len());
         Ok(())
     }
@@ -520,8 +518,8 @@ impl<'a> Rows<'a> {
 
     /// The groups as a list under `certificate` with the run's `head`, onto the end of `out`
     /// ([`encode`], with nothing gathered first).
-    pub(crate) fn encode(&self, certificate: &Certificate, head: StartHead, out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), CapError> {
-        encode_groups(certificate, head, self.groups(), out, alloc)
+    pub(crate) fn encode(&self, certificate: &Certificate, head: StartHead, out: &mut Vec<u8>) -> Result<(), CapError> {
+        encode_groups(certificate, head, self.groups(), out)
     }
 }
 
@@ -529,13 +527,13 @@ impl<'a> Rows<'a> {
 /// `out` (the module's tables). Equal inputs, equal bytes; the bytes are [`VERSION`]'s, row for
 /// row (a group's data rows, its named rows, its values rows, its code row). Groups past
 /// [`MOST_ROWS`] rows are refused, naming the first that does not fit, and nothing is written.
-pub(crate) fn encode(certificate: &Certificate, head: StartHead, groups: &[Group<'_>], out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), CapError> {
-    encode_groups(certificate, head, groups.iter().copied(), out, alloc)
+pub(crate) fn encode(certificate: &Certificate, head: StartHead, groups: &[Group<'_>], out: &mut Vec<u8>) -> Result<(), CapError> {
+    encode_groups(certificate, head, groups.iter().copied(), out)
 }
 
-fn encode_groups<'g>(certificate: &Certificate, head: StartHead, groups: impl Iterator<Item = Group<'g>> + Clone, buffer: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), CapError> {
+fn encode_groups<'g>(certificate: &Certificate, head: StartHead, groups: impl Iterator<Item = Group<'g>> + Clone, buffer: &mut Vec<u8>) -> Result<(), CapError> {
     let mut out = |bytes: &[u8]| {
-        buffer.extend_from_slice(bytes, alloc);
+        buffer.extend_from_slice(bytes);
     };
     let mut count = 0usize;
     for group in groups.clone() {
@@ -565,9 +563,9 @@ fn encode_groups<'g>(certificate: &Certificate, head: StartHead, groups: impl It
 /// groups ([`encode`]), which cannot be malformed. Past [`MOST_ROWS`] rows it is refused by the
 /// first row past the cap with a symbol, as [`encode`] does.
 #[cfg(test)]
-pub(crate) fn encode_lines<L: Copy + Into<Line>>(certificate: &Certificate, head: StartHead, rows: &[L], buffer: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), CapError> {
+pub(crate) fn encode_lines<L: Copy + Into<Line>>(certificate: &Certificate, head: StartHead, rows: &[L], buffer: &mut Vec<u8>) -> Result<(), CapError> {
     let mut out = |bytes: &[u8]| {
-        buffer.extend_from_slice(bytes, alloc);
+        buffer.extend_from_slice(bytes);
     };
     if rows.len() > MOST_ROWS {
         let past = rows[MOST_ROWS..].iter().find_map(|past| Into::<Line>::into(*past).symbol());
@@ -1058,7 +1056,7 @@ impl core::error::Error for ListError {}
 /// was ever written, or the store let its record go (compaction over the cap keeps a pointer's
 /// newest value, not its target): a hint lost costs a start, and the list is written again at
 /// exit.
-pub(crate) fn held<'m, D: Driver, A: Allocator + Clone>(lent: &'m Lent<D, A>, name: &ListName) -> Result<Option<&'m [u8]>, ListError> {
+pub(crate) fn held<'m, D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone>(lent: &'m Lent<D, A>, name: &ListName) -> Result<Option<&'m [u8]>, ListError> {
     let target = match lent.pointed(ReservedTag::StartList.tag(),&CasKey(name.0)) {
         Ok(Some(target)) => target,
         Ok(None) | Err(LentError::TargetGone { .. }) => return Ok(None),
@@ -1079,7 +1077,7 @@ pub(crate) enum Wrote {
 
 /// `bytes` (an [`encode`]d list) as the list `name` points at, unless `held` (what [`held`]
 /// read at the start) is these bytes already: then nothing is written.
-pub(crate) fn write<D: Driver, A: Allocator + Clone>(lent: &Lent<D, A>, name: &ListName, held: Option<&[u8]>, bytes: &[u8]) -> Result<Wrote, ListError> {
+pub(crate) fn write<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone>(lent: &Lent<D, A>, name: &ListName, held: Option<&[u8]>, bytes: &[u8]) -> Result<Wrote, ListError> {
     if held == Some(bytes) {
         return Ok(Wrote::Nothing);
     }
@@ -1096,7 +1094,7 @@ pub(crate) fn write<D: Driver, A: Allocator + Clone>(lent: &Lent<D, A>, name: &L
 /// whose key has no target the store holds: named by key alone and counted, never dropped
 /// quietly (rule 3); the next run builds them again. A row's record id is a file in the records
 /// folder, not a store record: it is not the store's to keep.
-pub(crate) fn rooted_keys<D: Driver, A: Allocator + Clone, B: Allocator>(lent: &Lent<D, A>, name: &ListName, bytes: &[u8], out: &mut std::vec::Vec<CasKey, B>) -> Result<u32, ListError> {
+pub(crate) fn rooted_keys<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone, B: Allocator>(lent: &Lent<D, A>, name: &ListName, bytes: &[u8], out: &mut std::vec::Vec<CasKey, B>) -> Result<u32, ListError> {
     out.push(CasKey(name.0));
     out.push(CasKey(ContentId::of(RECORD_DOMAIN, bytes)));
     let mut stale = 0u32;

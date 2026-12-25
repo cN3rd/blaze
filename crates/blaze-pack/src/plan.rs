@@ -9,6 +9,9 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::BTreeSetCompat;
+use blaze_own::cap::VecCompat;
 use blaze_ids::{ContentId, Hasher, git_oid::Oid};
 use blaze_manifest::lock::{Checksum, Lock, LockId, LockPackage, LockSource};
 use blaze_own::{
@@ -200,7 +203,7 @@ pub fn plan_with_registries<'l, 'a, 'id>(
     }
     // Version strings belong to the plan even when the registry storage is separate.
     let plan_alloc = alloc;
-    { let alloc = *reg_alloc.alloc();
+    { 
         let mut unit_registries = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(*reg_alloc.alloc()));
         for (at, package) in lock.packages.iter().enumerate() {
             let entry = VerifiedLockEntry::read(at, package, &registries, plan_alloc)?;
@@ -230,7 +233,7 @@ pub fn plan_with_registries<'l, 'a, 'id>(
                 }
             };
             units.try_push(unit).map_err(|e| PlanRefused::Alloc(e.why))?;
-            unit_registries.try_push(registry, alloc).map_err(|e| PlanRefused::Alloc(e.why))?;
+            unit_registries.push(registry);
         }
         Ok(PlannedWithRegistries {
             plan: Plan { units, skipped, packages, paths },

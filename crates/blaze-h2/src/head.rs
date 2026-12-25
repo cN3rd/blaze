@@ -25,6 +25,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_own::{Alloc, AllocFailure};
@@ -80,12 +81,12 @@ impl<'a> Fields<'a> {
         let end = boundary.checked_add(value.len()).ok_or_else(overflow)?;
         let name_end = crate::wire_len("HTTP/2 field name end", boundary)?;
         let value_end = crate::wire_len("HTTP/2 field value end", end)?;
-        { let alloc = self.bytes.alloc();
-            self.bytes.vec_mut().try_reserve(additional, alloc)?;
-            self.spans.vec_mut().try_reserve(1, alloc)?;
-            self.bytes.vec_mut().try_extend_from_slice(name, alloc)?;
-            self.bytes.vec_mut().try_extend_from_slice(value, alloc)?;
-            self.spans.vec_mut().try_push(Span { name_end, value_end, sensitive }, alloc).map_err(|refused| refused.why)
+        { 
+            self.bytes.vec_mut().try_reserve(additional)?;
+            self.spans.vec_mut().try_reserve(1)?;
+            self.bytes.vec_mut().try_extend_from_slice(name)?;
+            self.bytes.vec_mut().try_extend_from_slice(value)?;
+            Ok(self.spans.vec_mut().push(Span { name_end, value_end, sensitive }))
         }
     }
 

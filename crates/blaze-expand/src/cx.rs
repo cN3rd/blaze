@@ -482,7 +482,7 @@ pub fn include_target<'s, 'a>(
                     return Err(outside);
                 }
             }
-            name if portable_component(name) => { at.0.push(name, alloc) },
+            name if portable_component(name) => { at.0.push(name) },
             _ => return Err(outside),
         }
     }

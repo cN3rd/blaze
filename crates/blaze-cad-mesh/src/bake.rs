@@ -222,13 +222,13 @@ pub fn bake_sdf_surface_planted<'a>(
 
     let mut out = MeshVecs::copy_from(view.columns(), opts.alloc)?;
     out.data.colours.clear();
-    ({ out.data.colours.try_reserve(n_verts, out.alloc) })?;
+    ({ out.data.colours.try_reserve(n_verts) }).map_err(blaze_own::AllocFailure::from)?;
 
     for (&position, &normal) in positions.iter().zip(normals) {
         let p_local = wide(position);
         let n_local = unit(wide(normal)).ok_or(BakeError::InvalidParameter { arg: "vertex normal" })?;
         let rgba = sample_sdf_surface_rgba(tape, p_local, n_local, span, &opts, &mut field_sc, &plant)?;
-        crate::vecs::append(out.alloc, &mut out.data.colours, rgba)?;
+        crate::vecs::append(&mut out.data.colours, rgba)?;
     }
 
     built(out).map_err(BakeError::Built)

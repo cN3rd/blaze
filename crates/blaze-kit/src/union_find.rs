@@ -29,6 +29,7 @@
 
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use core::{any::type_name, marker::PhantomData};
@@ -135,7 +136,7 @@ impl<K: Id, V, A: Allocator> UnionFind<K, V, A> {
         };
         if self.open > 0 {
             if let Err(why) = self.log.try_reserve(1) {
-                return Err(Refused { value, why });
+                return Err(Refused { value, why: blaze_own::AllocFailure::from(why) });
             }
         }
         self.nodes.try_push(Node { parent: raw, rank: 0, value }).map_err(|r| Refused { value: r.value.value, why: r.why })?;
@@ -260,7 +261,7 @@ impl<K: Id, V, A: Allocator> UnionFind<K, V, A> {
         };
         if self.open > 0 {
             if let Err(why) = self.log.try_reserve(1) {
-                return Err(Refused { value, why });
+                return Err(Refused { value, why: blaze_own::AllocFailure::from(why) });
             }
         }
         let Some(node) = self.nodes.get_mut(blaze_int::idx(root)) else {

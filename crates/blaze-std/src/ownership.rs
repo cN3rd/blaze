@@ -13,6 +13,8 @@
 #![forbid(unsafe_code)]
 #![blaze::sans_io]
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::mem::needs_drop;
 
@@ -91,34 +93,34 @@ impl<T> OwnedView for [T] {
 /// Opt-in materialization from a borrowed view into an owned value backed by `using alloc: Alloc<'_>`.
 pub trait MaterializeOwned<Owned> {
     /// Allocates an owned copy of `self` in the ambient `alloc` capability.
-    fn materialize_owned(&self, alloc: Alloc<'_>) -> Result<Owned, AllocFailure>;
+    fn materialize_owned(&self) -> Result<Owned, AllocFailure>;
 }
 
 impl MaterializeOwned<CapString> for str {
     #[inline]
-    fn materialize_owned(&self, alloc: Alloc<'_>) -> Result<CapString, AllocFailure> {
-        CapString::try_from_str(self, alloc)
+    fn materialize_owned(&self) -> Result<CapString, AllocFailure> {
+        blaze_own::cap::try_to_owned(self)
     }
 }
 
 impl MaterializeOwned<CapString> for &str {
     #[inline]
-    fn materialize_owned(&self, alloc: Alloc<'_>) -> Result<CapString, AllocFailure> {
-        CapString::try_from_str(self, alloc)
+    fn materialize_owned(&self) -> Result<CapString, AllocFailure> {
+        blaze_own::cap::try_to_owned(*self)
     }
 }
 
 impl<T: Copy> MaterializeOwned<CapVec<T>> for [T] {
     #[inline]
-    fn materialize_owned(&self, alloc: Alloc<'_>) -> Result<CapVec<T>, AllocFailure> {
-        CapVec::try_from_slice(self, alloc)
+    fn materialize_owned(&self) -> Result<CapVec<T>, AllocFailure> {
+        blaze_own::cap::try_to_vec(self)
     }
 }
 
 impl<T: Copy> MaterializeOwned<CapVec<T>> for &[T] {
     #[inline]
-    fn materialize_owned(&self, alloc: Alloc<'_>) -> Result<CapVec<T>, AllocFailure> {
-        CapVec::try_from_slice(self, alloc)
+    fn materialize_owned(&self) -> Result<CapVec<T>, AllocFailure> {
+        blaze_own::cap::try_to_vec(self)
     }
 }
 
@@ -331,7 +333,7 @@ impl<'a> ArenaStrBuilder<'a> {
     /// Pre-reserves `capacity` bytes in `arena`.
     #[inline]
     pub fn try_with_capacity(arena: Arena<'a>, capacity: usize) -> Result<Self, AllocFailure> {
-        let buf = { let alloc = arena.alloc(); CapString::try_with_capacity(capacity, alloc)? };
+        let buf = {  <CapString as blaze_own::cap::TryAlloc>::try_reserved(capacity)? };
         Ok(Self { arena, buf, failed: None })
     }
 
@@ -362,7 +364,7 @@ impl<'a> ArenaStrBuilder<'a> {
         if let Some(err) = self.failed {
             return Err(err);
         }
-        let result = { let alloc = self.arena.alloc(); self.buf.try_push_str(text, alloc) };
+        let result = {  Ok::<_, blaze_own::AllocFailure>(self.buf.push_str(text)) };
         if let Err(err) = result {
             self.failed = Some(err);
             return Err(err);
@@ -376,11 +378,7 @@ impl<'a> ArenaStrBuilder<'a> {
         if let Some(err) = self.failed {
             return Err(err);
         }
-        let result = { let alloc = self.arena.alloc(); self.buf.try_push(ch, alloc) };
-        if let Err(err) = result {
-            self.failed = Some(err);
-            return Err(err);
-        }
+        self.buf.push(ch);
         Ok(())
     }
 
@@ -397,7 +395,7 @@ impl<'a> ArenaStrBuilder<'a> {
 
 impl Drop for ArenaStrBuilder<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.buf, CapString::new()).drop_in_bump();
+        drop(replace_linear(&mut self.buf, CapString::new()));
     }
 }
 
@@ -438,7 +436,7 @@ impl<'a, T> ArenaSliceBuilder<'a, T> {
     /// Pre-reserves room for `capacity` elements in `arena`.
     #[inline]
     pub fn try_with_capacity(arena: Arena<'a>, capacity: usize) -> Result<Self, AllocFailure> {
-        let buf = { let alloc = arena.alloc(); CapVec::try_with_capacity(capacity, alloc)? };
+        let buf = {  <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity)? };
         Ok(Self { arena, buf })
     }
 
@@ -466,7 +464,7 @@ impl<'a, T> ArenaSliceBuilder<'a, T> {
     /// Appends one element into the scratch arena.
     #[inline]
     pub fn try_push(&mut self, value: T) -> Result<(), AllocFailure> {
-        { let alloc = self.arena.alloc(); self.buf.try_push(value, alloc).map_err(|r| r.why) }
+        {  Ok(self.buf.push(value)) }
     }
 
     /// Appends a slice of `Copy` elements into the scratch arena.
@@ -475,7 +473,7 @@ impl<'a, T> ArenaSliceBuilder<'a, T> {
     where
         T: Copy,
     {
-        { let alloc = self.arena.alloc(); self.buf.try_extend_from_slice(items, alloc) }
+        {  self.buf.try_extend_from_slice(items) }
     }
 
     /// Copies the built slice into its final arena allocation, which can fail.
@@ -491,7 +489,7 @@ impl<'a, T> ArenaSliceBuilder<'a, T> {
 
 impl<T> Drop for ArenaSliceBuilder<'_, T> {
     fn drop(&mut self) {
-        replace_linear(&mut self.buf, CapVec::new()).drop_in_bump();
+        drop(replace_linear(&mut self.buf, CapVec::new()));
     }
 }
 
@@ -594,14 +592,14 @@ mod tests {
         let alloc = heap().alloc();
         {
             let owned_s = LinearGuard::new(
-                "blaze-zero-cow".materialize_owned(alloc).expect("materialize str"),
+                "blaze-zero-cow".materialize_owned().expect("materialize str"),
                 move |s: CapString| s.drop_with(alloc),
             );
             assert_eq!(owned_s.as_borrowed(), "blaze-zero-cow");
 
             let slice: &[u32] = &[10, 20, 30];
             let owned_v = LinearGuard::new(
-                slice.materialize_owned(alloc).expect("materialize slice"),
+                slice.materialize_owned().expect("materialize slice"),
                 move |v: CapVec<u32>| v.drop_with(alloc),
             );
             assert_eq!(owned_v.as_borrowed(), &[10, 20, 30]);

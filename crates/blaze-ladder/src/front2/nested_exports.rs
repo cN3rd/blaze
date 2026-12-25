@@ -50,6 +50,7 @@
 //!
 //! A new stage: no existing producer's output changes, no key domain is bumped.
 
+use blaze_own::cap::VecCompat;
 use std::boxed::Box;
 use std::vec::Vec;
 
@@ -331,7 +332,7 @@ fn walk_in<'a, 'c>(
         Some((_, lib)) => Ok(lib),
         None => Err(Unkeyed::NoLibrary),
     };
-    ({ w.out.bodies.try_push(Encloser { name: top.name, parent: None, key, text: top.text, form: Form::Body }, alloc) }).map_err(|_| NestedRefusal::Alloc)?;
+    w.out.bodies.push(Encloser { name: top.name, parent: None, key, text: top.text, form: Form::Body });
     // A queue over the growing list: each text pushed is a strict part of the one it is in,
     // so the walk ends.
     let mut next = 0usize;
@@ -361,7 +362,7 @@ impl<'a> Walk<'a> {
         // A chain is at most as long as the list.
         for _ in 0..self.bodies.len() {
             let Some(here) = at else { break };
-            ({ line.try_push(here, alloc) }).map_err(|_| NestedRefusal::Alloc)?;
+            line.push(here);
             at = self.encloser(here, alloc)?.parent;
         }
         line.reverse();
@@ -374,14 +375,14 @@ impl<'a> Walk<'a> {
         let mut out = Covariant::new(String::new(), alloc);
         for (n, &i) in self.line(within, alloc)?.iter().enumerate() {
             if n > 0 {
-                ({ out.try_push_str("::", alloc) }).map_err(|_| NestedRefusal::Alloc)?;
+                ({ Ok::<_, blaze_own::AllocFailure>(out.push_str("::")) }).map_err(|_| NestedRefusal::Alloc)?;
             }
             let name = self.encloser(i, alloc)?.name;
-            ({ out.try_push_str(name, alloc) }).map_err(|_| NestedRefusal::Alloc)?;
+            ({ Ok::<_, blaze_own::AllocFailure>(out.push_str(name)) }).map_err(|_| NestedRefusal::Alloc)?;
         }
         if !last.is_empty() {
-            ({ out.try_push_str("::", alloc) }).map_err(|_| NestedRefusal::Alloc)?;
-            ({ out.try_push_str(last, alloc) }).map_err(|_| NestedRefusal::Alloc)?;
+            ({ Ok::<_, blaze_own::AllocFailure>(out.push_str("::")) }).map_err(|_| NestedRefusal::Alloc)?;
+            ({ Ok::<_, blaze_own::AllocFailure>(out.push_str(last)) }).map_err(|_| NestedRefusal::Alloc)?;
         }
         Ok(out)
     }
@@ -398,7 +399,7 @@ impl<'a> Walk<'a> {
         let mut keys: Covariant<'a, CapVec<LibKey>> = Covariant::new(CapVec::new(), alloc);
         for &i in self.line(within, alloc)?.iter() {
             match self.encloser(i, alloc)?.key {
-                Ok(k) => { keys.try_push(k, alloc) }.map_err(|_| NestedRefusal::Alloc)?,
+                Ok(k) => keys.push(k),
                 Err(u) => return Ok(Err(u)),
             }
         }
@@ -509,7 +510,7 @@ impl<'a, 'c> Walker<'a, 'c> {
         let mut order = Covariant::new(CapVec::<u32>::new(), alloc);
         for i in 0..nested.items.len() {
             let index = u32::try_from(i).map_err(|_| NestedRefusal::Alloc)?;
-            ({ order.try_push(index, alloc) }).map_err(|_| NestedRefusal::Alloc)?;
+            order.push(index);
         }
         order.sort_unstable_by_key(|&i| usize::try_from(i).ok().and_then(|index| nested.items.as_slice().get(index)).map(|it| (it.block, it.range.start)));
         // One counter per local key prefix, shared by Rust items and foreign declarations.
@@ -568,13 +569,13 @@ impl<'a, 'c> Walker<'a, 'c> {
                         Err(u) => Err(u),
                     };
                     if let (Some(symbol), Some(form), false) = (symbol, form, in_written) {
-                        ({ self.out.exports.try_push(NestedExport { symbol, form, name, text: item_text, key, within: at }, alloc) }).map_err(|_| NestedRefusal::Alloc)?;
+                        self.out.exports.push(NestedExport { symbol, form, name, text: item_text, key, within: at });
                     }
                     if self.every {
-                        ({ self.out.locals.try_push(NestedLocal { name, kind, key, within: at }, alloc) }).map_err(|_| NestedRefusal::Alloc)?;
+                        self.out.locals.push(NestedLocal { name, kind, key, within: at });
                     }
                     if entry.body.is_some() && (self.every || mentions(item_text)) {
-                        ({ self.out.bodies.try_push(Encloser { name, parent: Some(at), key, text: item_text, form: Form::Body }, alloc) }).map_err(|_| NestedRefusal::Alloc)?;
+                        self.out.bodies.push(Encloser { name, parent: Some(at), key, text: item_text, form: Form::Body });
                     }
                 }
                 NestedKind::ExternBlock => {
@@ -613,7 +614,7 @@ impl<'a, 'c> Walker<'a, 'c> {
                                 Ok((crate_key, body)) => Ok(local_key(crate_key, body, kind.tag(), d.name, ordinal)),
                                 Err(u) => Err(u),
                             };
-                            ({ self.out.locals.try_push(NestedLocal { name: d.name, kind, key, within: at }, alloc) }).map_err(|_| NestedRefusal::Alloc)?;
+                            self.out.locals.push(NestedLocal { name: d.name, kind, key, within: at });
                         }
                     }
                 }
@@ -621,7 +622,7 @@ impl<'a, 'c> Walker<'a, 'c> {
                 // block is keyed by its container, not derived here ([`Unkeyed::InContainer`]).
                 NestedKind::Mod | NestedKind::Impl | NestedKind::Trait if !in_written && mentions(item_text) => {
                     let name = if item.kind == NestedKind::Impl { "impl" } else if item.kind == NestedKind::Trait { "trait" } else { "mod" };
-                    ({ self.out.bodies.try_push(Encloser { name, parent: Some(at), key: Err(Unkeyed::InContainer), text: item_text, form: Form::Items }, alloc) }).map_err(|_| NestedRefusal::Alloc)?;
+                    self.out.bodies.push(Encloser { name, parent: Some(at), key: Err(Unkeyed::InContainer), text: item_text, form: Form::Items });
                 }
                 NestedKind::Mod | NestedKind::Impl | NestedKind::Trait | NestedKind::Use | NestedKind::ExternCrate
                 | NestedKind::Struct | NestedKind::Enum | NestedKind::Union | NestedKind::TypeAlias
@@ -636,7 +637,6 @@ impl<'a, 'c> Walker<'a, 'c> {
     /// never exports.
     fn items(&mut self, at: u32) -> Result<(), NestedRefusal<'a>> {
         let b = self.out.encloser(at, self.alloc)?;
-        let alloc = self.alloc;
         let outline = self.outline(b.text);
         let items = outline.items();
         let mut i = 0usize;
@@ -656,10 +656,10 @@ impl<'a, 'c> Walker<'a, 'c> {
                             None
                         };
                         if let (Some(symbol), Some(form)) = (symbol, form) {
-                            ({ self.out.exports.try_push(NestedExport { symbol, form, name, text: item_text, key: Err(Unkeyed::InContainer), within: at }, alloc) }).map_err(|_| NestedRefusal::Alloc)?;
+                            self.out.exports.push(NestedExport { symbol, form, name, text: item_text, key: Err(Unkeyed::InContainer), within: at });
                         }
                         if entry.body.is_some() && mentions(item_text) {
-                            ({ self.out.bodies.try_push(Encloser { name, parent: Some(at), key: Err(Unkeyed::InContainer), text: item_text, form: Form::Body }, alloc) }).map_err(|_| NestedRefusal::Alloc)?;
+                            self.out.bodies.push(Encloser { name, parent: Some(at), key: Err(Unkeyed::InContainer), text: item_text, form: Form::Body });
                         }
                         false
                     }
@@ -701,7 +701,7 @@ fn tops<'n, S: NamesSource<'n>>(names: S, alloc: Alloc<'n>) -> Result<Covariant<
     let mut keys = Covariant::new(CapVec::new(), alloc);
     let listed = names.each_item(0, &mut |key, _module| {
         if matches!(names.kind_of_item(key), Some(ItemKind::Function | ItemKind::Const | ItemKind::Static)) && names.member_owner(key).is_none() {
-            keys.push(key, alloc);
+            keys.push(key);
         }
     });
     if !listed {

@@ -79,11 +79,14 @@
 #![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
+#![feature(allocator_ext)]
+#![feature(btreemap_alloc)]
 
 extern crate std;
 
 mod scratch {
-    use core::fmt;
+    use blaze_own::cap::VecCompat;
+use core::fmt;
     use blaze_own::{AllocFailure, DropWith, SharedAlloc, cap, replace_linear};
 
     /// HTTP buffers may outlive a driver turn or cross a mailbox. Keep the
@@ -103,7 +106,7 @@ mod scratch {
         #[cfg(all(test, feature = "h3"))]
         pub(super) fn from_iter_in(iter: impl IntoIterator<Item = T>, grant: SharedAlloc<'a>) -> Self {
             let mut result = Self::new(grant);
-            { let alloc = grant.local(); result.values.extend_from_iter(iter, alloc) };
+            {  result.values.extend(iter) };
             result
         }
 
@@ -128,15 +131,15 @@ mod scratch {
         }
 
         pub(super) fn push(&mut self, value: T) {
-            { let alloc = self.grant.local(); self.values.push(value, alloc) }
+            {  self.values.push(value) }
         }
 
         pub(crate) fn try_push(&mut self, value: T) -> Result<(), AllocFailure> {
-            { let alloc = self.grant.local(); self.values.try_push(value, alloc).map_err(|refused| refused.why) }
+            {  Ok(self.values.push(value)) }
         }
 
         pub(super) fn try_extend_from_iter(&mut self, iter: impl IntoIterator<Item = T>) -> Result<(), AllocFailure> {
-            { let alloc = self.grant.local(); self.values.try_extend_from_iter(iter, alloc) }
+            {  Ok(self.values.extend(iter)) }
         }
 
         /// Removes the last value, retaining the allocation.
@@ -154,7 +157,7 @@ mod scratch {
         }
 
         pub(super) fn try_reserve(&mut self, more: usize) -> Result<(), AllocFailure> {
-            { let alloc = self.grant.local(); self.values.try_reserve(more, alloc) }
+            {  self.values.try_reserve(more).map_err(blaze_own::AllocFailure::from) }
         }
     }
 
@@ -173,15 +176,15 @@ mod scratch {
         }
 
         pub(super) fn extend_from_slice(&mut self, slice: &[T]) {
-            { let alloc = self.grant.local(); self.values.extend_from_slice(slice, alloc) }
+            {  self.values.extend_from_slice(slice) }
         }
 
         pub(super) fn try_extend_from_slice(&mut self, slice: &[T]) -> Result<(), AllocFailure> {
-            { let alloc = self.grant.local(); self.values.try_extend_from_slice(slice, alloc) }
+            {  self.values.try_extend_from_slice(slice) }
         }
 
         pub(super) fn try_resize(&mut self, len: usize, value: T) -> Result<(), AllocFailure> {
-            { let alloc = self.grant.local(); self.values.try_resize(len, value, alloc) }
+            {  self.values.try_resize(len, value) }
         }
     }
 

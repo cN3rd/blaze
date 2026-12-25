@@ -15,7 +15,12 @@
 
 #![feature(register_tool)]
 #![register_tool(blaze)]
+#![feature(allocator_ext)]
 
+use blaze_own::cap::VecInCompat;
+use blaze_own::cap::VecCompat;
+use blaze_own::cap::StringCompat;
+use std::str::FromStr;
 use std::{
     alloc::{AllocError, Allocator, Global, Layout},
     cell::Cell,
@@ -126,6 +131,10 @@ unsafe impl Allocator for &Bump {
         Ok(self.block(start, new.size()))
     }
 }
+
+impl core::alloc::AllocatorNightly for &Bump {}
+// SAFETY: a copied reference frees into the same arena.
+unsafe impl core::alloc::AllocatorClone for &Bump {}
 
 /// Pushes per measurement, whatever the vector's final length.
 const PUSHES: usize = 1 << 25;
@@ -298,31 +307,31 @@ fn fast_paths() {
         row(
             "cap::Vec from_slice, u32",
             best(|| per_value(|| {
-                let copy = cap::Vec::from_slice(black_box(&words), alloc);
+                let copy = <[_]>::to_vec(black_box(&words));
                 black_box(copy.as_slice());
-                copy.free(alloc);
+                drop(copy);
             })),
             best(|| per_value(|| {
-                let copy = cap::Vec::from_slice(black_box(&plain_words), alloc);
+                let copy = <[_]>::to_vec(black_box(&plain_words));
                 black_box(copy.as_slice());
-                copy.free(alloc);
+                drop(copy);
             })),
         );
         let text = core::str::from_utf8(&bytes).expect("the byte workload is ASCII");
         row(
             "cap::String copy vs push, ASCII",
             best(|| per_value(|| {
-                let copy = cap::String::from_str(black_box(text), alloc);
+                let copy = cap::String::from(black_box(text));
                 black_box(copy.as_str());
-                copy.free(alloc);
+                drop(copy);
             })),
             best(|| per_value(|| {
-                let mut copy = cap::String::with_capacity(VALUES, alloc);
+                let mut copy = cap::String::with_capacity(VALUES);
                 for ch in black_box(text).chars() {
-                    copy.push(ch, alloc);
+                    copy.push(ch);
                 }
                 black_box(copy.as_str());
-                copy.free(alloc);
+                drop(copy);
             })),
         );
         let mut fast_rows: cap::Soa<(u8, u32)> = cap::Soa::new();

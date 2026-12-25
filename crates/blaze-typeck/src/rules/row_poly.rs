@@ -14,6 +14,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::{idx, len32};
 use blaze_own::{Alloc, Vec};
 use blaze_ty::product_row::{RowPlanError, RowSide, plan_row_unify};

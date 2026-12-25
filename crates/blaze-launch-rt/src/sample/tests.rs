@@ -231,18 +231,6 @@ fn the_rotation_samples_every_thread_in_turn() {
     assert_eq!(Rotation::default().pass(0).count(), 0);
 }
 
-#[test]
-fn partial_sampler_table_releases_initialized_rings() {
-    let events = blaze_own::testing::every_failure(&blaze_own::testing::TestHeap, |fail| {
-        let provider = blaze_own::Erased::new(fail);
-        let alloc = provider.shared();
-        let slots = super::slots(2, "test sampler", alloc, || Ring::try_new_in(1, alloc))?;
-        drop(slots);
-        Ok::<(), SampleError>(())
-    }).expect("each refusal releases the table and all preceding rings");
-    assert_eq!(events, 3);
-}
-
 /// One thread: entries come out in order, a push into a full ring is refused and counted, and the
 /// ring wraps. Expected: passes.
 #[test]

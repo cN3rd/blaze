@@ -461,21 +461,26 @@ mod global {
             if !vec.allocator().same(self.handle()) {
                 return Err(vec);
             }
-            let (ptr, len, cap, _this) = vec.into_raw_parts_with_alloc();
+            let (ptr, len, cap, _this) = vec.into_raw_parts_with_allocator();
             // SAFETY: the buffer was allocated, and is resized and freed, through this value's
             // handle, whose every entry is `Global`'s method passed through unchanged (`Erased`'s
             // `Allocator`), so `Global` is equivalent to that allocator for it
             // (`RawBuf::from_raw_parts_in`); `ptr`, `len` and `cap` are the vector's own, moved
-            // out once by `into_raw_parts_with_alloc`.
+            // out once by `into_raw_parts_with_allocator`.
             Ok(unsafe { Vec::from_raw_parts_in(ptr, len, cap, Global) })
         }
     }
 
-    impl<'a, T> Vec<T, Alloc<'a>> {
+    /// [`VecIntoGlobal::into_global`]: std's `Vec` takes no inherent methods from this crate.
+    pub trait VecIntoGlobal<'a, T>: Sized {
         /// The same vector over `Global`, its buffer kept where it is, when its handle is the
         /// heap's ([`Heap::alloc`], or any other handle of the one heap); else given back
         /// unchanged ([`Erased::adopt`] of the one heap).
-        pub fn into_global(self) -> Result<Vec<T, Global>, Vec<T, Alloc<'a>>> {
+        fn into_global(self) -> Result<Vec<T, Global>, Self>;
+    }
+
+    impl<'a, T> VecIntoGlobal<'a, T> for Vec<T, Alloc<'a>> {
+        fn into_global(self) -> Result<Vec<T, Global>, Self> {
             GLOBAL.adopt(self)
         }
     }
@@ -566,7 +571,7 @@ mod global {
 }
 
 #[cfg(any(test, feature = "std"))]
-pub use global::Heap;
+pub use global::{Heap, VecIntoGlobal};
 
 impl fmt::Debug for Alloc<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -629,6 +634,8 @@ unsafe impl Allocator for Alloc<'_> {
         unsafe { (self.table().shrink)(self.header, ptr, old, new) }
     }
 }
+
+impl core::alloc::AllocatorNightly for Alloc<'_> {}
 
 // Sound under `min_specialization`: a concrete type, its one lifetime standing once (spec.rs's
 // notes). The handle's allocator answers through its table.
@@ -791,6 +798,8 @@ unsafe impl Allocator for SharedAlloc<'_> {
     }
 }
 
+impl core::alloc::AllocatorNightly for SharedAlloc<'_> {}
+
 // SAFETY: as `Alloc`'s: a copy is the same allocator.
 unsafe impl AllocatorClone for SharedAlloc<'_> {}
 
@@ -928,6 +937,8 @@ unsafe impl Allocator for Bump<'_> {
         unsafe { self.alloc.shrink(ptr, old, new) }
     }
 }
+
+impl core::alloc::AllocatorNightly for Bump<'_> {}
 
 // SAFETY: as `Alloc`'s: a copy is the same allocator.
 unsafe impl AllocatorClone for Bump<'_> {}
@@ -1082,6 +1093,8 @@ unsafe impl<A: Allocator> Allocator for Erased<A> {
         unsafe { self.inner.shrink(ptr, old, new) }
     }
 }
+
+impl<A: Allocator> core::alloc::AllocatorNightly for Erased<A> {}
 
 // Sound under `min_specialization`: the one bound, `A: Allocator`, is implied by `Erased<A>`
 // being well-formed (its definition's bound). The wrapper says what its allocator says.

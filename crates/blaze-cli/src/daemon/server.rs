@@ -17,7 +17,7 @@ use bstd::cx::{CancelSource, CancelToken};
 use bstd::out::{Out, OutSink, Stream};
 use bstd::term::{Size, Tty};
 
-use super::protocol::{ClientMsg, DaemonStatus, Frame, OutputStream, ProtocolError, ServerMsg, bytes as wire_bytes, handshake, text};
+use super::protocol::{ClientMsg, DaemonStatus, Frame, OutputStream, ProtocolError, ServerMsg, handshake};
 use super::watch::{Coverage, DirtyWatchSet, OsWatcher};
 use super::{
     Endpoint, REFUSED, Request, Route, Target, client, invalid, owned, receive, route, secure_socket, send, verify_dir, verify_peer,
@@ -176,8 +176,8 @@ impl DaemonWarmState {
         let millis = |d: Duration| u64::try_from(d.as_millis()).unwrap_or(u64::MAX);
         Ok(DaemonStatus {
             pid: std::process::id(),
-            build_id: text(&endpoint.build_id)?,
-            store_id: text(&endpoint.store_id)?,
+            build_id: String::from(&endpoint.build_id),
+            store_id: String::from(&endpoint.store_id),
             uptime_ms: millis(self.started.elapsed()),
             requests_served: self.requests,
             watched_roots, dirty_paths, full_rescan_roots,
@@ -290,10 +290,8 @@ impl Output {
         let mut guard = self.socket.lock().map_err(|_| io::Error::other("blazed output poisoned"))?;
         let socket = guard.as_mut().ok_or(io::ErrorKind::BrokenPipe)?;
         for chunk in bytes.chunks(32 * 1024) {
-            let sent = wire_bytes(chunk).and_then(|data| {
-                let frame = Frame::Server(ServerMsg::StreamChunk { stream, data });
-                self.send_frame(socket, &frame, cx)
-            });
+            let frame = Frame::Server(ServerMsg::StreamChunk { stream, data: chunk.to_vec() });
+            let sent = self.send_frame(socket, &frame, cx);
             if let Err(e) = sent {
                 self.cancel.cancel();
                 *guard = None;
@@ -381,13 +379,13 @@ fn handle(
                         ServerMsg::Exit { code }
                     }
                     Err(e) if e.get_ref().map_or(false, |source| source.is::<Refused>()) =>
-                        ServerMsg::Error { message: text(REFUSED)? },
+                        ServerMsg::Error { message: String::from(REFUSED) },
                     Err(e) => {
                         // A failed command may have left process-wide cwd or stdio attached.
                         // Retire this generation even if sending the reply also fails.
                         let message = format!("blazed command failed: {e}");
                         state.command_error = Some(e);
-                        ServerMsg::Error { message: text(&message)? }
+                        ServerMsg::Error { message: String::from(&message) }
                     }
                 })
             })?;

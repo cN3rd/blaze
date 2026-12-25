@@ -14,6 +14,7 @@
 //! through [`Arity`]. Where a fact is not known, the count is a typed [`NotKnown`] naming the
 //! node, never a guessed number (rule 3).
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::Vec;
@@ -57,9 +58,9 @@ impl<'a> BinderPath<'a> {
     }
 
     /// Called once per fn pointer or trait object, including those without slots.
-    pub(crate) fn enter(&mut self, depth: u32, alloc: blaze_own::Alloc<'_>) -> Result<(), CheckError> {
+    pub(crate) fn enter(&mut self, depth: u32) -> Result<(), CheckError> {
         self.open.value_mut().truncate(idx(depth));
-        self.open.value_mut().try_push(self.next, alloc).map_err(|r| crate::error::table_alloc(r.why))?;
+        self.open.value_mut().push(self.next);
         // The column walk is bounded by MOST_REGION_STEPS.
         self.next += 1;
         Ok(())

@@ -100,7 +100,7 @@ pub(crate) fn groups<'f>(waits: &mut blaze_own::cap::Vec<Wait<'f>>, frame: &'f F
     // so every edge costs at most one binary search, even for shared tails.
     let alloc = blaze_own::Alloc::of(frame);
     let mut roots = { Scratch::new(alloc) };
-    roots.resize(waits.len(), Root::Unseen, alloc);
+    roots.resize(waits.len(), Root::Unseen);
     let mut path = { Scratch::new(alloc) };
     let mut caused = { Scratch::with_capacity(waits.len(), alloc) };
     let invalid = || CliError::Text { what: "waited task index outside the recorded waits" };
@@ -113,7 +113,7 @@ pub(crate) fn groups<'f>(waits: &mut blaze_own::cap::Vec<Wait<'f>>, frame: &'f F
                 Root::Visiting => return Err(CliError::Text { what: "the waited tasks wait on each other in a ring: no cause can be named (blaze-cli not_checked/waited.rs, rule 3)" }),
                 Root::Unseen => *root = Root::Visiting,
             }
-            { path.push(index, alloc); }
+            { path.push(index); }
             let on = waits.get(index).ok_or_else(invalid)?.on;
             match waits.binary_search_by_key(&on, |wait| wait.name) {
                 Ok(next) => index = next,
@@ -123,7 +123,7 @@ pub(crate) fn groups<'f>(waits: &mut blaze_own::cap::Vec<Wait<'f>>, frame: &'f F
         while let Some(i) = path.pop() {
             *roots.get_mut(i).ok_or_else(invalid)? = Root::Resolved(cause);
         }
-        { caused.push((cause, at), alloc); }
+        { caused.push((cause, at)); }
     }
     caused.sort_unstable();
     let mut out = { Scratch::new(alloc) };
@@ -136,10 +136,10 @@ pub(crate) fn groups<'f>(waits: &mut blaze_own::cap::Vec<Wait<'f>>, frame: &'f F
         for &(_, i) in group {
             let wait = waits.get(i).ok_or_else(invalid)?;
             if !wait.label.is_empty() {
-                crates.push(wait.label, alloc);
+                crates.push(wait.label);
             }
             if let Some(file) = wait.file {
-                files.push(file, alloc);
+                files.push(file);
                 items += 1;
             }
         }
@@ -147,7 +147,7 @@ pub(crate) fn groups<'f>(waits: &mut blaze_own::cap::Vec<Wait<'f>>, frame: &'f F
         crates.dedup();
         files.sort_unstable();
         files.dedup();
-        out.push(Group { cause, crates, files, items, tasks }, alloc);
+        out.push(Group { cause, crates, files, items, tasks });
     }
     Ok(out)
 }
@@ -199,7 +199,7 @@ mod tests {
         let mut waits = { crate::guarded::Scratch::new(alloc) };
         let task = |n| Name::new(Kind::BodyCheck, ContentId([n; 32]));
         for (from, to) in [(1, 2), (2, 3), (3, 2)] {
-            waits.push(Wait { name: task(from), on: task(to), label: "", file: None }, alloc);
+            waits.push(Wait { name: task(from), on: task(to), label: "", file: None });
         }
         let Err(error) = groups(&mut waits, &frame) else {
             panic!("a cycle cannot have a root");
@@ -247,7 +247,7 @@ mod tests {
             Wait { name: body(4), on: scope(1), label: "", file: Some(4) },
             Wait { name: body(5), on: scope(2), label: "", file: Some(5) },
         ] {
-            waits.push(wait, alloc);
+            waits.push(wait);
         }
         let all = groups(&mut waits, &frame).expect("no ring");
         assert_eq!(all.len(), 1, "{all:?}");

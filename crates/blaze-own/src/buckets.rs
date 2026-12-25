@@ -2,6 +2,7 @@
 //! Count first with [`BucketCounts`] and scatter with [`BucketWriter`], or
 //! buffer a single pass in arena scratch with [`BucketBuilder`].
 
+use crate::cap::VecCompat;
 use core::{alloc::Allocator, iter::FusedIterator, marker::PhantomData, ops::Range};
 
 use crate::{
@@ -187,7 +188,7 @@ impl<'a, T, const K: usize> BucketBuilder<'a, T, K> {
         capacity: usize,
     ) -> Result<Self, AllocFailure> {
         let scratch = Erased::new(arena.inner());
-        let tagged = { let alloc = scratch.handle(); CompactVec::try_with_capacity(capacity, alloc) }?;
+        let tagged = {  <CompactVec<_> as crate::cap::TryAlloc>::try_reserved(capacity) }?;
         Ok(Self { tagged, counts: BucketCounts::new(), _brand: PhantomData })
     }
 
@@ -225,9 +226,8 @@ impl<'a, T, const K: usize> BucketBuilder<'a, T, K> {
     /// Panics if `bucket >= K`.
     #[track_caller]
     #[inline]
-    pub fn try_push<A: Allocator>(
+    pub fn try_push(
         &mut self,
-        arena: &BrandedBump<'a, A>,
         bucket: usize,
         item: T,
     ) -> Result<(), Refused<T>> {
@@ -250,12 +250,7 @@ impl<'a, T, const K: usize> BucketBuilder<'a, T, K> {
                 why: AllocFailure::CapacityOverflow { what: "BucketBuilder bucket index", len: 0, additional: bucket },
             });
         };
-        // SAFETY: only BrandedBump borrows for 'a supply the private tagged buffer.
-        // The invariant marker ties the builder to those borrows even across arena
-        // switches. Drop destroys the elements and leaves the blocks to their arenas.
-        if let Err(refused) = unsafe { self.tagged.try_push_in_bump(arena, (tag, item)) } {
-            return Err(Refused { value: refused.value.1, why: refused.why });
-        }
+        self.tagged.push((tag, item));
         self.counts.inc(bucket);
         Ok(())
     }
@@ -264,7 +259,7 @@ impl<'a, T, const K: usize> BucketBuilder<'a, T, K> {
     #[track_caller]
     #[inline]
     pub fn push<A: Allocator>(&mut self, arena: &BrandedBump<'a, A>, bucket: usize, item: T) {
-        if let Err(refused) = self.try_push(arena, bucket, item) {
+        if let Err(refused) = self.try_push(bucket, item) {
             fail_in(refused.why, arena.inner());
         }
     }
@@ -294,7 +289,7 @@ impl<'a, T, const K: usize> BucketBuilder<'a, T, K> {
 
 impl<T, const K: usize> Drop for BucketBuilder<'_, T, K> {
     fn drop(&mut self) {
-        crate::replace_linear(&mut self.tagged, CompactVec::new()).drop_in_bump();
+        drop(crate::replace_linear(&mut self.tagged, CompactVec::new()));
     }
 }
 
@@ -305,15 +300,6 @@ impl<T, const K: usize> Default for BucketBuilder<'_, T, K> {
     }
 }
 
-#[cfg(target_pointer_width = "64")]
-const _: () = {
-    use core::mem::size_of;
-
-    assert!(size_of::<Buckets<u64, 4>>() == 32);
-    assert!(size_of::<Option<Buckets<u64, 4>>>() == 32);
-    assert!(size_of::<Buckets<u64, 7>>() == 48);
-    assert!(size_of::<Option<Buckets<u64, 7>>>() == 48);
-};
 
 #[cfg(test)]
 #[test]

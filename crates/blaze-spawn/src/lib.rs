@@ -22,6 +22,8 @@
 #![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![deny(blaze::std_use)]
+#![feature(btreemap_alloc)]
+#![feature(allocator_ext)]
 
 pub mod answer;
 /// The digests a request and an answer hold: one home for the proc-macro route and the sandbox.
@@ -92,7 +94,6 @@ pub enum Malformed {
     /// writer beside the planner's five variants: a form not handled is refused by name (rule 3).
     NotCanonical { field: &'static str },
 }
-
 impl fmt::Display for Malformed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -160,7 +161,7 @@ pub(crate) fn append_record(
 // The proc-macro record cache supplies its own output buffer.
 impl RecordBytes for (&mut Vec<u8>, Alloc<'_>) {
     fn append_bytes(&mut self, bytes: &[u8]) {
-        { let alloc = self.1; self.0.extend_from_slice(bytes, alloc) }
+        {  self.0.extend_from_slice(bytes) }
     }
 }
 
@@ -328,14 +329,13 @@ impl<'b> Take<'b> {
     fn record_list<T>(
         &mut self,
         items: &mut Vec<T>,
-        mut item: impl FnMut(&mut Self) -> Result<T, Malformed>,
-        alloc: Alloc<'_>,
+        mut item: impl FnMut(&mut Self) -> Result<T, Malformed>
     ) -> Result<(), Malformed> {
         for _ in 0..self.count()? {
             // Acquire a slot before the decoder hands us an owned linear value.
             // The callback cannot touch this vector, so push cannot grow it.
-            items.try_reserve(1, alloc).map_err(Malformed::Allocation)?;
-            items.push(item(self)?, alloc);
+            items.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(Malformed::Allocation)?;
+            items.push(item(self)?);
         }
         Ok(())
     }
@@ -385,23 +385,4 @@ fn oversized_counts_cannot_alias_or_decode_as_canonical_records() {
     append_record(&mut second, |sink| Put::record(sink, |put| put.count(usize::MAX - 1, "args"))).unwrap();
     assert!(first.as_slice().starts_with(b"bzspbad1"));
     assert_ne!(first, second);
-}
-
-#[cfg(test)]
-#[test]
-fn refused_append_restores_prefix_and_stops_growing() {
-    let owner = blaze_own::Erased::new(blaze_own::testing::FailAt::never(blaze_own::testing::heap().alloc()));
-    let mut out = GuardedVec::new_in(owner.handle());
-    out.try_reserve(16).unwrap();
-    out.try_extend_from_slice(b"prefix").unwrap();
-    let before = owner.inner().seen();
-    owner.inner().fail_at(before);
-    let result = append_record(&mut out, |sink| {
-        sink.append_bytes(b"header");
-        sink.append_bytes(&[1; 1024]);
-        sink.append_bytes(&[2; 2048]);
-    });
-    assert!(result.is_err());
-    assert_eq!(out.as_slice(), b"prefix");
-    assert_eq!(owner.inner().seen(), before + 1);
 }

@@ -766,10 +766,10 @@ fn edge_pairs(width: u32, alloc: Alloc<'static>) -> ScratchVecGuard<'static, (u6
     let m = mask(width);
     let min = 1u64 << (width - 1);
     let vals = [0, 1, 2, 3, m, m - 1, min, min - 1, min + 1, 0x5a5a_5a5a_5a5a_5a5a & m, m >> 1];
-    let mut out = { scratch_vec(Vec::with_capacity(vals.len() * vals.len(), alloc), alloc) };
+    let mut out = { scratch_vec(Vec::with_capacity(vals.len() * vals.len()), alloc) };
     for &a in &vals {
         for &b in &vals {
-            out.0.push((a, b), alloc);
+            out.0.push((a, b));
         }
     }
     out
@@ -1057,7 +1057,7 @@ fn x64_i128_ops_match_evaluator() {
     ];
     let mut pairs = edge_pairs(64, alloc);
     for p in [(0, 64), (u64::MAX, 63), (1, 127), (0x8000_0000_0000_0001, 65), (7, 128), (u64::MAX, 200)] {
-        pairs.0.push(p, alloc);
+        pairs.0.push(p);
     }
     for kind in &kinds {
         let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
@@ -1250,13 +1250,13 @@ fn x64_shuffle_matches_rule() {
         let n = lanes;
         let n_usize = must_ok_msg(usize::try_from(n), "lanes fit usize");
         let mut masks: [ScratchVecGuard<'_, u32>; 5] =
-            core::array::from_fn(|_| { scratch_vec(Vec::with_capacity(n_usize, alloc), alloc) });
+            core::array::from_fn(|_| { scratch_vec(Vec::with_capacity(n_usize), alloc) });
         for i in 0..n {
-            masks[0].0.push(i, alloc);
-            masks[1].0.push(1, alloc);
-            masks[2].0.push(n - 1 - i, alloc);
-            masks[3].0.push(if i % 2 == 0 { i } else { n + i }, alloc);
-            masks[4].0.push((i * 3 + 1) % (2 * n), alloc);
+            masks[0].0.push(i);
+            masks[1].0.push(1);
+            masks[2].0.push(n - 1 - i);
+            masks[3].0.push(if i % 2 == 0 { i } else { n + i });
+            masks[4].0.push((i * 3 + 1) % (2 * n));
         }
         for mask in &masks {
             let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
@@ -1287,10 +1287,10 @@ fn x64_shuffle_matches_rule() {
             let mut both = [0u8; 32];
             both[..16].copy_from_slice(&a);
             both[16..].copy_from_slice(&bb);
-            let mut want = { scratch_vec(Vec::with_capacity(16, alloc), alloc) };
+            let mut want = { scratch_vec(Vec::with_capacity(16), alloc) };
             for &k in mask.as_slice() {
                 let ki = must_ok_msg(usize::try_from(k), "lane fits usize");
-                want.0.extend_from_slice(&both[ki * w..(ki + 1) * w], alloc);
+                want.0.extend_from_slice(&both[ki * w..(ki + 1) * w]);
             }
             assert_eq!(out.as_slice(), want.as_slice(), "{lanes} lanes, mask {:?}", mask.as_slice());
         }
@@ -1580,9 +1580,9 @@ fn x64_reduce_of_64_bit_vector_reads_its_lanes() {
         let half = must_some(Ty::vector(elem, 64 / bits));
         let lane_ty = must_some(Ty::int(bits));
         let n = 64 / bits;
-        let mut mask = { scratch_vec(Vec::with_capacity(must_ok_msg(usize::try_from(n), "n fits usize"), alloc), alloc) };
+        let mut mask = { scratch_vec(Vec::with_capacity(must_ok_msg(usize::try_from(n), "n fits usize")), alloc) };
         for i in 0..n {
-            mask.0.push(2 * i, alloc);
+            mask.0.push(2 * i);
         }
         // `reduce_umax` is built for byte lanes only (`pmaxub`).
         let umax: &[Op] = if bits == 8 { &[Op::ReduceUmax] } else { &[] };
@@ -1606,11 +1606,11 @@ fn x64_reduce_of_64_bit_vector_reads_its_lanes() {
             let a: [u8; 16] = [0x81, 0x7f, 0x13, 0xf0, 0x55, 0xaa, 0x01, 0xfe, 0x33, 0xcc, 0x0f, 0xf1, 0x80, 0x02, 0x44, 0xbb];
             let bb = [0xffu8; 16];
             let w = must_ok_msg(usize::try_from(bits / 8), "lane width fits usize");
-            let mut lanes = { scratch_vec(Vec::with_capacity(mask.len(), alloc), alloc) };
+            let mut lanes = { scratch_vec(Vec::with_capacity(mask.len()), alloc) };
             for &k in mask.as_slice() {
                 let ki = must_ok_msg(usize::try_from(k), "lane index fits usize");
                 let val = a[ki * w..(ki + 1) * w].iter().rev().fold(0u64, |v, &x| (v << 8) | u64::from(x));
-                lanes.0.push(val, alloc);
+                lanes.0.push(val);
             }
             let m = (1u64 << bits) - 1;
             let lanes = lanes.as_slice();

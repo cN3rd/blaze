@@ -35,6 +35,7 @@
 //! `opaque_ambiguity_gap`; blaze-ladder's front2 (opaque_auto.rs) then has the opaque's defining
 //! body checked and checks the caller again with the hidden type given.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx;
 use crate::error::{CheckError, Limit, Stop};
 use crate::ids::{ExprId, ItemKey};
@@ -93,8 +94,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             i += 1;
             let t = self.ty.resolve(v)?;
             if !self.is_ty_var(t) && !self.is_err(t) {
-                ({ let alloc = self.alloc; out.value_mut().try_push((k, t), alloc) })
-                    .map_err(|r| crate::error::table_alloc(r.why))?;
+                out.value_mut().push((k, t));
             }
         }
         Ok(out)
@@ -109,7 +109,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             return Err(CheckError::Limit(Limit::Steps).into());
         }
         let v = self.fresh()?;
-        ({ let alloc = self.alloc; self.deferred.value_mut().defining.try_push((k, v), alloc) }).map_err(|r| crate::error::table_alloc(r.why))?;
+        self.deferred.value_mut().defining.push((k, v));
         Ok(v)
     }
 
@@ -169,7 +169,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             return Err(CheckError::Limit(Limit::Steps).into());
         }
         for i in (0..n).rev() {
-            ({ let alloc = self.alloc; work.try_push(self.ty.list_get(args, i), alloc) }).map_err(|r| crate::error::table_alloc(r.why))?;
+            work.push(self.ty.list_get(args, i));
         }
         let mut met = 0usize;
         while let Some(t) = work.pop() {
@@ -187,7 +187,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             let available = (MOST_GOAL_NODES - met).saturating_sub(work.len());
             self.bounded_ty_children(v, &mut kids, available)?;
             while let Some(k) = kids.pop() {
-                ({ let alloc = self.alloc; work.try_push(k, alloc) }).map_err(|r| crate::error::table_alloc(r.why))?;
+                work.push(k);
             }
             if let Some((_, Some(env))) = self.closure_witness(v) {
                 // The undecided requirement may belong to a captured opaque.
@@ -195,7 +195,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 if work.len() >= MOST_GOAL_NODES - met {
                     return Err(CheckError::Limit(Limit::Steps).into());
                 }
-                ({ let alloc = self.alloc; work.try_push(env, alloc) }).map_err(|r| crate::error::table_alloc(r.why))?;
+                work.push(env);
             }
         }
         Ok(None)

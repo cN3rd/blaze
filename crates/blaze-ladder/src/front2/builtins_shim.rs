@@ -189,7 +189,7 @@ pub fn find<'n, S: NamesSource<'n>>(names: S, roots: &[usize], alloc: Alloc<'_>)
         }
         let Some(name) = names.name_of(key) else { return };
         if let Some(r) = SoftFloat::ALL.into_iter().find(|r| r.symbol() == name) {
-            named.0.push((r, key), alloc);
+            named.0.push((r, key));
         }
     });
     if !read {
@@ -301,8 +301,8 @@ impl Bound {
     /// Appends one callee per found routine to an instance's function references `funcs` (in
     /// [`SoftFloat::ALL`]'s order, after the instance's own) and gives the emitter's table of
     /// their places.
-    pub fn bind<'b>(&'b self, funcs: &mut CapVec<Callee<'_>>, alloc: Alloc<'_>) -> Result<Routines<'b>, CodeRecordError> {
-        self.as_ref().bind(funcs, alloc)
+    pub fn bind<'b>(&'b self, funcs: &mut CapVec<Callee<'_>>) -> Result<Routines<'b>, CodeRecordError> {
+        self.as_ref().bind(funcs)
     }
 
     #[cfg(test)]
@@ -323,7 +323,7 @@ pub struct BoundRef<'a> {
 
 impl<'a> BoundRef<'a> {
     /// Appends one callee per found routine to `funcs` and returns the emitter's routine table.
-    pub fn bind(self, funcs: &mut CapVec<Callee<'_>>, alloc: Alloc<'_>) -> Result<Routines<'a>, CodeRecordError> {
+    pub fn bind(self, funcs: &mut CapVec<Callee<'_>>) -> Result<Routines<'a>, CodeRecordError> {
         let mut places = RoutinePlaces::NONE;
         for r in SoftFloat::ALL {
             let Some(symbol) = self.symbols.get(routine_index(r)).copied().flatten() else { continue };
@@ -332,7 +332,7 @@ impl<'a> BoundRef<'a> {
                 .filter(|&p| p != u32::MAX)
                 .ok_or(CodeRecordError::Seal(FormError::TooLarge { what: "an instance's function references" }))?;
             places.bind(r, place);
-            funcs.push(Callee::Symbol(symbol), alloc);
+            funcs.push(Callee::Symbol(symbol));
         }
         Ok(Routines { places, bound: Some(self) })
     }
@@ -485,7 +485,7 @@ mod tests {
         let ground = PortableTys::new_in(alloc);
         let bound = crate::must_ok(Bound::new(Builtins::of_keys(keys), &ground, alloc), "24 plain fns name their instances");
         let mut funcs = super::Covariant::new(super::CapVec::new(), alloc);
-        let routines = crate::must_ok({ bound.bind(&mut funcs, alloc) }, "24 places fit");
+        let routines = crate::must_ok({ bound.bind(&mut funcs) }, "24 places fit");
         assert_eq!(funcs.len(), COUNT, "one function reference per routine");
         let names = InstanceNames { funcs: &funcs, statics: &[], c_statics: &[], vtables: &[], tls: &[] };
         let mut declared = super::Covariant::new(super::CapVec::new(), alloc);

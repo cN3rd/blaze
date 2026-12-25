@@ -1,6 +1,7 @@
 //! Iterative ANSI terminal renderer for [`Document`], built on [`crate::ansi`] and
 //! [`crate::table`].
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -164,7 +165,7 @@ impl<A: Allocator> Document<'_, A> {
                 Block::Table { headers, aligns, rows } => {
                     let alloc = self.blocks.allocator();
                     let mut rendered_headers: Vec<String<&A>, &A> =
-                        Vec::try_with_capacity_in(headers.len(), alloc)?;
+                        Vec::try_with_capacity_in(headers.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
                     for h_range in headers.as_slice() {
                         let cell = render_cell_in(
                             self.inlines_for(h_range.start..h_range.end),
@@ -174,10 +175,10 @@ impl<A: Allocator> Document<'_, A> {
                         rendered_headers.try_push(cell).map_err(|r| AnsiRenderError::Alloc(r.why))?;
                     }
                     let mut rendered_rows: Vec<Vec<String<&A>, &A>, &A> =
-                        Vec::try_with_capacity_in(rows.len(), alloc)?;
+                        Vec::try_with_capacity_in(rows.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
                     for row in rows.as_slice() {
                         let mut rendered_row: Vec<String<&A>, &A> =
-                            Vec::try_with_capacity_in(row.len(), alloc)?;
+                            Vec::try_with_capacity_in(row.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
                         for c_range in row.as_slice() {
                             let cell = render_cell_in(
                                 self.inlines_for(c_range.start..c_range.end),

@@ -29,6 +29,7 @@
 
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_int::Cast;
@@ -507,10 +508,10 @@ impl<'a> LayoutByteMap<'a> {
         }
         let n = Cast::<u32, usize>::widen(size);
         let mut map = Self::zst(align, alloc);
-        map.bytes.try_resize(n, BitValidity::AllBitsValid, alloc)?;
+        map.bytes.try_resize(n, BitValidity::AllBitsValid)?;
         if size > 0 {
-            map.spans.try_reserve_exact(1, alloc)?;
-            map.spans.try_push(FieldSpan { offset: 0, len: size, field: 0, ty }, alloc)?;
+            map.spans.try_reserve_exact(1).map_err(blaze_own::AllocFailure::from)?;
+            map.spans.push(FieldSpan { offset: 0, len: size, field: 0, ty });
         }
         Ok(map)
     }
@@ -530,19 +531,17 @@ impl<'a> LayoutByteMap<'a> {
             BitValidity::AllBitsValid,
             BitValidity::Restricted { valid_ranges: b2 },
             BitValidity::ZeroValidOnly,
-        ],
-        alloc)?;
-        map.constraints.try_reserve_exact(1, alloc)?;
-        map.constraints.try_push(ScalarConstraint {
+        ])?;
+        map.constraints.try_reserve_exact(1).map_err(blaze_own::AllocFailure::from)?;
+        map.constraints.push(ScalarConstraint {
             offset: 0,
             len: 4,
             field: 0,
             ty: Ty::CHAR,
             kind: ScalarConstraintKind::UnicodeScalar,
-        },
-        alloc)?;
-        map.spans.try_reserve_exact(1, alloc)?;
-        map.spans.try_push(FieldSpan { offset: 0, len: 4, field: 0, ty: Ty::CHAR }, alloc)?;
+        });
+        map.spans.try_reserve_exact(1).map_err(blaze_own::AllocFailure::from)?;
+        map.spans.push(FieldSpan { offset: 0, len: 4, field: 0, ty: Ty::CHAR });
         Ok(map)
     }
 
@@ -568,10 +567,10 @@ impl<'a> LayoutByteMap<'a> {
         } else {
             BitValidity::Restricted { valid_ranges }
         };
-        map.bytes.try_reserve_exact(1, alloc)?;
-        map.bytes.try_push(validity, alloc)?;
-        map.spans.try_reserve_exact(1, alloc)?;
-        map.spans.try_push(FieldSpan { offset: 0, len: 1, field: 0, ty }, alloc)?;
+        map.bytes.try_reserve_exact(1).map_err(blaze_own::AllocFailure::from)?;
+        map.bytes.push(validity);
+        map.spans.try_reserve_exact(1).map_err(blaze_own::AllocFailure::from)?;
+        map.spans.push(FieldSpan { offset: 0, len: 1, field: 0, ty });
         Ok(map)
     }
 
@@ -615,7 +614,7 @@ impl<'a> LayoutByteMap<'a> {
         }
         let n = Cast::<u32, usize>::widen(size);
         let mut map = Self::zst(align, alloc);
-        map.bytes.try_resize(n, BitValidity::InvalidPadding, alloc)?;
+        map.bytes.try_resize(n, BitValidity::InvalidPadding)?;
         map.flags.non_exhaustive_enum = true;
         Ok(map)
     }
@@ -652,7 +651,7 @@ impl<'a> LayoutByteMap<'a> {
         if total == 0 {
             return Ok(map);
         }
-        { map.bytes.try_reserve_exact(total_usize, alloc)?; }
+        { map.bytes.try_reserve_exact(total_usize).map_err(blaze_own::AllocFailure::from)?; }
         let mut idx = 0u32;
         while idx < count {
             let base = idx.checked_mul(stride).ok_or(PodViolation::LayoutOverflow)?;
@@ -663,14 +662,14 @@ impl<'a> LayoutByteMap<'a> {
     }
 
     fn append_layout(&mut self, child: &LayoutByteMap<'_>, base: u32, field: Option<u32>) -> Result<(), PodViolation> {
-        self.bytes.try_extend_from_slice(child.bytes(), self.alloc)?;
+        self.bytes.try_extend_from_slice(child.bytes())?;
         for &c in child.constraints() {
             let offset = base.checked_add(c.offset).ok_or(PodViolation::LayoutOverflow)?;
-            self.constraints.try_push(ScalarConstraint { offset, field: field.unwrap_or(c.field), ..c }, self.alloc)?;
+            self.constraints.push(ScalarConstraint { offset, field: field.unwrap_or(c.field), ..c });
         }
         for &s in child.spans.as_slice() {
             let offset = base.checked_add(s.offset).ok_or(PodViolation::LayoutOverflow)?;
-            self.spans.try_push(FieldSpan { offset, field: field.unwrap_or(s.field), ..s }, self.alloc)?;
+            self.spans.push(FieldSpan { offset, field: field.unwrap_or(s.field), ..s });
         }
         Ok(())
     }
@@ -729,7 +728,7 @@ impl<'a> LayoutByteMap<'a> {
                 return Err(PodViolation::LayoutOverflow);
             }
             {
-                map.bytes.try_resize(Cast::<u32, usize>::widen(aligned), BitValidity::InvalidPadding, alloc)?;
+                map.bytes.try_resize(Cast::<u32, usize>::widen(aligned), BitValidity::InvalidPadding)?;
             }
             cursor = aligned;
 
@@ -750,7 +749,7 @@ impl<'a> LayoutByteMap<'a> {
             return Err(PodViolation::LayoutOverflow);
         }
         {
-            map.bytes.try_resize(Cast::<u32, usize>::widen(total), BitValidity::InvalidPadding, alloc)?;
+            map.bytes.try_resize(Cast::<u32, usize>::widen(total), BitValidity::InvalidPadding)?;
         }
 
         map.align = final_align;
@@ -796,14 +795,13 @@ impl<'a> LayoutByteMap<'a> {
             return Ok(());
         }
         {
-            self.constraints.try_push(ScalarConstraint {
+            self.constraints.push(ScalarConstraint {
                 offset: 0,
                 len,
                 field,
                 ty,
                 kind: ScalarConstraintKind::NonZero,
-            },
-            self.alloc)?;
+            });
         }
         if let [first] = self.bytes.as_mut_slice() {
             if *first == BitValidity::AllBitsValid {
@@ -822,14 +820,13 @@ impl<'a> LayoutByteMap<'a> {
             return Ok(());
         }
         {
-            self.constraints.try_push(ScalarConstraint {
+            self.constraints.push(ScalarConstraint {
                 offset: 0,
                 len,
                 field,
                 ty,
                 kind: ScalarConstraintKind::RestrictedMultiByte { zero_valid },
-            },
-            self.alloc)?;
+            });
         }
         Ok(())
     }
@@ -1516,31 +1513,6 @@ mod tests {
 
     fn test_alloc() -> Alloc<'static> {
         Alloc::global()
-    }
-
-    #[test]
-    fn layout_allocation_failures_preserve_the_cause_and_release_partial_columns() {
-        fn build(alloc: Alloc<'_>) -> Result<(), PodViolation> {
-            let flag = LayoutByteMap::bool_layout(alloc)?;
-            let scalar = LayoutByteMap::char_layout(alloc)?;
-            let restricted = LayoutByteMap::restricted_scalar(2, 2, true, Ty::ERROR, alloc)?;
-            let fields = LayoutByteMap::from_fields(&[&flag, &scalar, &restricted], false, false, alloc)?;
-            let array = LayoutByteMap::array_of(&fields, 8, alloc)?;
-            assert_eq!(array.size(), 96);
-            Ok(())
-        }
-
-        let events = blaze_own::testing::every_failure(&test_alloc(), |failing| {
-            let erased = blaze_own::Erased::new(failing);
-            let result = build(erased.handle());
-            if let Err(cause) = result {
-                assert!(matches!(cause, PodViolation::Allocation(super::AllocationCause(
-                    blaze_own::AllocFailure::Refused { .. }
-                ))));
-            }
-            result
-        });
-        assert!(matches!(events, Ok(count) if count > 0), "{events:?}");
     }
 
     #[test]

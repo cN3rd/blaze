@@ -652,16 +652,16 @@ pub fn infer_and_check_methods<'a>(
     }
 
     // A malformed public view can panic during union or contract checking.
-    let mut current = guard({ Vec::with_capacity(n, alloc) }, alloc);
-    let mut body_base = guard({ Vec::with_capacity(n, alloc) }, alloc);
+    let mut current = guard({ Vec::with_capacity(n) }, alloc);
+    let mut body_base = guard({ Vec::with_capacity(n) }, alloc);
     for m in methods {
         let mut base = ViewSpec::from_entries(m.direct_accesses, alloc);
         if let Some(wp) = m.whole_escape {
             base = base.union(&ViewSpec::Whole(wp), alloc);
         }
         {
-            current.0.push(base.clone_in(alloc), alloc);
-            body_base.0.push(base, alloc);
+            current.0.push(base.clone_in(alloc));
+            body_base.0.push(base);
         }
     }
 

@@ -20,6 +20,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_blake3::Hasher;
@@ -416,7 +417,7 @@ fn try_extract_item_for_blocks<'a>(
             end: last_range.end,
         };
 
-        out.try_push(ZirItemComptimeForBlock {
+        out.push(ZirItemComptimeForBlock {
             verification: view.verification,
             parent_item,
             for_inst: ZirInst(for_inst_u32),
@@ -426,8 +427,7 @@ fn try_extract_item_for_blocks<'a>(
             outer_attrs,
             full_byte_range,
             token_range: toks,
-        },
-        alloc).map_err(|refused| refused.why)?;
+        });
     }
     Ok(out.into_inner())
 }
@@ -559,7 +559,7 @@ pub fn expand_file_item_comptime_fors(
     }
 
     let mut out = scratch::guard(
-        CapString::try_with_capacity(source.len().min(MAX_ITEM_FOR_BYTES), alloc)?,
+        <CapString as blaze_own::cap::TryAlloc>::try_reserved(source.len().min(MAX_ITEM_FOR_BYTES)).map_err(blaze_own::AllocFailure::from)?,
         alloc,
     );
     let mut cursor = 0usize;
@@ -569,7 +569,7 @@ pub fn expand_file_item_comptime_fors(
 
     for &block in blocks.as_slice() {
         let (before, hi) = before_block(source, cursor, block.full_byte_range)?;
-        out.try_push_str(before, alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(before))?;
 
         // Expand and validate each block directly through `expand_item_comptime_for_to_slab` so
         // `expanded_item_count` counts strictly the emitted items and respects `MAX_ITEM_FOR_EXPANDED`.
@@ -585,10 +585,10 @@ pub fn expand_file_item_comptime_fors(
             });
         }
         generated_bytes = expanded_len(generated_bytes, block_expanded.source.len())?;
-        out.try_push_str(block_expanded.source.as_str(), alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(out.push_str(block_expanded.source.as_str()))?;
         cursor = hi;
     }
-    out.try_push_str(source.get(cursor..).ok_or_else(invalid_block_range)?, alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(source.get(cursor..).ok_or_else(invalid_block_range)?))?;
 
     let mut slab = lower_and_validate_expanded_slab(out.as_str(), edition, extensions, initial.verification, alloc)?;
 
@@ -628,10 +628,10 @@ fn expanded_len(current: usize, additional: usize) -> Result<usize, ItemComptime
         })
 }
 
-fn append_expansion(out: &mut CapString, text: &str, alloc: Alloc<'_>) -> Result<(), ItemComptimeForError>
+fn append_expansion(out: &mut CapString, text: &str) -> Result<(), ItemComptimeForError>
 {
     expanded_len(out.len(), text.len())?;
-    out.try_push_str(text, alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(text))?;
     Ok(())
 }
 
@@ -718,7 +718,6 @@ fn expand_block_into(
         substituted.clear();
         render_substitutions(
             block.body_text, bindings, sites.as_slice(), &mut substituted,
-            alloc,
         )?;
 
         // Recursively expand any nested item-level `comptime for` inside the substituted body.
@@ -731,14 +730,14 @@ fn expand_block_into(
             let nested_blocks = scratch::guard(try_extract_item_for_blocks(nested_file.view(), alloc)?, alloc);
             if !nested_blocks.is_empty() {
                 let mut nested_out = scratch::guard(
-                    CapString::try_with_capacity(substituted.len().min(MAX_ITEM_FOR_BYTES), alloc)?,
+                    <CapString as blaze_own::cap::TryAlloc>::try_reserved(substituted.len().min(MAX_ITEM_FOR_BYTES)).map_err(blaze_own::AllocFailure::from)?,
                     alloc,
                 );
                 let src = substituted.as_str();
                 let mut cursor = 0usize;
                 for &inner in nested_blocks.as_slice() {
                     let (before, hi) = before_block(src, cursor, inner.full_byte_range)?;
-                    append_expansion(&mut nested_out, before, alloc)?;
+                    append_expansion(&mut nested_out, before)?;
                     expand_block_into(
                         cx,
                         inner,
@@ -751,7 +750,7 @@ fn expand_block_into(
                     )?;
                     cursor = hi;
                 }
-                append_expansion(&mut nested_out, src.get(cursor..).ok_or_else(invalid_block_range)?, alloc)?;
+                append_expansion(&mut nested_out, src.get(cursor..).ok_or_else(invalid_block_range)?)?;
                 emit_with_outer_attrs(
                     nested_out.as_str(),
                     block.outer_attrs,
@@ -788,8 +787,8 @@ fn emit_with_outer_attrs(
         return Ok(());
     }
     if outer_attrs.is_empty() {
-        append_expansion(out, trimmed, alloc)?;
-        append_expansion(out, "\n", alloc)?;
+        append_expansion(out, trimmed)?;
+        append_expansion(out, "\n")?;
         return Ok(());
     }
     let lowered = scratch::guard(
@@ -803,15 +802,15 @@ fn emit_with_outer_attrs(
             continue;
         }
         let item_src = view.item_source_text(i).ok_or_else(invalid_block_range)?;
-        append_expansion(out, outer_attrs, alloc)?;
-        append_expansion(out, "\n", alloc)?;
-        append_expansion(out, item_src, alloc)?;
-        append_expansion(out, "\n", alloc)?;
+        append_expansion(out, outer_attrs)?;
+        append_expansion(out, "\n")?;
+        append_expansion(out, item_src)?;
+        append_expansion(out, "\n")?;
         emitted = true;
     }
     if !emitted {
-        append_expansion(out, trimmed, alloc)?;
-        append_expansion(out, "\n", alloc)?;
+        append_expansion(out, trimmed)?;
+        append_expansion(out, "\n")?;
     }
     Ok(())
 }
@@ -1045,7 +1044,7 @@ pub fn substitute_type_bindings(
     alloc: Alloc<'_>,
 ) -> Result<(), ItemComptimeForError> {
     if bindings.is_empty() {
-        return append_expansion(out, body, alloc);
+        return append_expansion(out, body);
     }
     if bindings.len() > MAX_ITEM_FOR_TUPLE_ARITY {
         return Err(ItemComptimeForError::InvalidBinding {
@@ -1059,7 +1058,7 @@ pub fn substitute_type_bindings(
             parser::VerificationEnabled::Disabled, TopEntryPoint::MacroStmts,
             alloc,
         )?, cx);
-        render_substitutions(body, bindings, sites.as_slice(), out, alloc)
+        render_substitutions(body, bindings, sites.as_slice(), out)
     })
 }
 
@@ -1067,8 +1066,7 @@ fn render_substitutions(
     body: &str,
     bindings: &[(&str, &str)],
     sites: &[Substitution],
-    out: &mut CapString,
-    alloc: Alloc<'_>,
+    out: &mut CapString
 ) -> Result<(), ItemComptimeForError> {
     scratch::try_append(out, |out| {
         let invalid = ItemComptimeForError::ExpandedLoweringFailed {
@@ -1076,19 +1074,19 @@ fn render_substitutions(
         };
         let mut copied = 0;
         for site in sites {
-            append_expansion(out, body.get(copied..site.start).ok_or(invalid)?, alloc)?;
+            append_expansion(out, body.get(copied..site.start).ok_or(invalid)?)?;
             body.get(site.start..site.end).ok_or(invalid)?;
             let replacement = bindings.get(site.slot).ok_or(invalid)?.1;
             if site.qualifier && needs_angle_brackets_before_colon2(replacement) {
-                append_expansion(out, "<", alloc)?;
-                append_expansion(out, replacement, alloc)?;
-                append_expansion(out, ">", alloc)?;
+                append_expansion(out, "<")?;
+                append_expansion(out, replacement)?;
+                append_expansion(out, ">")?;
             } else {
-                append_expansion(out, replacement, alloc)?;
+                append_expansion(out, replacement)?;
             }
             copied = site.end;
         }
-        append_expansion(out, body.get(copied..).ok_or(invalid)?, alloc)
+        append_expansion(out, body.get(copied..).ok_or(invalid)?)
     })
 }
 
@@ -1737,8 +1735,8 @@ mod tests {
             let erased = blaze_own::Erased::new(allocator);
             let alloc = erased.handle();
             {
-                let mut out = guard(CapString::try_with_capacity(16, alloc)?, alloc);
-                out.try_push_str("prefix ", alloc)?;
+                let mut out = guard(<CapString as blaze_own::cap::TryAlloc>::try_reserved(16).map_err(blaze_own::AllocFailure::from)?, alloc);
+                Ok::<_, blaze_own::AllocFailure>(out.push_str("prefix "))?;
                 let result = substitute_type_bindings(
                     "x: T", &[("T", "VeryLongConcreteType")], Edition::Edition2024, &mut out,
                     alloc,

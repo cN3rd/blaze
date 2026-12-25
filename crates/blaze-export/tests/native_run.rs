@@ -203,7 +203,7 @@ fn compile(source: &str, name: &str, dir: &Path) -> TestResult<common::TestBytes
     assert!(status.success(), "the pinned clang++ refused {}: {status}", cpp.display());
     let mut file = std::fs::File::open(&object).map_err(|error| format!("{}: {error}", object.display()))?;
     let len = usize::try_from(file.metadata()?.len())?;
-    let mut bytes = guard_bytes({ let alloc = alloc(); cap::Vec::from_elem(0, len) });
+    let mut bytes = guard_bytes({ let alloc = alloc(); cap::Vec::from_iter(core::iter::repeat_n(0, len)) });
     file.read_exact(&mut bytes)?;
     Ok(bytes)
 }

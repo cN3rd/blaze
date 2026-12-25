@@ -2,6 +2,7 @@
 //! handling, implicit tag closing, attribute queries, alignment extraction, and dark/light
 //! `<picture>` source selection.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::{BrandedVec, String, Vec};
 use blaze_own::{Alloc, AllocFailure, BrandedAlloc, DropWith, LinearGuard};
 
@@ -568,17 +569,16 @@ impl Document {
             last_child: None,
             next_sibling: None,
             kind,
-        },
-        alloc)?;
+        })?;
         let prev_last = self.nodes.get(parent.index()).and_then(|p| p.last_child);
         if let Some(prev_id) = prev_last {
-            if let Some(prev) = self.nodes.get_mut_at(prev_id.index()) {
+            if let Some(prev) = self.nodes.get_mut(prev_id.index()) {
                 prev.next_sibling = Some(new_id);
             }
-            if let Some(p) = self.nodes.get_mut_at(parent.index()) {
+            if let Some(p) = self.nodes.get_mut(parent.index()) {
                 p.last_child = Some(new_id);
             }
-        } else if let Some(p) = self.nodes.get_mut_at(parent.index()) {
+        } else if let Some(p) = self.nodes.get_mut(parent.index()) {
             p.first_child = Some(new_id);
             p.last_child = Some(new_id);
         }
@@ -610,8 +610,7 @@ fn parse_html_scoped(
         last_child: None,
         next_sibling: None,
         kind: NodeKind::Document,
-    },
-    alloc)?;
+    })?;
     let mut open = LinearGuard::new(BrandedVec::<(NodeId, Tag)>::new(), |v| v.free(cx));
     open.try_push(cx, (NodeId::ROOT, Tag::Html)).map_err(|e| e.why)?;
 
@@ -636,7 +635,7 @@ fn parse_html_scoped(
                 }
                 // Script and style are raw text. Title and textarea still decode references.
                 let decoded = if matches!(open.last(), Some(&(_, Tag::Script | Tag::Style))) {
-                    String::try_from_str(raw, alloc)?
+                    blaze_own::cap::try_to_owned(raw)?
                 } else {
                     decode_entities(raw, alloc)?
                 };
@@ -669,13 +668,13 @@ fn parse_html_scoped(
                     break;
                 };
                 for raw_attr in attrs.iter() {
-                    let mut lname = LinearGuard::new(String::try_from_str(raw_attr.name, alloc)?, |s| s.drop_with(alloc));
+                    let mut lname = LinearGuard::new(blaze_own::cap::try_to_owned(raw_attr.name)?, |s| s.drop_with(alloc));
                     lname.as_mut_str().make_ascii_lowercase();
                     let val = decode_entities(raw_attr.value, alloc)?;
-                    crate::push_owned(&mut doc.attrs, Attr { name: LinearGuard::dismiss(lname), value: val }, alloc)?;
+                    crate::push_owned(&mut doc.attrs, Attr { name: LinearGuard::dismiss(lname), value: val })?;
                 }
                 drop(attrs);
-                let mut tag_name = String::try_from_str(name, alloc)?;
+                let mut tag_name = blaze_own::cap::try_to_owned(name)?;
                 tag_name.as_mut_str().make_ascii_lowercase();
 
                 let parent = open.last().map_or(NodeId::ROOT, |&(id, _)| id);

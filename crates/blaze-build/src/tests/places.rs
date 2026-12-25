@@ -40,8 +40,8 @@ fn a_wide_pointer_reborrows_and_reads_back_whole() {
     w.func(1, "main", &[], USIZE);
     w.bounds_fn();
     w.generic_func(6, "transmute", 2, &[PNode::Param(0)], PNode::Param(1));
-    { let alloc = blaze_own::testing::heap().alloc();
-        w.intrinsics.0.push((ItemKey(6), Intrinsic::Table(crate::intrinsics::Which::Transmute)), alloc);
+    { 
+        w.intrinsics.0.push((ItemKey(6), Intrinsic::Table(crate::intrinsics::Which::Transmute)));
     }
     let mut b = BodyBuf::new();
     let Ok(u8_ty) = b.types.intern(U8) else { panic!("a type interns") };
@@ -141,13 +141,13 @@ fn a_struct_with_a_slice_tail_is_read_through_its_wide_pointer() {
     w.func(1, "main", &[], USIZE);
     w.bounds_fn();
     w.generic_func(6, "transmute", 2, &[PNode::Param(0)], PNode::Param(1));
-    { let alloc = blaze_own::testing::heap().alloc();
-        w.intrinsics.0.push((ItemKey(6), Intrinsic::Table(crate::intrinsics::Which::Transmute)), alloc);
+    { 
+        w.intrinsics.0.push((ItemKey(6), Intrinsic::Table(crate::intrinsics::Which::Transmute)));
     }
     let u8_w = w.ty(U8);
     w.strukt(40, "Packet", &[("tag", u16_), ("body", PNode::Slice(u8_w))]);
-    { let alloc = blaze_own::testing::heap().alloc();
-        w.reprs.0.push((PACKET, ReprAttrs { c: true, ..ReprAttrs::RUST }), alloc);
+    { 
+        w.reprs.0.push((PACKET, ReprAttrs { c: true, ..ReprAttrs::RUST }));
     }
     let ref_slice_w = w.ref_(Mutbl::Not, PNode::Slice(u8_w));
     w.func(7, "sum4", &[ref_slice_w], USIZE);
@@ -155,8 +155,8 @@ fn a_struct_with_a_slice_tail_is_read_through_its_wide_pointer() {
     // sum4: the four elements, each `s[i] as usize`.
     let mut c = BodyBuf::new();
     let s = c.bind("s");
-    { let alloc = blaze_own::testing::heap().alloc();
-        c.params.0.push(s, alloc);
+    { 
+        c.params.0.push(s);
     }
     let Ok(usize_c) = c.types.intern(USIZE) else { panic!("a type interns") };
     let mut sum = None;
@@ -259,21 +259,21 @@ fn a_nested_unsized_tail_struct_field_projection_is_read_without_by_value_refusa
     let mut w = TestWorld::new();
     w.func(1, "main", &[], USIZE);
     w.generic_func(6, "transmute", 2, &[PNode::Param(0)], PNode::Param(1));
-    { let alloc = blaze_own::testing::heap().alloc();
-        w.intrinsics.0.push((ItemKey(6), Intrinsic::Table(crate::intrinsics::Which::Transmute)), alloc);
+    { 
+        w.intrinsics.0.push((ItemKey(6), Intrinsic::Table(crate::intrinsics::Which::Transmute)));
     }
     w.strukt(41, "HeaderWithLength", &[("length", USIZE)]);
-    { let alloc = blaze_own::testing::heap().alloc();
-        w.reprs.0.push((HEADER, ReprAttrs { c: true, ..ReprAttrs::RUST }), alloc);
+    { 
+        w.reprs.0.push((HEADER, ReprAttrs { c: true, ..ReprAttrs::RUST }));
     }
     let u8_w = w.ty(U8);
     w.strukt(42, "HeaderSlice", &[("header", PNode::Adt(HEADER, List::EMPTY)), ("slice", PNode::Slice(u8_w))]);
-    { let alloc = blaze_own::testing::heap().alloc();
-        w.reprs.0.push((SLICE_HDR, ReprAttrs { c: true, ..ReprAttrs::RUST }), alloc);
+    { 
+        w.reprs.0.push((SLICE_HDR, ReprAttrs { c: true, ..ReprAttrs::RUST }));
     }
     w.strukt(43, "Protected", &[("inner", PNode::Adt(SLICE_HDR, List::EMPTY))]);
-    { let alloc = blaze_own::testing::heap().alloc();
-        w.reprs.0.push((PROTECTED, ReprAttrs { transparent: true, ..ReprAttrs::RUST }), alloc);
+    { 
+        w.reprs.0.push((PROTECTED, ReprAttrs { transparent: true, ..ReprAttrs::RUST }));
     }
     let ref_prot_w = w.ref_(Mutbl::Not, PNode::Adt(PROTECTED, List::EMPTY));
     w.func(8, "length", &[ref_prot_w], USIZE);
@@ -281,8 +281,8 @@ fn a_nested_unsized_tail_struct_field_projection_is_read_without_by_value_refusa
     // fn length(p: &Protected) -> usize { p.inner.header.length }
     let mut lf = BodyBuf::new();
     let p_pat = lf.bind("p");
-    { let alloc = blaze_own::testing::heap().alloc();
-        lf.params.0.push(p_pat, alloc);
+    { 
+        lf.params.0.push(p_pat);
     }
     let p_e = lf.local(p_pat);
     let inner = lf.field(p_e, "inner");
@@ -342,12 +342,11 @@ fn a_static_method_call_borrows_the_static_place_without_stack_copy() {
     w.func(52, "read", &[ref_counter], U32);
     w.method(counter_adt, "read", counter_imp, counter_read);
     w.func(53, "COUNTER", &[], counter_node);
-    { let alloc = blaze_own::testing::heap().alloc();
+    { 
         w.statics.0.push((
             counter_static,
             StaticItem { thread_local: false, mutable: false, extern_weak: false },
-        ),
-        alloc);
+        ));
     }
 
     let mut b = BodyBuf::new();
@@ -393,17 +392,15 @@ fn extern_weak_static_evaluates_to_symbol_address_without_deref() {
     w.func(1, "main", &[], u8_ptr);
     w.func(60, "WEAK_PTR", &[], u8_ptr);
     w.func(62, "NORMAL_PTR", &[], u8_ptr);
-    { let alloc = blaze_own::testing::heap().alloc();
+    { 
         w.statics.0.push((
             weak_ptr_static,
             StaticItem { thread_local: false, mutable: false, extern_weak: true },
-        ),
-        alloc);
+        ));
         w.statics.0.push((
             normal_ptr_static,
             StaticItem { thread_local: false, mutable: false, extern_weak: false },
-        ),
-        alloc);
+        ));
     }
 
     // 1. Pointer-typed `extern_weak` static (`__dso_handle: *mut u8`): returns `data_addr` directly,
@@ -434,12 +431,11 @@ fn extern_weak_static_evaluates_to_symbol_address_without_deref() {
     let opt_fn = PNode::Adt(ItemKey(70), List::EMPTY);
     w_opt.func(1, "main", &[], opt_fn);
     w_opt.func(61, "WEAK_FN", &[], opt_fn);
-    { let alloc = blaze_own::testing::heap().alloc();
+    { 
         w_opt.statics.0.push((
             weak_fn_static,
             StaticItem { thread_local: false, mutable: false, extern_weak: true },
-        ),
-        alloc);
+        ));
     }
     let mut b_opt = BodyBuf::new();
     let f_path = b_opt.path("WEAK_FN");

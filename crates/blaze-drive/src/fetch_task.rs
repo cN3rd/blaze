@@ -21,6 +21,7 @@
 //! - **Without the network** (blaze-cli built without `fetch`), a unit whose record the store
 //!   lacks is answered by [`cannot_fetch`]'s finding.
 
+use blaze_own::cap::VecCompat;
 use blaze_fetch::fetch::{Outcome, Why};
 use blaze_fetch::plan::Unit;
 use blaze_fetch::Failed;
@@ -67,7 +68,7 @@ pub fn try_index<'a>(units: &[Unit<'_, '_>], alloc: Alloc<'a>) -> Result<Index<'
     if u32::try_from(units.len().saturating_sub(1)).is_err() {
         return Err(IndexError::TooManyUnits(units.len()));
     }
-    let mut index = Vec::try_with_capacity_in(units.len(), alloc).map_err(IndexError::Alloc)?;
+    let mut index = Vec::try_with_capacity_in(units.len(), alloc).map_err(blaze_own::AllocFailure::from).map_err(IndexError::Alloc)?;
     for (at, unit) in (0..=u32::MAX).zip(units.iter()) {
         index.try_push((unit.key(), at)).map_err(|refused| IndexError::Alloc(refused.why))?;
     }

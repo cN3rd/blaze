@@ -11,6 +11,7 @@
 //! are PLAIN or a dictionary. Levels are the hybrid. Every encoding is one DuckDB reads, and
 //! [`crate::File`] reads every one written here.
 
+use blaze_own::cap::VecCompat;
 use core::{alloc::Allocator, ops::Range};
 
 use blaze_columns::{Batch, Column, Field, Scalar, Type, Values};
@@ -187,8 +188,8 @@ impl Plan {
 fn schema<A: Allocator + Copy>(fields: &[Field<A>], alloc: A) -> Result<cap::Vec<SchemaElement<A>>, ParquetError> {
     let storage = Erased::new(&alloc);
     let element = |name: &str| -> Result<SchemaElement<A>, ParquetError> {
-        let name = { let alloc = storage.handle();
-            match cap::String::try_from_str(name, alloc) {
+        let name = { 
+            match blaze_own::cap::try_to_owned(name) {
                 Ok(name) => name,
                 Err(error) => return Err(refused_alloc(error)),
             }
@@ -210,7 +211,7 @@ fn schema<A: Allocator + Copy>(fields: &[Field<A>], alloc: A) -> Result<cap::Vec
     let mut out = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(storage.handle()));
     let mut root = element("schema")?;
     root.num_children = Some(checked_size(fields.len(), "too many schema fields")?);
-    { let alloc = storage.handle(); out.try_push(root, alloc).map_err(|r| refused_alloc(r.why))?; }
+    {  out.push(root); }
     for field in fields {
         let leaf = Leaf::of(field.ty, field.nullable);
         let rep = if field.nullable { repetition::OPTIONAL } else { repetition::REQUIRED };
@@ -225,16 +226,16 @@ fn schema<A: Allocator + Copy>(fields: &[Field<A>], alloc: A) -> Result<cap::Vec
             list.num_children = Some(1);
             list.converted = Some(converted::LIST);
             list.logical = Some(Logical::List);
-            { let alloc = storage.handle(); out.try_push(list, alloc).map_err(|r| refused_alloc(r.why))?; }
+            {  out.push(list); }
             let mut repeated = element("list")?;
             repeated.repetition = Some(repetition::REPEATED);
             repeated.num_children = Some(1);
-            { let alloc = storage.handle(); out.try_push(repeated, alloc).map_err(|r| refused_alloc(r.why))?; }
+            {  out.push(repeated); }
             value.repetition = Some(repetition::REQUIRED);
         } else {
             value.repetition = Some(rep);
         }
-        { let alloc = storage.handle(); out.try_push(value, alloc).map_err(|r| refused_alloc(r.why))?; }
+        {  out.push(value); }
     }
     Ok(LinearGuard::dismiss(out))
 }
@@ -282,19 +283,19 @@ impl Stats {
             Some((low, high)) => {
                 if value < low.as_slice() {
                     low.clear();
-                    low.try_extend_from_slice(value, alloc).map_err(refused_alloc)?;
+                    low.try_extend_from_slice(value).map_err(refused_alloc)?;
                 }
                 if value > high.as_slice() {
                     high.clear();
-                    high.try_extend_from_slice(value, alloc).map_err(refused_alloc)?;
+                    high.try_extend_from_slice(value).map_err(refused_alloc)?;
                 }
             }
             None => {
-                let low = match cap::Vec::try_from_slice(value, alloc) {
+                let low = match blaze_own::cap::try_to_vec(value) {
                     Ok(low) => low,
                     Err(error) => return Err(refused_alloc(error)),
                 };
-                let high = match cap::Vec::try_from_slice(value, alloc) {
+                let high = match blaze_own::cap::try_to_vec(value) {
                     Ok(high) => high,
                     Err(error) => {
                         low.drop_with(alloc);
@@ -445,14 +446,14 @@ impl<A: Allocator + Copy> Drop for Chunk<A> {
     fn drop(&mut self) {
         let storage = Erased::new(&self.alloc);
         self.stats.clear_text(storage.handle());
-        replace_linear(&mut self.pages, cap::Vec::new()).drop_with_fn(&self.alloc, drop);
-        replace_linear(&mut self.ints, cap::Vec::new()).drop_with_fn(&self.alloc, drop);
-        replace_linear(&mut self.bools, cap::Vec::new()).drop_with_fn(&self.alloc, drop);
-        replace_linear(&mut self.text, cap::Vec::new()).drop_with_fn(&self.alloc, drop);
-        replace_linear(&mut self.ends, cap::Vec::new()).drop_with_fn(&self.alloc, drop);
-        replace_linear(&mut self.defs, cap::Vec::new()).drop_with_fn(&self.alloc, drop);
-        replace_linear(&mut self.reps, cap::Vec::new()).drop_with_fn(&self.alloc, drop);
-        replace_linear(&mut self.encodings, cap::Vec::new()).drop_with_fn(&self.alloc, drop);
+        drop(replace_linear(&mut self.pages, cap::Vec::new()));
+        drop(replace_linear(&mut self.ints, cap::Vec::new()));
+        drop(replace_linear(&mut self.bools, cap::Vec::new()));
+        drop(replace_linear(&mut self.text, cap::Vec::new()));
+        drop(replace_linear(&mut self.ends, cap::Vec::new()));
+        drop(replace_linear(&mut self.defs, cap::Vec::new()));
+        drop(replace_linear(&mut self.reps, cap::Vec::new()));
+        drop(replace_linear(&mut self.encodings, cap::Vec::new()));
     }
 }
 
@@ -493,32 +494,32 @@ impl<A: Allocator + Copy> Chunk<A> {
         match values {
             Values::Bool(it) => {
                 let value = it.get(at).copied().ok_or_else(missing)?;
-                self.bools.try_push(u8::from(value), alloc).map_err(|r| refused_alloc(r.why))?;
+                self.bools.push(u8::from(value));
                 if stats {
                     self.stats.boolean(value);
                 }
             }
-            Values::I32(it) => self.int(it.get(at).copied().ok_or_else(missing)?.into(), stats, alloc)?,
-            Values::U16(it) => self.int(it.get(at).copied().ok_or_else(missing)?.into(), stats, alloc)?,
+            Values::I32(it) => self.int(it.get(at).copied().ok_or_else(missing)?.into(), stats)?,
+            Values::U16(it) => self.int(it.get(at).copied().ok_or_else(missing)?.into(), stats)?,
             Values::U32(it) => {
                 let value = it.get(at).copied().ok_or_else(missing)?;
                 // DELTA_BINARY_PACKED uses signed INT32 even for a UINT_32 annotation.
-                self.ints.try_push(i64::from(i32::from_ne_bytes(value.to_ne_bytes())), alloc).map_err(|r| refused_alloc(r.why))?;
+                self.ints.push(i64::from(i32::from_ne_bytes(value.to_ne_bytes())));
                 if stats {
                     self.stats.int(value.into());
                 }
             }
-            Values::I64(it) => self.int(it.get(at).copied().ok_or_else(missing)?.into(), stats, alloc)?,
+            Values::I64(it) => self.int(it.get(at).copied().ok_or_else(missing)?.into(), stats)?,
             Values::U64(it) => {
                 let value = it.get(at).copied().ok_or_else(missing)?;
-                self.ints.try_push(i64::from_ne_bytes(value.to_ne_bytes()), alloc).map_err(|r| refused_alloc(r.why))?;
+                self.ints.push(i64::from_ne_bytes(value.to_ne_bytes()));
                 if stats {
                     self.stats.int(value.into());
                 }
             }
             Values::F64(it) => {
                 let value = it.get(at).copied().ok_or_else(missing)?;
-                self.ints.try_push(i64::from_ne_bytes(value.to_bits().to_ne_bytes()), alloc).map_err(|r| refused_alloc(r.why))?;
+                self.ints.push(i64::from_ne_bytes(value.to_bits().to_ne_bytes()));
                 if stats {
                     self.stats.float(value);
                 }
@@ -540,8 +541,8 @@ impl<A: Allocator + Copy> Chunk<A> {
         Ok(())
     }
 
-    fn int(&mut self, value: i64, stats: bool, alloc: Alloc<'_>) -> Result<(), ParquetError> {
-        self.ints.try_push(value, alloc).map_err(|r| refused_alloc(r.why))?;
+    fn int(&mut self, value: i64, stats: bool) -> Result<(), ParquetError> {
+        self.ints.push(value);
         if stats {
             self.stats.int(value.into());
         }
@@ -554,8 +555,8 @@ impl<A: Allocator + Copy> Chunk<A> {
             return Err(too_large("expanded chunk text past 1 GiB"));
         }
         let end: i32 = checked_size(end, "page text past 2 GiB")?;
-        self.text.try_extend_from_slice(text.as_bytes(), alloc).map_err(refused_alloc)?;
-        self.ends.try_push(u32::from_ne_bytes(end.to_ne_bytes()), alloc).map_err(|r| refused_alloc(r.why))?;
+        self.text.try_extend_from_slice(text.as_bytes()).map_err(refused_alloc)?;
+        self.ends.push(u32::from_ne_bytes(end.to_ne_bytes()));
         if stats {
             self.stats.text(text.as_bytes(), alloc)?;
         }
@@ -578,7 +579,7 @@ impl<A: Allocator + Copy> Chunk<A> {
                 for row in rows {
                     let present = present_at(row)?;
                     if self.leaf.nullable {
-                        self.defs.try_push(u8::from(present), alloc).map_err(|r| refused_alloc(r.why))?;
+                        self.defs.push(u8::from(present));
                     }
                     if present {
                         self.put(values, row, alloc)?;
@@ -592,8 +593,8 @@ impl<A: Allocator + Copy> Chunk<A> {
             Some(offsets) => {
                 for row in rows {
                     if !present_at(row)? {
-                        self.defs.try_push(0, alloc).map_err(|r| refused_alloc(r.why))?;
-                        self.reps.try_push(0, alloc).map_err(|r| refused_alloc(r.why))?;
+                        self.defs.push(0);
+                        self.reps.push(0);
                         self.page_values += 1;
                         self.stats.nulls = self.stats.nulls.checked_add(1).ok_or_else(|| too_large("null count overflow"))?;
                     } else {
@@ -610,13 +611,13 @@ impl<A: Allocator + Copy> Chunk<A> {
                             self.end_page(options)?;
                         }
                         if elements.is_empty() {
-                            self.defs.try_push(max_def - 1, alloc).map_err(|r| refused_alloc(r.why))?;
-                            self.reps.try_push(0, alloc).map_err(|r| refused_alloc(r.why))?;
+                            self.defs.push(max_def - 1);
+                            self.reps.push(0);
                             self.page_values += 1;
                         }
                         for at in elements.start..elements.end {
-                            self.defs.try_push(max_def, alloc).map_err(|r| refused_alloc(r.why))?;
-                            self.reps.try_push(u8::from(at != elements.start), alloc).map_err(|r| refused_alloc(r.why))?;
+                            self.defs.push(max_def);
+                            self.reps.push(u8::from(at != elements.start));
                             self.put(values, at, alloc)?;
                             self.page_values += 1;
                         }
@@ -847,10 +848,9 @@ impl<A: Allocator + Copy> Chunk<A> {
         meta::write_page_header(head, &header)?;
         self.uncompressed = self.uncompressed.checked_add(head.len())
             .and_then(|size| size.checked_add(body_len)).ok_or_else(|| too_large("chunk size overflow"))?;
-        let storage = Erased::new(&self.alloc);
-        { let alloc = storage.handle();
-            self.pages.try_extend_from_slice(head, alloc).map_err(refused_alloc)?;
-            self.pages.try_extend_from_slice(stored, alloc).map_err(refused_alloc)?;
+        { 
+            self.pages.try_extend_from_slice(head).map_err(refused_alloc)?;
+            self.pages.try_extend_from_slice(stored).map_err(refused_alloc)?;
         }
         Ok(())
     }
@@ -886,8 +886,7 @@ impl<A: Allocator + Copy> Chunk<A> {
         }
         let code = plan.code(self.leaf.kind());
         if !self.encodings.contains(&code) {
-            let storage = Erased::new(&self.alloc);
-            { let alloc = storage.handle(); self.encodings.try_push(code, alloc).map_err(|r| refused_alloc(r.why))?; }
+            {  self.encodings.push(code); }
         }
         let header = PageHeader {
             ty: page::DATA_PAGE,
@@ -996,16 +995,15 @@ pub struct Writer<A: Allocator + Copy> {
 
 impl<A: Allocator + Copy> Drop for Writer<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.out, cap::Vec::new()).drop_with_fn(&self.state.alloc, drop);
+        drop(replace_linear(&mut self.out, cap::Vec::new()));
     }
 }
 
 impl<A: Allocator + Copy> Writer<A> {
     pub fn new(fields: &[Field<A>], options: Options, alloc: A) -> Result<Self, ParquetError> {
         let state = WriteState::new(fields, options, alloc)?;
-        let storage = Erased::new(&alloc);
-        { let alloc = storage.handle();
-            match cap::Vec::try_from_slice(&MAGIC, alloc) {
+        { 
+            match blaze_own::cap::try_to_vec(&MAGIC) {
                 Ok(out) => Ok(Self { state, out, failure: None }),
                 Err(error) => Err(refused_alloc(error)),
             }
@@ -1036,7 +1034,7 @@ impl<A: Allocator + Copy> Writer<A> {
         let storage = Erased::new(&alloc);
         self.state.finish(metadata, &mut (&mut self.out, storage.handle()))?;
         let out = replace_linear(&mut self.out, cap::Vec::new());
-        Ok(LinearGuard::new(out, move |bytes| bytes.drop_with_fn(&alloc, drop)))
+        Ok(LinearGuard::new(out, move |bytes| drop(bytes)))
     }
 }
 
@@ -1053,8 +1051,8 @@ struct WriteState<A: Allocator + Copy> {
 
 impl<A: Allocator + Copy> Drop for WriteState<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.fields, cap::Vec::new()).drop_with_fn(&self.alloc, drop);
-        replace_linear(&mut self.chunks, cap::Vec::new()).drop_with_fn(&self.alloc, drop);
+        drop(replace_linear(&mut self.fields, cap::Vec::new()));
+        drop(replace_linear(&mut self.chunks, cap::Vec::new()));
     }
 }
 
@@ -1070,15 +1068,12 @@ impl<A: Allocator + Copy> WriteState<A> {
             options,
             alloc,
         };
-        let storage = Erased::new(&writer.alloc);
-        { let alloc = storage.handle();
-            writer.chunks.try_reserve(fields.len().min(1024), alloc).map_err(refused_alloc)?;
-            writer.fields.try_reserve(fields.len().min(1024), alloc).map_err(refused_alloc)?;
+        { 
+            writer.chunks.try_reserve(fields.len().min(1024)).map_err(blaze_own::AllocFailure::from).map_err(refused_alloc)?;
+            writer.fields.try_reserve(fields.len().min(1024)).map_err(blaze_own::AllocFailure::from).map_err(refused_alloc)?;
             for field in fields {
-                writer.fields.try_push(crate::read::copy_field(field, writer.alloc)?, alloc)
-                    .map_err(|r| refused_alloc(r.why))?;
-                writer.chunks.try_push(Chunk::new(Leaf::of(field.ty, field.nullable), writer.alloc), alloc)
-                    .map_err(|r| refused_alloc(r.why))?;
+                writer.fields.push(crate::read::copy_field(field, writer.alloc)?);
+                writer.chunks.push(Chunk::new(Leaf::of(field.ty, field.nullable), writer.alloc));
             }
         }
         Ok(writer)
@@ -1120,7 +1115,7 @@ impl<A: Allocator + Copy> WriteState<A> {
         if self.group_rows == 0 {
             return Ok(());
         }
-        let mut columns = Vec::try_with_capacity_in(self.chunks.len().min(1024), self.alloc).map_err(refused_alloc)?;
+        let mut columns = Vec::try_with_capacity_in(self.chunks.len().min(1024), self.alloc).map_err(blaze_own::AllocFailure::from).map_err(refused_alloc)?;
         let group_start = out.byte_len();
         let mut group_uncompressed = 0i64;
         for (chunk, field) in self.chunks.iter_mut().zip(self.fields.iter()) {
@@ -1148,21 +1143,20 @@ impl<A: Allocator + Copy> WriteState<A> {
                 path.try_push(String::try_from_str_in("list", self.alloc).map_err(refused_alloc)?).map_err(|r| refused_alloc(r.why))?;
                 path.try_push(String::try_from_str_in("element", self.alloc).map_err(refused_alloc)?).map_err(|r| refused_alloc(r.why))?;
             }
-            let storage = Erased::new(&self.alloc);
-            let encodings = { let alloc = storage.handle();
-                let mut encodings = match cap::Vec::try_with_capacity(chunk.encodings.len().saturating_add(2), alloc) {
+            let encodings = { 
+                let mut encodings = match <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(chunk.encodings.len().saturating_add(2)) {
                     Ok(encodings) => encodings,
                     Err(error) => return Err(refused_alloc(error)),
                 };
-                encodings.push(encoding::RLE, alloc);
+                encodings.push(encoding::RLE);
                 if chunk.dict_used {
-                    encodings.push(encoding::PLAIN, alloc);
+                    encodings.push(encoding::PLAIN);
                 }
                 // end_page already deduplicated the data encodings. Only the
                 // level and dictionary encodings above can overlap them.
                 for &code in chunk.encodings.iter() {
                     if code != encoding::RLE && !(chunk.dict_used && code == encoding::PLAIN) {
-                        encodings.push(code, alloc);
+                        encodings.push(code);
                     }
                 }
                 encodings
@@ -1209,7 +1203,7 @@ impl<A: Allocator + Copy> WriteState<A> {
     fn finish(&mut self, metadata: &[(&str, &str)], out: &mut impl ByteSink) -> Result<(), ParquetError> {
         self.end_group(out)?;
         let alloc = self.alloc;
-        let mut key_value = Vec::try_with_capacity_in(metadata.len().min(1024), alloc).map_err(refused_alloc)?;
+        let mut key_value = Vec::try_with_capacity_in(metadata.len().min(1024), alloc).map_err(blaze_own::AllocFailure::from).map_err(refused_alloc)?;
         for (key, value) in metadata {
             key_value.try_push(KeyValue {
                 key: String::try_from_str_in(key, alloc).map_err(refused_alloc)?,
@@ -1227,8 +1221,8 @@ impl<A: Allocator + Copy> WriteState<A> {
             created_by: None,
             column_orders: self.fields.len(),
         };
-        { let alloc = storage.handle();
-            let creator = match cap::String::try_from_str(self.options.created_by, alloc) {
+        { 
+            let creator = match blaze_own::cap::try_to_owned(self.options.created_by) {
                 Ok(creator) => creator,
                 Err(error) => return Err(refused_alloc(error)),
             };

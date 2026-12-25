@@ -24,6 +24,7 @@
 //! index something (an offset, a dictionary code) are clamped where they index; their meaning
 //! is held by the record's digest, checked once at fetch, not by `open`.
 
+use blaze_own::cap::VecCompat;
 pub mod bits;
 pub mod block;
 pub mod ef;
@@ -102,24 +103,24 @@ fn scratch<'a, T>(
     alloc: Alloc<'a>,
 ) -> Result<LinearGuard<Vec<T>, impl FnOnce(Vec<T>)>, EncError>
 {
-    Ok(LinearGuard::new(Vec::try_with_capacity(capacity, alloc)?, move |v| v.drop_with(alloc)))
+    Ok(LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity).map_err(blaze_own::AllocFailure::from)?, move |v| v.drop_with(alloc)))
 }
 
 /// Fallible writes shared by the column encoders.
 pub(crate) trait Output {
-    fn put(#[blaze::consumes] &mut self, bytes: &[u8], alloc: Alloc<'_>) -> Result<(), EncError>;
+    fn put(#[blaze::consumes] &mut self, bytes: &[u8]) -> Result<(), EncError>;
     fn zeros(#[blaze::consumes] &mut self, n: usize, alloc: Alloc<'_>) -> Result<&mut [u8], EncError>;
 }
 
 impl Output for Vec<u8> {
-    fn put(#[blaze::consumes] &mut self, bytes: &[u8], alloc: Alloc<'_>) -> Result<(), EncError> {
-        Ok(self.try_extend_from_slice(bytes, alloc)?)
+    fn put(#[blaze::consumes] &mut self, bytes: &[u8]) -> Result<(), EncError> {
+        Ok(self.try_extend_from_slice(bytes)?)
     }
 
     fn zeros(#[blaze::consumes] &mut self, n: usize, alloc: Alloc<'_>) -> Result<&mut [u8], EncError> {
-        self.try_reserve(n, alloc)?;
+        self.try_reserve(n).map_err(blaze_own::AllocFailure::from)?;
         let start = self.len();
-        self.resize(start + n, 0, alloc);
+        self.resize(start + n, 0);
         self.get_mut(start..).ok_or(EncError::Corrupt { what: "a missing output reservation", at: start })
     }
 }

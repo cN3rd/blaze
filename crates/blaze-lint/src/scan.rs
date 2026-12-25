@@ -4,6 +4,7 @@
 //!
 //! `#![no_std]`, `#![forbid(unsafe_code)]`, explicit allocator only.
 
+use blaze_own::cap::VecCompat;
 use blaze_lex::{Cpu, FrontmatterAllowed, TokenKind, tokenize};
 use blaze_own::{Alloc, DropWith, cap::Vec};
 use bstd::int::Int as _;
@@ -34,7 +35,7 @@ struct SourceToken {
     close: Option<usize>,
 }
 
-fn source_tokens(text: &str, alloc: Alloc<'_>) -> Vec<SourceToken> {
+fn source_tokens(text: &str) -> Vec<SourceToken> {
     let mut toks = Vec::<SourceToken>::new();
     let mut opens = Vec::<usize>::new();
     let mut offset = 0usize;
@@ -46,15 +47,15 @@ fn source_tokens(text: &str, alloc: Alloc<'_>) -> Vec<SourceToken> {
         }
         let at = toks.len();
         if matches!(raw.kind, TokenKind::OpenParen | TokenKind::OpenBrace | TokenKind::OpenBracket) {
-            opens.push(at, alloc);
+            opens.push(at);
         } else if matches!(raw.kind, TokenKind::CloseParen | TokenKind::CloseBrace | TokenKind::CloseBracket) {
             if let Some(open) = opens.pop() {
                 toks.as_mut_slice()[open].close = Some(at);
             }
         }
-        toks.push(SourceToken { kind: raw.kind, start, end: offset, close: None }, alloc);
+        toks.push(SourceToken { kind: raw.kind, start, end: offset, close: None });
     }
-    opens.free(alloc);
+    drop(opens);
     toks
 }
 
@@ -100,7 +101,8 @@ pub(crate) fn test_attribute<'a>(
 /// Pure-syntax scanner for `core::fmt` usage outside `crates/blaze-text/src/adapt*`
 /// (replaces the standalone tokenizer formerly in `scripts/src/bin/fmts.rs`).
 pub mod core_fmt {
-    use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
+    use blaze_own::cap::VecCompat;
+use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
     use blaze_own::{Alloc, cap::Vec};
     use bstd::int::Int as _;
 
@@ -167,7 +169,7 @@ pub mod core_fmt {
         close: usize,
     }
 
-    fn lex(text: &str, alloc: Alloc<'_>) -> Vec<Tok> {
+    fn lex(text: &str) -> Vec<Tok> {
         let mut out = Vec::<Tok>::new();
         let mut opens = Vec::<usize>::new();
         let bytes = text.as_bytes();
@@ -235,7 +237,7 @@ pub mod core_fmt {
             // Angle brackets are only followed by impl_trait. A comparison '<'
             // inside a delimited expression must never consume its closing brace.
             match kind {
-                TokKind::Punct(b'(' | b'[' | b'{' | b'<') => opens.push(at, alloc),
+                TokKind::Punct(b'(' | b'[' | b'{' | b'<') => opens.push(at),
                 TokKind::Punct(b')' | b']' | b'}' | b'>') => {
                     let angle = kind == TokKind::Punct(b'>');
                     while let Some(&open) = opens.as_slice().last() {
@@ -252,9 +254,9 @@ pub mod core_fmt {
                 }
                 TokKind::Word | TokKind::Str | TokKind::Path | TokKind::Arrow | TokKind::Punct(_) => {}
             }
-            out.push(Tok { kind, start, end, close: 0 }, alloc);
+            out.push(Tok { kind, start, end, close: 0 });
         }
-        opens.free(alloc);
+        drop(opens);
         out
     }
 
@@ -368,7 +370,7 @@ pub mod core_fmt {
     }
 
     fn scan_into(text: &str, out: &mut Vec<CoreFmtHit>, alloc: Alloc<'_>) {
-        let toks = lex(text, alloc);
+        let toks = lex(text);
         let slice = toks.as_slice();
         let mut members = blaze_own::cap::BitCol::from_elem(false, slice.len(), alloc);
         let mut imports = false;
@@ -388,14 +390,14 @@ pub mod core_fmt {
                             None | Some(_) => None,
                         };
                         if let Some(kind) = kind.filter(|_| names_fmt(text, slice, i + 1, at)) {
-                            out.push(CoreFmtHit { byte, kind }, alloc);
+                            out.push(CoreFmtHit { byte, kind });
                         }
                     }
                 }
                 "derive" if is(slice, i + 1, TokKind::Punct(b'(')) => {
                     for j in children(slice, i + 1) {
                         if word(text, slice, j) == Some("Debug") && names_fmt(text, slice, i + 2, j) {
-                            out.push(CoreFmtHit { byte: slice[j].start, kind: CoreFmtKind::DebugDerive }, alloc);
+                            out.push(CoreFmtHit { byte: slice[j].start, kind: CoreFmtKind::DebugDerive });
                         }
                     }
                 }
@@ -403,13 +405,13 @@ pub mod core_fmt {
                     && matches!(slice.get(i + 2).map(|t| t.kind), Some(TokKind::Punct(b'(' | b'[' | b'{'))) =>
                 {
                     if MACROS.contains(&name) || (name == "panic" && panic_has_argument(text, slice, i + 2)) {
-                        out.push(CoreFmtHit { byte, kind: CoreFmtKind::Macro }, alloc);
+                        out.push(CoreFmtHit { byte, kind: CoreFmtKind::Macro });
                     }
                 }
                 _ if ROOTS.contains(&name) && is(slice, i + 1, TokKind::Path) => {
                     if word(text, slice, i + 2) == Some("fmt") {
                         imports = true;
-                        out.push(CoreFmtHit { byte, kind: CoreFmtKind::FmtPath }, alloc);
+                        out.push(CoreFmtHit { byte, kind: CoreFmtKind::FmtPath });
                     } else if is(slice, i + 2, TokKind::Punct(b'{')) {
                         for j in children(slice, i + 2) {
                             if word(text, slice, j) == Some("fmt")
@@ -417,7 +419,7 @@ pub mod core_fmt {
                             {
                                 imports = true;
                                 members.set(j, true);
-                                out.push(CoreFmtHit { byte: slice[j].start, kind: CoreFmtKind::FmtPath }, alloc);
+                                out.push(CoreFmtHit { byte: slice[j].start, kind: CoreFmtKind::FmtPath });
                             }
                         }
                     }
@@ -434,20 +436,21 @@ pub mod core_fmt {
                     && (i == 0 || !is(slice, i - 1, TokKind::Path))
                     && members.get(i) == Some(false);
                 if bare {
-                    out.push(CoreFmtHit { byte: tok.start, kind: CoreFmtKind::FmtPath }, alloc);
+                    out.push(CoreFmtHit { byte: tok.start, kind: CoreFmtKind::FmtPath });
                 }
             }
         }
 
-        members.free(alloc);
-        toks.free(alloc);
+        members.free();
+        drop(toks);
     }
 }
 
 /// Pure-syntax scanner for binary magic byte literals (`b"BZ..."`, `b"BLZ..."`, and `const *MAGIC*`
 /// byte string literals) outside `#[cfg(test)]` / `#[test]` items (replaces `scripts/src/bin/magic.rs`).
 pub mod magic {
-    use blaze_lex::{LiteralKind, TokenKind};
+    use blaze_own::cap::VecCompat;
+use blaze_lex::{LiteralKind, TokenKind};
     use blaze_own::{Alloc, cap::Vec};
 
     use super::{ScanColumns, SourceToken, source_tokens};
@@ -502,7 +505,7 @@ pub mod magic {
         }
     }
 
-    fn decode_byte_str_into(raw: &str, kind: ByteStrKind, out: &mut Vec<u8>, alloc: Alloc<'_>) -> Option<(usize, usize)> {
+    fn decode_byte_str_into(raw: &str, kind: ByteStrKind, out: &mut Vec<u8>) -> Option<(usize, usize)> {
         let start = out.len();
         match kind {
             ByteStrKind::RawByteStr(hashes) => {
@@ -510,7 +513,7 @@ pub mod magic {
                 let prefix = 3 + h;
                 let suffix = 1 + h;
                 let inner = raw.get(prefix..raw.len().checked_sub(suffix)?)?;
-                out.extend_from_slice(inner.as_bytes(), alloc);
+                out.extend_from_slice(inner.as_bytes());
                 Some((start, out.len()))
             }
             ByteStrKind::ByteStr => {
@@ -525,13 +528,13 @@ pub mod magic {
                             return None;
                         };
                         match esc {
-                            b'n' => out.push(b'\n', alloc),
-                            b'r' => out.push(b'\r', alloc),
-                            b't' => out.push(b'\t', alloc),
-                            b'\\' => out.push(b'\\', alloc),
-                            b'0' => out.push(0, alloc),
-                            b'\'' => out.push(b'\'', alloc),
-                            b'"' => out.push(b'"', alloc),
+                            b'n' => out.push(b'\n'),
+                            b'r' => out.push(b'\r'),
+                            b't' => out.push(b'\t'),
+                            b'\\' => out.push(b'\\'),
+                            b'0' => out.push(0),
+                            b'\'' => out.push(b'\''),
+                            b'"' => out.push(b'"'),
                             b'x' => {
                                 let (Some(&b1), Some(&b2)) = (bytes.get(i + 1), bytes.get(i + 2)) else {
                                     out.truncate(start);
@@ -541,7 +544,7 @@ pub mod magic {
                                     out.truncate(start);
                                     return None;
                                 };
-                                out.push((h1 << 4) | h2, alloc);
+                                out.push((h1 << 4) | h2);
                                 i += 2;
                             }
                             b'\n' => {
@@ -559,7 +562,7 @@ pub mod magic {
                         }
                         i += 1;
                     } else {
-                        out.push(b, alloc);
+                        out.push(b);
                         i += 1;
                     }
                 }
@@ -645,13 +648,13 @@ pub mod magic {
     pub fn scan<'a>(text: &str, alloc: Alloc<'a>) -> MagicOut<'a> {
         {
             let mut out = LintOutput::keep(ScanColumns { hits: Vec::new(), data: Vec::new() }, alloc);
-            scan_into(text, out.columns_mut(), alloc);
+            scan_into(text, out.columns_mut());
             out
         }
     }
 
-    fn scan_into(text: &str, out: &mut ScanColumns<MagicHit>, alloc: Alloc<'_>) {
-        let toks = source_tokens(text, alloc);
+    fn scan_into(text: &str, out: &mut ScanColumns<MagicHit>) {
+        let toks = source_tokens(text);
         let slice = toks.as_slice();
         let ScanColumns { hits, data } = out;
         let mut i = 0usize;
@@ -695,9 +698,9 @@ pub mod magic {
                         ";" if depth == 0 => break,
                         "=" if depth == 0 => saw_eq = true,
                         _ if saw_eq => {
-                            if let Some((ds, de)) = byte_str(kt).and_then(|kind| decode_byte_str_into(ks, kind, data, alloc)) {
+                            if let Some((ds, de)) = byte_str(kt).and_then(|kind| decode_byte_str_into(ks, kind, data)) {
                                 if de.saturating_sub(ds) >= 4 {
-                                    hits.push(MagicHit { byte: kt.start, data_start: ds, data_end: de }, alloc);
+                                    hits.push(MagicHit { byte: kt.start, data_start: ds, data_end: de });
                                 } else {
                                     data.truncate(ds);
                                 }
@@ -710,13 +713,13 @@ pub mod magic {
                 i = k + 1;
                 continue;
             }
-            if let Some((ds, de)) = byte_str(tok).and_then(|kind| decode_byte_str_into(s, kind, data, alloc)) {
+            if let Some((ds, de)) = byte_str(tok).and_then(|kind| decode_byte_str_into(s, kind, data)) {
                 let is_blaze = data
                     .as_slice()
                     .get(ds..de)
                     .is_some_and(|b| b.len() >= 4 && (b.starts_with(b"BZ") || b.starts_with(b"BLZ")));
                 if is_blaze {
-                    hits.push(MagicHit { byte: tok.start, data_start: ds, data_end: de }, alloc);
+                    hits.push(MagicHit { byte: tok.start, data_start: ds, data_end: de });
                 } else {
                     data.truncate(ds);
                 }
@@ -724,7 +727,7 @@ pub mod magic {
             i += 1;
         }
 
-        toks.free(alloc);
+        drop(toks);
         deduplicate(hits, data);
     }
 }
@@ -732,7 +735,8 @@ pub mod magic {
 /// Closed-vocabulary string literal scanner (`BLAZE_*`/`CARGO_*` env vars, `--flag-name` CLI
 /// flags, and Rust target triples) outside attributes and `extern "..."` ABIs.
 pub mod vocab {
-    use blaze_lex::{LiteralKind, TokenKind};
+    use blaze_own::cap::VecCompat;
+use blaze_lex::{LiteralKind, TokenKind};
     use blaze_own::{Alloc, cap::Vec};
     use bstd::int::Int as _;
 
@@ -869,13 +873,13 @@ pub mod vocab {
     pub fn scan<'a>(text: &str, alloc: Alloc<'a>) -> VocabOut<'a> {
         {
             let mut out = LintOutput::keep(ScanColumns { hits: Vec::new(), data: Vec::new() }, alloc);
-            scan_into(text, out.columns_mut(), alloc);
+            scan_into(text, out.columns_mut());
             out
         }
     }
 
-    fn scan_into(text: &str, out: &mut ScanColumns<VocabHit>, alloc: Alloc<'_>) {
-        let toks = source_tokens(text, alloc);
+    fn scan_into(text: &str, out: &mut ScanColumns<VocabHit>) {
+        let toks = source_tokens(text);
         let slice = toks.as_slice();
         let ScanColumns { hits, data } = out;
         let mut i = 0usize;
@@ -916,15 +920,15 @@ pub mod vocab {
                     .and_then(|inner| Some((classify_vocab_literal(inner)?, inner)));
                 if let Some((kind, inner)) = literal {
                     let text_start = data.len();
-                    data.extend_from_slice(inner.as_bytes(), alloc);
+                    data.extend_from_slice(inner.as_bytes());
                     let text_end = data.len();
-                    hits.push(VocabHit { byte: tok.start, kind, text_start, text_end }, alloc);
+                    hits.push(VocabHit { byte: tok.start, kind, text_start, text_end });
                 }
             }
             i += 1;
         }
 
-        toks.free(alloc);
+        drop(toks);
     }
 }
 

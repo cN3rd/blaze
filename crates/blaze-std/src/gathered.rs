@@ -33,6 +33,7 @@
 //!   position. A type that is not `OrderFree` has no `gather`, so a worker-order merge cannot be
 //!   written through this type.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -161,7 +162,7 @@ impl<T: Send + 'static> Gathered<T> {
         if self.plant != GatherPlant::WorkerOrder {
             items.as_mut_slice().sort_unstable();
         }
-        for (key, value) in items.drain(..) {
+        for (key, value) in items {
             merge(key, value);
         }
         Ok(())

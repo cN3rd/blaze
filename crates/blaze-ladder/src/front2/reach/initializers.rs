@@ -39,6 +39,7 @@
 //! static, each fn its initializer queued); an entry's own body names its statics from
 //! [`super::AMBIENT`] (the entries' bodies are not tabled by key here: a superset, named).
 
+use blaze_own::cap::VecCompat;
 use std::alloc::Global;
 use std::vec::Vec;
 
@@ -73,7 +74,7 @@ impl Initializers {
 
     /// Notes each static and constant `c` names that is not noted yet, with the body that
     /// named it (`from`).
-    fn note(&mut self, from: ItemKey, c: &Checked<'_>, todo: &mut CapVec<(ItemKey, ItemKey)>, alloc: Alloc<'_>) {
+    fn note(&mut self, from: ItemKey, c: &Checked<'_>, todo: &mut CapVec<(ItemKey, ItemKey)>) {
         for d in c.expr_defs.column::<1>().iter() {
             let k = match *d {
                 tc::Def::Static(k, _) | tc::Def::Const(k) => k,
@@ -81,8 +82,8 @@ impl Initializers {
                 | tc::Def::TyParam(_) | tc::Def::Prim(_) | tc::Def::SelfTy | tc::Def::Alias(_) => continue,
             };
             if let Err(at) = self.seen.binary_search(&k) {
-                self.seen.insert_shift(at, k, alloc);
-                todo.push((from, k), alloc);
+                self.seen.insert(at, k);
+                todo.push((from, k));
             }
         }
     }
@@ -112,11 +113,11 @@ impl Initializers {
         if !self.firsts_read {
             self.firsts_read = true;
             for c in firsts {
-                self.note(AMBIENT, c, todo, alloc);
+                self.note(AMBIENT, c, todo);
             }
         }
         for (body, c) in bodies.get(self.bodies_read..).unwrap_or(&[]) {
-            self.note(body.owner, c, todo, alloc);
+            self.note(body.owner, c, todo);
         }
         self.bodies_read = bodies.len();
         let before = queue.len();
@@ -162,9 +163,9 @@ impl Initializers {
             self.coerced.read(&c);
             {
                 let mut more = guard(CapVec::new(), alloc);
-                self.note(k, &c, &mut more.0, alloc);
+                self.note(k, &c, &mut more.0);
                 more.0.sort_unstable_by(|a, b| b.1.cmp(&a.1));
-                todo.extend_from_slice(more.0.as_slice(), alloc);
+                todo.extend_from_slice(more.0.as_slice());
             }
             // The body-owner rule (module docs): an initializer that writes a closure is its
             // closures' owner row.

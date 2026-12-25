@@ -20,6 +20,8 @@
 //! - Vectorized columnar physical executor ([`execute`]) returning [`ExecResult`] with causal
 //!   [`ExecStats`] (`columns_scanned`, `rows_scanned`, `rows_entering_join`, `fused_passes`, ...).
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use crate::int::Int;
 use core::cmp::Ordering;
 use core::fmt::{self, Write as _};
@@ -253,13 +255,13 @@ pub struct FrameError {
 }
 
 impl FrameError {
-    pub fn new_in(msg: &str, alloc: Alloc<'_>) -> Self {
-        Self { message: String::from_str(msg, alloc) }
+    pub fn new_in(msg: &str) -> Self {
+        Self { message: String::from(msg) }
     }
 
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
-        self.message.free(alloc);
+    pub fn free(self) {
+        drop(self.message);
     }
 }
 
@@ -267,7 +269,7 @@ impl<'a> DropWith<Alloc<'a>> for FrameError {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        self.free(cx)
+        self.free()
     }
 }
 
@@ -305,12 +307,11 @@ pub enum ColumnData {
 fn gather_values<T: Copy>(
     values: &[T],
     indices: &[usize],
-    missing: T,
-    alloc: Alloc<'_>,
+    missing: T
 ) -> Vec<T> {
-    let mut out = Vec::with_capacity(indices.len(), alloc);
+    let mut out = Vec::with_capacity(indices.len());
     for &idx in indices {
-        out.push(values.get(idx).copied().unwrap_or(missing), alloc);
+        out.push(values.get(idx).copied().unwrap_or(missing));
     }
     out
 }
@@ -333,32 +334,32 @@ impl ColumnData {
     }
 
     #[must_use]
-    pub fn from_i64_slice(vals: &[i64], alloc: Alloc<'_>) -> Self {
-        Self::Int64(Vec::from_slice(vals, alloc))
+    pub fn from_i64_slice(vals: &[i64]) -> Self {
+        Self::Int64(<[_]>::to_vec(vals))
     }
 
     #[must_use]
-    pub fn from_f64_slice(vals: &[f64], alloc: Alloc<'_>) -> Self {
-        Self::Float64(Vec::from_slice(vals, alloc))
+    pub fn from_f64_slice(vals: &[f64]) -> Self {
+        Self::Float64(<[_]>::to_vec(vals))
     }
 
     #[must_use]
-    pub fn from_bool_slice(vals: &[bool], alloc: Alloc<'_>) -> Self {
-        Self::Bool(Vec::from_slice(vals, alloc))
+    pub fn from_bool_slice(vals: &[bool]) -> Self {
+        Self::Bool(<[_]>::to_vec(vals))
     }
 
     #[must_use]
-    pub fn from_str_slice(vals: &[&str], alloc: Alloc<'_>) -> Self {
+    pub fn from_str_slice(vals: &[&str]) -> Self {
         let total_bytes = vals.iter().fold(0usize, |total, s| total.saturating_add(s.len()));
-        let mut offsets = Vec::with_capacity(vals.len() + 1, alloc);
-        let mut data = Vec::with_capacity(total_bytes, alloc);
-        offsets.push(0u32, alloc);
+        let mut offsets = Vec::with_capacity(vals.len() + 1);
+        let mut data = Vec::with_capacity(total_bytes);
+        offsets.push(0u32);
         for &s in vals {
             for &b in s.as_bytes() {
-                data.push(b, alloc);
+                data.push(b);
             }
             let end = u32::try_from(data.len()).unwrap_or(u32::MAX);
-            offsets.push(end, alloc);
+            offsets.push(end);
         }
         Self::Str { offsets, data }
     }
@@ -385,13 +386,13 @@ impl ColumnData {
     }
 
     #[must_use]
-    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
+    pub fn clone_in(&self) -> Self {
         match self {
-            Self::Int64(v) => Self::from_i64_slice(v.as_slice(), alloc),
-            Self::Float64(v) => Self::from_f64_slice(v.as_slice(), alloc),
-            Self::Bool(v) => Self::from_bool_slice(v.as_slice(), alloc),
+            Self::Int64(v) => Self::from_i64_slice(v.as_slice()),
+            Self::Float64(v) => Self::from_f64_slice(v.as_slice()),
+            Self::Bool(v) => Self::from_bool_slice(v.as_slice()),
             Self::Str { offsets, data } => {
-                Self::Str { offsets: offsets.clone_in(alloc), data: data.clone_in(alloc) }
+                Self::Str { offsets: offsets.clone(), data: data.clone() }
             }
             Self::Null(n) => Self::Null(*n),
         }
@@ -399,23 +400,23 @@ impl ColumnData {
 
     /// Vectorized gather by row index slice (single pass over contiguous column slab).
     #[must_use]
-    pub fn gather_in(&self, indices: &[usize], alloc: Alloc<'_>) -> Self {
+    pub fn gather_in(&self, indices: &[usize]) -> Self {
         match self {
-            Self::Int64(v) => Self::Int64(gather_values(v.as_slice(), indices, 0, alloc)),
-            Self::Float64(v) => Self::Float64(gather_values(v.as_slice(), indices, 0.0, alloc)),
-            Self::Bool(v) => Self::Bool(gather_values(v.as_slice(), indices, false, alloc)),
+            Self::Int64(v) => Self::Int64(gather_values(v.as_slice(), indices, 0)),
+            Self::Float64(v) => Self::Float64(gather_values(v.as_slice(), indices, 0.0)),
+            Self::Bool(v) => Self::Bool(gather_values(v.as_slice(), indices, false)),
             Self::Str { offsets, data } => {
-                let mut out_offs = Vec::with_capacity(indices.len() + 1, alloc);
+                let mut out_offs = Vec::with_capacity(indices.len() + 1);
                 let mut out_data = Vec::new();
-                out_offs.push(0u32, alloc);
+                out_offs.push(0u32);
                 for &idx in indices {
                     if let Some(seg) = Self::str_bytes(offsets.as_slice(), data.as_slice(), idx) {
                         for &b in seg {
-                            out_data.push(b, alloc);
+                            out_data.push(b);
                         }
                     }
                     let end = u32::try_from(out_data.len()).unwrap_or(u32::MAX);
-                    out_offs.push(end, alloc);
+                    out_offs.push(end);
                 }
                 Self::Str { offsets: out_offs, data: out_data }
             }
@@ -425,20 +426,20 @@ impl ColumnData {
 
     /// Take prefix `0..limit.min(self.len())` into a new columnar buffer.
     #[must_use]
-    pub fn slice_prefix_in(&self, limit: usize, alloc: Alloc<'_>) -> Self {
+    pub fn slice_prefix_in(&self, limit: usize) -> Self {
         let take = limit.min(self.len());
         match self {
-            Self::Int64(v) => Self::from_i64_slice(&v.as_slice()[..take], alloc),
-            Self::Float64(v) => Self::from_f64_slice(&v.as_slice()[..take], alloc),
-            Self::Bool(v) => Self::from_bool_slice(&v.as_slice()[..take], alloc),
+            Self::Int64(v) => Self::from_i64_slice(&v.as_slice()[..take]),
+            Self::Float64(v) => Self::from_f64_slice(&v.as_slice()[..take]),
+            Self::Bool(v) => Self::from_bool_slice(&v.as_slice()[..take]),
             Self::Str { offsets, data } => {
                 let Some(&end) = offsets.as_slice().get(take) else {
                     // An empty offset vector lacks even the zero-row sentinel.
-                    return Self::from_str_slice(&[], alloc);
+                    return Self::from_str_slice(&[]);
                 };
-                let out_offs = Vec::from_slice(&offsets.as_slice()[..=take], alloc);
+                let out_offs = <[_]>::to_vec(&offsets.as_slice()[..=take]);
                 let byte_end = usize::try_from(end).unwrap_or(0).min(data.len());
-                let out_data = Vec::from_slice(&data.as_slice()[..byte_end], alloc);
+                let out_data = <[_]>::to_vec(&data.as_slice()[..byte_end]);
                 Self::Str { offsets: out_offs, data: out_data }
             }
             Self::Null(_) => Self::Null(take),
@@ -446,14 +447,14 @@ impl ColumnData {
     }
 
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
+    pub fn free(self) {
         match self {
-            Self::Int64(v) => v.free(alloc),
-            Self::Float64(v) => v.free(alloc),
-            Self::Bool(v) => v.free(alloc),
+            Self::Int64(v) => drop(v),
+            Self::Float64(v) => drop(v),
+            Self::Bool(v) => drop(v),
             Self::Str { offsets, data } => {
-                offsets.free(alloc);
-                data.free(alloc);
+                drop(offsets);
+                drop(data);
             }
             Self::Null(_) => {}
         }
@@ -464,7 +465,7 @@ impl<'a> DropWith<Alloc<'a>> for ColumnData {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        self.free(cx)
+        self.free()
     }
 }
 
@@ -476,18 +477,18 @@ pub struct Column {
 }
 
 impl Column {
-    pub fn new_in(name: &str, data: ColumnData, alloc: Alloc<'_>) -> Self {
-        Self { name: String::from_str(name, alloc), data }
+    pub fn new_in(name: &str, data: ColumnData) -> Self {
+        Self { name: String::from(name), data }
     }
 
-    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
-        Self { name: String::from_str(self.name.as_str(), alloc), data: self.data.clone_in(alloc) }
+    pub fn clone_in(&self) -> Self {
+        Self { name: String::from(self.name.as_str()), data: self.data.clone_in() }
     }
 
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
-        self.name.free(alloc);
-        self.data.free(alloc);
+    pub fn free(self) {
+        drop(self.name);
+        self.data.free();
     }
 }
 
@@ -495,7 +496,7 @@ impl<'a> DropWith<Alloc<'a>> for Column {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        self.free(cx)
+        self.free()
     }
 }
 
@@ -548,132 +549,125 @@ impl DataFrame {
     }
 
     /// Append a typed column, enforcing uniform row length across all columns.
-    pub fn add_column(&mut self, col: Column, alloc: Alloc<'_>) -> Result<(), FrameError> {
+    pub fn add_column(&mut self, col: Column) -> Result<(), FrameError> {
         let len = col.data.len();
         if self.columns.is_empty() {
             self.row_count = len;
         } else if len != self.row_count {
-            col.free(alloc);
-            return Err(FrameError::new_in("column length mismatch in DataFrame", alloc));
+            col.free();
+            return Err(FrameError::new_in("column length mismatch in DataFrame"));
         }
-        self.columns.push(col, alloc);
+        self.columns.push(col);
         Ok(())
     }
 
     pub fn add_i64_col(
         &mut self,
         name: &str,
-        vals: &[i64],
-        alloc: Alloc<'_>,
+        vals: &[i64]
     ) -> Result<(), FrameError> {
-        let col = Column::new_in(name, ColumnData::from_i64_slice(vals, alloc), alloc);
-        self.add_column(col, alloc)
+        let col = Column::new_in(name, ColumnData::from_i64_slice(vals));
+        self.add_column(col)
     }
 
     pub fn add_f64_col(
         &mut self,
         name: &str,
-        vals: &[f64],
-        alloc: Alloc<'_>,
+        vals: &[f64]
     ) -> Result<(), FrameError> {
-        let col = Column::new_in(name, ColumnData::from_f64_slice(vals, alloc), alloc);
-        self.add_column(col, alloc)
+        let col = Column::new_in(name, ColumnData::from_f64_slice(vals));
+        self.add_column(col)
     }
 
     pub fn add_bool_col(
         &mut self,
         name: &str,
-        vals: &[bool],
-        alloc: Alloc<'_>,
+        vals: &[bool]
     ) -> Result<(), FrameError> {
-        let col = Column::new_in(name, ColumnData::from_bool_slice(vals, alloc), alloc);
-        self.add_column(col, alloc)
+        let col = Column::new_in(name, ColumnData::from_bool_slice(vals));
+        self.add_column(col)
     }
 
     pub fn add_str_col(
         &mut self,
         name: &str,
-        vals: &[&str],
-        alloc: Alloc<'_>,
+        vals: &[&str]
     ) -> Result<(), FrameError> {
-        let col = Column::new_in(name, ColumnData::from_str_slice(vals, alloc), alloc);
-        self.add_column(col, alloc)
+        let col = Column::new_in(name, ColumnData::from_str_slice(vals));
+        self.add_column(col)
     }
 
     pub fn add_null_col(
         &mut self,
         name: &str,
-        len: usize,
-        alloc: Alloc<'_>,
+        len: usize
     ) -> Result<(), FrameError> {
-        let col = Column::new_in(name, ColumnData::Null(len), alloc);
-        self.add_column(col, alloc)
+        let col = Column::new_in(name, ColumnData::Null(len));
+        self.add_column(col)
     }
 
     /// Build a zero-row DataFrame preserving schema column names.
-    pub fn empty_with_schema(names: &[String], alloc: Alloc<'_>) -> Self {
-        let mut columns = Vec::with_capacity(names.len(), alloc);
+    pub fn empty_with_schema(names: &[String]) -> Self {
+        let mut columns = Vec::with_capacity(names.len());
         for name in names {
             columns.push(
-                Column { name: String::from_str(name.as_str(), alloc), data: ColumnData::Null(0) },
-                alloc,
+                Column { name: String::from(name.as_str()), data: ColumnData::Null(0) },
             );
         }
         Self { columns, row_count: 0 }
     }
 
     /// Deep-clone this DataFrame into `alloc`.
-    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
-        let mut columns = Vec::with_capacity(self.columns.len(), alloc);
+    pub fn clone_in(&self) -> Self {
+        let mut columns = Vec::with_capacity(self.columns.len());
         for c in self.columns.iter() {
-            columns.push(c.clone_in(alloc), alloc);
+            columns.push(c.clone_in());
         }
         Self { columns, row_count: self.row_count }
     }
 
     /// Vectorized gather across all columns by row index slice.
-    pub fn gather_rows_in(&self, indices: &[usize], alloc: Alloc<'_>) -> Self {
-        let mut columns = Vec::with_capacity(self.columns.len(), alloc);
+    pub fn gather_rows_in(&self, indices: &[usize]) -> Self {
+        let mut columns = Vec::with_capacity(self.columns.len());
         for c in self.columns.iter() {
             columns.push(
                 Column {
-                    name: String::from_str(c.name.as_str(), alloc),
-                    data: c.data.gather_in(indices, alloc),
+                    name: String::from(c.name.as_str()),
+                    data: c.data.gather_in(indices),
                 },
-                alloc,
             );
         }
         Self { columns, row_count: indices.len() }
     }
 
     /// Compact `blaze-tab` representation of this DataFrame.
-    pub fn render_tab_in(&self, alloc: Alloc<'_>) -> String {
-        let mut out = String::from_str("[[", alloc);
+    pub fn render_tab_in(&self) -> String {
+        let mut out = String::from("[[");
         for (i, c) in self.columns.iter().enumerate() {
             if i > 0 {
-                out.push(' ', alloc);
+                out.push(' ');
             }
-            push_tab_ident(&mut out, c.name.as_str(), alloc);
+            push_tab_ident(&mut out, c.name.as_str());
         }
-        out.push_str("];", alloc);
+        out.push_str("];");
         for row in 0..self.row_count {
-            out.push_str("\n  [", alloc);
+            out.push_str("\n  [");
             for col in 0..self.columns.len() {
                 if col > 0 {
-                    out.push(' ', alloc);
+                    out.push(' ');
                 }
                 match self.get(col, row).unwrap_or(ScalarRef::Null) {
-                    ScalarRef::Null => out.push_str("null", alloc),
-                    ScalarRef::Bool(true) => out.push_str("true", alloc),
-                    ScalarRef::Bool(false) => out.push_str("false", alloc),
-                    ScalarRef::Int64(v) => push_i64(&mut out, v, alloc),
-                    ScalarRef::Float64(v) => push_f64(&mut out, v, alloc),
-                    ScalarRef::Str(s) => push_tab_str(&mut out, s, alloc),
+                    ScalarRef::Null => out.push_str("null"),
+                    ScalarRef::Bool(true) => out.push_str("true"),
+                    ScalarRef::Bool(false) => out.push_str("false"),
+                    ScalarRef::Int64(v) => push_i64(&mut out, v),
+                    ScalarRef::Float64(v) => push_f64(&mut out, v),
+                    ScalarRef::Str(s) => push_tab_str(&mut out, s),
                 }
             }
-            out.push(']', alloc);
+            out.push(']');
         }
-        out.push(']', alloc);
+        out.push(']');
         out
     }
 
@@ -729,13 +723,13 @@ pub enum ExprNode {
 }
 
 impl ExprNode {
-    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
+    pub fn clone_in(&self) -> Self {
         match self {
             Self::Col(c) => Self::Col(*c),
             Self::LitInt(v) => Self::LitInt(*v),
             Self::LitFloat(v) => Self::LitFloat(*v),
             Self::LitBool(b) => Self::LitBool(*b),
-            Self::LitStr(s) => Self::LitStr(String::from_str(s.as_str(), alloc)),
+            Self::LitStr(s) => Self::LitStr(String::from(s.as_str())),
             Self::LitNull => Self::LitNull,
             Self::Cmp { op, lhs, rhs } => Self::Cmp { op: *op, lhs: *lhs, rhs: *rhs },
             Self::And(a, b) => Self::And(*a, *b),
@@ -744,20 +738,20 @@ impl ExprNode {
             Self::Arith { op, lhs, rhs } => Self::Arith { op: *op, lhs: *lhs, rhs: *rhs },
             Self::IsNull(a) => Self::IsNull(*a),
             Self::StrContains { haystack, needle } => {
-                Self::StrContains { haystack: *haystack, needle: String::from_str(needle.as_str(), alloc) }
+                Self::StrContains { haystack: *haystack, needle: String::from(needle.as_str()) }
             }
             Self::StrStartsWith { haystack, prefix } => {
-                Self::StrStartsWith { haystack: *haystack, prefix: String::from_str(prefix.as_str(), alloc) }
+                Self::StrStartsWith { haystack: *haystack, prefix: String::from(prefix.as_str()) }
             }
         }
     }
 
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
+    pub fn free(self) {
         match self {
-            Self::LitStr(s) => s.free(alloc),
-            Self::StrContains { needle, .. } => needle.free(alloc),
-            Self::StrStartsWith { prefix, .. } => prefix.free(alloc),
+            Self::LitStr(s) => drop(s),
+            Self::StrContains { needle, .. } => drop(needle),
+            Self::StrStartsWith { prefix, .. } => drop(prefix),
             Self::Col(_)
             | Self::LitInt(_)
             | Self::LitFloat(_)
@@ -777,7 +771,7 @@ impl<'a> DropWith<Alloc<'a>> for ExprNode {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        self.free(cx)
+        self.free()
     }
 }
 
@@ -790,17 +784,17 @@ pub struct AggSpec {
 }
 
 impl AggSpec {
-    pub fn new_in(op: AggOp, col: usize, alias: &str, alloc: Alloc<'_>) -> Self {
-        Self { op, col, alias: String::from_str(alias, alloc) }
+    pub fn new_in(op: AggOp, col: usize, alias: &str) -> Self {
+        Self { op, col, alias: String::from(alias) }
     }
 
-    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
-        Self { op: self.op, col: self.col, alias: String::from_str(self.alias.as_str(), alloc) }
+    pub fn clone_in(&self) -> Self {
+        Self { op: self.op, col: self.col, alias: String::from(self.alias.as_str()) }
     }
 
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
-        self.alias.free(alloc);
+    pub fn free(self) {
+        drop(self.alias);
     }
 }
 
@@ -808,7 +802,7 @@ impl<'a> DropWith<Alloc<'a>> for AggSpec {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        self.free(cx)
+        self.free()
     }
 }
 
@@ -859,26 +853,26 @@ pub enum PlanOp {
 }
 
 impl PlanOp {
-    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
+    pub fn clone_in(&self) -> Self {
         match self {
-            Self::Empty { schema } => Self::Empty { schema: clone_schema(schema, alloc) },
+            Self::Empty { schema } => Self::Empty { schema: clone_schema(schema) },
             Self::Scan { table, total_cols, projected_cols, est_rows, schema } => Self::Scan {
-                table: String::from_str(table.as_str(), alloc),
+                table: String::from(table.as_str()),
                 total_cols: *total_cols,
-                projected_cols: projected_cols.as_ref().map(|v| v.clone_in(alloc)),
+                projected_cols: projected_cols.as_ref().map(|v| v.clone()),
                 est_rows: *est_rows,
-                schema: clone_schema(schema, alloc),
+                schema: clone_schema(schema),
             },
             Self::Filter { input, pred } => Self::Filter { input: *input, pred: *pred },
             Self::Project { input, cols } => {
-                Self::Project { input: *input, cols: cols.clone_in(alloc) }
+                Self::Project { input: *input, cols: cols.clone() }
             }
             Self::GroupAgg { input, keys, aggs } => {
-                let mut a = Vec::with_capacity(aggs.len(), alloc);
+                let mut a = Vec::with_capacity(aggs.len());
                 for spec in aggs.iter() {
-                    a.push(spec.clone_in(alloc), alloc);
+                    a.push(spec.clone_in());
                 }
-                Self::GroupAgg { input: *input, keys: keys.clone_in(alloc), aggs: a }
+                Self::GroupAgg { input: *input, keys: keys.clone(), aggs: a }
             }
             Self::HashJoin { left, right, left_key, right_key, build_side } => Self::HashJoin {
                 left: *left,
@@ -897,15 +891,15 @@ impl PlanOp {
         match self {
             Self::Empty { schema } => schema.drop_with_alloc_elems(alloc),
             Self::Scan { table, projected_cols, schema, .. } => {
-                table.free(alloc);
+                drop(table);
                 if let Some(p) = projected_cols {
-                    p.free(alloc);
+                    drop(p);
                 }
                 schema.drop_with_alloc_elems(alloc);
             }
-            Self::Project { cols, .. } => cols.free(alloc),
+            Self::Project { cols, .. } => drop(cols),
             Self::GroupAgg { keys, aggs, .. } => {
-                keys.free(alloc);
+                drop(keys);
                 aggs.drop_with_alloc_elems(alloc);
             }
             Self::Filter { .. } | Self::HashJoin { .. } | Self::Sort { .. } | Self::Limit { .. } => {
@@ -955,121 +949,119 @@ impl LogicalPlan {
         self.exprs.as_slice().get(id.0)
     }
 
-    fn push_expr(&mut self, e: ExprNode, alloc: Alloc<'_>) -> ExprId {
+    fn push_expr(&mut self, e: ExprNode) -> ExprId {
         let id = ExprId(self.exprs.len());
-        self.exprs.push(e, alloc);
+        self.exprs.push(e);
         id
     }
 
-    fn push_node(&mut self, op: PlanOp, alloc: Alloc<'_>) -> PlanId {
+    fn push_node(&mut self, op: PlanOp) -> PlanId {
         let id = PlanId(self.nodes.len());
-        self.nodes.push(op, alloc);
+        self.nodes.push(op);
         self.root = Some(id);
         id
     }
 
     // --- Expression builders ---
 
-    pub fn col(&mut self, idx: usize, alloc: Alloc<'_>) -> ExprId {
-        self.push_expr(ExprNode::Col(idx), alloc)
+    pub fn col(&mut self, idx: usize) -> ExprId {
+        self.push_expr(ExprNode::Col(idx))
     }
 
-    pub fn lit_int(&mut self, v: i64, alloc: Alloc<'_>) -> ExprId {
-        self.push_expr(ExprNode::LitInt(v), alloc)
+    pub fn lit_int(&mut self, v: i64) -> ExprId {
+        self.push_expr(ExprNode::LitInt(v))
     }
 
-    pub fn lit_float(&mut self, v: f64, alloc: Alloc<'_>) -> ExprId {
-        self.push_expr(ExprNode::LitFloat(v), alloc)
+    pub fn lit_float(&mut self, v: f64) -> ExprId {
+        self.push_expr(ExprNode::LitFloat(v))
     }
 
-    pub fn lit_bool(&mut self, b: bool, alloc: Alloc<'_>) -> ExprId {
-        self.push_expr(ExprNode::LitBool(b), alloc)
+    pub fn lit_bool(&mut self, b: bool) -> ExprId {
+        self.push_expr(ExprNode::LitBool(b))
     }
 
-    pub fn lit_str(&mut self, s: &str, alloc: Alloc<'_>) -> ExprId {
-        let owned = String::from_str(s, alloc);
-        self.push_expr(ExprNode::LitStr(owned), alloc)
+    pub fn lit_str(&mut self, s: &str) -> ExprId {
+        let owned = String::from(s);
+        self.push_expr(ExprNode::LitStr(owned))
     }
 
-    pub fn lit_null(&mut self, alloc: Alloc<'_>) -> ExprId {
-        self.push_expr(ExprNode::LitNull, alloc)
+    pub fn lit_null(&mut self) -> ExprId {
+        self.push_expr(ExprNode::LitNull)
     }
 
-    pub fn cmp(&mut self, op: CmpOp, lhs: ExprId, rhs: ExprId, alloc: Alloc<'_>) -> ExprId {
-        self.push_expr(ExprNode::Cmp { op, lhs, rhs }, alloc)
+    pub fn cmp(&mut self, op: CmpOp, lhs: ExprId, rhs: ExprId) -> ExprId {
+        self.push_expr(ExprNode::Cmp { op, lhs, rhs })
     }
 
-    pub fn and(&mut self, lhs: ExprId, rhs: ExprId, alloc: Alloc<'_>) -> ExprId {
-        self.push_expr(ExprNode::And(lhs, rhs), alloc)
+    pub fn and(&mut self, lhs: ExprId, rhs: ExprId) -> ExprId {
+        self.push_expr(ExprNode::And(lhs, rhs))
     }
 
-    pub fn or(&mut self, lhs: ExprId, rhs: ExprId, alloc: Alloc<'_>) -> ExprId {
-        self.push_expr(ExprNode::Or(lhs, rhs), alloc)
+    pub fn or(&mut self, lhs: ExprId, rhs: ExprId) -> ExprId {
+        self.push_expr(ExprNode::Or(lhs, rhs))
     }
 
-    pub fn not(&mut self, inner: ExprId, alloc: Alloc<'_>) -> ExprId {
-        self.push_expr(ExprNode::Not(inner), alloc)
+    pub fn not(&mut self, inner: ExprId) -> ExprId {
+        self.push_expr(ExprNode::Not(inner))
     }
 
-    pub fn arith(&mut self, op: ArithOp, lhs: ExprId, rhs: ExprId, alloc: Alloc<'_>) -> ExprId {
-        self.push_expr(ExprNode::Arith { op, lhs, rhs }, alloc)
+    pub fn arith(&mut self, op: ArithOp, lhs: ExprId, rhs: ExprId) -> ExprId {
+        self.push_expr(ExprNode::Arith { op, lhs, rhs })
     }
 
-    pub fn is_null(&mut self, inner: ExprId, alloc: Alloc<'_>) -> ExprId {
-        self.push_expr(ExprNode::IsNull(inner), alloc)
+    pub fn is_null(&mut self, inner: ExprId) -> ExprId {
+        self.push_expr(ExprNode::IsNull(inner))
     }
 
-    pub fn str_contains(&mut self, haystack: ExprId, needle: &str, alloc: Alloc<'_>) -> ExprId {
-        let owned = String::from_str(needle, alloc);
-        self.push_expr(ExprNode::StrContains { haystack, needle: owned }, alloc)
+    pub fn str_contains(&mut self, haystack: ExprId, needle: &str) -> ExprId {
+        let owned = String::from(needle);
+        self.push_expr(ExprNode::StrContains { haystack, needle: owned })
     }
 
-    pub fn str_starts_with(&mut self, haystack: ExprId, prefix: &str, alloc: Alloc<'_>) -> ExprId {
-        let owned = String::from_str(prefix, alloc);
-        self.push_expr(ExprNode::StrStartsWith { haystack, prefix: owned }, alloc)
+    pub fn str_starts_with(&mut self, haystack: ExprId, prefix: &str) -> ExprId {
+        let owned = String::from(prefix);
+        self.push_expr(ExprNode::StrStartsWith { haystack, prefix: owned })
     }
 
     // --- Plan operator builders ---
 
-    pub fn scan(&mut self, table: &str, df: &DataFrame, alloc: Alloc<'_>) -> PlanId {
-        let mut schema = Vec::with_capacity(df.col_count(), alloc);
+    pub fn scan(&mut self, table: &str, df: &DataFrame) -> PlanId {
+        let mut schema = Vec::with_capacity(df.col_count());
         for c in df.columns() {
-            schema.push(String::from_str(c.name.as_str(), alloc), alloc);
+            schema.push(String::from(c.name.as_str()));
         }
         self.push_node(
             PlanOp::Scan {
-                table: String::from_str(table, alloc),
+                table: String::from(table),
                 total_cols: df.col_count(),
                 projected_cols: None,
                 est_rows: df.row_count(),
                 schema,
             },
-            alloc,
         )
     }
 
-    pub fn filter(&mut self, input: PlanId, pred: PurePred, alloc: Alloc<'_>) -> PlanId {
-        self.push_node(PlanOp::Filter { input, pred }, alloc)
+    pub fn filter(&mut self, input: PlanId, pred: PurePred) -> PlanId {
+        self.push_node(PlanOp::Filter { input, pred })
     }
 
-    pub fn project(&mut self, input: PlanId, cols: &[usize], alloc: Alloc<'_>) -> PlanId {
-        let out = Vec::from_slice(cols, alloc);
-        self.push_node(PlanOp::Project { input, cols: out }, alloc)
+    pub fn project(&mut self, input: PlanId, cols: &[usize]) -> PlanId {
+        let out = <[_]>::to_vec(cols);
+        self.push_node(PlanOp::Project { input, cols: out })
     }
 
     pub fn group_agg(
         &mut self,
         input: PlanId,
         keys: &[usize],
-        aggs: &[(AggOp, usize, &str)],
-        alloc: Alloc<'_>,
+        aggs: &[(AggOp, usize, &str)]
     ) -> PlanId {
-        let k = Vec::from_slice(keys, alloc);
-        let mut a = Vec::with_capacity(aggs.len(), alloc);
+        let k = <[_]>::to_vec(keys);
+        let mut a = Vec::with_capacity(aggs.len());
         for &(op, col, alias) in aggs {
-            a.push(AggSpec::new_in(op, col, alias, alloc), alloc);
+            a.push(AggSpec::new_in(op, col, alias));
         }
-        self.push_node(PlanOp::GroupAgg { input, keys: k, aggs: a }, alloc)
+        self.push_node(PlanOp::GroupAgg { input, keys: k, aggs: a })
     }
 
     pub fn hash_join(
@@ -1077,8 +1069,7 @@ impl LogicalPlan {
         left: PlanId,
         right: PlanId,
         left_key: usize,
-        right_key: usize,
-        alloc: Alloc<'_>,
+        right_key: usize
     ) -> PlanId {
         self.push_node(
             PlanOp::HashJoin {
@@ -1088,16 +1079,15 @@ impl LogicalPlan {
                 right_key,
                 build_side: JoinBuildSide::Left,
             },
-            alloc,
         )
     }
 
-    pub fn sort(&mut self, input: PlanId, col: usize, desc: bool, alloc: Alloc<'_>) -> PlanId {
-        self.push_node(PlanOp::Sort { input, col, desc }, alloc)
+    pub fn sort(&mut self, input: PlanId, col: usize, desc: bool) -> PlanId {
+        self.push_node(PlanOp::Sort { input, col, desc })
     }
 
-    pub fn limit(&mut self, input: PlanId, n: usize, alloc: Alloc<'_>) -> PlanId {
-        self.push_node(PlanOp::Limit { input, n }, alloc)
+    pub fn limit(&mut self, input: PlanId, n: usize) -> PlanId {
+        self.push_node(PlanOp::Limit { input, n })
     }
 
     /// Output column count of `id` in the current plan.
@@ -1128,17 +1118,17 @@ impl LogicalPlan {
             return Vec::new();
         };
         match node {
-            PlanOp::Empty { schema } => clone_schema(schema, alloc),
+            PlanOp::Empty { schema } => clone_schema(schema),
             PlanOp::Scan { projected_cols, schema, .. } => match projected_cols {
-                None => clone_schema(schema, alloc),
+                None => clone_schema(schema),
                 Some(cols) => {
-                    let mut out = Vec::with_capacity(cols.len(), alloc);
+                    let mut out = Vec::with_capacity(cols.len());
                     for &c in cols.iter() {
                         let name = schema
                             .as_slice()
                             .get(c)
                             .map_or("?", String::as_str);
-                        out.push(String::from_str(name, alloc), alloc);
+                        out.push(String::from(name));
                     }
                     out
                 }
@@ -1148,29 +1138,29 @@ impl LogicalPlan {
             | PlanOp::Limit { input, .. } => self.output_schema_in(*input, alloc),
             PlanOp::Project { input, cols } => {
                 let child = self.output_schema_in(*input, alloc);
-                let mut out = Vec::with_capacity(cols.len(), alloc);
+                let mut out = Vec::with_capacity(cols.len());
                 for &c in cols.iter() {
                     let name = child
                         .as_slice()
                         .get(c)
                         .map_or("?", String::as_str);
-                    out.push(String::from_str(name, alloc), alloc);
+                    out.push(String::from(name));
                 }
                 child.drop_with_alloc_elems(alloc);
                 out
             }
             PlanOp::GroupAgg { input, keys, aggs } => {
                 let child = self.output_schema_in(*input, alloc);
-                let mut out = Vec::with_capacity(keys.len() + aggs.len(), alloc);
+                let mut out = Vec::with_capacity(keys.len() + aggs.len());
                 for &k in keys.iter() {
                     let name = child
                         .as_slice()
                         .get(k)
                         .map_or("?", String::as_str);
-                    out.push(String::from_str(name, alloc), alloc);
+                    out.push(String::from(name));
                 }
                 for a in aggs.iter() {
-                    out.push(String::from_str(a.alias.as_str(), alloc), alloc);
+                    out.push(String::from(a.alias.as_str()));
                 }
                 child.drop_with_alloc_elems(alloc);
                 out
@@ -1178,12 +1168,12 @@ impl LogicalPlan {
             PlanOp::HashJoin { left, right, .. } => {
                 let l = self.output_schema_in(*left, alloc);
                 let r = self.output_schema_in(*right, alloc);
-                let mut out = Vec::with_capacity(l.len() + r.len(), alloc);
+                let mut out = Vec::with_capacity(l.len() + r.len());
                 for s in l.iter() {
-                    out.push(String::from_str(s.as_str(), alloc), alloc);
+                    out.push(String::from(s.as_str()));
                 }
                 for s in r.iter() {
-                    out.push(String::from_str(s.as_str(), alloc), alloc);
+                    out.push(String::from(s.as_str()));
                 }
                 l.drop_with_alloc_elems(alloc);
                 r.drop_with_alloc_elems(alloc);
@@ -1192,14 +1182,14 @@ impl LogicalPlan {
         }
     }
 
-    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
-        let mut nodes = Vec::with_capacity(self.nodes.len(), alloc);
+    pub fn clone_in(&self) -> Self {
+        let mut nodes = Vec::with_capacity(self.nodes.len());
         for n in self.nodes.iter() {
-            nodes.push(n.clone_in(alloc), alloc);
+            nodes.push(n.clone_in());
         }
-        let mut exprs = Vec::with_capacity(self.exprs.len(), alloc);
+        let mut exprs = Vec::with_capacity(self.exprs.len());
         for e in self.exprs.iter() {
-            exprs.push(e.clone_in(alloc), alloc);
+            exprs.push(e.clone_in());
         }
         Self { nodes, exprs, root: self.root }
     }
@@ -1210,120 +1200,119 @@ impl LogicalPlan {
         if let Some(root) = self.root {
             self.fmt_node(root, 0, &mut out, alloc);
         } else {
-            out.push_str("<empty plan>", alloc);
+            out.push_str("<empty plan>");
         }
         out
     }
 
     fn fmt_node(&self, id: PlanId, depth: usize, out: &mut String, alloc: Alloc<'_>) {
         for _ in 0..depth {
-            out.push_str("  ", alloc);
+            out.push_str("  ");
         }
         let Some(node) = self.node(id) else {
-            out.push_str("<invalid node>\n", alloc);
+            out.push_str("<invalid node>\n");
             return;
         };
         match node {
             PlanOp::Empty { schema } => {
-                out.push_str("Empty(cols=", alloc);
-                push_usize(out, schema.len(), alloc);
-                out.push_str(")\n", alloc);
+                out.push_str("Empty(cols=");
+                push_usize(out, schema.len());
+                out.push_str(")\n");
             }
             PlanOp::Scan { table, total_cols, projected_cols, est_rows, .. } => {
-                out.push_str("Scan(", alloc);
-                out.push_str(table.as_str(), alloc);
-                out.push_str(", cols=", alloc);
+                out.push_str("Scan(");
+                out.push_str(table.as_str());
+                out.push_str(", cols=");
                 match projected_cols {
                     None => {
-                        push_usize(out, *total_cols, alloc);
-                        out.push('/', alloc);
-                        push_usize(out, *total_cols, alloc);
+                        push_usize(out, *total_cols);
+                        out.push('/');
+                        push_usize(out, *total_cols);
                     }
                     Some(p) => {
-                        push_usize(out, p.len(), alloc);
-                        out.push('/', alloc);
-                        push_usize(out, *total_cols, alloc);
-                        out.push_str(" [", alloc);
+                        push_usize(out, p.len());
+                        out.push('/');
+                        push_usize(out, *total_cols);
+                        out.push_str(" [");
                         for (i, &c) in p.iter().enumerate() {
                             if i > 0 {
-                                out.push(',', alloc);
+                                out.push(',');
                             }
-                            push_usize(out, c, alloc);
+                            push_usize(out, c);
                         }
-                        out.push(']', alloc);
+                        out.push(']');
                     }
                 }
-                out.push_str(", est_rows=", alloc);
-                push_usize(out, *est_rows, alloc);
-                out.push_str(")\n", alloc);
+                out.push_str(", est_rows=");
+                push_usize(out, *est_rows);
+                out.push_str(")\n");
             }
             PlanOp::Filter { input, pred } => {
-                out.push_str("Filter(", alloc);
+                out.push_str("Filter(");
                 out.push_str(
                     match pred.purity {
                         Purity::Pure => "pure: ",
                         Purity::Opaque => "opaque: ",
                     },
-                    alloc,
                 );
                 self.fmt_expr(pred.expr, out, alloc);
-                out.push_str(")\n", alloc);
+                out.push_str(")\n");
                 self.fmt_node(*input, depth + 1, out, alloc);
             }
             PlanOp::Project { input, cols } => {
-                out.push_str("Project([", alloc);
+                out.push_str("Project([");
                 for (i, &c) in cols.iter().enumerate() {
                     if i > 0 {
-                        out.push_str(", ", alloc);
+                        out.push_str(", ");
                     }
-                    push_usize(out, c, alloc);
+                    push_usize(out, c);
                 }
-                out.push_str("])\n", alloc);
+                out.push_str("])\n");
                 self.fmt_node(*input, depth + 1, out, alloc);
             }
             PlanOp::GroupAgg { input, keys, aggs } => {
-                out.push_str("GroupAgg(keys=[", alloc);
+                out.push_str("GroupAgg(keys=[");
                 for (i, &k) in keys.iter().enumerate() {
                     if i > 0 {
-                        out.push_str(", ", alloc);
+                        out.push_str(", ");
                     }
-                    push_usize(out, k, alloc);
+                    push_usize(out, k);
                 }
-                out.push_str("], aggs=[", alloc);
+                out.push_str("], aggs=[");
                 for (i, a) in aggs.iter().enumerate() {
                     if i > 0 {
-                        out.push_str(", ", alloc);
+                        out.push_str(", ");
                     }
-                    out.push_str(a.op.as_str(), alloc);
-                    out.push('(', alloc);
-                    push_usize(out, a.col, alloc);
-                    out.push_str(") as ", alloc);
-                    out.push_str(a.alias.as_str(), alloc);
+                    out.push_str(a.op.as_str());
+                    out.push('(');
+                    push_usize(out, a.col);
+                    out.push_str(") as ");
+                    out.push_str(a.alias.as_str());
                 }
-                out.push_str("])\n", alloc);
+                out.push_str("])\n");
                 self.fmt_node(*input, depth + 1, out, alloc);
             }
             PlanOp::HashJoin { left, right, left_key, right_key, build_side } => {
-                out.push_str("HashJoin(left[", alloc);
-                push_usize(out, *left_key, alloc);
-                out.push_str("] == right[", alloc);
-                push_usize(out, *right_key, alloc);
-                out.push_str("], build=", alloc);
-                out.push_str(build_side.as_str(), alloc);
-                out.push_str(")\n", alloc);
+                out.push_str("HashJoin(left[");
+                push_usize(out, *left_key);
+                out.push_str("] == right[");
+                push_usize(out, *right_key);
+                out.push_str("], build=");
+                out.push_str(build_side.as_str());
+                out.push_str(")\n");
                 self.fmt_node(*left, depth + 1, out, alloc);
                 self.fmt_node(*right, depth + 1, out, alloc);
             }
             PlanOp::Sort { input, col, desc } => {
-                out.push_str("Sort(col=", alloc);
-                push_usize(out, *col, alloc);
-                out.push_str(if *desc { ", DESC)\n" } else { ", ASC)\n" }, alloc);
+                out.push_str("Sort(col=");
+                push_usize(out, *col);
+                out.push_str(if *desc { ", DESC)\n" } else { ", ASC)\n" });
                 self.fmt_node(*input, depth + 1, out, alloc);
             }
             PlanOp::Limit { input, n } => {
-                out.push_str("Limit(", alloc);
-                push_usize(out, *n, alloc);
-                out.push_str(")\n", alloc);
+                out.push_str("Limit(");
+                push_usize(out, *n);
+                out.push_str(")\n");
                 self.fmt_node(*input, depth + 1, out, alloc);
             }
         }
@@ -1331,72 +1320,72 @@ impl LogicalPlan {
 
     fn fmt_expr(&self, id: ExprId, out: &mut String, alloc: Alloc<'_>) {
         let Some(e) = self.expr(id) else {
-            out.push_str("?", alloc);
+            out.push_str("?");
             return;
         };
         match e {
             ExprNode::Col(c) => {
-                out.push('#', alloc);
-                push_usize(out, *c, alloc);
+                out.push('#');
+                push_usize(out, *c);
             }
-            ExprNode::LitInt(v) => push_i64(out, *v, alloc),
-            ExprNode::LitFloat(v) => push_f64(out, *v, alloc),
-            ExprNode::LitBool(b) => out.push_str(if *b { "true" } else { "false" }, alloc),
+            ExprNode::LitInt(v) => push_i64(out, *v),
+            ExprNode::LitFloat(v) => push_f64(out, *v),
+            ExprNode::LitBool(b) => out.push_str(if *b { "true" } else { "false" }),
             ExprNode::LitStr(s) => {
-                out.push('"', alloc);
-                out.push_str(s.as_str(), alloc);
-                out.push('"', alloc);
+                out.push('"');
+                out.push_str(s.as_str());
+                out.push('"');
             }
-            ExprNode::LitNull => out.push_str("null", alloc),
+            ExprNode::LitNull => out.push_str("null"),
             ExprNode::Cmp { op, lhs, rhs } => {
                 self.fmt_expr(*lhs, out, alloc);
-                out.push(' ', alloc);
-                out.push_str(op.as_str(), alloc);
-                out.push(' ', alloc);
+                out.push(' ');
+                out.push_str(op.as_str());
+                out.push(' ');
                 self.fmt_expr(*rhs, out, alloc);
             }
             ExprNode::And(a, b) => {
-                out.push('(', alloc);
+                out.push('(');
                 self.fmt_expr(*a, out, alloc);
-                out.push_str(" && ", alloc);
+                out.push_str(" && ");
                 self.fmt_expr(*b, out, alloc);
-                out.push(')', alloc);
+                out.push(')');
             }
             ExprNode::Or(a, b) => {
-                out.push('(', alloc);
+                out.push('(');
                 self.fmt_expr(*a, out, alloc);
-                out.push_str(" || ", alloc);
+                out.push_str(" || ");
                 self.fmt_expr(*b, out, alloc);
-                out.push(')', alloc);
+                out.push(')');
             }
             ExprNode::Not(a) => {
-                out.push('!', alloc);
+                out.push('!');
                 self.fmt_expr(*a, out, alloc);
             }
             ExprNode::Arith { op, lhs, rhs } => {
-                out.push('(', alloc);
+                out.push('(');
                 self.fmt_expr(*lhs, out, alloc);
-                out.push(' ', alloc);
-                out.push_str(op.as_str(), alloc);
-                out.push(' ', alloc);
+                out.push(' ');
+                out.push_str(op.as_str());
+                out.push(' ');
                 self.fmt_expr(*rhs, out, alloc);
-                out.push(')', alloc);
+                out.push(')');
             }
             ExprNode::IsNull(a) => {
                 self.fmt_expr(*a, out, alloc);
-                out.push_str(" IS NULL", alloc);
+                out.push_str(" IS NULL");
             }
             ExprNode::StrContains { haystack, needle } => {
                 self.fmt_expr(*haystack, out, alloc);
-                out.push_str(".contains(\"", alloc);
-                out.push_str(needle.as_str(), alloc);
-                out.push_str("\")", alloc);
+                out.push_str(".contains(\"");
+                out.push_str(needle.as_str());
+                out.push_str("\")");
             }
             ExprNode::StrStartsWith { haystack, prefix } => {
                 self.fmt_expr(*haystack, out, alloc);
-                out.push_str(".starts_with(\"", alloc);
-                out.push_str(prefix.as_str(), alloc);
-                out.push_str("\")", alloc);
+                out.push_str(".starts_with(\"");
+                out.push_str(prefix.as_str());
+                out.push_str("\")");
             }
         }
     }
@@ -1446,33 +1435,32 @@ impl OptimizedPlan {
 
     /// Render a crisp logical-vs-optimized plan diff and rewrite summary.
     pub fn explain(&self, alloc: Alloc<'_>) -> String {
-        let mut out = String::from_str("== Logical Plan ==\n", alloc);
-        out.push_str(self.logical_text.as_str(), alloc);
-        out.push_str("\n== Optimized Plan ==\n", alloc);
+        let mut out = String::from("== Logical Plan ==\n");
+        out.push_str(self.logical_text.as_str());
+        out.push_str("\n== Optimized Plan ==\n");
         let opt_text = self.plan.format_tree_in(alloc);
-        out.push_str(opt_text.as_str(), alloc);
-        opt_text.free(alloc);
-        out.push_str("\n== Optimizer Summary ==\n", alloc);
+        out.push_str(opt_text.as_str());
+        drop(opt_text);
+        out.push_str("\n== Optimizer Summary ==\n");
         out.push_str(
             "[[projections_pruned predicates_pushed fused_passes constant_folded join_build_swaps];\n  [",
-            alloc,
         );
-        push_usize(&mut out, self.opt_stats.projections_pruned, alloc);
-        out.push(' ', alloc);
-        push_usize(&mut out, self.opt_stats.predicates_pushed, alloc);
-        out.push(' ', alloc);
-        push_usize(&mut out, self.opt_stats.fused_passes, alloc);
-        out.push(' ', alloc);
-        push_usize(&mut out, self.opt_stats.constant_folded, alloc);
-        out.push(' ', alloc);
-        push_usize(&mut out, self.opt_stats.join_build_swaps, alloc);
-        out.push_str("]]", alloc);
+        push_usize(&mut out, self.opt_stats.projections_pruned);
+        out.push(' ');
+        push_usize(&mut out, self.opt_stats.predicates_pushed);
+        out.push(' ');
+        push_usize(&mut out, self.opt_stats.fused_passes);
+        out.push(' ');
+        push_usize(&mut out, self.opt_stats.constant_folded);
+        out.push(' ');
+        push_usize(&mut out, self.opt_stats.join_build_swaps);
+        out.push_str("]]");
         out
     }
 
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.logical_text.free(alloc);
+        drop(self.logical_text);
         self.plan.free(alloc);
     }
 }
@@ -1492,7 +1480,7 @@ impl<'a> DropWith<Alloc<'a>> for OptimizedPlan {
 /// 4. Top-down projection pushdown with bottom-up physical column index remapping
 pub fn optimize_plan(logical: &LogicalPlan, alloc: Alloc<'_>) -> OptimizedPlan {
     let logical_text = logical.format_tree_in(alloc);
-    let mut plan = logical.clone_in(alloc);
+    let mut plan = logical.clone_in();
     let mut stats = OptStats::default();
 
     if let Some(root) = plan.root {
@@ -1510,13 +1498,13 @@ pub fn optimize_plan(logical: &LogicalPlan, alloc: Alloc<'_>) -> OptimizedPlan {
 
         // Pass 4: Projection pushdown + physical column index remapping.
         let root_w = plan.output_width(r2_fused);
-        let mut req = Vec::with_capacity(root_w, alloc);
+        let mut req = Vec::with_capacity(root_w);
         for c in 0..root_w {
-            req.push(c, alloc);
+            req.push(c);
         }
         let (r4, remap) = push_projections(&mut plan, r2_fused, req.as_slice(), &mut stats, alloc);
-        req.free(alloc);
-        remap.free(alloc);
+        drop(req);
+        drop(remap);
         plan.set_root(r4);
     }
 
@@ -1532,7 +1520,7 @@ fn const_fold_expr(
     alloc: Alloc<'_>,
 ) -> ExprId {
     let node = match plan.expr(id) {
-        Some(n) => n.clone_in(alloc),
+        Some(n) => n.clone_in(),
         None => return id,
     };
     let folded = match node {
@@ -1540,9 +1528,9 @@ fn const_fold_expr(
             let fa = const_fold_expr(plan, a, stats, alloc);
             if let Some(ExprNode::LitBool(b)) = plan.expr(fa) {
                 stats.constant_folded += 1;
-                plan.lit_bool(!*b, alloc)
+                plan.lit_bool(!*b)
             } else {
-                plan.not(fa, alloc)
+                plan.not(fa)
             }
         }
         ExprNode::And(a, b) => {
@@ -1554,7 +1542,7 @@ fn const_fold_expr(
                 || matches!(right, Some(ExprNode::LitBool(false)))
             {
                 stats.constant_folded += 1;
-                plan.lit_bool(false, alloc)
+                plan.lit_bool(false)
             } else if matches!(left, Some(ExprNode::LitBool(true))) {
                 stats.constant_folded += 1;
                 fb
@@ -1562,7 +1550,7 @@ fn const_fold_expr(
                 stats.constant_folded += 1;
                 fa
             } else {
-                plan.and(fa, fb, alloc)
+                plan.and(fa, fb)
             }
         }
         ExprNode::Or(a, b) => {
@@ -1574,7 +1562,7 @@ fn const_fold_expr(
                 || matches!(right, Some(ExprNode::LitBool(true)))
             {
                 stats.constant_folded += 1;
-                plan.lit_bool(true, alloc)
+                plan.lit_bool(true)
             } else if matches!(left, Some(ExprNode::LitBool(false))) {
                 stats.constant_folded += 1;
                 fb
@@ -1582,7 +1570,7 @@ fn const_fold_expr(
                 stats.constant_folded += 1;
                 fa
             } else {
-                plan.or(fa, fb, alloc)
+                plan.or(fa, fb)
             }
         }
         ExprNode::Cmp { op, lhs, rhs } => {
@@ -1590,9 +1578,9 @@ fn const_fold_expr(
             let fr = const_fold_expr(plan, rhs, stats, alloc);
             if let (Some(lv), Some(rv)) = (expr_as_const_scalar(plan, fl), expr_as_const_scalar(plan, fr)) {
                 stats.constant_folded += 1;
-                plan.lit_bool(eval_cmp_op(op, lv, rv), alloc)
+                plan.lit_bool(eval_cmp_op(op, lv, rv))
             } else {
-                plan.cmp(op, fl, fr, alloc)
+                plan.cmp(op, fl, fr)
             }
         }
         ExprNode::Arith { op, lhs, rhs } => {
@@ -1608,9 +1596,9 @@ fn const_fold_expr(
                     };
                     if let Some(v) = res {
                         stats.constant_folded += 1;
-                        plan.lit_int(v, alloc)
+                        plan.lit_int(v)
                     } else {
-                        plan.arith(op, fl, fr, alloc)
+                        plan.arith(op, fl, fr)
                     }
                 }
                 (Some(lv), Some(rv)) if lv.as_f64().is_some() && rv.as_f64().is_some() => {
@@ -1623,18 +1611,18 @@ fn const_fold_expr(
                         ArithOp::Div => if b == 0.0 { f64::NAN } else { a / b },
                     };
                     stats.constant_folded += 1;
-                    plan.lit_float(res, alloc)
+                    plan.lit_float(res)
                 }
-                (None, _) | (Some(_), None) | (Some(_), Some(_)) => plan.arith(op, fl, fr, alloc),
+                (None, _) | (Some(_), None) | (Some(_), Some(_)) => plan.arith(op, fl, fr),
             }
         }
         ExprNode::IsNull(a) => {
             let fa = const_fold_expr(plan, a, stats, alloc);
             if let Some(sv) = expr_as_const_scalar(plan, fa) {
                 stats.constant_folded += 1;
-                plan.lit_bool(matches!(sv, ScalarRef::Null), alloc)
+                plan.lit_bool(matches!(sv, ScalarRef::Null))
             } else {
-                plan.is_null(fa, alloc)
+                plan.is_null(fa)
             }
         }
         ExprNode::StrContains { haystack, needle } => {
@@ -1642,11 +1630,11 @@ fn const_fold_expr(
             let res = if let Some(ScalarRef::Str(s)) = expr_as_const_scalar(plan, fh) {
                 let matched = s.contains(needle.as_str());
                 stats.constant_folded += 1;
-                plan.lit_bool(matched, alloc)
+                plan.lit_bool(matched)
             } else {
-                plan.str_contains(fh, needle.as_str(), alloc)
+                plan.str_contains(fh, needle.as_str())
             };
-            needle.free(alloc);
+            drop(needle);
             res
         }
         ExprNode::StrStartsWith { haystack, prefix } => {
@@ -1654,15 +1642,15 @@ fn const_fold_expr(
             let res = if let Some(ScalarRef::Str(s)) = expr_as_const_scalar(plan, fh) {
                 let matched = s.starts_with(prefix.as_str());
                 stats.constant_folded += 1;
-                plan.lit_bool(matched, alloc)
+                plan.lit_bool(matched)
             } else {
-                plan.str_starts_with(fh, prefix.as_str(), alloc)
+                plan.str_starts_with(fh, prefix.as_str())
             };
-            prefix.free(alloc);
+            drop(prefix);
             res
         }
         ExprNode::LitStr(text) => {
-            text.free(alloc);
+            drop(text);
             id
         }
         ExprNode::Col(_)
@@ -1700,7 +1688,7 @@ fn fold_and_fuse(
     alloc: Alloc<'_>,
 ) -> PlanId {
     let op = match plan.node(id) {
-        Some(n) => n.clone_in(alloc),
+        Some(n) => n.clone_in(),
         None => return id,
     };
     match op {
@@ -1709,9 +1697,9 @@ fn fold_and_fuse(
             id
         }
         PlanOp::Scan { table, projected_cols, schema, .. } => {
-            table.free(alloc);
+            drop(table);
             if let Some(p) = projected_cols {
-                p.free(alloc);
+                drop(p);
             }
             schema.drop_with_alloc_elems(alloc);
             id
@@ -1722,7 +1710,7 @@ fn fold_and_fuse(
                 return child;
             }
             if pred.purity == Purity::Opaque {
-                return plan.push_node(PlanOp::Filter { input: child, pred }, alloc);
+                return plan.push_node(PlanOp::Filter { input: child, pred });
             }
             let folded_expr = const_fold_expr(plan, pred.expr, stats, alloc);
             if let Some(ExprNode::LitBool(true)) = plan.expr(folded_expr) {
@@ -1730,45 +1718,43 @@ fn fold_and_fuse(
             }
             if let Some(ExprNode::LitBool(false)) = plan.expr(folded_expr) {
                 let schema = plan.output_schema_in(child, alloc);
-                return plan.push_node(PlanOp::Empty { schema }, alloc);
+                return plan.push_node(PlanOp::Empty { schema });
             }
             // Fuse stacked Pure Filter(Filter(inner, p1), p2) into Filter(inner, p1 && p2).
             if let Some(PlanOp::Filter { input: grand, pred: inner_pred }) = plan.node(child) {
                 if inner_pred.purity == Purity::Pure {
                     let grand_id = *grand;
                     let inner_expr = inner_pred.expr;
-                    let fused = plan.and(inner_expr, folded_expr, alloc);
+                    let fused = plan.and(inner_expr, folded_expr);
                     let fused = const_fold_expr(plan, fused, stats, alloc);
                     stats.fused_passes += 1;
                     return plan.push_node(
                         PlanOp::Filter { input: grand_id, pred: PurePred::pure(fused) },
-                        alloc,
                     );
                 }
             }
             plan.push_node(
                 PlanOp::Filter { input: child, pred: PurePred::pure(folded_expr) },
-                alloc,
             )
         }
         PlanOp::Project { input, cols } => {
             let child = fold_and_fuse(plan, input, stats, alloc);
             if matches!(plan.node(child), Some(PlanOp::Empty { .. })) {
                 let child_schema = plan.output_schema_in(child, alloc);
-                let mut proj_schema = Vec::with_capacity(cols.len(), alloc);
+                let mut proj_schema = Vec::with_capacity(cols.len());
                 for &c in cols.iter() {
                     let name = child_schema.as_slice().get(c).map_or("?", String::as_str);
-                    proj_schema.push(String::from_str(name, alloc), alloc);
+                    proj_schema.push(String::from(name));
                 }
                 child_schema.drop_with_alloc_elems(alloc);
-                cols.free(alloc);
-                return plan.push_node(PlanOp::Empty { schema: proj_schema }, alloc);
+                drop(cols);
+                return plan.push_node(PlanOp::Empty { schema: proj_schema });
             }
-            plan.push_node(PlanOp::Project { input: child, cols }, alloc)
+            plan.push_node(PlanOp::Project { input: child, cols })
         }
         PlanOp::GroupAgg { input, keys, aggs } => {
             let child = fold_and_fuse(plan, input, stats, alloc);
-            plan.push_node(PlanOp::GroupAgg { input: child, keys, aggs }, alloc)
+            plan.push_node(PlanOp::GroupAgg { input: child, keys, aggs })
         }
         PlanOp::HashJoin { left, right, left_key, right_key, build_side } => {
             let nl = fold_and_fuse(plan, left, stats, alloc);
@@ -1778,20 +1764,19 @@ fn fold_and_fuse(
             {
                 let ls = plan.output_schema_in(nl, alloc);
                 let rs = plan.output_schema_in(nr, alloc);
-                let mut merged = Vec::with_capacity(ls.len() + rs.len(), alloc);
+                let mut merged = Vec::with_capacity(ls.len() + rs.len());
                 for s in ls.iter() {
-                    merged.push(String::from_str(s.as_str(), alloc), alloc);
+                    merged.push(String::from(s.as_str()));
                 }
                 for s in rs.iter() {
-                    merged.push(String::from_str(s.as_str(), alloc), alloc);
+                    merged.push(String::from(s.as_str()));
                 }
                 ls.drop_with_alloc_elems(alloc);
                 rs.drop_with_alloc_elems(alloc);
-                return plan.push_node(PlanOp::Empty { schema: merged }, alloc);
+                return plan.push_node(PlanOp::Empty { schema: merged });
             }
             plan.push_node(
                 PlanOp::HashJoin { left: nl, right: nr, left_key, right_key, build_side },
-                alloc,
             )
         }
         PlanOp::Sort { input, col, desc } => {
@@ -1799,15 +1784,15 @@ fn fold_and_fuse(
             if matches!(plan.node(child), Some(PlanOp::Empty { .. })) {
                 return child;
             }
-            plan.push_node(PlanOp::Sort { input: child, col, desc }, alloc)
+            plan.push_node(PlanOp::Sort { input: child, col, desc })
         }
         PlanOp::Limit { input, n } => {
             let child = fold_and_fuse(plan, input, stats, alloc);
             if n == 0 || matches!(plan.node(child), Some(PlanOp::Empty { .. })) {
                 let schema = plan.output_schema_in(child, alloc);
-                return plan.push_node(PlanOp::Empty { schema }, alloc);
+                return plan.push_node(PlanOp::Empty { schema });
             }
-            plan.push_node(PlanOp::Limit { input: child, n }, alloc)
+            plan.push_node(PlanOp::Limit { input: child, n })
         }
     }
 }
@@ -1821,7 +1806,7 @@ fn push_predicates(
     alloc: Alloc<'_>,
 ) -> PlanId {
     let op = match plan.node(id) {
-        Some(n) => n.clone_in(alloc),
+        Some(n) => n.clone_in(),
         None => return id,
     };
     match op {
@@ -1830,9 +1815,9 @@ fn push_predicates(
             id
         }
         PlanOp::Scan { table, projected_cols, schema, .. } => {
-            table.free(alloc);
+            drop(table);
             if let Some(p) = projected_cols {
-                p.free(alloc);
+                drop(p);
             }
             schema.drop_with_alloc_elems(alloc);
             id
@@ -1841,7 +1826,7 @@ fn push_predicates(
             if pred.purity == Purity::Opaque {
                 // Opaque barrier: optimize child subtree independently, NEVER push `pred` below!
                 let child = push_predicates(plan, input, stats, alloc);
-                return plan.push_node(PlanOp::Filter { input: child, pred }, alloc);
+                return plan.push_node(PlanOp::Filter { input: child, pred });
             }
             // Split pure predicate into conjuncts and push each down as far as legally possible.
             let mut conjuncts = Vec::new();
@@ -1852,46 +1837,44 @@ fn push_predicates(
             for &conj in conjuncts.iter() {
                 match try_push_one_pure_pred(plan, cur_child, conj, stats, alloc) {
                     Some(pushed) => cur_child = pushed,
-                    None => remaining.push(conj, alloc),
+                    None => remaining.push(conj),
                 }
             }
-            conjuncts.free(alloc);
+            drop(conjuncts);
 
             let out = if remaining.is_empty() {
                 cur_child
             } else {
-                let combined = combine_conjuncts(plan, remaining.as_slice(), alloc);
+                let combined = combine_conjuncts(plan, remaining.as_slice());
                 plan.push_node(
                     PlanOp::Filter { input: cur_child, pred: PurePred::pure(combined) },
-                    alloc,
                 )
             };
-            remaining.free(alloc);
+            drop(remaining);
             out
         }
         PlanOp::Project { input, cols } => {
             let child = push_predicates(plan, input, stats, alloc);
-            plan.push_node(PlanOp::Project { input: child, cols }, alloc)
+            plan.push_node(PlanOp::Project { input: child, cols })
         }
         PlanOp::GroupAgg { input, keys, aggs } => {
             let child = push_predicates(plan, input, stats, alloc);
-            plan.push_node(PlanOp::GroupAgg { input: child, keys, aggs }, alloc)
+            plan.push_node(PlanOp::GroupAgg { input: child, keys, aggs })
         }
         PlanOp::HashJoin { left, right, left_key, right_key, build_side } => {
             let nl = push_predicates(plan, left, stats, alloc);
             let nr = push_predicates(plan, right, stats, alloc);
             plan.push_node(
                 PlanOp::HashJoin { left: nl, right: nr, left_key, right_key, build_side },
-                alloc,
             )
         }
         PlanOp::Sort { input, col, desc } => {
             let child = push_predicates(plan, input, stats, alloc);
-            plan.push_node(PlanOp::Sort { input: child, col, desc }, alloc)
+            plan.push_node(PlanOp::Sort { input: child, col, desc })
         }
         PlanOp::Limit { input, n } => {
             let child = push_predicates(plan, input, stats, alloc);
-            plan.push_node(PlanOp::Limit { input: child, n }, alloc)
+            plan.push_node(PlanOp::Limit { input: child, n })
         }
     }
 }
@@ -1904,12 +1887,12 @@ fn try_push_one_pure_pred(
     stats: &mut OptStats,
     alloc: Alloc<'_>,
 ) -> Option<PlanId> {
-    let op = plan.node(target)?.clone_in(alloc);
+    let op = plan.node(target)?.clone_in();
     match op {
         PlanOp::Project { input, cols } => {
             // Remap Col(i) -> Col(cols[i]) and push below Project!
             let Some(remapped) = remap_expr_via_slice(plan, pred_expr, cols.as_slice(), alloc) else {
-                cols.free(alloc);
+                drop(cols);
                 return None;
             };
             stats.predicates_pushed += 1;
@@ -1917,10 +1900,9 @@ fn try_push_one_pure_pred(
                 Some(deeper) => deeper,
                 None => plan.push_node(
                     PlanOp::Filter { input, pred: PurePred::pure(remapped) },
-                    alloc,
                 ),
             };
-            Some(plan.push_node(PlanOp::Project { input: new_child, cols }, alloc))
+            Some(plan.push_node(PlanOp::Project { input: new_child, cols }))
         }
         PlanOp::Sort { input, col, desc } => {
             stats.predicates_pushed += 1;
@@ -1928,10 +1910,9 @@ fn try_push_one_pure_pred(
                 Some(deeper) => deeper,
                 None => plan.push_node(
                     PlanOp::Filter { input, pred: PurePred::pure(pred_expr) },
-                    alloc,
                 ),
             };
-            Some(plan.push_node(PlanOp::Sort { input: new_child, col, desc }, alloc))
+            Some(plan.push_node(PlanOp::Sort { input: new_child, col, desc }))
         }
         PlanOp::HashJoin { left, right, left_key, right_key, build_side } => {
             let left_w = plan.output_width(left);
@@ -1939,7 +1920,7 @@ fn try_push_one_pure_pred(
             collect_expr_cols(plan, pred_expr, &mut refs, alloc);
             let all_left = !refs.is_empty() && refs.iter().all(|&c| c < left_w);
             let all_right = !refs.is_empty() && refs.iter().all(|&c| c >= left_w);
-            refs.free(alloc);
+            drop(refs);
 
             if all_left {
                 stats.predicates_pushed += 1;
@@ -1947,12 +1928,10 @@ fn try_push_one_pure_pred(
                     Some(deeper) => deeper,
                     None => plan.push_node(
                         PlanOp::Filter { input: left, pred: PurePred::pure(pred_expr) },
-                        alloc,
                     ),
                 };
                 Some(plan.push_node(
                     PlanOp::HashJoin { left: new_left, right, left_key, right_key, build_side },
-                    alloc,
                 ))
             } else if all_right {
                 let shifted = shift_expr_cols_down(plan, pred_expr, left_w, alloc)?;
@@ -1961,12 +1940,10 @@ fn try_push_one_pure_pred(
                     Some(deeper) => deeper,
                     None => plan.push_node(
                         PlanOp::Filter { input: right, pred: PurePred::pure(shifted) },
-                        alloc,
                     ),
                 };
                 Some(plan.push_node(
                     PlanOp::HashJoin { left, right: new_right, left_key, right_key, build_side },
-                    alloc,
                 ))
             } else {
                 None
@@ -1979,7 +1956,7 @@ fn try_push_one_pure_pred(
             }
             // Push past pure filter if possible, or let post-pass fusion fuse them.
             if let Some(deeper) = try_push_one_pure_pred(plan, input, pred_expr, stats, alloc) {
-                Some(plan.push_node(PlanOp::Filter { input: deeper, pred: child_pred }, alloc))
+                Some(plan.push_node(PlanOp::Filter { input: deeper, pred: child_pred }))
             } else {
                 None
             }
@@ -1989,14 +1966,14 @@ fn try_push_one_pure_pred(
             let mut refs = Vec::new();
             collect_expr_cols(plan, pred_expr, &mut refs, alloc);
             let keys_only = !refs.is_empty() && refs.iter().all(|&c| c < keys.len());
-            refs.free(alloc);
+            drop(refs);
             if !keys_only {
-                keys.free(alloc);
+                drop(keys);
                 aggs.drop_with_alloc_elems(alloc);
                 return None;
             }
             let Some(remapped) = remap_expr_via_slice(plan, pred_expr, keys.as_slice(), alloc) else {
-                keys.free(alloc);
+                drop(keys);
                 aggs.drop_with_alloc_elems(alloc);
                 return None;
             };
@@ -2005,17 +1982,16 @@ fn try_push_one_pure_pred(
                 Some(deeper) => deeper,
                 None => plan.push_node(
                     PlanOp::Filter { input, pred: PurePred::pure(remapped) },
-                    alloc,
                 ),
             };
-            Some(plan.push_node(PlanOp::GroupAgg { input: new_child, keys, aggs }, alloc))
+            Some(plan.push_node(PlanOp::GroupAgg { input: new_child, keys, aggs }))
         }
         // NEVER push past Limit, Scan, or Empty.
         PlanOp::Limit { .. } => None,
         PlanOp::Scan { table, projected_cols, schema, .. } => {
-            table.free(alloc);
+            drop(table);
             if let Some(p) = projected_cols {
-                p.free(alloc);
+                drop(p);
             }
             schema.drop_with_alloc_elems(alloc);
             None
@@ -2032,14 +2008,14 @@ fn split_conjuncts(plan: &LogicalPlan, id: ExprId, out: &mut Vec<ExprId>, alloc:
         split_conjuncts(plan, *a, out, alloc);
         split_conjuncts(plan, *b, out, alloc);
     } else {
-        out.push(id, alloc);
+        out.push(id);
     }
 }
 
-fn combine_conjuncts(plan: &mut LogicalPlan, items: &[ExprId], alloc: Alloc<'_>) -> ExprId {
+fn combine_conjuncts(plan: &mut LogicalPlan, items: &[ExprId]) -> ExprId {
     let mut acc = items[0];
     for &item in &items[1..] {
-        acc = plan.and(acc, item, alloc);
+        acc = plan.and(acc, item);
     }
     acc
 }
@@ -2047,7 +2023,7 @@ fn combine_conjuncts(plan: &mut LogicalPlan, items: &[ExprId], alloc: Alloc<'_>)
 fn collect_expr_cols(plan: &LogicalPlan, id: ExprId, out: &mut Vec<usize>, alloc: Alloc<'_>) {
     let Some(e) = plan.expr(id) else { return };
     match e {
-        ExprNode::Col(c) => out.push(*c, alloc),
+        ExprNode::Col(c) => out.push(*c),
         ExprNode::Cmp { lhs, rhs, .. }
         | ExprNode::And(lhs, rhs)
         | ExprNode::Or(lhs, rhs)
@@ -2075,54 +2051,54 @@ fn remap_expr_via_slice(
     map: &[usize],
     alloc: Alloc<'_>,
 ) -> Option<ExprId> {
-    let e = plan.expr(id)?.clone_in(alloc);
+    let e = plan.expr(id)?.clone_in();
     let res = match e {
         ExprNode::Col(c) => {
             let mapped = *map.get(c)?;
-            Some(plan.col(mapped, alloc))
+            Some(plan.col(mapped))
         }
         ExprNode::Cmp { op, lhs, rhs } => {
             let nl = remap_expr_via_slice(plan, lhs, map, alloc)?;
             let nr = remap_expr_via_slice(plan, rhs, map, alloc)?;
-            Some(plan.cmp(op, nl, nr, alloc))
+            Some(plan.cmp(op, nl, nr))
         }
         ExprNode::And(a, b) => {
             let na = remap_expr_via_slice(plan, a, map, alloc)?;
             let nb = remap_expr_via_slice(plan, b, map, alloc)?;
-            Some(plan.and(na, nb, alloc))
+            Some(plan.and(na, nb))
         }
         ExprNode::Or(a, b) => {
             let na = remap_expr_via_slice(plan, a, map, alloc)?;
             let nb = remap_expr_via_slice(plan, b, map, alloc)?;
-            Some(plan.or(na, nb, alloc))
+            Some(plan.or(na, nb))
         }
         ExprNode::Not(a) => {
             let na = remap_expr_via_slice(plan, a, map, alloc)?;
-            Some(plan.not(na, alloc))
+            Some(plan.not(na))
         }
         ExprNode::Arith { op, lhs, rhs } => {
             let nl = remap_expr_via_slice(plan, lhs, map, alloc)?;
             let nr = remap_expr_via_slice(plan, rhs, map, alloc)?;
-            Some(plan.arith(op, nl, nr, alloc))
+            Some(plan.arith(op, nl, nr))
         }
         ExprNode::IsNull(a) => {
             let na = remap_expr_via_slice(plan, a, map, alloc)?;
-            Some(plan.is_null(na, alloc))
+            Some(plan.is_null(na))
         }
         ExprNode::StrContains { haystack, needle } => {
             let nh = remap_expr_via_slice(plan, haystack, map, alloc);
-            let out = nh.map(|h| plan.str_contains(h, needle.as_str(), alloc));
-            needle.free(alloc);
+            let out = nh.map(|h| plan.str_contains(h, needle.as_str()));
+            drop(needle);
             out
         }
         ExprNode::StrStartsWith { haystack, prefix } => {
             let nh = remap_expr_via_slice(plan, haystack, map, alloc);
-            let out = nh.map(|h| plan.str_starts_with(h, prefix.as_str(), alloc));
-            prefix.free(alloc);
+            let out = nh.map(|h| plan.str_starts_with(h, prefix.as_str()));
+            drop(prefix);
             out
         }
         ExprNode::LitStr(text) => {
-            text.free(alloc);
+            drop(text);
             Some(id)
         }
         ExprNode::LitInt(_)
@@ -2139,54 +2115,54 @@ fn shift_expr_cols_down(
     offset: usize,
     alloc: Alloc<'_>,
 ) -> Option<ExprId> {
-    let e = plan.expr(id)?.clone_in(alloc);
+    let e = plan.expr(id)?.clone_in();
     match e {
         ExprNode::Col(c) => {
             let shifted = c.checked_sub(offset)?;
-            Some(plan.col(shifted, alloc))
+            Some(plan.col(shifted))
         }
         ExprNode::Cmp { op, lhs, rhs } => {
             let nl = shift_expr_cols_down(plan, lhs, offset, alloc)?;
             let nr = shift_expr_cols_down(plan, rhs, offset, alloc)?;
-            Some(plan.cmp(op, nl, nr, alloc))
+            Some(plan.cmp(op, nl, nr))
         }
         ExprNode::And(a, b) => {
             let na = shift_expr_cols_down(plan, a, offset, alloc)?;
             let nb = shift_expr_cols_down(plan, b, offset, alloc)?;
-            Some(plan.and(na, nb, alloc))
+            Some(plan.and(na, nb))
         }
         ExprNode::Or(a, b) => {
             let na = shift_expr_cols_down(plan, a, offset, alloc)?;
             let nb = shift_expr_cols_down(plan, b, offset, alloc)?;
-            Some(plan.or(na, nb, alloc))
+            Some(plan.or(na, nb))
         }
         ExprNode::Not(a) => {
             let na = shift_expr_cols_down(plan, a, offset, alloc)?;
-            Some(plan.not(na, alloc))
+            Some(plan.not(na))
         }
         ExprNode::Arith { op, lhs, rhs } => {
             let nl = shift_expr_cols_down(plan, lhs, offset, alloc)?;
             let nr = shift_expr_cols_down(plan, rhs, offset, alloc)?;
-            Some(plan.arith(op, nl, nr, alloc))
+            Some(plan.arith(op, nl, nr))
         }
         ExprNode::IsNull(a) => {
             let na = shift_expr_cols_down(plan, a, offset, alloc)?;
-            Some(plan.is_null(na, alloc))
+            Some(plan.is_null(na))
         }
         ExprNode::StrContains { haystack, needle } => {
             let nh = shift_expr_cols_down(plan, haystack, offset, alloc);
-            let out = nh.map(|h| plan.str_contains(h, needle.as_str(), alloc));
-            needle.free(alloc);
+            let out = nh.map(|h| plan.str_contains(h, needle.as_str()));
+            drop(needle);
             out
         }
         ExprNode::StrStartsWith { haystack, prefix } => {
             let nh = shift_expr_cols_down(plan, haystack, offset, alloc);
-            let out = nh.map(|h| plan.str_starts_with(h, prefix.as_str(), alloc));
-            prefix.free(alloc);
+            let out = nh.map(|h| plan.str_starts_with(h, prefix.as_str()));
+            drop(prefix);
             out
         }
         ExprNode::LitStr(text) => {
-            text.free(alloc);
+            drop(text);
             Some(id)
         }
         ExprNode::LitInt(_)
@@ -2202,56 +2178,56 @@ fn remap_expr_via_option(
     map: &[Option<usize>],
     alloc: Alloc<'_>,
 ) -> ExprId {
-    let Some(e) = plan.expr(id).map(|n| n.clone_in(alloc)) else {
+    let Some(e) = plan.expr(id).map(|n| n.clone_in()) else {
         return id;
     };
     match e {
         ExprNode::Col(c) => {
             let mapped = map.get(c).copied().flatten().unwrap_or(c);
-            plan.col(mapped, alloc)
+            plan.col(mapped)
         }
         ExprNode::Cmp { op, lhs, rhs } => {
             let nl = remap_expr_via_option(plan, lhs, map, alloc);
             let nr = remap_expr_via_option(plan, rhs, map, alloc);
-            plan.cmp(op, nl, nr, alloc)
+            plan.cmp(op, nl, nr)
         }
         ExprNode::And(a, b) => {
             let na = remap_expr_via_option(plan, a, map, alloc);
             let nb = remap_expr_via_option(plan, b, map, alloc);
-            plan.and(na, nb, alloc)
+            plan.and(na, nb)
         }
         ExprNode::Or(a, b) => {
             let na = remap_expr_via_option(plan, a, map, alloc);
             let nb = remap_expr_via_option(plan, b, map, alloc);
-            plan.or(na, nb, alloc)
+            plan.or(na, nb)
         }
         ExprNode::Not(a) => {
             let na = remap_expr_via_option(plan, a, map, alloc);
-            plan.not(na, alloc)
+            plan.not(na)
         }
         ExprNode::Arith { op, lhs, rhs } => {
             let nl = remap_expr_via_option(plan, lhs, map, alloc);
             let nr = remap_expr_via_option(plan, rhs, map, alloc);
-            plan.arith(op, nl, nr, alloc)
+            plan.arith(op, nl, nr)
         }
         ExprNode::IsNull(a) => {
             let na = remap_expr_via_option(plan, a, map, alloc);
-            plan.is_null(na, alloc)
+            plan.is_null(na)
         }
         ExprNode::StrContains { haystack, needle } => {
             let nh = remap_expr_via_option(plan, haystack, map, alloc);
-            let out = plan.str_contains(nh, needle.as_str(), alloc);
-            needle.free(alloc);
+            let out = plan.str_contains(nh, needle.as_str());
+            drop(needle);
             out
         }
         ExprNode::StrStartsWith { haystack, prefix } => {
             let nh = remap_expr_via_option(plan, haystack, map, alloc);
-            let out = plan.str_starts_with(nh, prefix.as_str(), alloc);
-            prefix.free(alloc);
+            let out = plan.str_starts_with(nh, prefix.as_str());
+            drop(prefix);
             out
         }
         ExprNode::LitStr(text) => {
-            text.free(alloc);
+            drop(text);
             id
         }
         ExprNode::LitInt(_)
@@ -2300,7 +2276,7 @@ fn order_join_build_sides(plan: &mut LogicalPlan, id: PlanId, stats: &mut OptSta
             if chosen != prev {
                 stats.join_build_swaps += 1;
             }
-            if let Some(PlanOp::HashJoin { build_side, .. }) = plan.nodes.get_mut_at(id.0) {
+            if let Some(PlanOp::HashJoin { build_side, .. }) = plan.nodes.get_mut(id.0) {
                 *build_side = chosen;
             }
             est_l.min(est_r)
@@ -2324,36 +2300,36 @@ fn push_projections(
     alloc: Alloc<'_>,
 ) -> (PlanId, Vec<Option<usize>>) {
     let op = match plan.node(id) {
-        Some(n) => n.clone_in(alloc),
+        Some(n) => n.clone_in(),
         None => return (id, Vec::new()),
     };
     match op {
         PlanOp::Empty { schema } => {
             let width = schema.len();
-            let mut remap = Vec::with_capacity(width, alloc);
+            let mut remap = Vec::with_capacity(width);
             for i in 0..width {
-                remap.push(Some(i), alloc);
+                remap.push(Some(i));
             }
             schema.drop_with_alloc_elems(alloc);
             (id, remap)
         }
         PlanOp::Scan { table, total_cols, projected_cols, est_rows, schema } => {
-            let mut kept = Vec::with_capacity(required_out.len(), alloc);
+            let mut kept = Vec::with_capacity(required_out.len());
             if let Some(existing) = projected_cols {
                 for &c in required_out {
                     if let Some(src_col) = existing.as_slice().get(c).copied().filter(|&src| src < total_cols) {
-                        kept.push(src_col, alloc);
+                        kept.push(src_col);
                     }
                 }
                 canonical_columns(&mut kept);
-                let mut remap = Vec::with_capacity(existing.len(), alloc);
+                let mut remap = Vec::with_capacity(existing.len());
                 for &orig_src in existing.iter() {
                     let new_pos = kept.as_slice().binary_search(&orig_src).ok();
-                    remap.push(new_pos, alloc);
+                    remap.push(new_pos);
                 }
                 let pruned = existing.len().saturating_sub(kept.len());
                 stats.projections_pruned += pruned;
-                existing.free(alloc);
+                drop(existing);
                 let new_id = plan.push_node(
                     PlanOp::Scan {
                         table,
@@ -2362,21 +2338,20 @@ fn push_projections(
                         est_rows,
                         schema,
                     },
-                    alloc,
                 );
                 return (new_id, remap);
             }
             for &c in required_out {
                 if c < total_cols {
-                    kept.push(c, alloc);
+                    kept.push(c);
                 }
             }
             canonical_columns(&mut kept);
             let pruned = total_cols.saturating_sub(kept.len());
             stats.projections_pruned += pruned;
 
-            let mut remap = Vec::with_capacity(total_cols, alloc);
-            remap.resize(total_cols, None, alloc);
+            let mut remap = Vec::with_capacity(total_cols);
+            remap.resize(total_cols, None);
             for (new_idx, &old_idx) in kept.iter().enumerate() {
                 remap.as_mut_slice()[old_idx] = Some(new_idx);
             }
@@ -2389,145 +2364,141 @@ fn push_projections(
                     est_rows,
                     schema,
                 },
-                alloc,
             );
             (new_id, remap)
         }
         PlanOp::Filter { input, pred } => {
-            let mut req = Vec::with_capacity(required_out.len(), alloc);
-            req.extend_from_slice(required_out, alloc);
+            let mut req = Vec::with_capacity(required_out.len());
+            req.extend_from_slice(required_out);
             collect_expr_cols(plan, pred.expr, &mut req, alloc);
             canonical_columns(&mut req);
             let (new_child, remap) = push_projections(plan, input, req.as_slice(), stats, alloc);
-            req.free(alloc);
+            drop(req);
             let new_expr = remap_expr_via_option(plan, pred.expr, remap.as_slice(), alloc);
             let new_id = plan.push_node(
                 PlanOp::Filter {
                     input: new_child,
                     pred: PurePred { expr: new_expr, purity: pred.purity },
                 },
-                alloc,
             );
             (new_id, remap)
         }
         PlanOp::Sort { input, col, desc } => {
-            let mut req = Vec::with_capacity(required_out.len() + 1, alloc);
-            req.extend_from_slice(required_out, alloc);
-            req.push(col, alloc);
+            let mut req = Vec::with_capacity(required_out.len() + 1);
+            req.extend_from_slice(required_out);
+            req.push(col);
             canonical_columns(&mut req);
             let (new_child, remap) = push_projections(plan, input, req.as_slice(), stats, alloc);
-            req.free(alloc);
+            drop(req);
             let new_col = remap.as_slice().get(col).copied().flatten().unwrap_or(usize::MAX);
-            let new_id = plan.push_node(PlanOp::Sort { input: new_child, col: new_col, desc }, alloc);
+            let new_id = plan.push_node(PlanOp::Sort { input: new_child, col: new_col, desc });
             (new_id, remap)
         }
         PlanOp::Limit { input, n } => {
             let (new_child, remap) = push_projections(plan, input, required_out, stats, alloc);
-            let new_id = plan.push_node(PlanOp::Limit { input: new_child, n }, alloc);
+            let new_id = plan.push_node(PlanOp::Limit { input: new_child, n });
             (new_id, remap)
         }
         PlanOp::Project { input, cols } => {
-            let mut child_req = Vec::with_capacity(cols.len(), alloc);
-            let mut my_remap = Vec::with_capacity(cols.len(), alloc);
-            my_remap.resize(cols.len(), None, alloc);
+            let mut child_req = Vec::with_capacity(cols.len());
+            let mut my_remap = Vec::with_capacity(cols.len());
+            my_remap.resize(cols.len(), None);
             for &out_idx in required_out {
                 if let Some(&src_col) = cols.as_slice().get(out_idx) {
                     my_remap.as_mut_slice()[out_idx] = Some(0);
-                    child_req.push(src_col, alloc);
+                    child_req.push(src_col);
                 }
             }
             canonical_columns(&mut child_req);
             let (new_child, child_remap) =
                 push_projections(plan, input, child_req.as_slice(), stats, alloc);
-            child_req.free(alloc);
+            drop(child_req);
 
             let out_len = cols.len();
-            let mut new_cols = Vec::with_capacity(out_len, alloc);
+            let mut new_cols = Vec::with_capacity(out_len);
             for (slot, &old_src) in crate::iter::zip_exact_mut_left(my_remap.as_mut_slice(), cols.as_slice()) {
                 if slot.is_some() {
                     let mapped = child_remap.as_slice().get(old_src).copied().flatten().unwrap_or(usize::MAX);
                     *slot = Some(new_cols.len());
-                    new_cols.push(mapped, alloc);
+                    new_cols.push(mapped);
                 }
             }
-            cols.free(alloc);
-            child_remap.free(alloc);
+            drop(cols);
+            drop(child_remap);
 
-            let new_id = plan.push_node(PlanOp::Project { input: new_child, cols: new_cols }, alloc);
+            let new_id = plan.push_node(PlanOp::Project { input: new_child, cols: new_cols });
             (new_id, my_remap)
         }
         PlanOp::GroupAgg { input, keys, aggs } => {
-            let mut child_req = Vec::with_capacity(keys.len() + aggs.len(), alloc);
-            child_req.extend_from_slice(keys.as_slice(), alloc);
+            let mut child_req = Vec::with_capacity(keys.len() + aggs.len());
+            child_req.extend_from_slice(keys.as_slice());
             for a in aggs.iter() {
-                child_req.push(a.col, alloc);
+                child_req.push(a.col);
             }
             canonical_columns(&mut child_req);
             let (new_child, child_remap) =
                 push_projections(plan, input, child_req.as_slice(), stats, alloc);
-            child_req.free(alloc);
+            drop(child_req);
 
-            let mut new_keys = Vec::with_capacity(keys.len(), alloc);
+            let mut new_keys = Vec::with_capacity(keys.len());
             for &k in keys.iter() {
                 let mapped = child_remap.as_slice().get(k).copied().flatten().unwrap_or(usize::MAX);
-                new_keys.push(mapped, alloc);
+                new_keys.push(mapped);
             }
-            let mut new_aggs = Vec::with_capacity(aggs.len(), alloc);
+            let mut new_aggs = Vec::with_capacity(aggs.len());
             for a in aggs.iter() {
                 let mapped = child_remap.as_slice().get(a.col).copied().flatten().unwrap_or(usize::MAX);
                 new_aggs.push(
-                    AggSpec { op: a.op, col: mapped, alias: String::from_str(a.alias.as_str(), alloc) },
-                    alloc,
+                    AggSpec { op: a.op, col: mapped, alias: String::from(a.alias.as_str()) },
                 );
             }
             let out_w = keys.len() + aggs.len();
-            keys.free(alloc);
+            drop(keys);
             aggs.drop_with_alloc_elems(alloc);
-            child_remap.free(alloc);
+            drop(child_remap);
 
-            let mut my_remap = Vec::with_capacity(out_w, alloc);
+            let mut my_remap = Vec::with_capacity(out_w);
             for i in 0..out_w {
-                my_remap.push(Some(i), alloc);
+                my_remap.push(Some(i));
             }
             let new_id = plan.push_node(
                 PlanOp::GroupAgg { input: new_child, keys: new_keys, aggs: new_aggs },
-                alloc,
             );
             (new_id, my_remap)
         }
         PlanOp::HashJoin { left, right, left_key, right_key, build_side } => {
             let old_left_w = plan.output_width(left);
-            let mut req_l = Vec::with_capacity(required_out.len() + 1, alloc);
-            let mut req_r = Vec::with_capacity(required_out.len() + 1, alloc);
-            req_l.push(left_key, alloc);
-            req_r.push(right_key, alloc);
+            let mut req_l = Vec::with_capacity(required_out.len() + 1);
+            let mut req_r = Vec::with_capacity(required_out.len() + 1);
+            req_l.push(left_key);
+            req_r.push(right_key);
             for &c in required_out {
                 if c < old_left_w {
-                    req_l.push(c, alloc);
+                    req_l.push(c);
                 } else {
-                    req_r.push(c - old_left_w, alloc);
+                    req_r.push(c - old_left_w);
                 }
             }
             canonical_columns(&mut req_l);
             canonical_columns(&mut req_r);
             let (new_l, remap_l) = push_projections(plan, left, req_l.as_slice(), stats, alloc);
             let (new_r, remap_r) = push_projections(plan, right, req_r.as_slice(), stats, alloc);
-            req_l.free(alloc);
-            req_r.free(alloc);
+            drop(req_l);
+            drop(req_r);
 
             let new_left_key = remap_l.as_slice().get(left_key).copied().flatten().unwrap_or(usize::MAX);
             let new_right_key = remap_r.as_slice().get(right_key).copied().flatten().unwrap_or(usize::MAX);
             let new_left_w = plan.output_width(new_l);
 
-            let mut my_remap = Vec::with_capacity(remap_l.len() + remap_r.len(), alloc);
+            let mut my_remap = Vec::with_capacity(remap_l.len() + remap_r.len());
             for &m in remap_l.iter() {
-                my_remap.push(m, alloc);
+                my_remap.push(m);
             }
             for &m in remap_r.iter() {
-                my_remap.push(m.map(|r| new_left_w + r), alloc);
+                my_remap.push(m.map(|r| new_left_w + r));
             }
-            remap_l.free(alloc);
-            remap_r.free(alloc);
+            drop(remap_l);
+            drop(remap_r);
 
             let new_id = plan.push_node(
                 PlanOp::HashJoin {
@@ -2537,7 +2508,6 @@ fn push_projections(
                     right_key: new_right_key,
                     build_side,
                 },
-                alloc,
             );
             (new_id, my_remap)
         }
@@ -2625,15 +2595,15 @@ fn exec_node(
     alloc: Alloc<'_>,
 ) -> Result<DataFrame, FrameError> {
     let Some(node) = plan.node(id) else {
-        return Err(FrameError::new_in("invalid PlanId in query execution", alloc));
+        return Err(FrameError::new_in("invalid PlanId in query execution"));
     };
     match node {
-        PlanOp::Empty { schema } => Ok(DataFrame::empty_with_schema(schema.as_slice(), alloc)),
+        PlanOp::Empty { schema } => Ok(DataFrame::empty_with_schema(schema.as_slice())),
         PlanOp::Scan { table, projected_cols, .. } => {
             let Some((_, df)) = tables.iter().find(|&&(name, _)| name == table.as_str()) else {
-                let mut msg = String::from_str("unknown table `", alloc);
-                msg.push_str(table.as_str(), alloc);
-                msg.push('`', alloc);
+                let mut msg = String::from("unknown table `");
+                msg.push_str(table.as_str());
+                msg.push('`');
                 return Err(FrameError { message: msg });
             };
             let mut columns = Vec::new();
@@ -2642,7 +2612,7 @@ fn exec_node(
                 None => {
                     stats.columns_scanned = stats.columns_scanned.saturating_add(df.col_count());
                     for c in df.columns() {
-                        columns.push(c.clone_in(alloc), alloc);
+                        columns.push(c.clone_in());
                     }
                 }
                 Some(cols) => {
@@ -2650,9 +2620,9 @@ fn exec_node(
                     for &c_idx in cols.iter() {
                         let Some(col) = df.column(c_idx) else {
                             columns.drop_with_alloc_elems(alloc);
-                            return Err(FrameError::new_in("scan projected column out of bounds", alloc));
+                            return Err(FrameError::new_in("scan projected column out of bounds"));
                         };
-                        columns.push(col.clone_in(alloc), alloc);
+                        columns.push(col.clone_in());
                     }
                 }
             }
@@ -2664,30 +2634,30 @@ fn exec_node(
             let mut keep = Vec::new();
             for row in 0..child.row_count() {
                 match eval_expr_row(plan, pred.expr, &child, row) {
-                    Some(ScalarRef::Bool(true)) => keep.push(row, alloc),
+                    Some(ScalarRef::Bool(true)) => keep.push(row),
                     Some(ScalarRef::Bool(false)) | Some(ScalarRef::Null) => {}
                     None | Some(ScalarRef::Int64(_) | ScalarRef::Float64(_) | ScalarRef::Str(_)) => {
-                        keep.free(alloc);
+                        drop(keep);
                         child.free(alloc);
-                        return Err(FrameError::new_in("filter predicate did not evaluate to Bool", alloc));
+                        return Err(FrameError::new_in("filter predicate did not evaluate to Bool"));
                     }
                 }
             }
-            let out = child.gather_rows_in(keep.as_slice(), alloc);
-            keep.free(alloc);
+            let out = child.gather_rows_in(keep.as_slice());
+            drop(keep);
             child.free(alloc);
             Ok(out)
         }
         PlanOp::Project { input, cols } => {
             let child = exec_node(plan, *input, tables, stats, alloc)?;
-            let mut out_cols = Vec::with_capacity(cols.len(), alloc);
+            let mut out_cols = Vec::with_capacity(cols.len());
             for &c_idx in cols.iter() {
                 let Some(col) = child.column(c_idx) else {
                     out_cols.drop_with_alloc_elems(alloc);
                     child.free(alloc);
-                    return Err(FrameError::new_in("project column index out of bounds", alloc));
+                    return Err(FrameError::new_in("project column index out of bounds"));
                 };
-                out_cols.push(col.clone_in(alloc), alloc);
+                out_cols.push(col.clone_in());
             }
             let rc = child.row_count();
             child.free(alloc);
@@ -2696,14 +2666,13 @@ fn exec_node(
         PlanOp::Limit { input, n } => {
             let child = exec_node(plan, *input, tables, stats, alloc)?;
             let take = (*n).min(child.row_count());
-            let mut out_cols = Vec::with_capacity(child.col_count(), alloc);
+            let mut out_cols = Vec::with_capacity(child.col_count());
             for c in child.columns() {
                 out_cols.push(
                     Column {
-                        name: String::from_str(c.name.as_str(), alloc),
-                        data: c.data.slice_prefix_in(take, alloc),
+                        name: String::from(c.name.as_str()),
+                        data: c.data.slice_prefix_in(take),
                     },
-                    alloc,
                 );
             }
             child.free(alloc);
@@ -2713,14 +2682,14 @@ fn exec_node(
             let child = exec_node(plan, *input, tables, stats, alloc)?;
             let Some(sort_col) = child.column(*col) else {
                 child.free(alloc);
-                return Err(FrameError::new_in("sort column index out of bounds", alloc));
+                return Err(FrameError::new_in("sort column index out of bounds"));
             };
-            let Ok(mut perm) = Vec::try_with_capacity(child.row_count(), alloc) else {
+            let Ok(mut perm) = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(child.row_count()) else {
                 child.free(alloc);
-                return Err(FrameError::new_in("cannot allocate sort permutation", alloc));
+                return Err(FrameError::new_in("cannot allocate sort permutation"));
             };
             for i in 0..child.row_count() {
-                perm.push(i, alloc);
+                perm.push(i);
             }
             perm.as_mut_slice().sort_unstable_by(|&a, &b| {
                 let va = sort_col.data.get(a).unwrap_or(ScalarRef::Null);
@@ -2732,8 +2701,8 @@ fn exec_node(
                     Ordering::Less | Ordering::Greater => primary,
                 }
             });
-            let out = child.gather_rows_in(perm.as_slice(), alloc);
-            perm.free(alloc);
+            let out = child.gather_rows_in(perm.as_slice());
+            drop(perm);
             child.free(alloc);
             Ok(out)
         }
@@ -2749,7 +2718,7 @@ fn exec_node(
             stats.rows_entering_join = stats.rows_entering_join
                 .saturating_add(lhs.row_count())
                 .saturating_add(rhs.row_count());
-            let res = exec_hash_join(&lhs, &rhs, *left_key, *right_key, *build_side, alloc);
+            let res = exec_hash_join(&lhs, &rhs, *left_key, *right_key, *build_side);
             lhs.free(alloc);
             rhs.free(alloc);
             res
@@ -2764,14 +2733,14 @@ fn exec_node(
 }
 
 // A null column can describe usize::MAX rows without allocating row storage.
-fn hash_heads(rows: usize, alloc: Alloc<'_>) -> Result<Vec<usize>, FrameError> {
+fn hash_heads(rows: usize) -> Result<Vec<usize>, FrameError> {
     let cap = rows.checked_mul(2)
         .and_then(usize::checked_next_power_of_two)
-        .ok_or_else(|| FrameError::new_in("hash table capacity overflow", alloc))?
+        .ok_or_else(|| FrameError::new_in("hash table capacity overflow"))?
         .max(8);
-    let mut heads = Vec::try_with_capacity(cap, alloc)
-        .map_err(|_| FrameError::new_in("cannot allocate hash table buckets", alloc))?;
-    heads.resize(cap, 0usize, alloc);
+    let mut heads = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(cap)
+        .map_err(|_| FrameError::new_in("cannot allocate hash table buckets"))?;
+    heads.resize(cap, 0usize);
     Ok(heads)
 }
 
@@ -2781,14 +2750,13 @@ fn exec_hash_join(
     rhs: &DataFrame,
     left_key: usize,
     right_key: usize,
-    build_side: JoinBuildSide,
-    alloc: Alloc<'_>,
+    build_side: JoinBuildSide
 ) -> Result<DataFrame, FrameError> {
     let Some(l_col) = lhs.column(left_key) else {
-        return Err(FrameError::new_in("hash join left_key out of bounds", alloc));
+        return Err(FrameError::new_in("hash join left_key out of bounds"));
     };
     let Some(r_col) = rhs.column(right_key) else {
-        return Err(FrameError::new_in("hash join right_key out of bounds", alloc));
+        return Err(FrameError::new_in("hash join right_key out of bounds"));
     };
 
     let (build_col, build_rows, probe_col, probe_rows, build_is_left) = match build_side {
@@ -2799,20 +2767,20 @@ fn exec_hash_join(
     let mut pairs: Vec<(usize, usize)> = Vec::new();
     if build_rows > 0 && probe_rows > 0 {
         // Bucket head index (+1, 0 = empty) and per-row intrusive next pointer (+1, 0 = end).
-        let mut heads = match hash_heads(build_rows, alloc) {
+        let mut heads = match hash_heads(build_rows) {
             Ok(heads) => heads,
             Err(error) => {
-                pairs.free(alloc);
+                drop(pairs);
                 return Err(error);
             }
         };
         let mask = heads.len() - 1;
-        let Ok(mut next) = Vec::try_with_capacity(build_rows, alloc) else {
-            heads.free(alloc);
-            pairs.free(alloc);
-            return Err(FrameError::new_in("cannot allocate join row links", alloc));
+        let Ok(mut next) = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(build_rows) else {
+            drop(heads);
+            drop(pairs);
+            return Err(FrameError::new_in("cannot allocate join row links"));
         };
-        next.resize(build_rows, 0usize, alloc);
+        next.resize(build_rows, 0usize);
 
         // Build hash table in reverse so bucket chains preserve original row order.
         for row in (0..build_rows).rev() {
@@ -2838,52 +2806,50 @@ fn exec_hash_join(
                 let bk = build_col.get(b_row).unwrap_or(ScalarRef::Null);
                 if pk.eq_total(bk) {
                     if build_is_left {
-                        pairs.push((b_row, p_row), alloc);
+                        pairs.push((b_row, p_row));
                     } else {
-                        pairs.push((p_row, b_row), alloc);
+                        pairs.push((p_row, b_row));
                     }
                 }
                 cur = next[b_row];
             }
         }
 
-        heads.free(alloc);
-        next.free(alloc);
+        drop(heads);
+        drop(next);
     }
 
     // Canonicalize emission order `(left_row, right_row)` so cost-based build-side swapping
     // is 100% order-preserving with zero global allocations!
     pairs.as_mut_slice().sort_unstable();
     let out_rows = pairs.len();
-    let mut left_matches = Vec::with_capacity(out_rows, alloc);
-    let mut right_matches = Vec::with_capacity(out_rows, alloc);
+    let mut left_matches = Vec::with_capacity(out_rows);
+    let mut right_matches = Vec::with_capacity(out_rows);
     for &(l, r) in pairs.iter() {
-        left_matches.push(l, alloc);
-        right_matches.push(r, alloc);
+        left_matches.push(l);
+        right_matches.push(r);
     }
-    pairs.free(alloc);
+    drop(pairs);
 
-    let mut columns = Vec::with_capacity(lhs.col_count() + rhs.col_count(), alloc);
+    let mut columns = Vec::with_capacity(lhs.col_count() + rhs.col_count());
     for c in lhs.columns() {
         columns.push(
             Column {
-                name: String::from_str(c.name.as_str(), alloc),
-                data: c.data.gather_in(left_matches.as_slice(), alloc),
+                name: String::from(c.name.as_str()),
+                data: c.data.gather_in(left_matches.as_slice()),
             },
-            alloc,
         );
     }
     for c in rhs.columns() {
         columns.push(
             Column {
-                name: String::from_str(c.name.as_str(), alloc),
-                data: c.data.gather_in(right_matches.as_slice(), alloc),
+                name: String::from(c.name.as_str()),
+                data: c.data.gather_in(right_matches.as_slice()),
             },
-            alloc,
         );
     }
-    left_matches.free(alloc);
-    right_matches.free(alloc);
+    drop(left_matches);
+    drop(right_matches);
 
     Ok(DataFrame { columns, row_count: out_rows })
 }
@@ -2897,21 +2863,21 @@ fn exec_group_agg(
 ) -> Result<DataFrame, FrameError> {
     for &k in keys {
         if k >= input.col_count() {
-            return Err(FrameError::new_in("group_agg key column out of bounds", alloc));
+            return Err(FrameError::new_in("group_agg key column out of bounds"));
         }
     }
     for a in aggs {
         if a.col >= input.col_count() {
-            return Err(FrameError::new_in("group_agg aggregate column out of bounds", alloc));
+            return Err(FrameError::new_in("group_agg aggregate column out of bounds"));
         }
     }
 
-    let mut heads = hash_heads(input.row_count(), alloc)?;
+    let mut heads = hash_heads(input.row_count())?;
     let mask = heads.len() - 1;
     // Row -> group_id mapping.
-    let Ok(mut row_group) = Vec::try_with_capacity(input.row_count(), alloc) else {
-        heads.free(alloc);
-        return Err(FrameError::new_in("cannot allocate group row indices", alloc));
+    let Ok(mut row_group) = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(input.row_count()) else {
+        drop(heads);
+        return Err(FrameError::new_in("cannot allocate group row indices"));
     };
     // Representative row index for each distinct group (preserving first-seen order).
     let mut group_rep = Vec::new();
@@ -2948,34 +2914,33 @@ fn exec_group_agg(
             Some(g) => g,
             None => {
                 let g = group_rep.len();
-                group_rep.push(row, alloc);
-                next_group.push(heads[bucket], alloc);
+                group_rep.push(row);
+                next_group.push(heads[bucket]);
                 heads.as_mut_slice()[bucket] = g + 1;
                 g
             }
         };
-        row_group.push(g_id, alloc);
+        row_group.push(g_id);
     }
-    heads.free(alloc);
-    next_group.free(alloc);
+    drop(heads);
+    drop(next_group);
 
     let num_groups = group_rep.len();
-    let mut out_cols = Vec::with_capacity(keys.len() + aggs.len(), alloc);
+    let mut out_cols = Vec::with_capacity(keys.len() + aggs.len());
 
     // Emit key columns by gathering representative rows.
     for &k in keys {
         let Some(col) = input.column(k) else {
             out_cols.drop_with_alloc_elems(alloc);
-            group_rep.free(alloc);
-            row_group.free(alloc);
-            return Err(FrameError::new_in("group_agg key column out of bounds", alloc));
+            drop(group_rep);
+            drop(row_group);
+            return Err(FrameError::new_in("group_agg key column out of bounds"));
         };
         out_cols.push(
             Column {
-                name: String::from_str(col.name.as_str(), alloc),
-                data: col.data.gather_in(group_rep.as_slice(), alloc),
+                name: String::from(col.name.as_str()),
+                data: col.data.gather_in(group_rep.as_slice()),
             },
-            alloc,
         );
     }
 
@@ -2983,14 +2948,14 @@ fn exec_group_agg(
     for spec in aggs {
         let Some(src) = input.column(spec.col) else {
             out_cols.drop_with_alloc_elems(alloc);
-            group_rep.free(alloc);
-            row_group.free(alloc);
-            return Err(FrameError::new_in("group_agg aggregate column out of bounds", alloc));
+            drop(group_rep);
+            drop(row_group);
+            return Err(FrameError::new_in("group_agg aggregate column out of bounds"));
         };
         let data = match spec.op {
             AggOp::Count => {
-                let mut counts = Vec::with_capacity(num_groups, alloc);
-                counts.resize(num_groups, 0i64, alloc);
+                let mut counts = Vec::with_capacity(num_groups);
+                counts.resize(num_groups, 0i64);
                 for (row, &g) in row_group.iter().enumerate() {
                     if !matches!(src.data.get(row).unwrap_or(ScalarRef::Null), ScalarRef::Null) {
                         counts.as_mut_slice()[g] += 1;
@@ -2999,8 +2964,8 @@ fn exec_group_agg(
                 ColumnData::Int64(counts)
             }
             AggOp::Sum => {
-                let mut sums = Vec::with_capacity(num_groups, alloc);
-                sums.resize(num_groups, 0.0_f64, alloc);
+                let mut sums = Vec::with_capacity(num_groups);
+                sums.resize(num_groups, 0.0_f64);
                 for (row, &g) in row_group.iter().enumerate() {
                     if let Some(v) = src.data.get(row).and_then(ScalarRef::as_f64) {
                         sums.as_mut_slice()[g] += v;
@@ -3009,10 +2974,10 @@ fn exec_group_agg(
                 ColumnData::Float64(sums)
             }
             AggOp::Mean => {
-                let mut sums = Vec::with_capacity(num_groups, alloc);
-                sums.resize(num_groups, 0.0_f64, alloc);
-                let mut counts = Vec::with_capacity(num_groups, alloc);
-                counts.resize(num_groups, 0u64, alloc);
+                let mut sums = Vec::with_capacity(num_groups);
+                sums.resize(num_groups, 0.0_f64);
+                let mut counts = Vec::with_capacity(num_groups);
+                counts.resize(num_groups, 0u64);
                 for (row, &g) in row_group.iter().enumerate() {
                     if let Some(v) = src.data.get(row).and_then(ScalarRef::as_f64) {
                         sums.as_mut_slice()[g] += v;
@@ -3024,15 +2989,15 @@ fn exec_group_agg(
                         sums.as_mut_slice()[g] /= counts[g] as f64;
                     }
                 }
-                counts.free(alloc);
+                drop(counts);
                 ColumnData::Float64(sums)
             }
             AggOp::Min | AggOp::Max => {
                 let is_min = spec.op == AggOp::Min;
-                let mut best = Vec::with_capacity(num_groups, alloc);
-                best.resize(num_groups, f64::NAN, alloc);
-                let mut has = Vec::with_capacity(num_groups, alloc);
-                has.resize(num_groups, false, alloc);
+                let mut best = Vec::with_capacity(num_groups);
+                best.resize(num_groups, f64::NAN);
+                let mut has = Vec::with_capacity(num_groups);
+                has.resize(num_groups, false);
                 for (row, &g) in row_group.iter().enumerate() {
                     if let Some(v) = src.data.get(row).and_then(ScalarRef::as_f64) {
                         if !has[g]
@@ -3044,15 +3009,15 @@ fn exec_group_agg(
                         }
                     }
                 }
-                has.free(alloc);
+                drop(has);
                 ColumnData::Float64(best)
             }
         };
-        out_cols.push(Column { name: String::from_str(spec.alias.as_str(), alloc), data }, alloc);
+        out_cols.push(Column { name: String::from(spec.alias.as_str()), data });
     }
 
-    group_rep.free(alloc);
-    row_group.free(alloc);
+    drop(group_rep);
+    drop(row_group);
 
     Ok(DataFrame { columns: out_cols, row_count: num_groups })
 }
@@ -3180,15 +3145,15 @@ fn cmp_i64_f64(a: i64, b: f64) -> Ordering {
 // Internal Formatting & Clone Helpers
 // ---------------------------------------------------------------------------
 
-fn clone_schema(src: &[String], alloc: Alloc<'_>) -> Vec<String> {
-    let mut out = Vec::with_capacity(src.len(), alloc);
+fn clone_schema(src: &[String]) -> Vec<String> {
+    let mut out = Vec::with_capacity(src.len());
     for s in src.iter() {
-        out.push(String::from_str(s.as_str(), alloc), alloc);
+        out.push(String::from(s.as_str()));
     }
     out
 }
 
-fn push_usize(out: &mut String, mut n: usize, alloc: Alloc<'_>) {
+fn push_usize(out: &mut String, mut n: usize) {
     let mut buf = [0u8; 24];
     let mut i = buf.len();
     loop {
@@ -3200,13 +3165,13 @@ fn push_usize(out: &mut String, mut n: usize, alloc: Alloc<'_>) {
         }
     }
     if let Ok(s) = core::str::from_utf8(&buf[i..]) {
-        out.push_str(s, alloc);
+        out.push_str(s);
     }
 }
 
-fn push_i64(out: &mut String, val: i64, alloc: Alloc<'_>) {
+fn push_i64(out: &mut String, val: i64) {
     if val < 0 {
-        out.push('-', alloc);
+        out.push('-');
     }
     let mut n = val.unsigned_abs();
     let mut buf = [0u8; 24];
@@ -3220,7 +3185,7 @@ fn push_i64(out: &mut String, val: i64, alloc: Alloc<'_>) {
         }
     }
     if let Ok(s) = core::str::from_utf8(&buf[i..]) {
-        out.push_str(s, alloc);
+        out.push_str(s);
     }
 }
 
@@ -3250,36 +3215,36 @@ impl fmt::Write for StackFmtBuf {
     }
 }
 
-fn push_f64(out: &mut String, val: f64, alloc: Alloc<'_>) {
+fn push_f64(out: &mut String, val: f64) {
     let mut sb = StackFmtBuf::new();
     let _ = write!(&mut sb, "{val}");
-    out.push_str(sb.as_str(), alloc);
+    out.push_str(sb.as_str());
 }
 
-fn push_tab_ident(out: &mut String, s: &str, alloc: Alloc<'_>) {
+fn push_tab_ident(out: &mut String, s: &str) {
     let bare = !s.is_empty()
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
     if bare {
-        out.push_str(s, alloc);
+        out.push_str(s);
     } else {
-        push_tab_str(out, s, alloc);
+        push_tab_str(out, s);
     }
 }
 
-fn push_tab_str(out: &mut String, s: &str, alloc: Alloc<'_>) {
-    out.push('"', alloc);
+fn push_tab_str(out: &mut String, s: &str) {
+    out.push('"');
     for ch in s.chars() {
         match ch {
-            '"' => out.push_str("\\\"", alloc),
-            '\\' => out.push_str("\\\\", alloc),
-            '\n' => out.push_str("\\n", alloc),
-            '\r' => out.push_str("\\r", alloc),
-            '\t' => out.push_str("\\t", alloc),
-            other => out.push(other, alloc),
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            other => out.push(other),
         }
     }
-    out.push('"', alloc);
+    out.push('"');
 }
 
 // ---------------------------------------------------------------------------
@@ -3288,66 +3253,66 @@ fn push_tab_str(out: &mut String, s: &str, alloc: Alloc<'_>) {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::Erased;
+    use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
+use blaze_own::Erased;
     use blaze_own::testing::{Counting, TestHeap};
 
     use super::*;
 
-    fn build_wide_left_frame(rows: usize, alloc: Alloc<'_>) -> DataFrame {
+    fn build_wide_left_frame(rows: usize) -> DataFrame {
         let mut df = DataFrame::new();
-        let mut ids = Vec::with_capacity(rows, alloc);
-        let mut scores = Vec::with_capacity(rows, alloc);
-        let mut c2 = Vec::with_capacity(rows, alloc);
-        let mut c3 = Vec::with_capacity(rows, alloc);
-        let mut c4 = Vec::with_capacity(rows, alloc);
-        let mut c5 = Vec::with_capacity(rows, alloc);
-        let mut c6 = Vec::with_capacity(rows, alloc);
-        let mut flags = Vec::with_capacity(rows, alloc);
+        let mut ids = Vec::with_capacity(rows);
+        let mut scores = Vec::with_capacity(rows);
+        let mut c2 = Vec::with_capacity(rows);
+        let mut c3 = Vec::with_capacity(rows);
+        let mut c4 = Vec::with_capacity(rows);
+        let mut c5 = Vec::with_capacity(rows);
+        let mut c6 = Vec::with_capacity(rows);
+        let mut flags = Vec::with_capacity(rows);
         for i in 0..rows {
             let v = i64::try_from(i).expect("fixture row");
-            ids.push(v % 16, alloc);
-            scores.push(v, alloc);
-            c2.push(f64::from(i32::try_from(v * 3).expect("fixture value")), alloc);
-            c3.push(v + 100, alloc);
-            c4.push(v + 200, alloc);
-            c5.push(v + 300, alloc);
-            c6.push(v + 400, alloc);
-            flags.push(i % 2 == 0, alloc);
+            ids.push(v % 16);
+            scores.push(v);
+            c2.push(f64::from(i32::try_from(v * 3).expect("fixture value")));
+            c3.push(v + 100);
+            c4.push(v + 200);
+            c5.push(v + 300);
+            c6.push(v + 400);
+            flags.push(i % 2 == 0);
         }
-        df.add_i64_col("id", ids.as_slice(), alloc).expect("id");
-        df.add_i64_col("score", scores.as_slice(), alloc).expect("score");
-        df.add_f64_col("metric_a", c2.as_slice(), alloc).expect("metric_a");
-        df.add_i64_col("unused_3", c3.as_slice(), alloc).expect("unused_3");
-        df.add_i64_col("unused_4", c4.as_slice(), alloc).expect("unused_4");
-        df.add_i64_col("unused_5", c5.as_slice(), alloc).expect("unused_5");
-        df.add_i64_col("unused_6", c6.as_slice(), alloc).expect("unused_6");
-        df.add_bool_col("unused_flag", flags.as_slice(), alloc).expect("unused_flag");
-        ids.free(alloc);
-        scores.free(alloc);
-        c2.free(alloc);
-        c3.free(alloc);
-        c4.free(alloc);
-        c5.free(alloc);
-        c6.free(alloc);
-        flags.free(alloc);
+        df.add_i64_col("id", ids.as_slice()).expect("id");
+        df.add_i64_col("score", scores.as_slice()).expect("score");
+        df.add_f64_col("metric_a", c2.as_slice()).expect("metric_a");
+        df.add_i64_col("unused_3", c3.as_slice()).expect("unused_3");
+        df.add_i64_col("unused_4", c4.as_slice()).expect("unused_4");
+        df.add_i64_col("unused_5", c5.as_slice()).expect("unused_5");
+        df.add_i64_col("unused_6", c6.as_slice()).expect("unused_6");
+        df.add_bool_col("unused_flag", flags.as_slice()).expect("unused_flag");
+        drop(ids);
+        drop(scores);
+        drop(c2);
+        drop(c3);
+        drop(c4);
+        drop(c5);
+        drop(c6);
+        drop(flags);
         df
     }
 
-    fn build_right_dim_frame(alloc: Alloc<'_>) -> DataFrame {
+    fn build_right_dim_frame() -> DataFrame {
         let mut df = DataFrame::new();
-        df.add_i64_col("rid", &[0, 1, 2, 3, 4, 5, 6, 7], alloc).expect("rid");
+        df.add_i64_col("rid", &[0, 1, 2, 3, 4, 5, 6, 7]).expect("rid");
         df.add_str_col(
             "label",
             &["p0", "p1", "p2", "p3", "p4", "p5", "p6", "p7"],
-            alloc,
         )
         .expect("label");
-        df.add_i64_col("unused_r2", &[10, 20, 30, 40, 50, 60, 70, 80], alloc)
+        df.add_i64_col("unused_r2", &[10, 20, 30, 40, 50, 60, 70, 80])
             .expect("unused_r2");
         df.add_bool_col(
             "unused_r3",
             &[true, false, true, false, true, false, true, false],
-            alloc,
         )
         .expect("unused_r3");
         df
@@ -3361,22 +3326,22 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         { let alloc = erased.handle();
-            let left_df = build_wide_left_frame(64, alloc);
-            let right_df = build_right_dim_frame(alloc);
+            let left_df = build_wide_left_frame(64);
+            let right_df = build_right_dim_frame();
             let tables = [("left", &left_df), ("right", &right_df)];
 
             let mut plan = LogicalPlan::new();
-            let s_l = plan.scan("left", &left_df, alloc);
-            let s_r = plan.scan("right", &right_df, alloc);
-            let joined = plan.hash_join(s_l, s_r, 0, 0, alloc);
+            let s_l = plan.scan("left", &left_df);
+            let s_r = plan.scan("right", &right_df);
+            let joined = plan.hash_join(s_l, s_r, 0, 0);
             // Pure filter on left.score >= 48 (only 16 of 64 left rows pass; rows 48..56 have
             // id = 0..7 matching right_df so the join produces 8 non-empty verified output rows!).
-            let c_score = plan.col(1, alloc);
-            let lit_48 = plan.lit_int(48, alloc);
-            let cmp = plan.cmp(CmpOp::Ge, c_score, lit_48, alloc);
-            let filtered = plan.filter(joined, PurePred::pure(cmp), alloc);
+            let c_score = plan.col(1);
+            let lit_48 = plan.lit_int(48);
+            let cmp = plan.cmp(CmpOp::Ge, c_score, lit_48);
+            let filtered = plan.filter(joined, PurePred::pure(cmp));
             // Project only [left.id (0), right.label (8 + 1 = 9)].
-            let _proj = plan.project(filtered, &[0, 9], alloc);
+            let _proj = plan.project(filtered, &[0, 9]);
 
             let unopt = execute_unoptimized(&plan, &tables, alloc).expect("unopt");
             let opt_plan = optimize_plan(&plan, alloc);
@@ -3420,7 +3385,7 @@ mod tests {
             assert!(explained.as_str().contains("== Optimized Plan =="));
             assert!(explained.as_str().contains("build=right"));
             assert!(explained.as_str().contains("cols=2/8"));
-            explained.free(alloc);
+            drop(explained);
 
             opt.free(alloc);
             opt_plan.free(alloc);
@@ -3438,19 +3403,19 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         { let alloc = erased.handle();
-            let left_df = build_wide_left_frame(32, alloc);
-            let right_df = build_right_dim_frame(alloc);
+            let left_df = build_wide_left_frame(32);
+            let right_df = build_right_dim_frame();
             let tables = [("left", &left_df), ("right", &right_df)];
 
             // 1. Opaque filter above Join stays above Join (all 32 + 8 rows enter join).
             let mut plan = LogicalPlan::new();
-            let s_l = plan.scan("left", &left_df, alloc);
-            let s_r = plan.scan("right", &right_df, alloc);
-            let joined = plan.hash_join(s_l, s_r, 0, 0, alloc);
-            let c_score = plan.col(1, alloc);
-            let lit_20 = plan.lit_int(20, alloc);
-            let cmp = plan.cmp(CmpOp::Ge, c_score, lit_20, alloc);
-            let _opaque = plan.filter(joined, PurePred::opaque(cmp), alloc);
+            let s_l = plan.scan("left", &left_df);
+            let s_r = plan.scan("right", &right_df);
+            let joined = plan.hash_join(s_l, s_r, 0, 0);
+            let c_score = plan.col(1);
+            let lit_20 = plan.lit_int(20);
+            let cmp = plan.cmp(CmpOp::Ge, c_score, lit_20);
+            let _opaque = plan.filter(joined, PurePred::opaque(cmp));
 
             let opt_plan = optimize_plan(&plan, alloc);
             let opt = execute(&opt_plan, &tables, alloc).expect("opaque join exec");
@@ -3462,12 +3427,12 @@ mod tests {
 
             // 2. Filter above Limit(5) MUST NOT be pushed below Limit(5).
             let mut lim_plan = LogicalPlan::new();
-            let s = lim_plan.scan("left", &left_df, alloc);
-            let lim = lim_plan.limit(s, 5, alloc);
-            let c1 = lim_plan.col(1, alloc);
-            let l10 = lim_plan.lit_int(10, alloc);
-            let gt10 = lim_plan.cmp(CmpOp::Ge, c1, l10, alloc);
-            let _flt = lim_plan.filter(lim, PurePred::pure(gt10), alloc);
+            let s = lim_plan.scan("left", &left_df);
+            let lim = lim_plan.limit(s, 5);
+            let c1 = lim_plan.col(1);
+            let l10 = lim_plan.lit_int(10);
+            let gt10 = lim_plan.cmp(CmpOp::Ge, c1, l10);
+            let _flt = lim_plan.filter(lim, PurePred::pure(gt10));
 
             let opt_lim = optimize_plan(&lim_plan, alloc);
             let lim_res = execute(&opt_lim, &tables, alloc).expect("limit barrier exec");
@@ -3491,20 +3456,20 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         { let alloc = erased.handle();
-            let df = build_wide_left_frame(20, alloc);
+            let df = build_wide_left_frame(20);
             let tables = [("t", &df)];
 
             // Stacked pure filters fuse.
             let mut plan = LogicalPlan::new();
-            let s = plan.scan("t", &df, alloc);
-            let c1 = plan.col(1, alloc);
-            let l5 = plan.lit_int(5, alloc);
-            let p1 = plan.cmp(CmpOp::Ge, c1, l5, alloc);
-            let f1 = plan.filter(s, PurePred::pure(p1), alloc);
-            let c1b = plan.col(1, alloc);
-            let l10 = plan.lit_int(10, alloc);
-            let p2 = plan.cmp(CmpOp::Lt, c1b, l10, alloc);
-            let _f2 = plan.filter(f1, PurePred::pure(p2), alloc);
+            let s = plan.scan("t", &df);
+            let c1 = plan.col(1);
+            let l5 = plan.lit_int(5);
+            let p1 = plan.cmp(CmpOp::Ge, c1, l5);
+            let f1 = plan.filter(s, PurePred::pure(p1));
+            let c1b = plan.col(1);
+            let l10 = plan.lit_int(10);
+            let p2 = plan.cmp(CmpOp::Lt, c1b, l10);
+            let _f2 = plan.filter(f1, PurePred::pure(p2));
 
             let unopt = execute_unoptimized(&plan, &tables, alloc).expect("unopt fused");
             let opt_plan = optimize_plan(&plan, alloc);
@@ -3520,11 +3485,11 @@ mod tests {
 
             // Constant-false filter folds to Empty (0 cols scanned, 0 rows scanned!).
             let mut false_plan = LogicalPlan::new();
-            let s2 = false_plan.scan("t", &df, alloc);
-            let one = false_plan.lit_int(1, alloc);
-            let two = false_plan.lit_int(2, alloc);
-            let eq = false_plan.cmp(CmpOp::Eq, one, two, alloc);
-            let _ff = false_plan.filter(s2, PurePred::pure(eq), alloc);
+            let s2 = false_plan.scan("t", &df);
+            let one = false_plan.lit_int(1);
+            let two = false_plan.lit_int(2);
+            let eq = false_plan.cmp(CmpOp::Eq, one, two);
+            let _ff = false_plan.filter(s2, PurePred::pure(eq));
 
             let opt_false = optimize_plan(&false_plan, alloc);
             let res_false = execute(&opt_false, &tables, alloc).expect("empty exec");
@@ -3548,15 +3513,15 @@ mod tests {
         let erased = Erased::new(&counting);
         { let alloc = erased.handle();
             let mut df = DataFrame::new();
-            df.add_str_col("phase", &["lto", "lto", "link", "link", "link", "front"], alloc)
+            df.add_str_col("phase", &["lto", "lto", "link", "link", "link", "front"])
                 .expect("phase");
-            df.add_f64_col("wall_ms", &[100.0, 200.0, 10.0, 20.0, 30.0, 5.0], alloc)
+            df.add_f64_col("wall_ms", &[100.0, 200.0, 10.0, 20.0, 30.0, 5.0])
                 .expect("wall_ms");
-            df.add_i64_col("ignored", &[1, 2, 3, 4, 5, 6], alloc).expect("ignored");
+            df.add_i64_col("ignored", &[1, 2, 3, 4, 5, 6]).expect("ignored");
             let tables = [("spans", &df)];
 
             let mut plan = LogicalPlan::new();
-            let s = plan.scan("spans", &df, alloc);
+            let s = plan.scan("spans", &df);
             let g = plan.group_agg(
                 s,
                 &[0],
@@ -3567,10 +3532,9 @@ mod tests {
                     (AggOp::Max, 1, "max_ms"),
                     (AggOp::Mean, 1, "mean_ms"),
                 ],
-                alloc,
             );
-            let sorted = plan.sort(g, 2, true, alloc); // sort by sum_ms DESC
-            let _top2 = plan.limit(sorted, 2, alloc);
+            let sorted = plan.sort(g, 2, true); // sort by sum_ms DESC
+            let _top2 = plan.limit(sorted, 2);
 
             let opt_plan = optimize_plan(&plan, alloc);
             let res = execute(&opt_plan, &tables, alloc).expect("group agg exec");
@@ -3594,10 +3558,10 @@ mod tests {
             assert_eq!(res.frame.get(4, 1), Some(ScalarRef::Float64(30.0)));
             assert_eq!(res.frame.get(5, 1), Some(ScalarRef::Float64(20.0)));
 
-            let tab = res.frame.render_tab_in(alloc);
+            let tab = res.frame.render_tab_in();
             assert!(tab.as_str().contains("[[phase n sum_ms min_ms max_ms mean_ms];"));
             assert!(tab.as_str().contains("lto"));
-            tab.free(alloc);
+            drop(tab);
 
             res.free(alloc);
             opt_plan.free(alloc);

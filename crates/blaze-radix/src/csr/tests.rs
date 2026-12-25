@@ -396,6 +396,8 @@ unsafe impl Allocator for Scratch<'_> {
     }
 }
 
+impl core::alloc::AllocatorNightly for Scratch<'_> {}
+
 /// `build_in` with the cursors (one block) in the scratch puts only the two columns on the
 /// heap, and builds what it builds with both on the heap.
 #[test]

@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use std::path::{Path, PathBuf};
 
 pub(crate) use blaze_cli_store_ops::bin_shelf::{
@@ -43,8 +44,7 @@ pub(crate) fn run_self_command(
     let alloc = frame.arena().alloc();
     let argv = {
         let mut argv = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
-        argv.0.try_extend_from_iter(args.each(), alloc)
-            .map_err(|_| CliError::Text { what: "the blaze self arguments exceeded the command frame" })?;
+        argv.0.extend(args.each());
         argv
     };
     let erased = blaze_own::Erased::new(frame);

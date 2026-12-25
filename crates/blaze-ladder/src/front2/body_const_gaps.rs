@@ -155,8 +155,8 @@ pub(super) fn resolve<'n, S: NamesSource<'n>>(
         };
 
         let p = patched.get_or_insert_with(|| {
-            let type_lists = Covariant::new(Vec::from_slice(&body.typeck.type_lists, alloc), alloc);
-            let resolved = Covariant::new(Vec::from_elem(false, body.typeck.const_gaps.len(), alloc), alloc);
+            let type_lists = Covariant::new(<[_]>::to_vec(&body.typeck.type_lists), alloc);
+            let resolved = Covariant::new(Vec::from_iter(core::iter::repeat_n(false, body.typeck.const_gaps.len())), alloc);
             PatchedConsts { tys: body.tys.clone_in(alloc), type_lists, resolved }
         });
         let ty_pty = p.tys.push_node(&mut r.store.tys, ty_node).map_err(|error| CheckFail::Check { owner: body.owner, error })?;

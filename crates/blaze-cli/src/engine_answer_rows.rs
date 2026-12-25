@@ -230,7 +230,8 @@ pub(crate) use pages::PagesAnswer;
 
 #[cfg(test)]
 mod pages {
-    use core::sync::atomic::{AtomicU64, Ordering};
+    use blaze_own::cap::VecCompat;
+use core::sync::atomic::{AtomicU64, Ordering};
 
     use blaze_answer::{CellDigest, Flags, Serial, TreeDigest};
     use blaze_drive::cells::Cell;
@@ -479,7 +480,7 @@ mod pages {
         fn readers(&self, cell: CellId, alloc: Alloc<'_>) -> Result<CapVec<Name>, LastError> {
             let mut out = crate::guarded::Scratch::new(alloc);
             if let Some(readers) = self.kept.answer.readers.get(&cell) {
-                out.extend_from_iter(readers.iter().copied(), alloc);
+                out.extend(readers.iter().copied());
             }
             Counters::add(&self.counters.readers, len64(out.len()));
             Ok(out.into_inner().dismiss().0)
@@ -488,27 +489,27 @@ mod pages {
         fn file_tasks(&self, file: Name, alloc: Alloc<'_>) -> Result<CapVec<Name>, LastError> {
             let mut out = crate::guarded::Scratch::new(alloc);
             if let Some(names) = self.kept.answer.by_file.get(&file) {
-                out.extend_from_iter(names.iter().copied(), alloc);
+                out.extend(names.iter().copied());
             }
             Ok(out.into_inner().dismiss().0)
         }
 
         fn owed(&self, alloc: Alloc<'_>) -> Result<CapVec<Planned>, LastError> {
             let mut out = crate::guarded::Scratch::new(alloc);
-            out.extend_from_iter(self.kept.answer.owed_tasks.values().copied(), alloc);
+            out.extend(self.kept.answer.owed_tasks.values().copied());
             Ok(out.into_inner().dismiss().0)
         }
 
         fn owed_cells(&self, alloc: Alloc<'_>) -> Result<CapVec<(CellId, Serial)>, LastError> {
             let mut out = crate::guarded::Scratch::new(alloc);
-            out.extend_from_iter(self.kept.answer.owed_cells.iter().map(|(id, at)| (*id, Serial(at.0))), alloc);
+            out.extend(self.kept.answer.owed_cells.iter().map(|(id, at)| (*id, Serial(at.0))));
             Ok(out.into_inner().dismiss().0)
         }
 
         fn with_findings(&self, alloc: Alloc<'_>) -> Result<CapVec<(Name, u32)>, LastError> {
             let answer = &self.kept.answer;
             let mut out = crate::guarded::Scratch::new(alloc);
-            out.extend_from_iter(answer.with_findings.iter().map(|name| (*name, answer.rows.get(name).map_or(0, |row| row.findings))), alloc);
+            out.extend(answer.with_findings.iter().map(|name| (*name, answer.rows.get(name).map_or(0, |row| row.findings))));
             Ok(out.into_inner().dismiss().0)
         }
 

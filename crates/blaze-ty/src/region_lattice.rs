@@ -33,6 +33,7 @@
 #![forbid(unsafe_code)]
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_own::Alloc;
@@ -372,7 +373,7 @@ pub struct RegionLattice<'a> {
 
 impl Drop for RegionLattice<'_> {
     fn drop(&mut self) {
-        self.parents.clear_and_free(self.alloc);
+        self.parents.clear(); self.parents.shrink_to_fit();
     }
 }
 
@@ -391,7 +392,7 @@ impl<'a> RegionLattice<'a> {
             Some(row) => self.parents[ix(row)] = parent,
             None => {
                 let Ok(row) = u32::try_from(self.parents.len()) else { panic!("region parent table exhausted") };
-                self.parents.push(parent, self.alloc);
+                self.parents.push(parent);
                 self.rows.insert(child.key(), row);
             }
         }

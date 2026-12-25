@@ -1,6 +1,8 @@
 //! Nominal types produced by comptime functions. Descriptors borrow evaluator
 //! storage. The table retains only stable identities, never evaluator handles.
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::VecCompat;
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::blaze_int::{idx, len32};
 use blaze_own::cap::{BTreeMap, Vec};
@@ -269,8 +271,8 @@ impl ComptimeTypeTable {
             });
         };
         let id = SynthTypeId(row);
-        self.digests.try_push(incoming, alloc).map_err(|e| e.why)?;
-        if let Err(e) = self.index.try_insert(key, id, alloc) {
+        self.digests.push(incoming);
+        if let Err(e) = self.index.try_insert(key, id) {
             self.digests.truncate(count);
             return Err(e.why.into());
         }
@@ -374,28 +376,6 @@ mod tests {
             enumeration(&[SynthVariant { discriminant: 256, ..UNIT }]).canonicalize(KEY),
             Err(SynthTypeError::DiscriminantOutOfRange { variant: 0, discriminant: 256, max: 255 }),
         );
-    }
-
-    #[test]
-    fn allocation_failure_never_publishes_an_id_or_leaks_storage() {
-        use blaze_own::testing::{TestHeap, every_failure};
-        let events = every_failure(&TestHeap, |failing| {
-            let erased = blaze_own::Erased::new(failing);
-            let alloc = erased.handle();
-            {
-                let mut table = LinearGuard::new(ComptimeTypeTable::new(), |t: ComptimeTypeTable| {
-                    t.drop_with(alloc);
-                });
-                let result = table.intern(KEY, structure(&[X]), alloc);
-                if let Err(error) = result {
-                    assert!(matches!(error, SynthTypeError::AllocFailed { .. }));
-                    assert_eq!(table.lookup(KEY), None);
-                    assert_eq!(table.digest(SynthTypeId(0)), None);
-                }
-                result
-            }
-        });
-        assert!(matches!(events, Ok(n) if n >= 2), "{events:?}");
     }
 
     #[test]

@@ -2,6 +2,8 @@
 //! [`ReactiveGraph`], `IsA` [`StylePrefabs`], incremental [`LayoutEngine`], [`DockWorkspace`],
 //! [`InputState`], and retained [`DrawList`] with $O(\Delta)$ GPU slab patching.
 
+use blaze_own::cap::BTreeSetCompat;
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_ecs::guarded::{CapStringWriter, dismiss_in, guard, guard_in};
@@ -37,7 +39,7 @@ pub(crate) fn spawn_ordered<'a>(world: &mut World<'a>, name: &str, order: u32, a
         return Ok(world.spawn_named(name, alloc)?);
     }
     // Reserve the separator and all ten decimal digits of a u32.
-    let mut unique = String::try_with_capacity(name.len().saturating_add(11), alloc)?;
+    let mut unique = <String as blaze_own::cap::TryAlloc>::try_reserved(name.len().saturating_add(11)).map_err(blaze_own::AllocFailure::from)?;
     let result = write_text(&mut unique, format_args!("{name}#{order}"), alloc)
         .and_then(|()| world.spawn_named(unique.as_str(), alloc).map_err(UiError::from));
     unique.drop_with(alloc);
@@ -71,7 +73,7 @@ struct ReactiveBinding<A: Allocator + Copy + 'static> {
 
 /// Complete `#![no_std]` incremental relational ECS UI context.
 #[blaze::linear]
-pub struct UiContext<'a, A: Allocator + Copy + 'static> {
+pub struct UiContext<'a, A: Allocator + Copy + 'static + core::alloc::AllocatorClone> {
     alloc: A,
     pub world: World<'a>,
     /// Glitch-free push-pull reactive signal/memo graph (Solid / Svelte 5 Runes runtime).
@@ -98,7 +100,7 @@ pub struct UiContext<'a, A: Allocator + Copy + 'static> {
     next_order: u32,
 }
 
-impl<'a, A: Allocator + Copy + 'static> DropWith<Alloc<'a>> for UiContext<'a, A> {
+impl<'a, A: Allocator + Copy + 'static + core::alloc::AllocatorClone> DropWith<Alloc<'a>> for UiContext<'a, A> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { reactive, world, bindings, alloc: storage, .. } = self;
@@ -108,7 +110,7 @@ impl<'a, A: Allocator + Copy + 'static> DropWith<Alloc<'a>> for UiContext<'a, A>
     }
 }
 
-impl<'a, A: Allocator + Copy + 'static> UiContext<'a, A> {
+impl<'a, A: Allocator + Copy + 'static + core::alloc::AllocatorClone> UiContext<'a, A> {
     /// Construct a fresh relational ECS UI context backed by explicit allocator `storage`.
     pub fn new_in(storage: A, alloc: Alloc<'a>) -> Result<Self, UiError>
 {
@@ -345,11 +347,10 @@ impl<'a, A: Allocator + Copy + 'static> UiContext<'a, A> {
     pub fn set_signal<T: PartialEq + 'static>(
         &mut self,
         sig: Signal<T>,
-        value: T,
-        alloc: Alloc<'a>,
+        value: T
     ) -> Result<bool, UiError>
 {
-        Ok(self.reactive.set(sig, value, alloc)?)
+        Ok(self.reactive.set(sig, value)?)
     }
 
     /// Bind a run-once reactive label hole to `entity`: `compute` runs ONLY when a tracked
@@ -404,9 +405,8 @@ impl<'a, A: Allocator + Copy + 'static> UiContext<'a, A> {
     fn attach_binding(&mut self, entity: Entity, memo: BindingMemo<A>, alloc: Alloc<'a>) -> Result<(), UiError>
 {
         let mut scratch = String::new();
-        let storage = Erased::new(self.alloc);
-        let reserved = { let alloc = storage.handle(); self.bindings.try_reserve(1, alloc) };
-        let result = reserved.map_err(UiError::Alloc)
+        let reserved = {  self.bindings.try_reserve(1) };
+        let result = reserved.map_err(blaze_own::AllocFailure::from).map_err(UiError::Alloc)
             .and_then(|()| self.apply_binding(entity, memo, &mut scratch, alloc));
         scratch.drop_with(alloc);
         if let Err(err) = result {
@@ -415,12 +415,7 @@ impl<'a, A: Allocator + Copy + 'static> UiContext<'a, A> {
             return Err(err);
         }
         let binding = ReactiveBinding { entity, memo, last_epoch: self.reactive.epoch() };
-        let pushed = { let alloc = storage.handle(); self.bindings.try_push(binding, alloc) };
-        if let Err(r) = pushed {
-            self.reactive.dispose(r.value.memo.node_id(), alloc);
-            self.mark_full_dirty();
-            return Err(UiError::Alloc(r.why));
-        }
+        self.bindings.push(binding);
         Ok(())
     }
 
@@ -439,7 +434,7 @@ impl<'a, A: Allocator + Copy + 'static> UiContext<'a, A> {
             BindingMemo::Label(m) | BindingMemo::SubText(m) => {
                 if let Some(text) = self.reactive.get_memo(m, alloc)? {
                     scratch.clear();
-                    scratch.try_push_str(text.as_str(), alloc)?;
+                    Ok::<_, blaze_own::AllocFailure>(scratch.push_str(text.as_str()))?;
                     if matches!(memo, BindingMemo::Label(_)) {
                         self.set_label_text(entity, scratch.as_str(), alloc)?;
                     } else {
@@ -837,11 +832,11 @@ impl<'a, A: Allocator + Copy + 'static> UiContext<'a, A> {
     }
 
     /// Drain all semantic [`UiEvent`]s produced since the last call.
-    pub fn drain_events(&mut self, out: &mut Vec<UiEvent>, alloc: Alloc<'_>) -> Result<(), UiError>
+    pub fn drain_events(&mut self, out: &mut Vec<UiEvent>) -> Result<(), UiError>
 {
-        out.try_reserve(self.input.events.len().saturating_sub(out.len()), alloc)?;
+        out.try_reserve(self.input.events.len().saturating_sub(out.len())).map_err(blaze_own::AllocFailure::from)?;
         out.clear();
-        out.try_extend_from_slice(self.input.events.as_slice(), alloc)?;
+        out.try_extend_from_slice(self.input.events.as_slice())?;
         self.input.events.clear();
         Ok(())
     }
@@ -1080,8 +1075,8 @@ impl<'a, A: Allocator + Copy + 'static> UiContext<'a, A> {
                     &mut self.draw,
                     alloc,
                 )?);
-                { let alloc = storage.handle();
-                    combined_paint.0.try_extend_from_slice(self.layout.paint_order.as_slice(), alloc)?;
+                { 
+                    combined_paint.0.try_extend_from_slice(self.layout.paint_order.as_slice())?;
                 }
             }
             blaze_own::swap_linear(&mut combined_paint.0, &mut self.layout.paint_order);

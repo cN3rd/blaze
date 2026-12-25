@@ -16,6 +16,7 @@
 //! terms; the checker's instance path (`instance::unify_header`) needs the same over its
 //! portable table.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx;
 use blaze_own::Alloc;
 use blaze_own::cap::Vec;
@@ -46,16 +47,14 @@ pub(crate) fn impl_var_kinds<'a>(h: &ImplHeader<'_>, alloc: Alloc<'a>) -> Result
     check(h.self_ty, h.generics, 0)?;
     let mut kinds = Guarded::new(Vec::new(), alloc);
     let mut type_params = crate::scratch_vec(alloc);
-    kinds.value_mut().try_resize(idx(h.generics), VarKind::Ty, alloc).map_err(crate::error::table_alloc)?;
-    type_params.try_resize(idx(h.generics), false, alloc).map_err(crate::error::table_alloc)?;
+    kinds.value_mut().try_resize(idx(h.generics), VarKind::Ty).map_err(crate::error::table_alloc)?;
+    type_params.try_resize(idx(h.generics), false).map_err(crate::error::table_alloc)?;
     let mut work = crate::scratch_vec(alloc);
-    let push = |work: &mut blaze_own::cap::Vec<PTy>, t| {
-        work.try_push(t, alloc).map_err(|r| crate::error::table_alloc(r.why))
-    };
-    push(&mut work, h.self_ty)?;
+    let push = |work: &mut blaze_own::cap::Vec<PTy>, t| work.push(t);
+    push(&mut work, h.self_ty);
     let args = h.types.list(h.trait_args.list())?;
     check(h.self_ty, 1, args.len())?;
-    work.try_extend_from_slice(args, alloc).map_err(crate::error::table_alloc)?;
+    work.try_extend_from_slice(args).map_err(crate::error::table_alloc)?;
     // The self type and trait arguments first, then the associated types' values: a value is
     // over the impl's generics THEN the associated type's own (a generic associated type, or
     // a trait fn's `impl Trait` whose fn has its own const parameter), so there a
@@ -70,7 +69,7 @@ pub(crate) fn impl_var_kinds<'a>(h: &ImplHeader<'_>, alloc: Alloc<'a>) -> Result
             from_assoc = true;
             check(h.self_ty, steps, h.assoc_types.len())?;
             for &(_, t) in h.assoc_types {
-                push(&mut work, t)?;
+                push(&mut work, t);
             }
             continue;
         };
@@ -80,7 +79,7 @@ pub(crate) fn impl_var_kinds<'a>(h: &ImplHeader<'_>, alloc: Alloc<'a>) -> Result
         }
         let extend = |work: &mut blaze_own::cap::Vec<PTy>, args: &[PTy]| -> Result<(), CheckError> {
             check(t, steps, work.len().saturating_add(args.len()))?;
-            work.try_extend_from_slice(args, alloc).map_err(crate::error::table_alloc)?;
+            work.try_extend_from_slice(args).map_err(crate::error::table_alloc)?;
             Ok(())
         };
         match h.types.node(t)? {
@@ -107,22 +106,22 @@ pub(crate) fn impl_var_kinds<'a>(h: &ImplHeader<'_>, alloc: Alloc<'a>) -> Result
             | PNode::Alias { args: l, .. }
             | PNode::Closure { args: l, .. }
             | PNode::Coroutine { args: l, .. } => extend(&mut work, h.types.list(l)?)?,
-            PNode::Ref(_, p) | PNode::OutRef(p) | PNode::Ptr(_, p) | PNode::Slice(p) | PNode::ConstValue { ty: p, .. } => push(&mut work, p)?,
+            PNode::Ref(_, p) | PNode::OutRef(p) | PNode::Ptr(_, p) | PNode::Slice(p) | PNode::ConstValue { ty: p, .. } => push(&mut work, p),
             PNode::Array(e, n) => {
-                push(&mut work, e)?;
-                push(&mut work, n)?;
+                push(&mut work, e);
+                push(&mut work, n);
             }
             PNode::Pat(b, l) => {
-                push(&mut work, b)?;
+                push(&mut work, b);
                 extend(&mut work, h.types.list(l)?)?;
             }
             PNode::Future(_, output, interior) => {
-                push(&mut work, output)?;
-                push(&mut work, interior)?;
+                push(&mut work, output);
+                push(&mut work, interior);
             }
             PNode::ExProj { args, term, .. } => {
                 extend(&mut work, h.types.list(args)?)?;
-                push(&mut work, term)?;
+                push(&mut work, term);
             }
             PNode::Bool
             | PNode::Char

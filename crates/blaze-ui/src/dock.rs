@@ -7,6 +7,7 @@
 //! - Maximizing / restoring any pane to full viewport.
 //! - Splitting side-by-side or closing tabs with automatic empty-leaf pruning.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_ecs::{ChildOf, Entity, World};
@@ -112,10 +113,9 @@ pub struct DockWorkspace<A: Allocator + Copy> {
 
 impl<A: Allocator + Copy> Drop for DockWorkspace<A> {
     fn drop(&mut self) {
-        let storage = Erased::new(self.alloc);
-        { let alloc = storage.handle();
-            self.leaves.clear_and_free(alloc);
-            self.splitters.clear_and_free(alloc);
+        { 
+            self.leaves.clear(); self.leaves.shrink_to_fit();
+            self.splitters.clear(); self.splitters.shrink_to_fit();
         }
     }
 }
@@ -221,15 +221,14 @@ impl<A: Allocator + Copy + 'static> DockWorkspace<A> {
         for &e in children.as_slice() {
             if world.get::<DockTab>(e)?.is_some() {
                 let ord = world.get::<ChildOrder>(e)?.map_or(u32::MAX, |o| o.0);
-                ({ let alloc = storage.handle(); pairs.0.try_push((ord, e), alloc) })
-                    .map_err(|r| UiError::Alloc(r.why))?;
+                pairs.0.push((ord, e));
             }
         }
         // children_of returns entity order, so this preserves ties on ChildOrder.
         pairs.0.as_mut_slice().sort_unstable();
         let mut out = blaze_ecs::guarded::guard(Vec::new(), alloc);
         for &(_, e) in pairs.0.as_slice() {
-            out.0.try_push(e, alloc).map_err(|r| UiError::Alloc(r.why))?;
+            out.0.push(e);
         }
         Ok(out)
     }
@@ -304,9 +303,7 @@ impl<A: Allocator + Copy + 'static> DockWorkspace<A> {
                     if !header.is_valid() || !body.is_valid() {
                         return Err(UiError::InvalidEntity(leaf));
                     }
-                    ({ let alloc = storage.handle();
-                        self.leaves.try_push(DockLeafRect { leaf, rect: bounds, header, body, active_tab: active }, alloc)
-                    }).map_err(|r| UiError::Alloc(r.why))?;
+                    self.leaves.push(DockLeafRect { leaf, rect: bounds, header, body, active_tab: active });
                     return Ok(());
                 }
             }
@@ -321,8 +318,7 @@ impl<A: Allocator + Copy + 'static> DockWorkspace<A> {
         }
 
         let mut stack = blaze_ecs::guarded::guard(Vec::<(Entity, Rect)>::new(), storage.handle());
-        ({ let alloc = storage.handle(); stack.0.try_push((root, bounds), alloc) })
-            .map_err(|r| UiError::Alloc(r.why))?;
+        stack.0.push((root, bounds));
 
         while let Some((node, r)) = stack.0.pop() {
             if let Some(split) = world.get::<DockSplit>(node)?.copied() {
@@ -364,30 +360,23 @@ impl<A: Allocator + Copy + 'static> DockWorkspace<A> {
                 if !ra.is_valid() || !rb.is_valid() || !srect.is_valid() {
                     return Err(UiError::InvalidEntity(node));
                 }
-                ({ let alloc = storage.handle();
-                    self.splitters.try_push(DockSplitterRect { split: node, dir: split.dir, rect: srect, parent_rect: r }, alloc)
-                }).map_err(|r| UiError::Alloc(r.why))?;
+                self.splitters.push(DockSplitterRect { split: node, dir: split.dir, rect: srect, parent_rect: r });
                 // Push second first so first pops first (left-to-right / top-to-bottom).
-                ({ let alloc = storage.handle(); stack.0.try_push((split.second, rb), alloc) })
-                    .map_err(|r| UiError::Alloc(r.why))?;
-                ({ let alloc = storage.handle(); stack.0.try_push((split.first, ra), alloc) })
-                    .map_err(|r| UiError::Alloc(r.why))?;
+                stack.0.push((split.second, rb));
+                stack.0.push((split.first, ra));
             } else if let Some(leaf_comp) = world.get::<DockLeaf>(node)?.copied() {
                 let header = Rect::new(r.x, r.y, r.w, DOCK_HEADER_H.min(r.h));
                 let body = Rect::new(r.x, r.y + header.h, r.w, (r.h - header.h).max(0.0));
                 if !header.is_valid() || !body.is_valid() {
                     return Err(UiError::InvalidEntity(node));
                 }
-                ({ let alloc = storage.handle();
-                    self.leaves.try_push(DockLeafRect {
+                self.leaves.push(DockLeafRect {
                         leaf: node,
                         rect: r,
                         header,
                         body,
                         active_tab: leaf_comp.active_tab,
-                    },
-                    alloc)
-                }).map_err(|r| UiError::Alloc(r.why))?;
+                    });
             } else {
                 return Err(UiError::InvalidEntity(node));
             }

@@ -12,6 +12,8 @@
 //! - Zero `unsafe`, zero integer `as` casts, zero `.clone()`, zero panicking slice indexes, and
 //!   zero recursion.
 
+use blaze_own::cap::VecBytesCompat;
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -257,7 +259,7 @@ const MAX_FRAME_PREALLOC: usize = 16 << 20;
 pub(crate) fn alloc_hash_table<'a>(
     scratch: Alloc<'a>,
 ) -> Result<impl core::ops::DerefMut<Target = cap::Vec<u32>> + 'a, AllocFailure> {
-    let table = { cap::Vec::<u32>::try_from_elem(0, HASH_SIZE, scratch) }?;
+    let table = { blaze_own::cap::try_from_elem(0, HASH_SIZE) }?;
     Ok(LinearGuard::new(table, move |v| v.drop_with(scratch)))
 }
 
@@ -522,7 +524,7 @@ pub fn compress_block_in<A: Allocator + Copy>(
     if input.len() <= MFLIMIT {
         let lit_len = input.len();
         let token_lit = u8::try_from(lit_len).unwrap_or(15);
-        let mut out = Vec::try_with_capacity_in(lit_len + 1, alloc)?;
+        let mut out = Vec::try_with_capacity_in(lit_len + 1, alloc).map_err(blaze_own::AllocFailure::from)?;
         let mut cur = out.byte_cursor();
         cur.try_push(token_lit << 4)?;
         cur.try_write_slice(input)?;
@@ -531,7 +533,7 @@ pub fn compress_block_in<A: Allocator + Copy>(
     }
 
     let max_out = input.len().saturating_add(input.len() / 255).saturating_add(32);
-    let mut out = Vec::try_with_capacity_in(max_out.saturating_add(32), alloc)?;
+    let mut out = Vec::try_with_capacity_in(max_out.saturating_add(32), alloc).map_err(blaze_own::AllocFailure::from)?;
 
     let scratch = Erased::new(alloc);
     let mut table_vec = alloc_hash_table(scratch.handle())?;
@@ -776,7 +778,7 @@ pub fn compress_frame_in<A: Allocator + Copy>(
         .saturating_add(8)
         .saturating_add(32);
 
-    let mut out = Vec::try_with_capacity_in(max_frame_len, alloc)?;
+    let mut out = Vec::try_with_capacity_in(max_frame_len, alloc).map_err(blaze_own::AllocFailure::from)?;
     out.try_extend_from_slice(&LZ4_FRAME_MAGIC.to_le_bytes())?;
 
     let mut flg: u8 = FLG_VERSION_01 | FLG_BLOCK_INDEP;

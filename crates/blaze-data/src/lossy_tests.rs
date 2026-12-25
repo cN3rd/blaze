@@ -1,6 +1,7 @@
 //! Tests for explicit strict vs. lossy decoding, evolving schema round-tripping, finite version
 //! dispatch, per-item fault isolation, and `blaze-sim` property tests with planted-bug controls.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_own::{BTreeMap, String, cap, planted::Planted, text::format};
@@ -773,23 +774,23 @@ fn lossy_agrees(tape: &Tape, plant: impl Planted<LossyPlant>) -> Result<(), Brok
         want_unknown.insert(text(k), val);
     }
     if decoded.unknown != want_unknown {
-        { let alloc = heap();
+        { 
             let mut got_keys = cap::Vec::new();
-            got_keys.extend_from_iter(decoded.unknown.sorted().map(|(k, _)| k), alloc);
+            got_keys.extend(decoded.unknown.sorted().map(|(k, _)| k));
             let mut want_keys = cap::Vec::new();
-            want_keys.extend_from_iter(want_unknown.sorted().map(|(k, _)| k), alloc);
+            want_keys.extend(want_unknown.sorted().map(|(k, _)| k));
             let mismatch = LossyBroken::UnknownMismatch {
                 got_keys: format(heap(), format_args!("{got_keys:?}")),
                 want_keys: format(heap(), format_args!("{want_keys:?}")),
             };
-            got_keys.free(alloc);
-            want_keys.free(alloc);
+            drop(got_keys);
+            drop(want_keys);
             return Err(Broken::Oracle(mismatch));
         }
     }
 
     // Oracle 2: Exact dotted paths in `defaulted`.
-    let want_has_defaulted = { let alloc = heap();
+    let want_has_defaulted = { 
         let mut want_defaulted = cap::Vec::new();
         for (state, path) in [
             (top_opt_x, "opt_x"),
@@ -798,7 +799,7 @@ fn lossy_agrees(tape: &Tape, plant: impl Planted<LossyPlant>) -> Result<(), Brok
             (nested_opt_b, "nested.opt_b"),
         ] {
             if state != 2 {
-                want_defaulted.push(path, alloc);
+                want_defaulted.push(path);
             }
         }
         if !decoded.defaulted.iter().map(String::as_str).eq(want_defaulted.iter().copied()) {
@@ -806,11 +807,11 @@ fn lossy_agrees(tape: &Tape, plant: impl Planted<LossyPlant>) -> Result<(), Brok
                 got: format(heap(), format_args!("{:?}", decoded.defaulted)),
                 want: format(heap(), format_args!("{want_defaulted:?}")),
             };
-            want_defaulted.free(alloc);
+            drop(want_defaulted);
             return Err(Broken::Oracle(mismatch));
         }
         let any = !want_defaulted.is_empty();
-        want_defaulted.free(alloc);
+        drop(want_defaulted);
         any
     };
 

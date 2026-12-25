@@ -176,7 +176,7 @@ fn block_stops<'n>(records: &'n Records<'n>, krate: CrateItemKey, listed: &[List
     let mut blocks = Scratch::with_capacity(listed.len(), alloc);
     for l in listed.iter() {
         if let Some(key) = body_key(records, l.body) {
-            blocks.push((block_key(krate, key), key), alloc);
+            blocks.push((block_key(krate, key), key));
         }
     }
     blocks.sort_unstable();
@@ -340,7 +340,7 @@ pub fn written_by<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, list
             if harness_call == Some(call) {
                 continue;
             }
-            { calls.push((call, *l), alloc); }
+            { calls.push((call, *l)); }
         }
     }
     calls.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.body.cmp(&b.1.body)));
@@ -370,7 +370,7 @@ pub fn written_by<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, list
             Ok(Up::Stopped(_)) => continue,
             Err(why) => Err(why),
         };
-        out.push(WrittenBy { listed: l, call, by, top }, alloc);
+        out.push(WrittenBy { listed: l, call, by, top });
     }
     out
 }
@@ -514,7 +514,7 @@ pub fn in_blocks<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, liste
                 .and_then(|m| NamesSource::module_path(records, m))
                 .map_or(false, |path| path.split("::").any(|seg| seg.starts_with(blaze_scope::expanded_blocks::EXPANSION_BLOCK)));
         let skip_self = is_free_value_or_fn && (call == block || in_stmt_block);
-        links.push((key, owner_of_block, *l, skip_self, in_stmt_block, is_free_inside), alloc);
+        links.push((key, owner_of_block, *l, skip_self, in_stmt_block, is_free_inside));
     }
     links.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     let mut kept = 0;
@@ -544,7 +544,7 @@ pub fn in_blocks<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, liste
         if skip_self || (is_free_inside && under_stmt_block) {
             continue;
         }
-        { out.push(InBlock { listed, key, within, owner }, alloc); }
+        { out.push(InBlock { listed, key, within, owner }); }
     }
     out.sort_unstable_by(|a, b| a.owner.cmp(&b.owner).then(a.key.cmp(&b.key)));
     Ok(out)

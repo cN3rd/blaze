@@ -74,7 +74,7 @@ pub(crate) fn scan_and_reap_live_slots<'f>(
             if live.len() == MAX_TOP_PROCS {
                 return Err(CliError::Text { what: "blaze top: too many live processes for snapshot" });
             }
-            { live.push(slot, alloc); }
+            { live.push(slot); }
         } else {
             // Recheck before unlinking. A reused PID can already have
             // published a new record while we queried the old identity.

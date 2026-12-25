@@ -7,6 +7,7 @@
 //! alone with [`Flags::UNMADE`] (last.rs), as the page form's (blaze-cli `PagesAnswer`).
 //! The driver counts reads where its page source opens each record.
 
+use blaze_own::cap::VecCompat;
 use core::sync::atomic::Ordering;
 
 use blaze_answer::{CellDigest, Flags, Serial, TreeDigest};
@@ -609,7 +610,7 @@ impl<'a> LastAnswer for Answer<'a> {
             facts.source = planned.source;
         }
         let mut reads = try_guarded_column(stored.reads_len(), alloc)?;
-        reads.try_extend_from_iter(MemReads::stored(&stored, tasks), alloc)?;
+        reads.extend(MemReads::stored(&stored, tasks));
         let has_grown = self.work.as_ref().is_some_and(|w| w.by_file.contains_key(&task))
             || self.by_file.contains_key(&task)
             || page.has_file_with_tasks(task, tasks);
@@ -776,7 +777,7 @@ impl<'a> LastAnswer for Answer<'a> {
         // A page-backed answer can also carry an eager in-memory index from an earlier fold.
         // Both describe the same base, so combine them before applying the request's delta.
         if let Some(readers) = self.readers.get(&cell) {
-            out.try_extend_from_iter(readers.iter().copied(), alloc)?;
+            out.extend(readers.iter().copied());
         }
         if let Some(stored) = self.stored {
             // On its cell's own page (pages.rs `readers_slot`), not its task's.
@@ -787,20 +788,20 @@ impl<'a> LastAnswer for Answer<'a> {
                         let id = crate::TaskId(raw_id);
                         // Untouched pages may still list retired readers, whose raw names remain.
                         if let Some(name) = tasks.name_of(id) {
-                            out.try_push(name, alloc).map_err(|r| r.why)?;
+                            out.push(name);
                         } else if tasks.raw_name_of(id).is_none() {
                             return Err(LastError::NoName { what: "a reader", id: raw_id });
                         }
                     }
                 } else {
-                    out.try_extend_from_iter(page.readers(&cell), alloc)?;
+                    out.extend(page.readers(&cell));
                 }
             }
         }
         crate::readers::canonicalize(&mut out, alloc, |&name| crate::readers::name_order(name))?;
         out.dedup();
         if let Some(delta) = self.work.as_ref().and_then(|work| work.readers.edits_of(cell)) {
-            crate::readers::merge_readers(&mut out, delta.iter(), alloc)?;
+            crate::readers::merge_readers(&mut out, delta.iter())?;
         }
         Ok(LinearGuard::dismiss(out))
     }
@@ -883,17 +884,17 @@ impl<'a> LastAnswer for Answer<'a> {
 
     fn file_tasks(&self, file: Name, alloc: Alloc<'_>) -> Result<Vec<Name>, LastError> {
         if let Some(names) = self.resident_file_tasks(file) {
-            return Ok(Vec::try_from_slice(names, alloc)?);
+            return Ok(blaze_own::cap::try_to_vec(names)?);
         }
         let mut out = try_guarded_column(0, alloc)?;
         if let Some(page) = self.page(file, Ask::File)? {
             if page.is_compact() {
                 let tasks = self.task_table()?;
                 let _ = page.try_file_members(file, Some(tasks)).map_err(|error| self.page_refusal(error))?;
-                out.try_extend_from_iter(page.file_tasks_with_tasks(file, tasks), alloc)?;
+                out.extend(page.file_tasks_with_tasks(file, tasks));
                 crate::readers::canonicalize(&mut out, alloc, |&name| crate::readers::name_order(name))?;
             } else {
-                out.try_extend_from_iter(page.file_tasks(file), alloc)?;
+                out.extend(page.file_tasks(file));
             }
         }
         Ok(LinearGuard::dismiss(out))
@@ -918,24 +919,24 @@ impl<'a> LastAnswer for Answer<'a> {
                 let tasks = self.task_table()?;
                 let _ = page.try_file_members(file, Some(tasks)).map_err(|error| self.page_refusal(error))?;
                 let (cap, members) = page.file_member_keys_with_tasks_counted(file, tasks);
-                out.try_reserve(cap, alloc)?;
+                out.try_reserve(cap).map_err(blaze_own::AllocFailure::from)?;
                 for (name, page_key) in members {
                     let key = match row_key(name) {
                         Some(overridden) => overridden,
                         None => page_key,
                     };
-                    out.push((name, key), alloc);
+                    out.push((name, key));
                 }
                 crate::readers::canonicalize(&mut out, alloc, |&(name, _)| crate::readers::name_order(name))?;
             } else {
                 let members = page.file_member_keys(file);
-                out.try_reserve(members.len(), alloc)?;
+                out.try_reserve(members.len()).map_err(blaze_own::AllocFailure::from)?;
                 for (name, page_key) in members {
                     let key = match row_key(name) {
                         Some(overridden) => overridden,
                         None => page_key,
                     };
-                    out.push((name, key), alloc);
+                    out.push((name, key));
                 }
             }
         }
@@ -977,7 +978,7 @@ impl<'a> LastAnswer for Answer<'a> {
                 },
             };
             let count = count.ok_or(LastError::FindingRow { task: name })?;
-            rows.push((name, count), alloc);
+            rows.push((name, count));
         }
         Ok(LinearGuard::dismiss(rows))
     }

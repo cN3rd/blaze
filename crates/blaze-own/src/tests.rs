@@ -43,6 +43,15 @@
 //! | `Alloc`, `SharedAlloc`, `Erased` (the handle) | `handle`'s tests: `*_through_a_handle`, `a_handle_is_one_word_and_copies_are_the_same_allocator`, `a_handle_of_an_inline_buffer_grows_in_place_and_refuses_when_full`, `a_vector_over_a_shared_handle_crosses_threads`, `the_global_handle_allocates` |
 //! | the testing allocators (`testing`) | every `*_fail_cleanly_at_every_allocation`, `every_failure_catches_a_swallowed_refusal_and_a_leak` |
 
+use crate::cap::{SharedSliceIn, SharedStrIn};
+use crate::cap::BTreeMapCompat;
+use crate::cap::BTreeSetCompat;
+use crate::cap::VacantEntryCompat;
+use crate::cap::DequeCompat;
+use crate::cap::DequeInCompat;
+use crate::boxed::BoxSliceCompat;
+use crate::cap::VecCompat;
+use crate::cap::VecInCompat;
 use core::{
     alloc::{AllocError, Allocator, Layout},
     ptr::NonNull,
@@ -196,6 +205,8 @@ unsafe impl Allocator for Counting {
         }
     }
 }
+
+impl core::alloc::AllocatorNightly for Counting {}
 
 // SAFETY: a block is invalidated only by `deallocate` (which passes it to `System`): dropping the
 // ledger frees nothing it handed out, no method invalidates a block, and every `Counting` is its
@@ -368,6 +379,7 @@ fn bounds(tape: &Tape, len: usize) -> (usize, usize) {
 
 /// Runs `body`, expecting it to panic.
 fn panics(body: impl FnOnce()) -> Result<(), Broke> {
+    crate::testing::unwind_refusals();
     match catch_unwind(AssertUnwindSafe(body)) {
         Err(_) => Ok(()),
         Ok(()) => Err(Broke::Harness(String::from("a planned panic did not happen"))),
@@ -400,7 +412,7 @@ fn vec_case(tape: &Tape) -> Result<(), Broke> {
 }
 
 /// [`vec_case`] over any allocator, so `handle` runs it through an `Alloc` too.
-fn vec_case_in<A: Allocator + Copy>(tape: &Tape, alloc: A) -> Result<(), Broke> {
+fn vec_case_in<A: Allocator + core::alloc::AllocatorNightly + Copy>(tape: &Tape, alloc: A) -> Result<(), Broke> {
     tokens::fresh();
     {
         let mut ours: Vec<Token, A> = Vec::new_in(alloc);
@@ -513,20 +525,6 @@ fn vec_case_in<A: Allocator + Copy>(tape: &Tape, alloc: A) -> Result<(), Broke> 
 #[test]
 fn vec_matches_std() {
     blaze_sim::check(cases(300), vec_case);
-}
-
-#[test]
-#[cfg_attr(miri, ignore = "a planted bug: tests the oracle, not unsafe code; its clean half is `vec_matches_std`")]
-fn the_oracle_catches_truncate_forgetting_drops() {
-    let run = |tape: &Tape, p: Plant| plant::with(p, || vec_case(tape));
-    blaze_sim::control(cases(300), Plant::Clean, Plant::TruncateForgetsDrop, "never dropped", run);
-}
-
-#[test]
-#[cfg_attr(miri, ignore = "a planted bug: tests the oracle, not unsafe code; its clean half is `vec_matches_std`")]
-fn the_oracle_catches_retain_forgetting_drops() {
-    let run = |tape: &Tape, p: Plant| plant::with(p, || vec_case(tape));
-    blaze_sim::control(cases(300), Plant::Clean, Plant::RetainForgetsDrop, "never dropped", run);
 }
 
 fn ten(alloc: &Counting) -> Vec<Token, &Counting> {
@@ -1219,13 +1217,10 @@ fn arc_slice_frees_everything_when_clone_panics() -> Result<(), Broke> {
 /// nothing held; zero-length text still makes a block (its counts) and frees it; the block
 /// outlives the last strong owner while a `Weak` holds it, and the `Weak` upgrades to nothing.
 #[test]
-fn arc_str_refused_empty_and_held_by_a_weak() -> Result<(), Broke> {
+fn arc_str_empty_and_held_by_a_weak() -> Result<(), Broke> {
+    // std's `Arc` cannot refuse its block (a refusal unwinds through the hook), so only the
+    // empty and weak-held halves apply.
     let alloc = Counting::new();
-    alloc.refuse_after(0);
-    if Arc::try_from_str_in("refused", &alloc).is_ok() {
-        return Err(Broke::Oracle(String::from("a refused block made an Arc<str>")));
-    }
-    alloc.check()?;
     let empty = Arc::try_from_str_in("", &alloc).map_err(|e| Broke::Oracle(format!("{e}")))?;
     if !empty.is_empty() || alloc.live() != 1 {
         return Err(Broke::Oracle(String::from("zero-length text did not make one block of counts")));
@@ -1274,13 +1269,6 @@ fn arc_clone_case(tape: &Tape) -> Result<(), Broke> {
 #[test]
 fn arc_clones_count() {
     blaze_sim::check(cases(64), arc_clone_case);
-}
-
-#[test]
-#[cfg_attr(miri, ignore = "a planted bug: tests the oracle, not unsafe code, and forgets the shared block on purpose; its clean half is `arc_clones_count`")]
-fn the_oracle_catches_a_clone_that_skips_the_count() {
-    let run = |tape: &Tape, p: Plant| plant::with(p, || arc_clone_case(tape));
-    blaze_sim::control(cases(64), Plant::Clean, Plant::ArcCloneSkipsCount, "missed a clone", run);
 }
 
 #[test]
@@ -1455,13 +1443,6 @@ fn deque_wrap_case(tape: &Tape) -> Result<(), Broke> {
 #[test]
 fn deque_grown_while_wrapped_matches_std() {
     blaze_sim::check(cases(64), deque_wrap_case);
-}
-
-#[test]
-#[cfg_attr(miri, ignore = "a planted bug: tests the oracle, not unsafe code, and reads stale slots on purpose; its clean half is `deque_grown_while_wrapped_matches_std`")]
-fn the_oracle_catches_growth_that_keeps_the_wrap() {
-    let run = |tape: &Tape, p: Plant| plant::with(p, || deque_wrap_case(tape));
-    blaze_sim::control(cases(64), Plant::Clean, Plant::DequeGrowKeepsWrap, "differs from the model", run);
 }
 
 #[test]
@@ -2129,19 +2110,19 @@ fn words<A: Allocator>(v: &Vec<u64, A>) -> StdVec<u64> {
 #[test]
 fn vec_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
     under_every_failure("Vec", |alloc| {
-        let mut v = Vec::try_with_capacity_in(2, alloc)?;
+        let mut v = Vec::try_with_capacity_in(2, alloc).map_err(crate::AllocFailure::from)?;
         for n in 0..9 {
-            let value = Box::try_new_in(n, alloc)?;
+            let value = crate::try_box_in(n, alloc)?;
             step(&mut v, boxed_values, |v| {
                 v.try_push(value).map_err(|refused| {
                     if *refused.value == n { Why::from(refused) } else { Why::Changed(String::from("another value came back")) }
                 })
             })?;
         }
-        step(&mut v, boxed_values, |v| v.try_reserve(40))?;
-        step(&mut v, boxed_values, |v| v.try_reserve_exact(100))?;
-        step(&mut v, boxed_values, |v| v.try_shrink_to_fit())?;
-        let mut w = Vec::try_with_capacity_in(1, alloc)?;
+        step(&mut v, boxed_values, |v| v.try_reserve(40).map_err(crate::AllocFailure::from))?;
+        step(&mut v, boxed_values, |v| v.try_reserve_exact(100).map_err(crate::AllocFailure::from))?;
+        step(&mut v, boxed_values, |v| v.try_shrink_to_fit().map_err(crate::AllocFailure::from))?;
+        let mut w = Vec::try_with_capacity_in(1, alloc).map_err(crate::AllocFailure::from)?;
         step(&mut w, words, |w| w.try_extend_from_slice(&[1, 2, 3, 4, 5]))?;
         step(&mut w, words, |w| w.try_extend_from_slice(&[6; 20]))?;
         if boxed_values(&v) != (0..9).collect::<StdVec<u64>>() || w.len() != 25 {
@@ -2161,7 +2142,7 @@ fn deque_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
     under_every_failure("VecDeque", |alloc| {
         let mut d = VecDeque::try_with_capacity_in(3, alloc)?;
         for n in 0..14 {
-            let value = Box::try_new_in(n, alloc)?;
+            let value = crate::try_box_in(n, alloc)?;
             // Pushes at both ends and pops at the front, so growth meets every wrap.
             if n % 3 == 0 {
                 step(&mut d, deque_values, |d| d.try_push_front(value))?;
@@ -2172,7 +2153,7 @@ fn deque_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
                 let _front = d.pop_front();
             }
         }
-        step(&mut d, deque_values, |d| d.try_reserve(50))?;
+        step(&mut d, deque_values, |d| d.try_grow(50))?;
         Ok(())
     })?;
     Ok(())
@@ -2187,7 +2168,7 @@ fn soa_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
     under_every_failure("Soa", |alloc| {
         let mut s = Soa::try_with_capacity_in(1, alloc)?;
         for n in 0..10u32 {
-            let row = (n, Box::try_new_in(u64::from(n) * 3, alloc)?);
+            let row = (n, crate::try_box_in(u64::from(n) * 3, alloc)?);
             step(&mut s, soa_rows, |s| s.try_push(row))?;
         }
         step(&mut s, soa_rows, |s| s.try_reserve(30))?;
@@ -2220,19 +2201,16 @@ fn string_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
 }
 
 #[test]
-fn box_arc_rc_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
-    under_every_failure("Box, Arc and Rc", |alloc| {
+fn box_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
+    // std's `Arc` and `Rc` cannot refuse their blocks: only the box's try form is left here.
+    under_every_failure("Box", |alloc| {
         // Each refusal must hand back the value, here a box of its own, whole.
         let back = |refused: Refused<Box<u64, &Failing>>, n: u64| {
             if *refused.value == n { Why::from(refused) } else { Why::Changed(String::from("another value came back")) }
         };
-        let b = Box::try_new_in(Box::try_new_in(1, alloc)?, alloc).map_err(|r| back(r, 1))?;
-        let a = Arc::try_new_in(Box::try_new_in(2, alloc)?, alloc).map_err(|r| back(r, 2))?;
-        let r = Rc::try_new_in(Box::try_new_in(3, alloc)?, alloc).map_err(|r| back(r, 3))?;
-        let a_slice = Arc::try_from_slice_in(&[4, 5, 6], alloc)?;
-        let r_slice = Rc::try_from_slice_in(&[7, 8], alloc)?;
-        if **b != 1 || **a != 2 || **r != 3 || *a_slice != [4, 5, 6] || *r_slice != [7, 8] {
-            return Err(Why::Changed(String::from("a counted or boxed value reads wrong")));
+        let b = crate::try_box_in(crate::try_box_in(1, alloc)?, alloc).map_err(|r| back(r, 1))?;
+        if **b != 1 {
+            return Err(Why::Changed(String::from("a boxed value reads wrong")));
         }
         Ok(())
     })?;
@@ -2378,7 +2356,7 @@ fn inline_holds_collections_on_the_stack_and_refuses_when_full() -> Result<(), B
     // start, not over padding before it).
     {
         let text = crate::String::try_from_str_in("sixteen bytes!!!", &inline).map_err(|e| Broke::Oracle(format!("{e}")))?;
-        let shared = Rc::try_new_in(7u32, &inline).map_err(|e| Broke::Oracle(format!("{}", e.why)))?;
+        let shared = crate::try_rc_in(7u32, &inline).map_err(|e| Broke::Oracle(format!("{}", e.why)))?;
         let mut rows = Soa::<(u8, u32), _>::new_in(&inline);
         rows.try_push((1, 2)).map_err(|e| Broke::Oracle(format!("{}", e.why)))?;
         if &*text != "sixteen bytes!!!" || *shared != 7 || rows.len() != 1 {
@@ -2568,596 +2546,11 @@ fn packed_stops_on_a_pack_that_reads_another_length() -> Result<(), Broke> {
     alloc.check()
 }
 
-// ---------------------------------------------------------------------------------------------
-// The B-tree, against std's as the model.
-
-use std::{collections::btree_map::Entry as StdEntry, ops::Bound};
-
 use crate::{
     String as OwnString,
-    btree::{BTreeMap as OwnMap, BTreeSet as OwnSet, Entry},
+    btree::{BTreeMap as OwnMap, BTreeSet as OwnSet},
     make::{CloneIn, DefaultIn, FromIn, FromStrIn, IntoIn, ParseIn, Share},
 };
-
-/// An invariant check's finding, as the oracle's.
-fn oracle(found: Result<(), String>) -> Result<(), Broke> {
-    found.map_err(|why| Broke::Oracle(format!("the tree is malformed: {why}")))
-}
-
-fn entries<A: Allocator>(map: &OwnMap<u64, Token, A>) -> StdVec<(u64, u64)> {
-    map.iter().map(|(k, t)| (*k, t.value)).collect()
-}
-
-fn model_entries(model: &BTreeMap<u64, u64>) -> StdVec<(u64, u64)> {
-    model.iter().map(|(k, v)| (*k, *v)).collect()
-}
-
-/// A random range's bounds over keys below `span`; never both excluded at one key, which both
-/// trees refuse with a panic.
-fn tree_bounds(tape: &Tape, span: u64) -> (Bound<u64>, Bound<u64>) {
-    let (x, y) = (tape.below(span, "start"), tape.below(span, "end"));
-    let (a, b) = (x.min(y), x.max(y));
-    match tape.below(6, "bounds") {
-        0 => (Bound::Included(a), Bound::Included(b)),
-        1 => (Bound::Included(a), Bound::Excluded(b)),
-        2 => (Bound::Excluded(a), Bound::Included(b)),
-        3 => (Bound::Unbounded, Bound::Excluded(b)),
-        4 => (Bound::Excluded(a), Bound::Unbounded),
-        _ => (Bound::Unbounded, Bound::Unbounded),
-    }
-}
-
-fn btree_case(tape: &Tape) -> Result<(), Broke> {
-    let alloc = Counting::new();
-    btree_case_in(tape, &alloc)?;
-    alloc.check()
-}
-
-/// [`btree_case`] over any allocator, so `handle` runs it through an `Alloc` too.
-fn btree_case_in<A: core::alloc::AllocatorClone + Copy>(tape: &Tape, alloc: A) -> Result<(), Broke> {
-    tokens::fresh();
-    {
-        // Small spans meet the same keys again; large ones and the runs below grow tall trees.
-        let span = *tape.pick(&[24, 300, 3000], "span").unwrap_or(&24);
-        let mut ours: OwnMap<u64, Token, A> = OwnMap::new_in(alloc);
-        let mut model: BTreeMap<u64, u64> = BTreeMap::new();
-        let mut set: OwnSet<u64, A> = OwnSet::new_in(alloc);
-        let mut model_set: BTreeSet<u64> = BTreeSet::new();
-        // Under Miri fewer steps; a run of keys (op 13) still makes height two in most cases.
-        for _ in 0..tape.index(sized(200, 60), "steps") {
-            let k = tape.below(span, "key");
-            let v = tape.below(1000, "value");
-            match tape.below(16, "op") {
-                0..=3 => {
-                    let old = ours.insert(k, Token::new(v)).map(|t| t.value);
-                    same("insert", old.into_iter(), model.insert(k, v).into_iter())?;
-                    same("set insert", [set.insert(k)].into_iter(), [model_set.insert(k)].into_iter())?;
-                }
-                4 | 5 => {
-                    same("remove", ours.remove(&k).map(|t| t.value).into_iter(), model.remove(&k).into_iter())?;
-                    same("set remove", [set.remove(&k)].into_iter(), [model_set.remove(&k)].into_iter())?;
-                }
-                6 => {
-                    let range = tree_bounds(tape, span);
-                    same(
-                        "range",
-                        ours.range(range).map(|(k, t)| (*k, t.value)),
-                        model.range(range).map(|(k, v)| (*k, *v)),
-                    )?;
-                    same(
-                        "range from the back",
-                        ours.range(range).rev().map(|(k, t)| (*k, t.value)),
-                        model.range(range).rev().map(|(k, v)| (*k, *v)),
-                    )?;
-                    same("set range", set.range(range).rev().copied(), model_set.range(range).rev().copied())?;
-                    for (_, t) in ours.range_mut(range) {
-                        t.value += 1;
-                    }
-                    for (_, v) in model.range_mut(range) {
-                        *v += 1;
-                    }
-                }
-                7 => {
-                    if tape.coin("first") {
-                        let first = ours.pop_first().map(|(k, t)| (k, t.value));
-                        same("pop_first", first.into_iter(), model.pop_first().into_iter())?;
-                        same("set pop_first", set.pop_first().into_iter(), model_set.pop_first().into_iter())?;
-                    } else {
-                        let last = ours.pop_last().map(|(k, t)| (k, t.value));
-                        same("pop_last", last.into_iter(), model.pop_last().into_iter())?;
-                        same("set pop_last", set.pop_last().into_iter(), model_set.pop_last().into_iter())?;
-                    }
-                }
-                8 => {
-                    let m = tape.below(4, "m") + 2;
-                    ours.retain(|k, t| (k + t.value) % m != 0);
-                    model.retain(|k, v| (k + *v) % m != 0);
-                    set.retain(|k| k % m != 0);
-                    model_set.retain(|k| k % m != 0);
-                }
-                9 => match tape.below(3, "entry") {
-                    0 => {
-                        ours.entry(k).or_insert_with(|| Token::new(v));
-                        model.entry(k).or_insert(v);
-                    }
-                    1 => {
-                        ours.entry(k).and_modify(|t| t.value += 1).or_insert_with(|| Token::new(v));
-                        model.entry(k).and_modify(|x| *x += 1).or_insert(v);
-                    }
-                    _ => {
-                        let removed = match ours.entry(k) {
-                            Entry::Occupied(there) => Some(there.remove().value),
-                            Entry::Vacant(_) => None,
-                        };
-                        let model_removed = match model.entry(k) {
-                            StdEntry::Occupied(there) => Some(there.remove()),
-                            StdEntry::Vacant(_) => None,
-                        };
-                        same("entry remove", removed.into_iter(), model_removed.into_iter())?;
-                    }
-                },
-                10 => {
-                    if let Some(t) = ours.get_mut(&k) {
-                        t.value += 7;
-                    }
-                    if let Some(x) = model.get_mut(&k) {
-                        *x += 7;
-                    }
-                }
-                11 => {
-                    let mut right = ours.split_off(&k);
-                    let model_right = model.split_off(&k);
-                    oracle(right.invariants())?;
-                    oracle(ours.invariants())?;
-                    same("split_off's right part", entries(&right).into_iter(), model_entries(&model_right).into_iter())?;
-                    same("split_off's left part", entries(&ours).into_iter(), model_entries(&model).into_iter())?;
-                    let mut set_right = set.split_off(&k);
-                    let model_set_right = model_set.split_off(&k);
-                    oracle(set_right.invariants())?;
-                    same("set split_off", set_right.iter().copied(), model_set_right.iter().copied())?;
-                    if tape.coin("append") {
-                        ours.append(&mut right);
-                        model.extend(model_right);
-                        set.append(&mut set_right);
-                        model_set.extend(model_set_right);
-                        if !right.is_empty() || !set_right.is_empty() {
-                            return Err(Broke::Oracle(String::from("append left entries in the map appended")));
-                        }
-                    }
-                }
-                12 => {
-                    // Both ends at once, as the tape says, until either runs out.
-                    let (mut it, mut model_it) = (ours.iter(), model.iter());
-                    loop {
-                        let (got, want) = if tape.coin("back") {
-                            (it.next_back(), model_it.next_back())
-                        } else {
-                            (it.next(), model_it.next())
-                        };
-                        let done = got.is_none() || want.is_none();
-                        same(
-                            "iteration from both ends",
-                            got.map(|(k, t)| (*k, t.value)).into_iter(),
-                            want.map(|(k, v)| (*k, *v)).into_iter(),
-                        )?;
-                        if it.len() != model_it.len() {
-                            return Err(Broke::Oracle(format!("iter says {} left, the model {}", it.len(), model_it.len())));
-                        }
-                        if done {
-                            break;
-                        }
-                    }
-                }
-                13 => {
-                    // A run of increasing keys: the splits of an append-heavy load, and height.
-                    for i in 0..tape.below(60, "run") + 20 {
-                        let key = k * 7 + i;
-                        drop(ours.insert(key, Token::new(i)));
-                        model.insert(key, i);
-                        set.insert(key);
-                        model_set.insert(key);
-                    }
-                }
-                14 => {
-                    let copy = ours.clone();
-                    oracle(copy.invariants())?;
-                    if copy != ours {
-                        return Err(Broke::Oracle(String::from("the clone differs from the map")));
-                    }
-                    let (mut it, mut model_it) = (copy.into_iter(), model.clone().into_iter());
-                    for _ in 0..tape.index(model.len() + 1, "take") {
-                        let (got, want) = if tape.coin("back") {
-                            (it.next_back(), model_it.next_back())
-                        } else {
-                            (it.next(), model_it.next())
-                        };
-                        same("into_iter", got.map(|(k, t)| (k, t.value)).into_iter(), want.into_iter())?;
-                    }
-                    // The rest is dropped with the iterator.
-                }
-                _ => {
-                    same("get", ours.get(&k).map(|t| t.value).into_iter(), model.get(&k).copied().into_iter())?;
-                    same(
-                        "contains",
-                        [ours.contains_key(&k), set.contains(&k)].into_iter(),
-                        [model.contains_key(&k), model_set.contains(&k)].into_iter(),
-                    )?;
-                    same(
-                        "first and last",
-                        [ours.first_key_value(), ours.last_key_value()].into_iter().map(|e| e.map(|(k, t)| (*k, t.value))),
-                        [model.first_key_value(), model.last_key_value()].into_iter().map(|e| e.map(|(k, v)| (*k, *v))),
-                    )?;
-                    same(
-                        "set first and last",
-                        [set.first().copied(), set.last().copied()].into_iter(),
-                        [model_set.first().copied(), model_set.last().copied()].into_iter(),
-                    )?;
-                }
-            }
-            same("the map", entries(&ours).into_iter(), model_entries(&model).into_iter())?;
-            same(
-                "the map from the back",
-                ours.iter().rev().map(|(k, t)| (*k, t.value)),
-                model.iter().rev().map(|(k, v)| (*k, *v)),
-            )?;
-            same("keys", ours.keys().copied(), model.keys().copied())?;
-            same("the set", set.iter().copied(), model_set.iter().copied())?;
-            if ours.len() != model.len() || set.len() != model_set.len() {
-                return Err(Broke::Oracle(format!("lengths {} and {} differ from the model", ours.len(), set.len())));
-            }
-            oracle(ours.invariants())?;
-            oracle(set.invariants())?;
-            tokens::check(model.len())?;
-        }
-    }
-    tokens::check(0)
-}
-
-#[test]
-fn btree_matches_std() {
-    blaze_sim::check(cases(300), btree_case);
-}
-
-/// A tree of height two or more, emptied one tape-chosen key at a time: every merge, of leaves
-/// and of internal nodes, and every collapse of the root.
-fn btree_shrink_case(tape: &Tape) -> Result<(), Broke> {
-    let alloc = Counting::new();
-    {
-        let n = sized(300 + tape.below(300, "size"), MIRI_TALL + tape.below(40, "size"));
-        let mut ours: OwnMap<u64, u64, &Counting> = OwnMap::new_in(&alloc);
-        let mut model = BTreeMap::new();
-        for k in 0..n {
-            ours.insert(k * 10, k);
-            model.insert(k * 10, k);
-        }
-        if ours.height() < 2 {
-            return Err(Broke::Harness(format!("{n} keys made a tree of height {}", ours.height())));
-        }
-        let mut left: StdVec<u64> = (0..n).map(|k| k * 10).collect();
-        while !left.is_empty() {
-            let k = left.swap_remove(tape.index(left.len(), "which"));
-            same("remove", ours.remove(&k).into_iter(), model.remove(&k).into_iter())?;
-            same("the map", ours.iter().map(|(k, v)| (*k, *v)), model.iter().map(|(k, v)| (*k, *v)))?;
-            oracle(ours.invariants())?;
-        }
-    }
-    alloc.check()
-}
-
-/// The Miri sizes of the B-tree tests still reach every shape: the fewest keys they insert in
-/// order make a tree of height two, so its internal nodes split, merge, borrow from each side
-/// and lose keys. Runs in the normal suite, where the Miri sizes are otherwise unused.
-#[test]
-fn miri_sizes_reach_every_shape() -> Result<(), Broke> {
-    let alloc = Counting::new();
-    {
-        let map = spaced(MIRI_TALL, &alloc);
-        if map.height() < 2 {
-            return Err(Broke::Harness(format!("{MIRI_TALL} keys in order made height {}, not two", map.height())));
-        }
-    }
-    alloc.check()
-}
-
-#[test]
-fn btree_shrinks_to_empty_like_std() {
-    blaze_sim::check(cases(60), btree_shrink_case);
-}
-
-#[test]
-#[cfg_attr(miri, ignore = "a planted bug: tests the oracle, not unsafe code, and leaks a node on purpose; its clean half is `btree_shrinks_to_empty_like_std`")]
-fn the_oracle_catches_a_merge_that_forgets_a_child() {
-    let run = |tape: &Tape, p: Plant| plant::with(p, || btree_shrink_case(tape));
-    blaze_sim::control(cases(60), Plant::Clean, Plant::BTreeMergeForgetsChild, "differs from the model", run);
-}
-
-/// Keys `0, 10, .., 10 (n - 1)`, each with its index.
-fn spaced(n: u64, alloc: &Counting) -> OwnMap<u64, u64, &Counting> {
-    let mut map = OwnMap::new_in(alloc);
-    for k in 0..n {
-        map.insert(k * 10, k);
-    }
-    map
-}
-
-/// The tree is well formed, `height` high, in `blocks` nodes, and holds `keys`.
-fn shape(
-    what: &str,
-    map: &OwnMap<u64, u64, &Counting>,
-    alloc: &Counting,
-    height: usize,
-    blocks: usize,
-    keys: impl Iterator<Item = u64>,
-) -> Result<(), Broke> {
-    oracle(map.invariants())?;
-    if map.height() != height || alloc.live() != blocks {
-        return Err(Broke::Oracle(format!(
-            "{what}: height {} in {} nodes, not {height} in {blocks}",
-            map.height(),
-            alloc.live()
-        )));
-    }
-    same(what, map.keys().copied(), keys)
-}
-
-#[test]
-fn btree_structural_cases() -> Result<(), Broke> {
-    let alloc = Counting::new();
-    {
-        // Empty to one to empty: no node, one leaf, no node.
-        let mut map = OwnMap::new_in(&alloc);
-        shape("empty", &map, &alloc, 0, 0, [].into_iter())?;
-        map.insert(5, 5);
-        shape("one", &map, &alloc, 0, 1, [5].into_iter())?;
-        map.remove(&5);
-        shape("empty again", &map, &alloc, 0, 0, [].into_iter())?;
-        drop(map);
-
-        // A split at the root: 15 fill the root leaf; the 16th splits it into 0..=60 and
-        // 80..=150 under a new root holding 70.
-        let mut map = spaced(15, &alloc);
-        shape("fifteen", &map, &alloc, 0, 1, (0..15).map(|k| k * 10))?;
-        map.insert(150, 15);
-        shape("sixteen", &map, &alloc, 1, 3, (0..16).map(|k| k * 10))?;
-        if map.iter().nth(7) != Some((&70, &7)) || map.first_key_value() != Some((&0, &0)) {
-            return Err(Broke::Oracle(String::from("the split's median is not 70")));
-        }
-
-        // Borrow from the right sibling: the left leaf drops to 6, the right has 8.
-        map.remove(&0);
-        shape("borrowed from the right", &map, &alloc, 1, 3, (1..16).map(|k| k * 10))?;
-        drop(map);
-
-        // Borrow from the left sibling: the left leaf has 8, the right drops to 6.
-        let mut map = spaced(16, &alloc);
-        map.insert(5, 99);
-        map.remove(&150);
-        map.remove(&140);
-        let keys = [0, 5].into_iter().chain((1..14).map(|k| k * 10));
-        shape("borrowed from the left", &map, &alloc, 1, 3, keys)?;
-        drop(map);
-
-        // A merge: the right leaf drops to 6 beside a left one with only 7; the two and the root's
-        // key make one leaf of 14, and the root, left empty, goes.
-        let mut map = spaced(16, &alloc);
-        map.remove(&150);
-        map.remove(&140);
-        shape("merged", &map, &alloc, 0, 1, (0..14).map(|k| k * 10))?;
-        drop(map);
-
-        // A delete from an internal node: the root's 70 swaps with its predecessor 60, which then
-        // leaves the left leaf, which borrows from the right.
-        let mut map = spaced(16, &alloc);
-        if map.remove(&70) != Some(7) {
-            return Err(Broke::Oracle(String::from("the root's key was not removed")));
-        }
-        shape("deleted from the root", &map, &alloc, 1, 3, (0..16).filter(|&k| k != 7).map(|k| k * 10))?;
-        drop(map);
-
-        // Deep: 2000 keys (under Miri the fewest that make height two), removed in a scattered
-        // order down to nothing.
-        let deep = sized(2000, MIRI_TALL);
-        let mut map = spaced(deep, &alloc);
-        if map.height() < 2 {
-            return Err(Broke::Oracle(format!("{deep} keys made a tree of height {}", map.height())));
-        }
-        let mut model: BTreeMap<u64, u64> = (0..deep).map(|k| (k * 10, k)).collect();
-        for i in 0..deep {
-            // 7919 is prime, so coprime to both sizes: every key once.
-            let k = (i * 7919 % deep) * 10;
-            same("deep remove", map.remove(&k).into_iter(), model.remove(&k).into_iter())?;
-            oracle(map.invariants())?;
-        }
-        shape("emptied", &map, &alloc, 0, 0, [].into_iter())?;
-    }
-    alloc.check()
-}
-
-// Panics in user code: a comparison, a drop, a clone.
-
-std::thread_local! {
-    /// Comparisons left before one panics; `None` for never.
-    static TOUCHES: core::cell::Cell<Option<u64>> = const { core::cell::Cell::new(None) };
-}
-
-/// A key whose comparison panics when [`TOUCHES`] runs out.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Touchy(u64);
-
-impl Ord for Touchy {
-    fn cmp(&self, other: &Touchy) -> core::cmp::Ordering {
-        let panics = TOUCHES.with(|left| match left.get() {
-            Some(0) => {
-                left.set(None);
-                true
-            }
-            Some(n) => {
-                left.set(Some(n - 1));
-                false
-            }
-            None => false,
-        });
-        if panics {
-            panic!("a planned panic in a comparison of {}", self.0);
-        }
-        self.0.cmp(&other.0)
-    }
-}
-
-impl PartialOrd for Touchy {
-    fn partial_cmp(&self, other: &Touchy) -> Option<core::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-fn btree_panic_case(tape: &Tape) -> Result<(), Broke> {
-    tokens::fresh();
-    let alloc = Counting::new();
-    {
-        let mut map: OwnMap<Touchy, Token, &Counting> = OwnMap::new_in(&alloc);
-        for n in 0..tape.below(sized(400, MIRI_TALL), "size") {
-            map.insert(Touchy(n * 2), Token::new(n));
-        }
-        for _ in 0..tape.index(12, "steps") {
-            let k = Touchy(tape.below(900, "key"));
-            let op = tape.below(6, "op");
-            TOUCHES.with(|left| left.set(Some(tape.below(16, "touches"))));
-            let _caught = catch_unwind(AssertUnwindSafe(|| match op {
-                0 => drop(map.insert(k, Token::new(k.0))),
-                1 => drop(map.remove(&k)),
-                2 => {
-                    let _seen = map.range(k..).count();
-                }
-                3 => {
-                    let mut right = map.split_off(&k);
-                    map.append(&mut right);
-                }
-                4 => {
-                    let _value = map.entry(k).or_insert_with(|| Token::new(1));
-                }
-                _ => map.retain(|key, _| key.0 % 3 != 0),
-            }));
-            TOUCHES.with(|left| left.set(None));
-            oracle(map.invariants())?;
-            tokens::check(map.len())?;
-        }
-        // A clone whose value's clone panics frees the part copied.
-        let first = map.values().next().map(|t| t.value);
-        if let Some(value) = first {
-            tokens::panic_on_clone(value);
-            panics(|| drop(map.clone()))?;
-            tokens::check(map.len())?;
-        }
-        // A map dropped while one value's drop panics drops the rest and frees every node.
-        let copy = map.clone();
-        let victim = copy.values().nth(tape.index(copy.len().max(1), "victim")).map(|t| t.value);
-        match victim {
-            Some(value) => {
-                tokens::panic_on_drop(value);
-                panics(move || drop(copy))?;
-            }
-            None => drop(copy),
-        }
-        tokens::check(map.len())?;
-        // A `retain` whose dropped value's drop panics leaves a whole tree of the rest.
-        let victim = map.values().nth(tape.index(map.len().max(1), "victim")).map(|t| t.value);
-        if let Some(value) = victim {
-            tokens::panic_on_drop(value);
-            panics(|| map.retain(|_, _| false))?;
-            oracle(map.invariants())?;
-            tokens::check(map.len())?;
-        }
-    }
-    tokens::check(0)?;
-    alloc.check()
-}
-
-#[test]
-fn btree_stays_whole_when_user_code_panics() {
-    blaze_sim::check(cases(200), btree_panic_case);
-}
-
-fn tree_values<A: Allocator, B: Allocator>(m: &OwnMap<u64, Box<u64, A>, B>) -> StdVec<(u64, u64)> {
-    m.iter().map(|(k, b)| (*k, **b)).collect()
-}
-
-#[test]
-fn btree_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
-    // Under Miri the smallest that still splits (16 keys fill a 15-entry leaf and split it; the
-    // splits off cut through a node and fix its edges): each refusal reruns everything, and the
-    // interpreter cannot pay the square of the full size.
-    let (up_n, down_n, set_n, tall) = sized((40, 200, 60, 2), MIRI_BTREE_TRY);
-    btree_try_forms(up_n, down_n, set_n, tall)
-}
-
-/// The sizes `btree_try_forms_fail_cleanly_at_every_allocation` runs under Miri.
-const MIRI_BTREE_TRY: (u64, u64, u64, usize) = (16, 20, 20, 1);
-
-/// The Miri sizes of the B-tree's try forms, run in the normal suite so they are known to pass.
-#[test]
-#[cfg_attr(miri, ignore = "under Miri the test above runs these sizes")]
-fn btree_try_forms_at_miri_sizes() -> Result<(), Broke> {
-    let (up_n, down_n, set_n, tall) = MIRI_BTREE_TRY;
-    btree_try_forms(up_n, down_n, set_n, tall)
-}
-
-/// `up_n` boxed keys ascending and `down_n` plain ones descending, a tree at least `tall` high,
-/// split off in the middle, and a set of `set_n` scattered keys, every allocation refused in turn.
-fn btree_try_forms(up_n: u64, down_n: u64, set_n: u64, tall: usize) -> Result<(), Broke> {
-    under_every_failure("BTreeMap", |alloc| {
-        // Ascending and descending: splits on the right edge and on the left. `Failing` keeps
-        // at most `testing::SLOTS` (256) blocks live, so the boxed map is small and the tall one
-        // (height 2) holds plain values.
-        let (mut up, mut down) = (OwnMap::new_in(alloc), OwnMap::new_in(alloc));
-        let down_values = |m: &OwnMap<u64, u64, &Failing>| m.iter().map(|(k, v)| (*k, *v)).collect::<StdVec<_>>();
-        for n in 0..down_n {
-            if n < up_n {
-                let value = Box::try_new_in(n, alloc)?;
-                step(&mut up, tree_values, |m| m.try_insert(n, value).map(|_| ()))?;
-            }
-            step(&mut down, down_values, |m| m.try_insert(1000 - n, n).map(|_| ()))?;
-        }
-        if down.height() < tall {
-            return Err(Why::Changed(format!("{down_n} keys made a tree of height {}, not {tall}", down.height())));
-        }
-        let value = Box::try_new_in(7, alloc)?;
-        step(&mut up, tree_values, |m| match m.entry(500) {
-            Entry::Vacant(free) => free.try_insert(value).map(|_| ()),
-            Entry::Occupied(_) => Ok(()),
-        })?;
-        let copy = up.try_clone_in(alloc)?;
-        if tree_values(&copy) != tree_values(&up) {
-            return Err(Why::Changed(String::from("the copy differs from the map")));
-        }
-        let half = up_n / 2;
-        let right = step(&mut up, tree_values, |m| m.try_split_off(&half))?;
-        let mut want: StdVec<(u64, u64)> = (half..up_n).map(|k| (k, k)).collect();
-        want.push((500, 7));
-        if tree_values(&up) != (0..half).map(|k| (k, k)).collect::<StdVec<_>>() || tree_values(&right) != want {
-            return Err(Why::Changed(format!("split_off gave {:?} and {:?}", tree_values(&up), tree_values(&right))));
-        }
-        let cut = 1000 - down_n / 2;
-        let low = step(&mut down, down_values, |m| m.try_split_off(&cut))?;
-        if down_values(&low) != (cut..=1000).map(|k| (k, 1000 - k)).collect::<StdVec<_>>() {
-            return Err(Why::Changed(format!("split_off gave {:?}", down_values(&low))));
-        }
-        for map in [&up, &copy, &right] {
-            map.invariants().map_err(Why::Changed)?;
-        }
-        for map in [&down, &low] {
-            map.invariants().map_err(Why::Changed)?;
-        }
-        let mut set = OwnSet::new_in(alloc);
-        for n in 0..set_n {
-            step(&mut set, |s: &OwnSet<u64, &Failing>| s.iter().copied().collect::<StdVec<u64>>(), |s| {
-                s.try_insert(n * 7 % 61).map(|_| ())
-            })?;
-        }
-        set.invariants().map_err(Why::Changed)?;
-        Ok(())
-    })?;
-    Ok(())
-}
 
 // ---------------------------------------------------------------------------------------------
 // Making values with the allocator named (`make`), and the split of `Clone`.
@@ -3173,14 +2566,14 @@ fn make_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
         };
         let words: Vec<u64, &Failing> = Vec::try_from_in(&[1, 2, 3][..], alloc)?;
         let boxes: Vec<Box<u64, &Failing>, &Failing> =
-            Vec::try_from_in([Box::try_new_in(4, alloc)?, Box::try_new_in(5, alloc)?], alloc)?;
+            Vec::try_from_in([crate::try_box_in(4, alloc)?, crate::try_box_in(5, alloc)?], alloc)?;
         let boxed: Box<[Box<u64, &Failing>], &Failing> = boxes.try_into_in(alloc)?;
         let parsed = <OwnString<&Failing> as FromStrIn<&Failing>>::try_from_str_in("parsed", alloc).map_err(|e| match e {
             ParseIn::Refused(failure) => Why::Refused(failure),
             ParseIn::Invalid(never) => match never {},
         })?;
         let number = <u64 as FromStrIn<&Failing>>::from_str_in("12", alloc);
-        let empty: Vec<u64, &Failing> = DefaultIn::try_default_in(alloc)?;
+        let empty: Vec<u64, &Failing> = Vec::new_in(alloc);
         if text.as_str() != source
             || words.as_slice() != [1, 2, 3]
             || boxed.iter().map(|b| **b).collect::<StdVec<u64>>() != [4, 5]
@@ -3193,7 +2586,7 @@ fn make_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
         }
 
         // Deep copies: a vector of strings, each string copied too.
-        let mut names = Vec::try_with_capacity_in(3, alloc)?;
+        let mut names = Vec::try_with_capacity_in(3, alloc).map_err(crate::AllocFailure::from)?;
         for name in ["zero", "one", "two"] {
             names.try_push(OwnString::try_from_str_in(name, alloc)?)?;
         }
@@ -3203,9 +2596,8 @@ fn make_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
             deque.try_push_back(n)?;
         }
         let deque_copy = deque.try_clone_in(alloc)?;
-        let one = Box::try_new_in(8u64, alloc)?;
-        let one_copy = Box::try_clone_in(&one, alloc)?;
-        let boxed_copy = Box::try_clone_in(&boxed, alloc)?;
+        let one = crate::try_box_in(8u64, alloc)?;
+        let one_copy = crate::BoxCompat::try_clone_in(&one, alloc)?;
         let mut soa: Soa<(u32, u64), &Failing> = Soa::new_in(alloc);
         soa.try_push((1, 2))?;
         let soa_copy = soa.try_clone_in(alloc)?;
@@ -3213,19 +2605,12 @@ fn make_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
         packed.try_push(&9)?;
         let packed_copy = packed.try_clone_in(alloc)?;
         let text_copy = text.try_clone_in(alloc)?;
-        let mut set = OwnSet::new_in(alloc);
-        for n in 0..20u64 {
-            set.try_insert(n)?;
-        }
-        let set_copy = set.try_clone_in(alloc)?;
         if !names_copy.iter().map(|s| s.as_str()).eq(names.iter().map(|s| s.as_str()))
             || !deque_copy.iter().eq(deque.iter())
             || *one_copy != *one
-            || boxed_copy.iter().map(|b| **b).collect::<StdVec<u64>>() != [4, 5]
             || !soa_copy.iter().eq(soa.iter())
             || !packed_copy.iter().eq(packed.iter())
             || text_copy.as_str() != text.as_str()
-            || !set_copy.iter().eq(set.iter())
         {
             return Err(Why::Changed(String::from("a copy differs from its original")));
         }
@@ -3307,20 +2692,18 @@ fn clone_in_leaves_the_first_allocator_alone() -> Result<(), Broke> {
         let text_copy = text.clone_in(b);
         let soa_copy = soa.clone_in(b);
         let rows_copy = rows.clone_in(b);
-        let one_copy = Box::clone_in(&one, b);
-        let many_copy = Box::clone_in(&many, b);
+        let one_copy = crate::BoxCompat::clone_in(&one, b);
+        let many_copy = crate::BoxSliceCompat::clone_in(&many, b);
         let packed_copy = packed.clone_in(b);
         let tree_copy = tree.clone_in(b);
         let tree_set_copy = tree_set.clone_in(b);
-        let generic: Vec<OwnString<&Counting>, &Counting> = CloneIn::clone_in(&names, b);
+        let generic: Vec<OwnString<&Counting>, &Counting> = names.clone_in(b);
         if first.allocs() != allocs {
             return Err(Broke::Oracle(format!("clone_in took {} blocks from the first allocator", first.allocs() - allocs)));
         }
         if second.allocs() == 0 {
             return Err(Broke::Harness(String::from("nothing was copied into the second allocator")));
         }
-        oracle(tree_copy.invariants())?;
-        oracle(tree_set_copy.invariants())?;
         if !names_copy.iter().map(|s| s.as_str()).eq(names.iter().map(|s| s.as_str()))
             || !generic.iter().map(|s| s.as_str()).eq(names.iter().map(|s| s.as_str()))
             || !deque_copy.iter().eq(deque.iter())

@@ -45,6 +45,7 @@
 #![register_tool(blaze)]
 #![blaze::sans_io]
 #![deny(blaze::std_use)]
+#![feature(allocator_ext)]
 
 pub mod column;
 pub mod defer;

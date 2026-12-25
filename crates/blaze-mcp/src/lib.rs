@@ -22,7 +22,10 @@
 #![deny(blaze::implicit_allocator)]
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
+#![feature(allocator_ext)]
 
+use blaze_own::cap::StringCompat;
+use core::str::FromStr;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -68,9 +71,9 @@ pub enum RequestId {
 impl RequestId {
     /// Consume and free any owned string buffer in `alloc`.
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
+    pub fn free(self) {
         if let Self::Text(s) = self {
-            s.free(alloc);
+            drop(s);
         }
     }
 }
@@ -79,7 +82,7 @@ impl DropWith<Alloc<'_>> for RequestId {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'_>) {
-        { let alloc = cx; self.free(alloc) }
+        {  self.free() }
     }
 }
 
@@ -108,7 +111,7 @@ impl fmt::Debug for RequestId {
     }
 }
 
-impl<B: Allocator + Clone> ToValue<B> for RequestId {
+impl<B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for RequestId {
     fn to_value(&self, alloc: B) -> Value<B> {
         match self {
             Self::Int(n) => Value::Int(*n),
@@ -147,16 +150,16 @@ pub enum Step<'a> {
 impl Step<'_> {
     /// Consume and free all owned buffers in `alloc`.
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
+    pub fn free(self) {
         match self {
             Self::NoReply => {}
-            Self::Reply(s) => s.free(alloc),
+            Self::Reply(s) => drop(s),
             Self::CallEval { id, code, .. } => {
-                id.free(alloc);
-                code.free(alloc);
+                id.free();
+                drop(code);
             }
             Self::CallRpc { id, request } => {
-                id.free(alloc);
+                id.free();
                 drop(request);
             }
         }
@@ -167,7 +170,7 @@ impl DropWith<Alloc<'_>> for Step<'_> {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'_>) {
-        { let alloc = cx; self.free(alloc) }
+        {  self.free() }
     }
 }
 
@@ -273,7 +276,7 @@ impl McpCore {
                         alloc,
                     ));
                 }
-                Some(RequestId::Text(CompactString::from_str(s.as_str(), alloc)))
+                Some(RequestId::Text(CompactString::from(s.as_str())))
             }
             Some(Value::Null) => Some(RequestId::Null),
             Some(Value::Bool(_) | Value::Float(_) | Value::Bytes(_) | Value::List(_) | Value::Map(_)) => {
@@ -354,7 +357,7 @@ impl McpCore {
                 "invalid request: `method` contains a control character",
                 alloc,
             );
-            req_id.free(alloc);
+            req_id.free();
             return Step::Reply(reply);
         }
 
@@ -366,7 +369,7 @@ impl McpCore {
                 "invalid params: `_meta` requires an object with optional number or control-free string progressToken",
                 alloc,
             );
-            req_id.free(alloc);
+            req_id.free();
             return Step::Reply(reply);
         }
 
@@ -392,14 +395,14 @@ impl McpCore {
                             "invalid params: initialize accepts only protocolVersion, capabilities, clientInfo and _meta with valid types",
                             alloc,
                         );
-                        req_id.free(alloc);
+                        req_id.free();
                         return Step::Reply(reply);
                     }
                 }
                 self.flags |= INITIALIZED;
                 let res = build_initialize_result(self.server_version, alloc);
                 let reply = encode_result_in(&req_id, &res, alloc);
-                req_id.free(alloc);
+                req_id.free();
                 Step::Reply(reply)
             }
             "ping" => {
@@ -410,12 +413,12 @@ impl McpCore {
                         "invalid params: `ping` params must be an object containing only optional _meta",
                         alloc,
                     );
-                    req_id.free(alloc);
+                    req_id.free();
                     return Step::Reply(reply);
                 }
                 let empty = Value::Map(Map::new_in(alloc));
                 let reply = encode_result_in(&req_id, &empty, alloc);
-                req_id.free(alloc);
+                req_id.free();
                 Step::Reply(reply)
             }
             "tools/list" => {
@@ -429,7 +432,7 @@ impl McpCore {
                                 );
                                 let reply =
                                     encode_error_message(Some(&req_id), ERR_INVALID_PARAMS, msg, alloc);
-                                req_id.free(alloc);
+                                req_id.free();
                                 return Step::Reply(reply);
                             }
                             if k == "cursor" && !protocol_string(value) {
@@ -439,7 +442,7 @@ impl McpCore {
                                     "invalid params: `tools/list` cursor must be a string without control characters",
                                     alloc,
                                 );
-                                req_id.free(alloc);
+                                req_id.free();
                                 return Step::Reply(reply);
                             }
                         }
@@ -450,20 +453,20 @@ impl McpCore {
                             "invalid params: `tools/list` params must be an object",
                             alloc,
                         );
-                        req_id.free(alloc);
+                        req_id.free();
                         return Step::Reply(reply);
                     }
                 }
                 let res = build_tools_list_result(alloc);
                 let reply = encode_result_in(&req_id, &res, alloc);
-                req_id.free(alloc);
+                req_id.free();
                 Step::Reply(reply)
             }
             "tools/call" => self.handle_tools_call(req_id, params, alloc),
             other => {
                 let msg = blaze_own::text::format(alloc, core::format_args!("method not found: `{other}`"));
                 let reply = encode_error_message(Some(&req_id), ERR_METHOD_NOT_FOUND, msg, alloc);
-                req_id.free(alloc);
+                req_id.free();
                 Step::Reply(reply)
             }
         }
@@ -482,7 +485,7 @@ impl McpCore {
                 "invalid params: `tools/call` requires a params object",
                 alloc,
             );
-            id.free(alloc);
+            id.free();
             return Step::Reply(reply);
         };
 
@@ -493,7 +496,7 @@ impl McpCore {
                     core::format_args!("invalid params: unexpected field `{k}` in tools/call"),
                 );
                 let reply = encode_error_message(Some(&id), ERR_INVALID_PARAMS, msg, alloc);
-                id.free(alloc);
+                id.free();
                 return Step::Reply(reply);
             }
         }
@@ -505,7 +508,7 @@ impl McpCore {
                 "invalid params: `tools/call` requires string field `name`",
                 alloc,
             );
-            id.free(alloc);
+            id.free();
             return Step::Reply(reply);
         };
 
@@ -516,7 +519,7 @@ impl McpCore {
                 "invalid params: `tools/call` requires object field `arguments`",
                 alloc,
             );
-            id.free(alloc);
+            id.free();
             return Step::Reply(reply);
         };
 
@@ -529,7 +532,7 @@ impl McpCore {
                     core::format_args!("unknown tool `{other}` (expected `blaze_eval` or `blaze_rpc`)"),
                 );
                 let reply = encode_error_message(Some(&id), ERR_INVALID_PARAMS, msg, alloc);
-                id.free(alloc);
+                id.free();
                 Step::Reply(reply)
             }
         }
@@ -560,19 +563,19 @@ fn decode_eval_tool_call<'a>(
         Ok((code, reset, edition)) => {
             if let Err(reason) = blaze_repl::validate_session_code(code) {
                 let reply = encode_error_in(&id, ERR_INVALID_PARAMS, reason, alloc);
-                id.free(alloc);
+                id.free();
                 return Step::Reply(reply);
             }
             // After the first valid eval the driver owns the edition, including :edition changes.
             let first = *flags & EVAL_STARTED == 0;
             *flags |= EVAL_STARTED;
             let edition = edition.or(first.then_some(ReplEdition::Rust2024));
-            Step::CallEval { id, code: CompactString::from_str(code, alloc), reset, edition }
+            Step::CallEval { id, code: CompactString::from(code), reset, edition }
         }
         Err(err) => {
             let msg = blaze_own::text::format(alloc, core::format_args!("invalid `blaze_eval` arguments: {err}"));
             let reply = encode_error_message(Some(&id), ERR_INVALID_PARAMS, msg, alloc);
-            id.free(alloc);
+            id.free();
             Step::Reply(reply)
         }
     }
@@ -590,7 +593,7 @@ fn decode_rpc_tool_call<'a>(
             "invalid `blaze_rpc` arguments: expected object with `request` field",
             alloc,
         );
-        id.free(alloc);
+        id.free();
         return Step::Reply(reply);
     };
 
@@ -601,7 +604,7 @@ fn decode_rpc_tool_call<'a>(
                 core::format_args!("invalid `blaze_rpc` arguments: unexpected field `{k}` (only `request` is allowed)"),
             );
             let reply = encode_error_message(Some(&id), ERR_INVALID_PARAMS, msg, alloc);
-            id.free(alloc);
+            id.free();
             return Step::Reply(reply);
         }
     }
@@ -613,7 +616,7 @@ fn decode_rpc_tool_call<'a>(
             "invalid `blaze_rpc` arguments: missing required field `request`",
             alloc,
         );
-        id.free(alloc);
+        id.free();
         return Step::Reply(reply);
     };
 
@@ -622,7 +625,7 @@ fn decode_rpc_tool_call<'a>(
         Err(err) => {
             let msg = blaze_own::text::format(alloc, core::format_args!("invalid `blaze_rpc` request: {err}"));
             let reply = encode_error_message(Some(&id), ERR_INVALID_PARAMS, msg, alloc);
-            id.free(alloc);
+            id.free();
             Step::Reply(reply)
         }
     }
@@ -686,7 +689,7 @@ fn encode_result_body<A: Allocator>(
         out.push('}');
     }
     out.push('}');
-    String::from_str(out.as_str(), alloc)
+    String::from(out.as_str())
 }
 
 /// Encode a JSON-RPC 2.0 error response with `id: null` (linear-safe helper avoiding an
@@ -868,16 +871,16 @@ fn insert_str<A: Allocator + Clone>(map: &mut Map<A>, key: &str, value: &str, al
 fn encode_map_compact(map: Map<Alloc<'_>>, alloc: Alloc<'_>) -> String {
     let val = Value::Map(map);
     match to_string_in(&val, JsonWriteOptions::COMPACT, alloc) {
-        Ok(text) => String::from_str(text.as_str(), alloc),
+        Ok(text) => String::from(text.as_str()),
         // The error envelope itself failed to encode. Do not re-enter the writer.
         Err(error) => {
             let reason = match error.what {
                 blaze_json::Unwritable::Bytes => "raw bytes",
                 blaze_json::Unwritable::NonFinite(_) => "non-finite float",
             };
-            let mut reply = String::from_str(r#"{"error":{"code":-32603,"message":"cannot encode error response: "#, alloc);
-            reply.push_str(reason, alloc);
-            reply.push_str(r#""},"id":null,"jsonrpc":"2.0"}"#, alloc);
+            let mut reply = String::from(r#"{"error":{"code":-32603,"message":"cannot encode error response: "#);
+            reply.push_str(reason);
+            reply.push_str(r#""},"id":null,"jsonrpc":"2.0"}"#);
             reply
         }
     }
@@ -925,13 +928,13 @@ pub fn parse_blaze_diagnostics(text: &str, alloc: Alloc<'_>) -> CompactVec<EvalD
         if line.is_empty() {
             continue;
         }
-        if let Some(diag) = parse_single_diag_line(line, alloc) {
+        if let Some(diag) = parse_single_diag_line(line) {
             if out.len() == MAX_DIAGNOSTICS {
                 diag.free(alloc);
                 truncated = true;
                 break;
             }
-            out.push(diag, alloc);
+            out.push(diag);
         }
     }
     if truncated {
@@ -941,20 +944,19 @@ pub fn parse_blaze_diagnostics(text: &str, alloc: Alloc<'_>) -> CompactVec<EvalD
         out.push(EvalDiagnostic {
             severity: DiagnosticSeverity::Warning,
             code: None,
-            message: CompactString::from_str("diagnostic output truncated at byte or record limit", alloc),
+            message: CompactString::from("diagnostic output truncated at byte or record limit"),
             file: None,
             line: None,
             column: None,
-        },
-        alloc);
+        });
     }
     out
 }
 
-fn parse_single_diag_line(line: &str, alloc: Alloc<'_>) -> Option<EvalDiagnostic> {
+fn parse_single_diag_line(line: &str) -> Option<EvalDiagnostic> {
     // Form 0: Blaze native format `<id>  <severity>[<code>]  <file>:<line>:<col>  <message>`
     // (or `<id>  <severity>[<code>]  <message>` when no source span is attached).
-    if let Some(diag) = parse_blaze_native_diag_line(line, alloc) {
+    if let Some(diag) = parse_blaze_native_diag_line(line) {
         return Some(diag);
     }
     // A bare diagnostic may quote a location after a space. With no space,
@@ -969,9 +971,9 @@ fn parse_single_diag_line(line: &str, alloc: Alloc<'_>) -> Option<EvalDiagnostic
                 if let Some((severity, code, msg)) = parse_severity_prefix(rest) {
                     return Some(EvalDiagnostic {
                         severity,
-                        code: code.map(|c| CompactString::from_str(c, alloc)),
-                        message: CompactString::from_str(msg, alloc),
-                        file: Some(CompactString::from_str(file, alloc)),
+                        code: code.map(|c| CompactString::from(c)),
+                        message: CompactString::from(msg),
+                        file: Some(CompactString::from(file)),
                         line: Some(row),
                         column: Some(column),
                     });
@@ -982,8 +984,8 @@ fn parse_single_diag_line(line: &str, alloc: Alloc<'_>) -> Option<EvalDiagnostic
     if let Some((severity, code, msg)) = bare {
         return Some(EvalDiagnostic {
             severity,
-            code: code.map(|c| CompactString::from_str(c, alloc)),
-            message: CompactString::from_str(msg, alloc),
+            code: code.map(|c| CompactString::from(c)),
+            message: CompactString::from(msg),
             file: None,
             line: None,
             column: None,
@@ -992,7 +994,7 @@ fn parse_single_diag_line(line: &str, alloc: Alloc<'_>) -> Option<EvalDiagnostic
     None
 }
 
-fn parse_blaze_native_diag_line(line: &str, alloc: Alloc<'_>) -> Option<EvalDiagnostic> {
+fn parse_blaze_native_diag_line(line: &str) -> Option<EvalDiagnostic> {
     // Blaze emits: `<short-id>  <severity>[<kind>]  <file>:<line>:<col>  <message>`
     let (id_tok, after_id) = line.split_once("  ")?;
     if id_tok.is_empty() || id_tok.contains(' ') || id_tok.contains(':') {
@@ -1015,9 +1017,9 @@ fn parse_blaze_native_diag_line(line: &str, alloc: Alloc<'_>) -> Option<EvalDiag
             let msg = rest.get(start..)?;
             return Some(EvalDiagnostic {
                 severity,
-                code: code.map(|c| CompactString::from_str(c, alloc)),
-                message: CompactString::from_str(msg.trim(), alloc),
-                file: Some(CompactString::from_str(file, alloc)),
+                code: code.map(|c| CompactString::from(c)),
+                message: CompactString::from(msg.trim()),
+                file: Some(CompactString::from(file)),
                 line: Some(line_no),
                 column: Some(col_no),
             });
@@ -1028,8 +1030,8 @@ fn parse_blaze_native_diag_line(line: &str, alloc: Alloc<'_>) -> Option<EvalDiag
     }
     Some(EvalDiagnostic {
         severity,
-        code: code.map(|c| CompactString::from_str(c, alloc)),
-        message: CompactString::from_str(rest, alloc),
+        code: code.map(|c| CompactString::from(c)),
+        message: CompactString::from(rest),
         file: None,
         line: None,
         column: None,
@@ -1097,36 +1099,35 @@ fn append_diagnostic(
     out: &mut String,
     severity: DiagnosticSeverity,
     code: Option<&str>,
-    message: &str,
-    alloc: Alloc<'_>,
+    message: &str
 ) {
     if !out.is_empty() && !out.as_str().ends_with('\n') {
-        out.push('\n', alloc);
+        out.push('\n');
     }
-    out.push_str(severity.as_str(), alloc);
+    out.push_str(severity.as_str());
     if let Some(code) = code {
-        out.push('[', alloc);
-        out.push_str(code, alloc);
-        out.push(']', alloc);
+        out.push('[');
+        out.push_str(code);
+        out.push(']');
     }
-    out.push_str(": ", alloc);
-    out.push_str(message, alloc);
+    out.push_str(": ");
+    out.push_str(message);
 }
 
 /// Format concise human-readable MCP `content[0].text` for an [`EvalResponse`].
 pub fn format_eval_summary_in(resp: &EvalResponse, alloc: Alloc<'_>) -> String {
     let mut out = String::new();
     if !resp.stdout.is_empty() {
-        out.push_str(resp.stdout.as_str(), alloc);
+        out.push_str(resp.stdout.as_str());
         if !out.as_str().ends_with('\n') {
-            out.push('\n', alloc);
+            out.push('\n');
         }
     }
     if !resp.ok {
         let mut reported = "".lines();
         if !resp.diagnostics.iter().any(|d| d.severity == DiagnosticSeverity::Error) {
             let reason = resp.stderr.as_str().trim();
-            out.push_str(if reason.is_empty() { "evaluation failed" } else { reason }, alloc);
+            out.push_str(if reason.is_empty() { "evaluation failed" } else { reason });
             // The driver also parses stderr into diagnostics in source order.
             // Walk the lines once, even for a frame full of warnings.
             reported = reason.lines();
@@ -1135,7 +1136,7 @@ pub fn format_eval_summary_in(resp: &EvalResponse, alloc: Alloc<'_>) -> String {
             let code = d.code.as_ref().map(|s| s.as_str());
             let message = d.message.as_str();
             let already_shown = reported.any(|line| {
-                let Some(parsed) = parse_single_diag_line(line.trim(), alloc) else {
+                let Some(parsed) = parse_single_diag_line(line.trim()) else {
                     return false;
                 };
                 let same = &parsed == d;
@@ -1143,19 +1144,19 @@ pub fn format_eval_summary_in(resp: &EvalResponse, alloc: Alloc<'_>) -> String {
                 same
             });
             if !already_shown {
-                append_diagnostic(&mut out, d.severity, code, message, alloc);
+                append_diagnostic(&mut out, d.severity, code, message);
             }
         }
     } else if let Some(val) = &resp.value {
-        out.push_str(val.as_str(), alloc);
+        out.push_str(val.as_str());
     } else if out.is_empty() {
-        out.push_str("()", alloc);
+        out.push_str("()");
     }
     out
 }
 
 /// Format concise human-readable MCP `content[0].text` for a [`blaze_api::Response`].
-pub fn format_rpc_summary_in<A: Allocator>(resp: &Response<A>, alloc: Alloc<'_>) -> String {
+pub fn format_rpc_summary_in<A: Allocator>(resp: &Response<A>) -> String {
     let mut out = String::new();
     let diagnostics = match resp {
         Response::Ok { exit_code, diagnostics, artifact, stdout, stderr, tab, .. } => {
@@ -1164,29 +1165,29 @@ pub fn format_rpc_summary_in<A: Allocator>(resp: &Response<A>, alloc: Alloc<'_>)
             if *exit_code != 0 {
                 let mut status = FixedString::<{ "failed (exit_code=-2147483648)".len() }>::new();
                 blaze_own::text::format_into(&mut status, core::format_args!("failed (exit_code={exit_code})"));
-                out.push_str(status.as_str(), alloc);
+                out.push_str(status.as_str());
                 if !diagnostics.iter().any(|d| d.severity == DiagnosticSeverity::Error) {
                     for field in [stderr, tab, stdout] {
                         if let Some(text) = field {
                             if !text.is_empty() {
-                                out.push('\n', alloc);
-                                out.push_str(text.as_str(), alloc);
+                                out.push('\n');
+                                out.push_str(text.as_str());
                             }
                         }
                     }
                 }
             } else if let Some(t) = tab {
-                out.push_str(t.as_str(), alloc);
+                out.push_str(t.as_str());
             } else if let Some(s) = stdout {
-                out.push_str(s.as_str(), alloc);
+                out.push_str(s.as_str());
             } else if let Some(art) = artifact {
-                out.push_str("built artifact: ", alloc);
-                out.push_str(art.as_str(), alloc);
+                out.push_str("built artifact: ");
+                out.push_str(art.as_str());
             } else if diagnostics.is_empty() {
                 if let Some(e) = stderr {
-                    out.push_str(e.as_str().trim(), alloc);
+                    out.push_str(e.as_str().trim());
                 } else {
-                    out.push_str("ok (exit_code=0)", alloc);
+                    out.push_str("ok (exit_code=0)");
                 }
             }
             if *exit_code == 0 && !out.is_empty() {
@@ -1195,16 +1196,15 @@ pub fn format_rpc_summary_in<A: Allocator>(resp: &Response<A>, alloc: Alloc<'_>)
             diagnostics
         }
         Response::Err { error, diagnostics } => {
-            out.push_str(error.code.as_str(), alloc);
-            out.push_str(": ", alloc);
-            out.push_str(error.message.as_str(), alloc);
+            out.push_str(error.code.as_str());
+            out.push_str(": ");
+            out.push_str(error.message.as_str());
             diagnostics
         }
     };
     for d in diagnostics.iter() {
         append_diagnostic(
             &mut out, d.severity, d.code.as_ref().map(|s| s.as_str()), d.message.as_str(),
-            alloc,
         );
     }
     out

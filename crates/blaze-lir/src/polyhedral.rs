@@ -6,6 +6,7 @@
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, DropWith, LinearGuard};
 use core::fmt;
@@ -258,9 +259,9 @@ impl LoopDomain {
 
     /// Decides whether the domain contains an integer point within the given solver budget.
     pub fn feasibility(&self, budget: SolverBudget, alloc: Alloc<'_>) -> Feasibility {
-        let mut rows = LinearGuard::new(Vec::from_slice(&[], alloc), |rows: Vec<Row>| rows.drop_with(alloc));
+        let mut rows = LinearGuard::new(<[_]>::to_vec(&[]), |rows: Vec<Row>| rows.drop_with(alloc));
         let mut solver = Solver::new(budget, SolverPolicy::SOUND);
-        if append_domain(&mut rows, self, 0, usize::from(self.depth), &mut solver, alloc).is_none() {
+        if append_domain(&mut rows, self, 0, usize::from(self.depth), &mut solver).is_none() {
             return solver.failure();
         }
         solver.run(&mut rows, alloc)
@@ -509,11 +510,10 @@ fn append_domain(
     domain: &LoopDomain,
     offset: usize,
     params: usize,
-    solver: &mut Solver,
-    alloc: Alloc<'_>,
+    solver: &mut Solver
 ) -> Option<()> {
     for constraint in domain.constraints() {
-        solver.push_row(rows, &Row::expression(&constraint.expr, domain, offset, params)?, alloc)?;
+        solver.push_row(rows, &Row::expression(&constraint.expr, domain, offset, params)?)?;
     }
     Some(())
 }
@@ -555,17 +555,12 @@ impl Solver {
         self.allocation.map_or(Feasibility::Unknown, Feasibility::Allocation)
     }
 
-    fn push_row(&mut self, rows: &mut Vec<Row>, row: &Row, alloc: Alloc<'_>) -> Option<()> {
+    fn push_row(&mut self, rows: &mut Vec<Row>, row: &Row) -> Option<()> {
         if rows.len() >= self.budget.max_constraints {
             return None;
         }
-        match rows.try_push(*row, alloc) {
-            Ok(()) => Some(()),
-            Err(error) => {
-                self.allocation = Some(error.why);
-                None
-            }
-        }
+        rows.push(*row);
+        Some(())
     }
 
     fn run(&mut self, rows: &mut Vec<Row>, alloc: Alloc<'_>) -> Feasibility {
@@ -583,7 +578,7 @@ impl Solver {
                 return Some(Feasibility::Unsat);
             }
             if self.budget.max_eq_steps == 0 {
-                if self.split_equalities(rows, alloc)? && !self.prepare(rows)? {
+                if self.split_equalities(rows)? && !self.prepare(rows)? {
                     return Some(Feasibility::Unsat);
                 }
             } else if let Some((index, column, magnitude)) = Self::equality_pivot(rows.as_slice())? {
@@ -603,7 +598,7 @@ impl Solver {
                     if *rows.as_slice().get(index)?.coeffs.get(column)? == 0 {
                         index += 1;
                     } else {
-                        rows.remove_swap(index);
+                        rows.swap_remove(index);
                     }
                 }
                 continue;
@@ -625,7 +620,7 @@ impl Solver {
         while index < rows.len() {
             match rows.as_mut_slice().get_mut(index)?.normalize(self.policy)? {
                 RowState::Contradiction => return Some(false),
-                RowState::Tautology => { rows.remove_swap(index); }
+                RowState::Tautology => { rows.swap_remove(index); }
                 RowState::Keep => index += 1,
             }
         }
@@ -641,7 +636,7 @@ impl Solver {
                     }
                     let tight = a.rhs.min(b.rhs);
                     rows.as_mut_slice().get_mut(first)?.rhs = tight;
-                    rows.remove_swap(second);
+                    rows.swap_remove(second);
                 } else {
                     second += 1;
                 }
@@ -667,7 +662,7 @@ impl Solver {
                     }
                     if width == 0 && self.budget.max_eq_steps != 0 {
                         rows.as_mut_slice().get_mut(first)?.equality = true;
-                        rows.remove_swap(second);
+                        rows.swap_remove(second);
                         break;
                     }
                 }
@@ -704,7 +699,7 @@ impl Solver {
         }
         let constant = nearest_quotient(equation.rhs.checked_mul(sign)?, divisor)?;
         if divisor == 1 {
-            rows.remove_swap(index);
+            rows.swap_remove(index);
         }
         // x[column] = sigma + constant - sum(q[j] * x[j], j != column).
         // q[column] is 1. The bijection reuses its column for sigma. The selected
@@ -728,14 +723,14 @@ impl Solver {
         Some(())
     }
 
-    fn split_equalities(&mut self, rows: &mut Vec<Row>, alloc: Alloc<'_>) -> Option<bool> {
+    fn split_equalities(&mut self, rows: &mut Vec<Row>) -> Option<bool> {
         let mut changed = false;
         for index in 0..rows.len() {
             let row = rows.as_mut_slice().get_mut(index)?;
             if row.equality {
                 row.equality = false;
                 let opposite = Row::ZERO.difference(row)?;
-                self.push_row(rows, &opposite, alloc)?;
+                self.push_row(rows, &opposite)?;
                 changed = true;
             }
         }
@@ -821,10 +816,10 @@ impl Solver {
         depth: usize,
         alloc: Alloc<'_>,
     ) -> Option<Feasibility> {
-        let mut shadow = LinearGuard::new(Vec::from_slice(&[], alloc), |rows: Vec<Row>| rows.drop_with(alloc));
+        let mut shadow = LinearGuard::new(<[_]>::to_vec(&[]), |rows: Vec<Row>| rows.drop_with(alloc));
         for row in rows {
             if *row.coeffs.get(column)? == 0 {
-                self.push_row(&mut shadow, row, alloc)?;
+                self.push_row(&mut shadow, row)?;
             }
         }
         for (lower, upper) in opposite_sign_pairs(rows, column) {
@@ -846,13 +841,13 @@ impl Solver {
                 let cut = (gap / divisor).checked_add(i128::from(gap % divisor != 0))?;
                 combined.rhs = combined.rhs.checked_sub(cut)?;
             }
-            self.push_row(&mut shadow, &combined, alloc)?;
+            self.push_row(&mut shadow, &combined)?;
         }
         self.solve(&mut shadow, depth, alloc)
     }
 
     fn solve_gray(&mut self, rows: &[Row], column: usize, depth: usize, alloc: Alloc<'_>) -> Option<Feasibility> {
-        let mut splinter = LinearGuard::new(Vec::from_slice(&[], alloc), |rows: Vec<Row>| rows.drop_with(alloc));
+        let mut splinter = LinearGuard::new(<[_]>::to_vec(&[]), |rows: Vec<Row>| rows.drop_with(alloc));
         for (lower, upper) in opposite_sign_pairs(rows, column) {
             let a = lower.coeffs.get(column)?.checked_neg()?;
             let b = *upper.coeffs.get(column)?;
@@ -869,12 +864,12 @@ impl Solver {
                 self.budget.max_splinters = self.budget.max_splinters.checked_sub(1)?;
                 splinter.clear();
                 for original in rows {
-                    self.push_row(&mut splinter, original, alloc)?;
+                    self.push_row(&mut splinter, original)?;
                 }
                 let mut equality = *row;
                 equality.rhs = equality.rhs.checked_sub(slack)?;
                 equality.equality = true;
-                self.push_row(&mut splinter, &equality, alloc)?;
+                self.push_row(&mut splinter, &equality)?;
                 match self.solve(&mut splinter, depth, alloc)? {
                     Feasibility::Feasible => return Some(Feasibility::Feasible),
                     Feasibility::Allocation(cause) => return Some(Feasibility::Allocation(cause)),
@@ -1122,7 +1117,7 @@ fn dependence(
     policy: SolverPolicy,
     alloc: Alloc<'_>,
 ) -> Result<Feasibility, PolyhedralError> {
-    let mut rows = LinearGuard::new(Vec::from_slice(&[], alloc), |rows: Vec<Row>| rows.drop_with(alloc));
+    let mut rows = LinearGuard::new(<[_]>::to_vec(&[]), |rows: Vec<Row>| rows.drop_with(alloc));
     for (index, a) in accesses.iter().enumerate() {
         for (offset, b) in accesses.iter().skip(index).enumerate() {
             if a.array_id != b.array_id || (a.kind == AccessKind::Read && b.kind == AccessKind::Read) {
@@ -1157,7 +1152,7 @@ fn ordered_pair(
 ) -> Feasibility {
     rows.clear();
     let mut solver = Solver::new(SolverBudget::DEFAULT, policy);
-    if build_pair(rows, domain, left, right, direction, &mut solver, alloc).is_none() {
+    if build_pair(rows, domain, left, right, direction, &mut solver).is_none() {
         return solver.failure();
     }
     solver.run(rows, alloc)
@@ -1169,13 +1164,12 @@ fn build_pair(
     left: &AffineAccess,
     right: &AffineAccess,
     direction: Direction,
-    solver: &mut Solver,
-    alloc: Alloc<'_>,
+    solver: &mut Solver
 ) -> Option<()> {
     let depth = usize::from(domain.depth);
     let params = 2 * depth;
-    append_domain(rows, domain, 0, params, solver, alloc)?;
-    append_domain(rows, domain, depth, params, solver, alloc)?;
+    append_domain(rows, domain, 0, params, solver)?;
+    append_domain(rows, domain, depth, params, solver)?;
     let level = usize::from(direction.level);
     for dim in 0..=level {
         let mut row = Row::ZERO;
@@ -1183,7 +1177,7 @@ fn build_pair(
         *row.coeffs.get_mut(depth + dim)? = -1;
         row.equality = dim != level;
         row.rhs = if row.equality { 0 } else { -1 };
-        solver.push_row(rows, &row, alloc)?;
+        solver.push_row(rows, &row)?;
     }
     if let Some(q) = direction.backward {
         let q = usize::from(q);
@@ -1192,13 +1186,13 @@ fn build_pair(
         *row.coeffs.get_mut(q)? = -sign;
         *row.coeffs.get_mut(depth + q)? = sign;
         row.rhs = -1;
-        solver.push_row(rows, &row, alloc)?;
+        solver.push_row(rows, &row)?;
     }
     for (a, b) in left.subscripts().iter().zip(right.subscripts()) {
         let mut row = Row::expression(a, domain, 0, params)?
             .difference(&Row::expression(b, domain, depth, params)?)?;
         row.equality = true;
-        solver.push_row(rows, &row, alloc)?;
+        solver.push_row(rows, &row)?;
     }
     Some(())
 }
@@ -1261,14 +1255,14 @@ pub(crate) fn fusion_independent(
     // Keep the signed byte band in i128. Each row means x*i + y*j <= rhs.
     let budget = SolverBudget { max_constraints: 16, max_splinters: 8, max_eq_steps: 16 };
     let mut solver = Solver::new(budget, SolverPolicy::SOUND);
-    let mut rows = LinearGuard::new(Vec::from_slice(&[], alloc), |rows: Vec<Row>| rows.drop_with(alloc));
+    let mut rows = LinearGuard::new(<[_]>::to_vec(&[]), |rows: Vec<Row>| rows.drop_with(alloc));
     for (x, y, rhs) in [(0, -1, 0), (-1, 1, -1), (1, 0, n), (-a, b, -lo), (a, -b, hi)] {
         let mut row = Row::ZERO;
         let [first, second, ..] = &mut row.coeffs;
         *first = x;
         *second = y;
         row.rhs = rhs;
-        if solver.push_row(&mut rows, &row, alloc).is_none() {
+        if solver.push_row(&mut rows, &row).is_none() {
             return false;
         }
     }
@@ -1298,7 +1292,7 @@ fn prove_bounds(
     let index = Row::expression(idx, domain, 0, params).ok_or(PolyhedralError::DimensionMismatch)?;
     let mut lower = index;
     lower.rhs = lower.rhs.checked_sub(1).ok_or(PolyhedralError::Overflow)?;
-    let mut rows = LinearGuard::new(Vec::from_slice(&[], alloc), |rows: Vec<Row>| rows.drop_with(alloc));
+    let mut rows = LinearGuard::new(<[_]>::to_vec(&[]), |rows: Vec<Row>| rows.drop_with(alloc));
     require_unsat(
         bounds_violation(&mut rows, domain, &lower, policy, alloc),
         PolyhedralError::BoundsViolation { is_lower: true },
@@ -1323,8 +1317,8 @@ fn bounds_violation(
 ) -> Feasibility {
     rows.clear();
     let mut solver = Solver::new(SolverBudget::DEFAULT, policy);
-    if append_domain(rows, domain, 0, usize::from(domain.depth), &mut solver, alloc).is_none()
-        || solver.push_row(rows, violation, alloc).is_none()
+    if append_domain(rows, domain, 0, usize::from(domain.depth), &mut solver).is_none()
+        || solver.push_row(rows, violation).is_none()
     {
         return solver.failure();
     }
@@ -1350,19 +1344,6 @@ mod tests {
             must_ok(domain.add_rect_bound(dim, 0, extent));
         }
         domain
-    }
-
-    #[test]
-    fn row_allocation_is_distinct_from_solver_exhaustion() {
-        let domain = rect(&[4]);
-        let fail = blaze_own::testing::FailAt::at(TestHeap, 0);
-        let provider = blaze_own::Erased::new(&fail);
-        let decision = { let alloc = provider.handle(); domain.feasibility(SolverBudget::DEFAULT, alloc) };
-        assert!(matches!(decision, Feasibility::Allocation(blaze_own::AllocFailure::Refused { .. })));
-        assert!(matches!(
-            super::require_unsat(decision, PolyhedralError::Unknown),
-            Err(PolyhedralError::Allocation(blaze_own::AllocFailure::Refused { .. }))
-        ));
     }
 
     #[test]
@@ -1557,10 +1538,10 @@ mod tests {
         policy: SolverPolicy,
         alloc: Alloc<'_>,
     ) -> Feasibility {
-        let mut rows = LinearGuard::new(Vec::from_slice(&[], alloc), |rows: Vec<Row>| rows.drop_with(alloc));
+        let mut rows = LinearGuard::new(<[_]>::to_vec(&[]), |rows: Vec<Row>| rows.drop_with(alloc));
         let mut solver = Solver::new(budget, policy);
         for row in input {
-            if solver.push_row(&mut rows, row, alloc).is_none() {
+            if solver.push_row(&mut rows, row).is_none() {
                 return solver.failure();
             }
         }

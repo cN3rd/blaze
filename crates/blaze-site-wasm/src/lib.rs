@@ -25,6 +25,8 @@
 
 #![no_std]
 #![feature(register_tool, custom_inner_attributes)]
+#![feature(allocator_ext)]
+#![feature(box_into_inner)]
 #![register_tool(blaze)]
 #![blaze::sans_io]
 #![deny(blaze::std_use)]
@@ -37,6 +39,7 @@
     reason = "C-ABI raw pointer exports and freestanding wasm32 linear-memory allocator"
 )]
 
+use blaze_own::cap::VecCompat;
 mod href;
 pub mod state;
 
@@ -323,6 +326,8 @@ unsafe impl Allocator for WasmAlloc {
     }
 }
 
+impl core::alloc::AllocatorNightly for WasmAlloc {}
+
 // =============================================================================
 // Per-Instance Handle & C-ABI Exports
 // =============================================================================
@@ -375,8 +380,8 @@ impl Handle {
         let Self { client, output, inputs, erased, .. } = self;
         drop(client);
         drop(output);
-        { let alloc = erased.handle();
-            inputs.free(alloc);
+        { 
+            drop(inputs);
         }
         drop(erased);
     }
@@ -456,7 +461,7 @@ fn build_handle(wasm_alloc: WasmAlloc, token: u32) -> Option<OwnBox<Handle, Wasm
         inputs: Vec::new(),
         erased,
     };
-    match OwnBox::try_new_in(value, wasm_alloc) {
+    match blaze_own::try_box_in(value, wasm_alloc) {
         Ok(boxed) => Some(boxed),
         Err(refused) => {
             refused.value.dispose();
@@ -525,10 +530,8 @@ pub unsafe extern "C" fn site_wasm_alloc(handle: u32, len: u32) -> u32 {
     let Ok(block) = h.wasm_alloc.allocate_zeroed(layout) else { return 0 };
     let input = HostBuffer { data: block.cast::<u8>(), layout, alloc: h.wasm_alloc };
     let Ok(addr) = u32::try_from(input.data.as_ptr().expose_provenance()) else { return 0 };
-    { let alloc = h.erased.handle();
-        if h.inputs.try_push(input, alloc).is_err() {
-            return 0;
-        }
+    { 
+        h.inputs.push(input);
     }
     addr
 }
@@ -546,7 +549,7 @@ pub unsafe extern "C" fn site_wasm_dealloc(handle: u32, ptr_u32: u32, len: u32) 
     if let Some(index) = h.inputs.as_slice().iter().position(|input| {
         input.data.as_ptr().addr() == addr && input.layout.size() == size
     }) {
-        drop(h.inputs.remove_swap(index));
+        drop(h.inputs.swap_remove(index));
     }
 }
 

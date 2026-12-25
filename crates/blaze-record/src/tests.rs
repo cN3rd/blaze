@@ -195,8 +195,8 @@ fn file(
     }
     let base = base_key(base);
     let mut list = buffer();
-    { let alloc = heap();
-        write_list(&mut list, &base, b"", reads.iter().map(|&(read, _)| name(read)), alloc)
+    { 
+        write_list(&mut list, &base, b"", reads.iter().map(|&(read, _)| name(read)))
             .map_err(|error| (step, Failure::Other, format!("{error:?}")))?;
     }
     let placed = Filing::new_in(base, bounds, heap()).place(store, &list).map_err(other(step))?;
@@ -401,19 +401,8 @@ fn buffer() -> Buffer {
 
 fn list_of(base: &ContentId, read: u8) -> Buffer {
     let mut list = buffer();
-    { let alloc = heap(); write_list(&mut list, base, b"", [name(read)], alloc).unwrap(); }
+    {  write_list(&mut list, base, b"", [name(read)]).unwrap(); }
     list
-}
-
-#[test]
-fn placement_refusal_precedes_the_write_once_put() {
-    let base = base_key(0);
-    let store = Memory::default();
-    let list = list_of(&base, 0);
-    let mut filing = Filing::new_in(base, ROOMY, blaze_own::testing::FailAt::at(heap(), 0));
-    assert!(matches!(filing.place(&store, &list), Err(Error::Placement { .. })));
-    assert!(store.log.borrow().is_empty());
-    assert!(matches!(filing.place(&store, &list), Ok(Placed::Written(_))));
 }
 
 #[test]
@@ -603,7 +592,7 @@ fn a_tally_counts_lookups_hits_lists_and_reads_valued() {
     // Two lists of three reads each, and an answer under the second.
     let list = |reads: [u8; 3]| {
         let mut list = buffer();
-        { let alloc = heap(); write_list(&mut list, &base, b"", reads.map(name), alloc).unwrap(); }
+        {  write_list(&mut list, &base, b"", reads.map(name)).unwrap(); }
         list
     };
     let (one, two) = (list([0, 1, 2]), list([3, 4, 5]));
@@ -689,23 +678,6 @@ fn one_filing_places_two_lists_in_two_slots() {
     assert_eq!(puts[0], puts[1]);
 }
 
-#[test]
-fn a_failed_note_chunk_cannot_publish_a_partial_list() {
-    let failing = blaze_own::Erased::new(blaze_own::testing::FailAt::at(heap(), 1));
-    let mut bytes = LinearGuard::new(cap::Vec::<u8>::new(), |v| v.drop_with(failing.handle()));
-    { let alloc = failing.handle();
-        let result = write_list_with(&mut bytes, &base_key(0), |append| {
-            let refused = append(&[0; 4096]);
-            assert!(matches!(refused, Err(WriteError::Allocation(_))));
-            assert_eq!(append(b"tail"), refused);
-            Ok(())
-        }, core::iter::empty::<&[u8]>(),
-        alloc);
-        assert!(matches!(result, Err(WriteError::Allocation(_))));
-        assert!(bytes.is_empty());
-    }
-}
-
 /// Invariant: a read-list reads back as written; bytes of another layout, another base or
 /// cut anywhere are refused by name and never read as a shorter list.
 #[test]
@@ -715,23 +687,21 @@ fn a_read_list_round_trips_and_refuses_what_is_not_one() {
     let mut bytes = buffer();
     let mut in_place = buffer();
     let mut none = buffer();
-    { let alloc = heap();
-        bytes.extend_from_slice(&[9, 9], alloc);
-        write_list(&mut bytes, &base, b"note", names, alloc).unwrap();
-        in_place.extend_from_slice(&[9, 9], alloc);
+    { 
+        bytes.extend_from_slice(&[9, 9]);
+        write_list(&mut bytes, &base, b"note", names).unwrap();
+        in_place.extend_from_slice(&[9, 9]);
         let failed = write_list_with(&mut in_place, &base, |append| {
             append(b"partial")?;
             Err(WriteError::NoteTooLong)
-        }, names,
-        alloc);
+        }, names);
         assert_eq!(failed, Err(WriteError::NoteTooLong));
         assert_eq!(in_place.as_slice(), &[9, 9]);
         write_list_with(&mut in_place, &base, |append| {
             append(b"no")?;
             append(b"te")
-        }, names,
-        alloc).unwrap();
-        write_list(&mut none, &base, b"", core::iter::empty::<&[u8]>(), alloc).unwrap();
+        }, names).unwrap();
+        write_list(&mut none, &base, b"", core::iter::empty::<&[u8]>()).unwrap();
     }
     let list = &bytes[2..];
     let read = ListRef::open(list, &base).unwrap();

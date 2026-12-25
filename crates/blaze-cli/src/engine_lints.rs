@@ -39,6 +39,7 @@
 //! when printed; no level is stored (rule 81): the printer gives each the level `shown.lints`
 //! says. What the jobs read is counted in the profile (lints.rs `LintCounts`).
 
+use blaze_own::cap::VecCompat;
 use core::num::NonZeroU32;
 use core::sync::atomic::{AtomicU64, Ordering};
 
@@ -1136,7 +1137,7 @@ fn lint_file_in(cx: &Cx, frame: &Frame, root: &Dir<ReadWrite>, job: &FileJob<'_>
     let erased = blaze_own::Erased::new(frame);
     let units = { let alloc = erased.handle();
         let mut units = crate::guarded::Scratch::new(alloc);
-        units.extend_from_iter(iter_units(job.parts, job.task.planned.name), alloc);
+        units.extend(iter_units(job.parts, job.task.planned.name));
         units
     };
     if let Some(in_hand) = job.in_hand {
@@ -1201,7 +1202,7 @@ fn lint_text_in(
     let alloc = erased.handle();
     let entries = {
         let mut entries = crate::guarded::Scratch::with_capacity(view.len(), alloc);
-        entries.extend_from_iter(view.items().map(|one| one.item), alloc);
+        entries.extend(view.items().map(|one| one.item));
         entries
     };
     // lint_units_sparse calls chain_of only with indices into these entries.
@@ -1227,14 +1228,14 @@ fn lint_text_in(
                 }
                 if let Some(kept) = prior.found.get(pf).filter(|entry| entry.name == unit.name) {
                     let body = prior.found_body(kept).ok_or_else(|| refused(UNREAD))?;
-                    found.push(MergedFound::Kept { name: kept.name, chain: kept.chain, body }, alloc);
+                    found.push(MergedFound::Kept { name: kept.name, chain: kept.chain, body });
                 }
             } else {
-                asked.push((unit.name, unit.place), alloc);
+                asked.push((unit.name, unit.place));
             }
         }
     } else {
-        asked.extend_from_iter(units.iter().map(|unit| (unit.name, unit.place)), alloc);
+        asked.extend(units.iter().map(|unit| (unit.name, unit.place)));
     }
     // 2. The asked units linted. The same marks the outline's parts were keyed with (work.rs
     // `outline_file`): the file stands as its own crate root, as there (OWED there: a module
@@ -1247,7 +1248,7 @@ fn lint_text_in(
         let marks = crate::lints::marks_for_file(text);
         let rules = rules.ok_or_else(|| refused("lint rules missing for a planned file"))?;
         let mut did = {
-            blaze_ladder::Covariant::new(blaze_own::cap::Vec::with_capacity(asked.len(), alloc), alloc)
+            blaze_ladder::Covariant::new(blaze_own::cap::Vec::with_capacity(asked.len()), alloc)
         };
         crate::lints::lint_units_sparse::<crate::lints::Splitting, _>(cx, entries.as_slice(), &chain_of, text, path, subject, asked.as_slice(), rules, marks, alloc, Global, counts, &mut did)
             .map_err(|err| refused(err.as_str()))?;
@@ -1268,7 +1269,7 @@ fn lint_text_in(
                 words: unit_found.words,
                 fixes: unit_found.fixes,
             });
-            found.push(fresh, alloc);
+            found.push(fresh);
         }
     }
     // 4. The file's record, its found units in name order (kept zero-copy or linted, identical bytes).

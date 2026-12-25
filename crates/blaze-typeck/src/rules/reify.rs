@@ -22,6 +22,7 @@
 //! the gate): [`Reify::Ptr`]'s `gated` says the first, for the callers that refuse a SAFE
 //! pointer by name (rules/coerce.rs, rules/coerce_lub.rs).
 
+use blaze_own::cap::VecCompat;
 use crate::diag::{About, At, DiagCode};
 use crate::error::Stop;
 use crate::ids::{FnPtrHeader, ItemKey, Safety};
@@ -73,8 +74,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             return Ok(Reify::NoSig);
         };
         let mut all = self.list(inputs)?;
-        ({ let alloc = self.alloc; all.value_mut().try_push(output, alloc) })
-            .map_err(|r| crate::error::table_alloc(r.why))?;
+        all.value_mut().push(output);
         let list = self.mk_list(&all)?;
         let ty = self.mk(TyView::FnPtr(list, header))?;
         let ty = match self.reads.fn_effect_row(k)? {

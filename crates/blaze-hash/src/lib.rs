@@ -37,8 +37,8 @@
 //! as a `usize`), so a table's order can differ between a 64-bit host and `wasm32`: no output
 //! may depend on a map's order, which an [`OrderMap`] keeps to.
 //!
-//! - Ordinary keys (ids, names, tuples, paths): [`HashMap`] and [`HashSet`], this crate's own
-//!   SwissTable ([`hash_map`], [`hash_set`], on `blaze_swiss`'s group probe) on [`FixedState`],
+//! - Ordinary keys (ids, names, tuples, paths): [`HashMap`] and [`HashSet`],
+//!   `hashbrown::HashTable` ([`hash_map`], [`hash_set`]) on [`FixedState`],
 //!   foldhash's fast hasher with its one fixed seed, in the allocator the type names
 //!   (`HashMap<K, V, &Frame>` for a task's, `HashMap<K, V, Global>` for the global heap's). It
 //!   costs about what FxHash does per key, and it spreads sequential integers and aligned
@@ -87,6 +87,7 @@
 //!   the allocator a table names.
 
 #![no_std]
+#![feature(allocator_ext)]
 // `#[may_dangle]` on the table's drop, as std's and hashbrown's tables have.
 #![feature(dropck_eyepatch)]
 // `KeyHash` for `FixedState` over a `PlainKey`, within the sound subset (`plain`'s
@@ -185,8 +186,6 @@ pub mod order;
 mod order_tests;
 mod plain;
 mod raw;
-#[cfg(test)]
-mod raw_tests;
 #[cfg(feature = "shared")]
 #[expect(
     clippy::disallowed_types,

@@ -8,6 +8,7 @@
 //! and reads the arena's binding log from a cursor, so a pass costs what changed; [`Rescan`]
 //! evaluates every pending obligation on every pass, the reference's loop.
 
+use blaze_own::cap::VecCompat;
 use blaze_hash::{FixedState, Map, MapOpts};
 use blaze_own::cap::Vec as CapVec;
 use blaze_own::{Alloc, DropWith, Vec, replace_linear};
@@ -150,16 +151,16 @@ impl<'a, S: Strategy> Fulfill<'a, S> {
     pub fn register(&mut self, g: Goal) -> Result<u32, SolveError> {
         self.validate_columns()?;
         let id = crate::error::row(self.stamp.len())?;
-        self.state.try_reserve(1).map_err(SolveError::Allocation)?;
-        { let alloc = self.alloc;
-            self.stamp.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
-            self.queued.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
-            self.ready.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
-            self.goal.try_push(g, alloc).map_err(|e| SolveError::Allocation(e.why))?;
+        self.state.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
+        { 
+            self.stamp.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
+            self.queued.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
+            self.ready.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
+            self.goal.push(g);
             self.state.push(State::Pending);
-            self.stamp.push(0, alloc);
-            self.queued.push(true, alloc);
-            self.ready.push(id, alloc);
+            self.stamp.push(0);
+            self.queued.push(true);
+            self.ready.push(id);
         }
         Ok(id)
     }
@@ -173,18 +174,17 @@ impl<'a, S: Strategy> Fulfill<'a, S> {
         self.vars.clear();
         self.seen_terms.clear();
         let (work, seen, vars) = (&mut self.work, &mut self.seen_terms, &mut self.vars);
-        let mut each = |t: Ty| { let alloc = self.alloc;
+        let mut each = |t: Ty| { 
             crate::fold::visit_with_fuel(tys, work, t, &mut crate::fold::WalkFuel(crate::fold::MAX_WALK), |term, kind, _| {
                 if tys.flags(term).no_infer() || !seen.insert((term, term))? {
                     return Ok(false);
                 }
                 if let TyKind::Infer(v) = kind {
-                    vars.try_push(v.index, alloc).map_err(|e| SolveError::Allocation(e.why))?;
+                    vars.push(v.index);
                     return Ok(false);
                 }
                 Ok(true)
-            },
-            alloc)
+            })
         };
         match g.pred {
             Pred::Trait { args, .. } | Pred::HostEffect { args, .. } | Pred::ConstHolds { args, .. } => {
@@ -221,13 +221,13 @@ impl<'a, S: Strategy> Fulfill<'a, S> {
         let stamp = *self.stamp.get(crate::index(ob)).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
         crate::error::row(self.wait_entries.len().saturating_add(self.vars.len()))?;
         self.wait_head.try_reserve(self.vars.len()).map_err(SolveError::Allocation)?;
-        { let alloc = self.alloc;
-            self.wait_entries.try_reserve(self.vars.len(), alloc).map_err(SolveError::Allocation)?;
+        { 
+            self.wait_entries.try_reserve(self.vars.len()).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
         }
         for &v in self.vars.iter() {
             let e = crate::error::row(self.wait_entries.len())?;
             let prev = self.wait_head.insert(v, e).unwrap_or(NONE);
-            { let alloc = self.alloc; self.wait_entries.push((ob, stamp, prev), alloc); }
+            {  self.wait_entries.push((ob, stamp, prev)); }
         }
         Ok(())
     }
@@ -241,7 +241,7 @@ impl<'a, S: Strategy> Fulfill<'a, S> {
             // changed.
             for (i, (&state, queued)) in self.state.iter().zip(self.queued.iter_mut()).enumerate() {
                 if state == State::Pending && !*queued {
-                    { let alloc = self.alloc; self.ready.try_push(crate::error::row(i)?, alloc).map_err(|e| SolveError::Allocation(e.why))?; }
+                    {  self.ready.push(crate::error::row(i)?); }
                     *queued = true;
                 }
             }
@@ -260,8 +260,8 @@ impl<'a, S: Strategy> Fulfill<'a, S> {
                     && *self.state.get(index).ok_or_else(bad)? == State::Pending
                     && !*queued
                 {
-                    { let alloc = self.alloc;
-                        self.ready.try_push(ob, alloc).map_err(|e| SolveError::Allocation(e.why))?;
+                    { 
+                        self.ready.push(ob);
                     }
                     *queued = true;
                 }
@@ -314,7 +314,7 @@ impl<'a, S: Strategy> Fulfill<'a, S> {
                 self.next_ready = 0;
                 for (i, &state) in self.state.iter().enumerate() {
                     if state == State::Pending {
-                        { let alloc = self.alloc; self.ready.try_push(crate::error::row(i)?, alloc).map_err(|e| SolveError::Allocation(e.why))?; }
+                        {  self.ready.push(crate::error::row(i)?); }
                     }
                 }
             }
@@ -331,7 +331,7 @@ impl<'a, S: Strategy> Fulfill<'a, S> {
                 *stamp = stamp
                     .checked_add(1)
                     .ok_or(SolveError::Limit(crate::error::Limit::Rounds))?;
-                self.resolved.try_reserve(1).map_err(SolveError::Allocation)?;
+                self.resolved.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
                 let a = match reads.as_deref_mut() {
                     Some(r) => solver.evaluate_from(tys, src, mode, g, r)?,
                     None => solver.evaluate_from_quiet(tys, src, mode, g)?,

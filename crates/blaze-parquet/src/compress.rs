@@ -2,6 +2,8 @@
 //! blaze-parquet's own) and ZSTD (`blaze-zstd`, pure `#![no_std]` zero-unsafe RFC 8878 zstd).
 //! Which a file takes is the crate doc's table.
 
+use blaze_own::cap::VecCompat;
+use blaze_own::cap::VecInCompat;
 use core::alloc::Allocator;
 
 use blaze_own::Vec;
@@ -54,14 +56,16 @@ impl Compression {
                     level: if level <= 1 { Level::Fast } else { Level::Default },
                     checksum: false,
                 };
-                let start = out.len();
-                let Ok(mut encoder) = ZstdEncoder::try_new_in(*out.allocator()) else {
+                let Ok(mut encoder) = ZstdEncoder::new() else {
                     return Err(ParquetError::TooLarge { column: column_name("a page"), what: "a page zstd refused" });
                 };
-                if encoder.compress_into(body, opts, out).is_err() {
-                    out.truncate(start);
+                let mut compressed = alloc::vec::Vec::new();
+                if encoder.compress_into(body, opts, &mut compressed).is_err() {
                     return Err(ParquetError::TooLarge { column: column_name("a page"), what: "a page zstd refused" });
                 }
+                out.try_extend_from_slice(&compressed).map_err(|_| ParquetError::TooLarge {
+                    column: column_name("a page"), what: "a page zstd refused",
+                })?;
                 Ok(true)
             }
         }
@@ -115,15 +119,15 @@ pub(crate) fn decompress<A: Allocator + Copy>(
                 most_window_bytes: MOST_PAGE,
                 most_frames: ZstdLimits::USUAL.most_frames,
             };
-            let mut decoder = ZstdDecoder::new_in(*out.allocator());
-            if let Err(err) = decoder.decompress_into(body, limits, out) {
-                out.truncate(start);
+            let mut decoder = ZstdDecoder::new();
+            let mut decoded = alloc::vec::Vec::new();
+            if let Err(err) = decoder.decompress_into(body, limits, &mut decoded) {
                 return Err(match err {
                     ZstdError::OutputTooLarge { .. } => ParquetError::Corrupt {
                         column: column_name(name),
                         what: "a zstd page of another size than its header's",
                     },
-                    ZstdError::WindowTooLarge { .. } | ZstdError::Alloc(_) => ParquetError::TooLarge {
+                    ZstdError::WindowTooLarge { .. } | ZstdError::Reserve { .. } => ParquetError::TooLarge {
                         column: column_name(name),
                         what: "a zstd page past its memory limit",
                     },
@@ -146,13 +150,15 @@ pub(crate) fn decompress<A: Allocator + Copy>(
                     },
                 });
             }
-            if out.len() != end {
-                out.truncate(start);
+            if decoded.len() != size {
                 return Err(ParquetError::Corrupt {
                     column: column_name(name),
                     what: "a zstd page of another size than its header's",
                 });
             }
+            out.try_extend_from_slice(&decoded).map_err(|_| ParquetError::TooLarge {
+                column: column_name(name), what: "a zstd page allocation refused",
+            })?;
             Ok(true)
         }
         other => Err(ParquetError::Unsupported {

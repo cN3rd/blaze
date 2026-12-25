@@ -16,6 +16,7 @@
 //! `lang_start(main, argc, argv, sigpipe)` and returns its value. `sigpipe` is 0, the library's
 //! `sigpipe::DEFAULT`.
 
+use blaze_own::cap::VecCompat;
 use blaze_code::a64::{self, BLR_X16, LDP_FP_LR, MOV_FP_SP, RET, Reg, STP_FP_LR};
 use blaze_code::record::{Space, Symbol, Target};
 use blaze_ids::Hasher;
@@ -146,7 +147,7 @@ impl Start {
 }
 
 fn free_records(#[blaze::consumes] records: Vec<(Symbol, Vec<u8>)>, alloc: Alloc<'_>) {
-    records.drop_with_fn(alloc, |(_, bytes)| bytes.drop_with(alloc));
+    records.into_iter().rev().for_each(|(_, bytes)| bytes.drop_with(alloc));
 }
 
 /// The symbol of a made start record: its own domain, so no program symbol can equal it.
@@ -186,17 +187,17 @@ fn made_a64(
 ) -> Result<Vec<u8>, ExportError> {
     let mut e = Emitted::new_in(alloc);
     for &inst in insts {
-        e.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+        e.code.extend_from_slice(&inst.to_le_bytes());
     }
     for &(at, target) in sites {
         let idx = e.target(target);
-        e.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: idx, addend: 0 }, alloc);
-        e.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: idx, addend: 0 }, alloc);
+        e.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: idx, addend: 0 });
+        e.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: idx, addend: 0 });
     }
     if let Some((at, name)) = outside {
         let idx = e.outside(name);
-        e.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: idx, addend: 0 }, alloc);
-        e.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: idx, addend: 0 }, alloc);
+        e.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: idx, addend: 0 });
+        e.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: idx, addend: 0 });
     }
     finish_start(symbol, e)
 }
@@ -210,14 +211,14 @@ fn made_x64(
     alloc: Alloc<'_>,
 ) -> Result<Vec<u8>, ExportError> {
     let mut e = Emitted::new_in(alloc);
-    e.code.extend_from_slice(code, alloc);
+    e.code.extend_from_slice(code);
     for &(at, kind, target, addend) in relocs {
         let idx = e.target(target);
-        e.relocs.push(Reloc { at, in_relro: false, kind, target: idx, addend }, alloc);
+        e.relocs.push(Reloc { at, in_relro: false, kind, target: idx, addend });
     }
     if let Some((at, kind, name, addend)) = outside {
         let idx = e.outside(name);
-        e.relocs.push(Reloc { at, in_relro: false, kind, target: idx, addend }, alloc);
+        e.relocs.push(Reloc { at, in_relro: false, kind, target: idx, addend });
     }
     finish_start(symbol, e)
 }
@@ -639,14 +640,14 @@ fn static_pie_start_a64(symbol: Symbol, c_main: Symbol, alloc: Alloc<'_>) -> Res
     ];
     let mut e = Emitted::new_in(alloc);
     for inst in insts {
-        e.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+        e.code.extend_from_slice(&inst.to_le_bytes());
     }
     for word in STATIC_PIE_DESC_MAGIC {
-        e.code.extend_from_slice(&word.to_le_bytes(), alloc);
+        e.code.extend_from_slice(&word.to_le_bytes());
     }
     let idx = e.target(func(c_main));
-    e.relocs.push(Reloc { at: 0xB0, in_relro: false, kind: RelocKind::GotPage21, target: idx, addend: 0 }, alloc);
-    e.relocs.push(Reloc { at: 0xB4, in_relro: false, kind: RelocKind::GotPageOff12, target: idx, addend: 0 }, alloc);
+    e.relocs.push(Reloc { at: 0xB0, in_relro: false, kind: RelocKind::GotPage21, target: idx, addend: 0 });
+    e.relocs.push(Reloc { at: 0xB4, in_relro: false, kind: RelocKind::GotPageOff12, target: idx, addend: 0 });
     finish_start(symbol, e)
 }
 
@@ -710,12 +711,12 @@ fn static_pie_start_x64(symbol: Symbol, c_main: Symbol, alloc: Alloc<'_>) -> Res
         0x0F, 0x1F, 0x40, 0x00, // 0xA4: 4-byte NOP padding to 8-byte aligned 0xA8
     ];
     let mut e = Emitted::new_in(alloc);
-    e.code.extend_from_slice(&code, alloc);
+    e.code.extend_from_slice(&code);
     for word in STATIC_PIE_DESC_MAGIC {
-        e.code.extend_from_slice(&word.to_le_bytes(), alloc);
+        e.code.extend_from_slice(&word.to_le_bytes());
     }
     let idx = e.target(func(c_main));
-    e.relocs.push(Reloc { at: 0x95, in_relro: false, kind: RelocKind::Pc32, target: idx, addend: -4 }, alloc);
+    e.relocs.push(Reloc { at: 0x95, in_relro: false, kind: RelocKind::Pc32, target: idx, addend: -4 });
     finish_start(symbol, e)
 }
 
@@ -741,7 +742,7 @@ pub fn start_with_mode(
     let mut wrapper_init = None;
     if let Some(tls) = tls {
         let init_sym = start_symbol("tls_init");
-        records.push((init_sym, tls_init_record(init_sym, tls, platform, alloc)?), alloc);
+        records.push((init_sym, tls_init_record(init_sym, tls, platform, alloc)?));
         match platform {
             Platform::MacosArm64 => tls_init_mod = Some(init_sym),
             Platform::LinuxArm64 | Platform::LinuxX86_64 => wrapper_init = Some(init_sym),
@@ -760,7 +761,7 @@ pub fn start_with_mode(
     };
     let c_main = match wrapper_bytes {
         Some(bytes) => {
-            records.push((wrapper_symbol, bytes), alloc);
+            records.push((wrapper_symbol, bytes));
             wrapper_symbol
         }
         None => main_of(entry),
@@ -774,13 +775,13 @@ pub fn start_with_mode(
                 LDR_X16, BLR_X16, BRK_0,
             ];
             let bytes = made_a64(start_sym, &code, &[(24, func(c_main))], Some((40, "__libc_start_main")), alloc)?;
-            records.push((start_sym, bytes), alloc);
+            records.push((start_sym, bytes));
             start_sym
         }
         (Platform::LinuxArm64, ElfLinkMode::StaticPie) => {
             let start_sym = start_symbol("_start_static_pie");
             let bytes = static_pie_start_a64(start_sym, c_main, alloc)?;
-            records.push((start_sym, bytes), alloc);
+            records.push((start_sym, bytes));
             start_sym
         }
         (Platform::LinuxX86_64, ElfLinkMode::DynamicGlibc) => {
@@ -806,13 +807,13 @@ pub fn start_with_mode(
                 Some((29, RelocKind::GotPc32, "__libc_start_main", -4)),
                 alloc,
             )?;
-            records.push((start_sym, bytes), alloc);
+            records.push((start_sym, bytes));
             start_sym
         }
         (Platform::LinuxX86_64, ElfLinkMode::StaticPie) => {
             let start_sym = start_symbol("_start_static_pie");
             let bytes = static_pie_start_x64(start_sym, c_main, alloc)?;
-            records.push((start_sym, bytes), alloc);
+            records.push((start_sym, bytes));
             start_sym
         }
         (Platform::WindowsX86_64, ElfLinkMode::DynamicGlibc | ElfLinkMode::StaticPie) => {
@@ -833,7 +834,7 @@ pub fn start_with_mode(
                 Some((17, RelocKind::GotPc32, "ExitProcess", -4)),
                 alloc,
             )?;
-            records.push((start_sym, bytes), alloc);
+            records.push((start_sym, bytes));
             start_sym
         }
         (Platform::WindowsArm64, ElfLinkMode::DynamicGlibc | ElfLinkMode::StaticPie) => {
@@ -852,7 +853,7 @@ pub fn start_with_mode(
                 BRK_0,     // 40: unreachable
             ];
             let bytes = made_a64(start_sym, &code, &[(16, func(c_main))], Some((28, "ExitProcess")), alloc)?;
-            records.push((start_sym, bytes), alloc);
+            records.push((start_sym, bytes));
             start_sym
         }
     };

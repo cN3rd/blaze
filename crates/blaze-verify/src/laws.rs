@@ -803,7 +803,7 @@ pub fn check_law_obligation<'id>(
     limits.max_steps = fuel.max_steps;
     let mut ir = LinearGuard::new(VerifyIr::new(limits), |x: VerifyIr<'_>| x.free(alloc));
 
-    let Some((pred, witness_vars, arity)) = build_algebraic_law_pred(&mut ir, ob.law.kind, form, alloc)?
+    let Some((pred, witness_vars, arity)) = build_algebraic_law_pred(&mut ir, ob.law.kind, form)?
     else {
         return Ok(LawCheckResult::NeedsProof {
             obligation_digest: ob.digest(),
@@ -859,38 +859,37 @@ pub fn check_law_obligation<'id>(
 fn build_algebraic_law_pred<'id>(
     ir: &mut VerifyIr<'id>,
     kind: LawKind,
-    form: AlgebraicLawForm,
-    alloc: &BrandedAlloc<'id, Alloc<'_>>,
+    form: AlgebraicLawForm
 ) -> Result<Option<(crate::ir::PredId, [crate::ir::VarId; 3], u8)>, VerifyError> {
-    let a = ir.add_var("a", IntSort::Int, alloc)?;
-    let b = ir.add_var("b", IntSort::Int, alloc)?;
-    let c = ir.add_var("c", IntSort::Int, alloc)?;
-    let ea = ir.var(a, alloc)?;
-    let eb = ir.var(b, alloc)?;
-    let ec = ir.var(c, alloc)?;
+    let a = ir.add_var("a", IntSort::Int)?;
+    let b = ir.add_var("b", IntSort::Int)?;
+    let c = ir.add_var("c", IntSort::Int)?;
+    let ea = ir.var(a)?;
+    let eb = ir.var(b)?;
+    let ec = ir.var(c)?;
 
     if form == AlgebraicLawForm::BooleanSemiring {
         // Independent sign tests range over all eight Boolean valuations.
-        let zero = ir.const_int(0, alloc)?;
-        let x = ir.lt(ea, zero, alloc)?;
-        let y = ir.lt(eb, zero, alloc)?;
-        let z = ir.lt(ec, zero, alloc)?;
-        let id = ir.pred_false(alloc)?;
+        let zero = ir.const_int(0)?;
+        let x = ir.lt(ea, zero)?;
+        let y = ir.lt(eb, zero)?;
+        let z = ir.lt(ec, zero)?;
+        let id = ir.pred_false()?;
         let (lhs, rhs) = match kind {
             LawKind::Associative => {
-                let xy = ir.or(x, y, alloc)?;
-                let yz = ir.or(y, z, alloc)?;
-                (ir.or(xy, z, alloc)?, ir.or(x, yz, alloc)?)
+                let xy = ir.or(x, y)?;
+                let yz = ir.or(y, z)?;
+                (ir.or(xy, z)?, ir.or(x, yz)?)
             }
-            LawKind::Commutative => (ir.or(x, y, alloc)?, ir.or(y, x, alloc)?),
-            LawKind::LeftIdentity => (ir.or(id, x, alloc)?, x),
-            LawKind::RightIdentity => (ir.or(x, id, alloc)?, x),
-            LawKind::Idempotent => (ir.or(x, x, alloc)?, x),
+            LawKind::Commutative => (ir.or(x, y)?, ir.or(y, x)?),
+            LawKind::LeftIdentity => (ir.or(id, x)?, x),
+            LawKind::RightIdentity => (ir.or(x, id)?, x),
+            LawKind::Idempotent => (ir.or(x, x)?, x),
             LawKind::Distributive => {
-                let yz = ir.or(y, z, alloc)?;
-                let xy = ir.and(x, y, alloc)?;
-                let xz = ir.and(x, z, alloc)?;
-                (ir.and(x, yz, alloc)?, ir.or(xy, xz, alloc)?)
+                let yz = ir.or(y, z)?;
+                let xy = ir.and(x, y)?;
+                let xz = ir.and(x, z)?;
+                (ir.and(x, yz)?, ir.or(xy, xz)?)
             }
             LawKind::OrdReflexive | LawKind::OrdAntisymmetric | LawKind::OrdTransitive
             | LawKind::EqReflexive | LawKind::EqSymmetric | LawKind::EqTransitive
@@ -898,86 +897,86 @@ fn build_algebraic_law_pred<'id>(
             | LawKind::PatternExhaustiveSound | LawKind::Custom | LawKind::FunctorFusion
             | LawKind::CanonicalEq | LawKind::CanonicalHash => return Ok(None),
         };
-        let forward = ir.implies(lhs, rhs, alloc)?;
-        let reverse = ir.implies(rhs, lhs, alloc)?;
-        let p = ir.and(forward, reverse, alloc)?;
+        let forward = ir.implies(lhs, rhs)?;
+        let reverse = ir.implies(rhs, lhs)?;
+        let p = ir.and(forward, reverse)?;
         return Ok(Some((p, [a, b, c], kind.arity())));
     }
 
     match (form, kind) {
         (AlgebraicLawForm::NaturalIntOrd, LawKind::OrdReflexive | LawKind::EqReflexive) => {
-            let p = ir.eq(ea, ea, alloc)?;
+            let p = ir.eq(ea, ea)?;
             Ok(Some((p, [a, b, c], 1)))
         }
         (AlgebraicLawForm::NaturalIntOrd, LawKind::OrdAntisymmetric) => {
             // (a <= b && b <= a) ==> a == b
-            let le1 = ir.le(ea, eb, alloc)?;
-            let le2 = ir.le(eb, ea, alloc)?;
-            let both = ir.and(le1, le2, alloc)?;
-            let eq = ir.eq(ea, eb, alloc)?;
-            let p = ir.implies(both, eq, alloc)?;
+            let le1 = ir.le(ea, eb)?;
+            let le2 = ir.le(eb, ea)?;
+            let both = ir.and(le1, le2)?;
+            let eq = ir.eq(ea, eb)?;
+            let p = ir.implies(both, eq)?;
             Ok(Some((p, [a, b, c], 2)))
         }
         (AlgebraicLawForm::NaturalIntOrd, LawKind::OrdTransitive) => {
             // (a <= b && b <= c) ==> a <= c
-            let le1 = ir.le(ea, eb, alloc)?;
-            let le2 = ir.le(eb, ec, alloc)?;
-            let both = ir.and(le1, le2, alloc)?;
-            let le3 = ir.le(ea, ec, alloc)?;
-            let p = ir.implies(both, le3, alloc)?;
+            let le1 = ir.le(ea, eb)?;
+            let le2 = ir.le(eb, ec)?;
+            let both = ir.and(le1, le2)?;
+            let le3 = ir.le(ea, ec)?;
+            let p = ir.implies(both, le3)?;
             Ok(Some((p, [a, b, c], 3)))
         }
         (AlgebraicLawForm::NaturalIntOrd, LawKind::EqSymmetric) => {
-            let eq1 = ir.eq(ea, eb, alloc)?;
-            let eq2 = ir.eq(eb, ea, alloc)?;
-            let p = ir.implies(eq1, eq2, alloc)?;
+            let eq1 = ir.eq(ea, eb)?;
+            let eq2 = ir.eq(eb, ea)?;
+            let p = ir.implies(eq1, eq2)?;
             Ok(Some((p, [a, b, c], 2)))
         }
         (AlgebraicLawForm::NaturalIntOrd, LawKind::EqTransitive) => {
-            let eq1 = ir.eq(ea, eb, alloc)?;
-            let eq2 = ir.eq(eb, ec, alloc)?;
-            let both = ir.and(eq1, eq2, alloc)?;
-            let eq3 = ir.eq(ea, ec, alloc)?;
-            let p = ir.implies(both, eq3, alloc)?;
+            let eq1 = ir.eq(ea, eb)?;
+            let eq2 = ir.eq(eb, ec)?;
+            let both = ir.and(eq1, eq2)?;
+            let eq3 = ir.eq(ea, ec)?;
+            let p = ir.implies(both, eq3)?;
             Ok(Some((p, [a, b, c], 3)))
         }
         (AlgebraicLawForm::ReverseIntOrd, LawKind::OrdReflexive | LawKind::EqReflexive) => {
-            let p = ir.ge(ea, ea, alloc)?;
+            let p = ir.ge(ea, ea)?;
             Ok(Some((p, [a, b, c], 1)))
         }
         (AlgebraicLawForm::ReverseIntOrd, LawKind::OrdAntisymmetric) => {
             // (a >= b && b >= a) ==> a == b
-            let ge1 = ir.ge(ea, eb, alloc)?;
-            let ge2 = ir.ge(eb, ea, alloc)?;
-            let both = ir.and(ge1, ge2, alloc)?;
-            let eq = ir.eq(ea, eb, alloc)?;
-            let p = ir.implies(both, eq, alloc)?;
+            let ge1 = ir.ge(ea, eb)?;
+            let ge2 = ir.ge(eb, ea)?;
+            let both = ir.and(ge1, ge2)?;
+            let eq = ir.eq(ea, eb)?;
+            let p = ir.implies(both, eq)?;
             Ok(Some((p, [a, b, c], 2)))
         }
         (AlgebraicLawForm::ReverseIntOrd, LawKind::OrdTransitive) => {
             // (a >= b && b >= c) ==> a >= c
-            let ge1 = ir.ge(ea, eb, alloc)?;
-            let ge2 = ir.ge(eb, ec, alloc)?;
-            let both = ir.and(ge1, ge2, alloc)?;
-            let ge3 = ir.ge(ea, ec, alloc)?;
-            let p = ir.implies(both, ge3, alloc)?;
+            let ge1 = ir.ge(ea, eb)?;
+            let ge2 = ir.ge(eb, ec)?;
+            let both = ir.and(ge1, ge2)?;
+            let ge3 = ir.ge(ea, ec)?;
+            let p = ir.implies(both, ge3)?;
             Ok(Some((p, [a, b, c], 3)))
         }
         (AlgebraicLawForm::IdentityFunctor, LawKind::FunctorFusion) => {
             // Both maps reduce to application, composition to g(f(x)) for arbitrary f, g.
-            let f = ir.add_func("f", FuncArity::UNARY, alloc)?;
-            let g = ir.add_func("g", FuncArity::UNARY, alloc)?;
-            let mapped = ir.app(f, ea, alloc)?;
-            let twice = ir.app(g, mapped, alloc)?;
-            let inner = ir.app(f, ea, alloc)?;
-            let composed = ir.app(g, inner, alloc)?;
-            let p = ir.eq(twice, composed, alloc)?;
+            let f = ir.add_func("f", FuncArity::UNARY)?;
+            let g = ir.add_func("g", FuncArity::UNARY)?;
+            let mapped = ir.app(f, ea)?;
+            let twice = ir.app(g, mapped)?;
+            let inner = ir.app(f, ea)?;
+            let composed = ir.app(g, inner)?;
+            let p = ir.eq(twice, composed)?;
             Ok(Some((p, [a, b, c], 3)))
         }
         (AlgebraicLawForm::ConstantKeyRawEncoding, LawKind::CanonicalEq) => {
-            let same_key = ir.pred_true(alloc)?;
-            let same_bytes = ir.eq(ea, eb, alloc)?;
-            let p = ir.implies(same_key, same_bytes, alloc)?;
+            let same_key = ir.pred_true()?;
+            let same_bytes = ir.eq(ea, eb)?;
+            let p = ir.implies(same_key, same_bytes)?;
             Ok(Some((p, [a, b, c], 2)))
         }
         (AlgebraicLawForm::UninterpretedHashEq, LawKind::HashEqConsistent
@@ -985,98 +984,98 @@ fn build_algebraic_law_pred<'id>(
             // a and b are quotient keys. Each unary function acts on the previous result.
             let (mut lhs, mut rhs) = (ea, eb);
             if kind != LawKind::HashEqConsistent {
-                let encode = ir.add_func("encode", FuncArity::UNARY, alloc)?;
-                lhs = ir.app(encode, lhs, alloc)?;
-                rhs = ir.app(encode, rhs, alloc)?;
+                let encode = ir.add_func("encode", FuncArity::UNARY)?;
+                lhs = ir.app(encode, lhs)?;
+                rhs = ir.app(encode, rhs)?;
             }
             if kind != LawKind::CanonicalEq {
-                let hash = ir.add_func("hash", FuncArity::UNARY, alloc)?;
-                lhs = ir.app(hash, lhs, alloc)?;
-                rhs = ir.app(hash, rhs, alloc)?;
+                let hash = ir.add_func("hash", FuncArity::UNARY)?;
+                lhs = ir.app(hash, lhs)?;
+                rhs = ir.app(hash, rhs)?;
             }
-            let eq_ab = ir.eq(ea, eb, alloc)?;
-            let eq_h = ir.eq(lhs, rhs, alloc)?;
-            let p = ir.implies(eq_ab, eq_h, alloc)?;
+            let eq_ab = ir.eq(ea, eb)?;
+            let eq_h = ir.eq(lhs, rhs)?;
+            let p = ir.implies(eq_ab, eq_h)?;
             Ok(Some((p, [a, b, c], 2)))
         }
         (AlgebraicLawForm::IntervalSubset, LawKind::PatternSubsetSound) => {
             // (lo_b <= lo_a && hi_a <= hi_b && lo_a <= x && x <= hi_a) ==> (lo_b <= x && x <= hi_b)
-            let lo_a = ir.add_var("lo_a", IntSort::Int, alloc)?;
-            let hi_a = ir.add_var("hi_a", IntSort::Int, alloc)?;
-            let lo_b = ir.add_var("lo_b", IntSort::Int, alloc)?;
-            let hi_b = ir.add_var("hi_b", IntSort::Int, alloc)?;
-            let x = ir.add_var("x", IntSort::Int, alloc)?;
+            let lo_a = ir.add_var("lo_a", IntSort::Int)?;
+            let hi_a = ir.add_var("hi_a", IntSort::Int)?;
+            let lo_b = ir.add_var("lo_b", IntSort::Int)?;
+            let hi_b = ir.add_var("hi_b", IntSort::Int)?;
+            let x = ir.add_var("x", IntSort::Int)?;
 
-            let ela = ir.var(lo_a, alloc)?;
-            let eha = ir.var(hi_a, alloc)?;
-            let elb = ir.var(lo_b, alloc)?;
-            let ehb = ir.var(hi_b, alloc)?;
-            let ex = ir.var(x, alloc)?;
+            let ela = ir.var(lo_a)?;
+            let eha = ir.var(hi_a)?;
+            let elb = ir.var(lo_b)?;
+            let ehb = ir.var(hi_b)?;
+            let ex = ir.var(x)?;
 
-            let sub_lo = ir.le(elb, ela, alloc)?;
-            let sub_hi = ir.le(eha, ehb, alloc)?;
-            let sub = ir.and(sub_lo, sub_hi, alloc)?;
+            let sub_lo = ir.le(elb, ela)?;
+            let sub_hi = ir.le(eha, ehb)?;
+            let sub = ir.and(sub_lo, sub_hi)?;
 
-            let in_a_lo = ir.le(ela, ex, alloc)?;
-            let in_a_hi = ir.le(ex, eha, alloc)?;
-            let in_a = ir.and(in_a_lo, in_a_hi, alloc)?;
+            let in_a_lo = ir.le(ela, ex)?;
+            let in_a_hi = ir.le(ex, eha)?;
+            let in_a = ir.and(in_a_lo, in_a_hi)?;
 
-            let prem = ir.and(sub, in_a, alloc)?;
+            let prem = ir.and(sub, in_a)?;
 
-            let in_b_lo = ir.le(elb, ex, alloc)?;
-            let in_b_hi = ir.le(ex, ehb, alloc)?;
-            let in_b = ir.and(in_b_lo, in_b_hi, alloc)?;
+            let in_b_lo = ir.le(elb, ex)?;
+            let in_b_hi = ir.le(ex, ehb)?;
+            let in_b = ir.and(in_b_lo, in_b_hi)?;
 
-            let p = ir.implies(prem, in_b, alloc)?;
+            let p = ir.implies(prem, in_b)?;
             Ok(Some((p, [lo_a, hi_a, x], 3)))
         }
         (AlgebraicLawForm::IntervalTwoArmExhaustive, LawKind::PatternExhaustiveSound) => {
             // (u_lo <= x <= u_hi && a_lo <= u_lo && u_hi <= b_hi && b_lo <= a_hi + 1)
             //   ==> ((a_lo <= x <= a_hi) || (b_lo <= x <= b_hi))
-            let u_lo = ir.add_var("u_lo", IntSort::Int, alloc)?;
-            let u_hi = ir.add_var("u_hi", IntSort::Int, alloc)?;
-            let a_lo = ir.add_var("a_lo", IntSort::Int, alloc)?;
-            let a_hi = ir.add_var("a_hi", IntSort::Int, alloc)?;
-            let b_lo = ir.add_var("b_lo", IntSort::Int, alloc)?;
-            let b_hi = ir.add_var("b_hi", IntSort::Int, alloc)?;
-            let x = ir.add_var("x", IntSort::Int, alloc)?;
+            let u_lo = ir.add_var("u_lo", IntSort::Int)?;
+            let u_hi = ir.add_var("u_hi", IntSort::Int)?;
+            let a_lo = ir.add_var("a_lo", IntSort::Int)?;
+            let a_hi = ir.add_var("a_hi", IntSort::Int)?;
+            let b_lo = ir.add_var("b_lo", IntSort::Int)?;
+            let b_hi = ir.add_var("b_hi", IntSort::Int)?;
+            let x = ir.add_var("x", IntSort::Int)?;
 
-            let eul = ir.var(u_lo, alloc)?;
-            let euh = ir.var(u_hi, alloc)?;
-            let eal = ir.var(a_lo, alloc)?;
-            let eah = ir.var(a_hi, alloc)?;
-            let ebl = ir.var(b_lo, alloc)?;
-            let ebh = ir.var(b_hi, alloc)?;
-            let ex = ir.var(x, alloc)?;
-            let one = ir.const_int(1, alloc)?;
-            let a_hi_plus_1 = ir.add(eah, one, alloc)?;
+            let eul = ir.var(u_lo)?;
+            let euh = ir.var(u_hi)?;
+            let eal = ir.var(a_lo)?;
+            let eah = ir.var(a_hi)?;
+            let ebl = ir.var(b_lo)?;
+            let ebh = ir.var(b_hi)?;
+            let ex = ir.var(x)?;
+            let one = ir.const_int(1)?;
+            let a_hi_plus_1 = ir.add(eah, one)?;
 
-            let in_u1 = ir.le(eul, ex, alloc)?;
-            let in_u2 = ir.le(ex, euh, alloc)?;
-            let in_u = ir.and(in_u1, in_u2, alloc)?;
+            let in_u1 = ir.le(eul, ex)?;
+            let in_u2 = ir.le(ex, euh)?;
+            let in_u = ir.and(in_u1, in_u2)?;
 
-            let c1 = ir.le(eal, eul, alloc)?;
-            let c2 = ir.le(euh, ebh, alloc)?;
-            let c3 = ir.le(ebl, a_hi_plus_1, alloc)?;
-            let c12 = ir.and(c1, c2, alloc)?;
-            let cov = ir.and(c12, c3, alloc)?;
-            let prem = ir.and(in_u, cov, alloc)?;
+            let c1 = ir.le(eal, eul)?;
+            let c2 = ir.le(euh, ebh)?;
+            let c3 = ir.le(ebl, a_hi_plus_1)?;
+            let c12 = ir.and(c1, c2)?;
+            let cov = ir.and(c12, c3)?;
+            let prem = ir.and(in_u, cov)?;
 
-            let in_a1 = ir.le(eal, ex, alloc)?;
-            let in_a2 = ir.le(ex, eah, alloc)?;
-            let in_a = ir.and(in_a1, in_a2, alloc)?;
+            let in_a1 = ir.le(eal, ex)?;
+            let in_a2 = ir.le(ex, eah)?;
+            let in_a = ir.and(in_a1, in_a2)?;
 
-            let in_b1 = ir.le(ebl, ex, alloc)?;
-            let in_b2 = ir.le(ex, ebh, alloc)?;
-            let in_b = ir.and(in_b1, in_b2, alloc)?;
+            let in_b1 = ir.le(ebl, ex)?;
+            let in_b2 = ir.le(ex, ebh)?;
+            let in_b = ir.and(in_b1, in_b2)?;
 
-            let covered_x = ir.or(in_a, in_b, alloc)?;
-            let p = ir.implies(prem, covered_x, alloc)?;
+            let covered_x = ir.or(in_a, in_b)?;
+            let p = ir.implies(prem, covered_x)?;
             Ok(Some((p, [u_lo, u_hi, x], 3)))
         }
         (AlgebraicLawForm::BrokenNonReflexiveOrd, LawKind::OrdReflexive) => {
             // Claim `a < a` (always false!) to verify solver returns a concrete counterexample.
-            let p = ir.lt(ea, ea, alloc)?;
+            let p = ir.lt(ea, ea)?;
             Ok(Some((p, [a, b, c], 1)))
         }
         // All other form-kind combinations lack a corresponding algebraic lowering.

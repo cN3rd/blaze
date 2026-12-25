@@ -16,6 +16,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::CompactVec};
 
 pub use super::ThreadId;
@@ -325,8 +326,7 @@ impl<S> DropWith<Alloc<'_>> for Workspace<S> {
 fn alloc_wut_node(
     nodes: &mut CompactVec<WutNode>,
     event: Event,
-    max_wut_nodes: usize,
-    alloc: Alloc<'_>,
+    max_wut_nodes: usize
 ) -> Result<Option<u32>, DporError> {
     if nodes.len() >= max_wut_nodes {
         return Ok(None);
@@ -335,9 +335,7 @@ fn alloc_wut_node(
     if idx == NO_NODE {
         return Ok(None);
     }
-    nodes
-        .try_push(WutNode { event, first_child: NO_NODE, next_sibling: NO_NODE }, alloc)
-        .map_err(|_| DporError::AllocFailure)?;
+    nodes.push(WutNode { event, first_child: NO_NODE, next_sibling: NO_NODE });
     Ok(Some(idx))
 }
 
@@ -410,8 +408,7 @@ fn wut_has_covering_leaf(
     wut_root: u32,
     v: &[Event],
     used: &mut [u8],
-    cover_stack: &mut CompactVec<CoverStep>,
-    alloc: Alloc<'_>,
+    cover_stack: &mut CompactVec<CoverStep>
 ) -> Result<bool, DporError> {
     let root_idx = usize::try_from(wut_root).map_err(|_| DporError::AllocFailure)?;
     let root_first = nodes.get(root_idx).ok_or(DporError::AllocFailure)?.first_child;
@@ -420,9 +417,7 @@ fn wut_has_covering_leaf(
     }
 
     cover_stack.clear();
-    cover_stack
-        .try_push(CoverStep { next_child: root_first, matched_idx: None }, alloc)
-        .map_err(|_| DporError::AllocFailure)?;
+    cover_stack.push(CoverStep { next_child: root_first, matched_idx: None });
 
     let mut covered = false;
     while let Some(top) = cover_stack.as_mut_slice().last_mut() {
@@ -447,15 +442,12 @@ fn wut_has_covering_leaf(
             if let Some(idx) = matched {
                 *used.get_mut(idx).ok_or(DporError::AllocFailure)? = 1;
             }
-            cover_stack
-                .try_push(
+            cover_stack.push(
                     CoverStep {
                         next_child: ch_node.first_child,
                         matched_idx: matched,
                     },
-                    alloc,
-                )
-                .map_err(|_| DporError::AllocFailure)?;
+                );
         }
     }
 
@@ -475,15 +467,14 @@ fn insert_into_wut<M: ConcurrentModel>(
     thread_count: u16,
     depth: usize,
     max_wut_nodes: usize,
-    ws: &mut Workspace<M::State>,
-    alloc: Alloc<'_>,
+    ws: &mut Workspace<M::State>
 ) -> Result<bool, DporError> {
     let v_len = ws.race_v.len();
     if v_len == 0 {
         return Ok(true);
     }
     ws.used
-        .try_resize(v_len, 0, alloc)
+        .try_resize(v_len, 0)
         .map_err(|_| DporError::AllocFailure)?;
     ws.used.as_mut_slice().fill(0);
 
@@ -506,7 +497,6 @@ fn insert_into_wut<M: ConcurrentModel>(
         ws.race_v.as_slice(),
         ws.used.as_mut_slice(),
         &mut ws.cover_stack,
-        alloc,
     )? {
         return Ok(true);
     }
@@ -542,7 +532,7 @@ fn insert_into_wut<M: ConcurrentModel>(
     // Attach all remaining unmatched events of `v` as a linear chain under `parent`.
     for (&ev, &used) in ws.race_v.as_slice().iter().zip(ws.used.as_slice()) {
         if used == 0 {
-            let Some(new_node) = alloc_wut_node(&mut ws.wut_nodes, ev, max_wut_nodes, alloc)?
+            let Some(new_node) = alloc_wut_node(&mut ws.wut_nodes, ev, max_wut_nodes)?
             else {
                 return Ok(false);
             };
@@ -576,8 +566,7 @@ fn detect_races_and_schedule<M: ConcurrentModel>(
     thread_count: u16,
     max_wut_nodes: usize,
     ws: &mut Workspace<M::State>,
-    stats: &mut DporStats,
-    alloc: Alloc<'_>,
+    stats: &mut DporStats
 ) -> Result<bool, DporError> {
     let n = ws.trace.len();
     if n < 2 {
@@ -587,7 +576,7 @@ fn detect_races_and_schedule<M: ConcurrentModel>(
     let words_per_row = n / 64 + usize::from(n & 63 != 0);
     let total_words = n.checked_mul(words_per_row).ok_or(DporError::AllocFailure)?;
     ws.hb_bits
-        .try_resize(total_words, 0, alloc)
+        .try_resize(total_words, 0)
         .map_err(|_| DporError::AllocFailure)?;
     ws.hb_bits.as_mut_slice().fill(0);
 
@@ -635,9 +624,7 @@ fn detect_races_and_schedule<M: ConcurrentModel>(
                     while m < j2 {
                         if !hb_get(ws.hb_bits.as_slice(), words_per_row, m, i)? {
                             let em = *ws.trace.as_slice().get(m).ok_or(DporError::AllocFailure)?;
-                            ws.race_v
-                                .try_push(em, alloc)
-                                .map_err(|_| DporError::AllocFailure)?;
+                            ws.race_v.push(em);
                         }
                         m += 1;
                     }
@@ -666,11 +653,9 @@ fn detect_races_and_schedule<M: ConcurrentModel>(
                         continue;
                     };
                     stats.races_detected = stats.races_detected.saturating_add(1);
-                    ws.race_v
-                        .try_push(Event::new(ej.thread, access), alloc)
-                        .map_err(|_| DporError::AllocFailure)?;
+                    ws.race_v.push(Event::new(ej.thread, access));
 
-                    if !insert_into_wut(model, thread_count, i, max_wut_nodes, ws, alloc)? {
+                    if !insert_into_wut(model, thread_count, i, max_wut_nodes, ws)? {
                         return Ok(false);
                     }
                 }
@@ -703,13 +688,12 @@ pub fn explore<M: ConcurrentModel>(
 
     let dummy_root_ev = Event::new(ThreadId(0), Access::Read(ObjId(0)));
     let Some(root_wut) =
-        alloc_wut_node(&mut ws.wut_nodes, dummy_root_ev, config.max_wut_nodes, alloc)?
+        alloc_wut_node(&mut ws.wut_nodes, dummy_root_ev, config.max_wut_nodes)?
     else {
         return Ok(DporOutcome::BoundExceeded { bound: DporBound::MaxWutNodes, stats });
     };
 
-    ws.frames
-        .try_push(
+    ws.frames.push(
             DfsFrame {
                 state: init_state,
                 sleep: ThreadSet::EMPTY,
@@ -717,9 +701,7 @@ pub fn explore<M: ConcurrentModel>(
                 entered: false,
                 active_child: NO_NODE,
             },
-            alloc,
-        )
-        .map_err(|_| DporError::AllocFailure)?;
+        );
 
     while !ws.frames.is_empty() {
         let depth = ws.frames.len() - 1;
@@ -784,7 +766,7 @@ pub fn explore<M: ConcurrentModel>(
             if pending == NO_NODE {
                 if let Some(ev) = chosen {
                     let Some(child_id) =
-                        alloc_wut_node(&mut ws.wut_nodes, ev, config.max_wut_nodes, alloc)?
+                        alloc_wut_node(&mut ws.wut_nodes, ev, config.max_wut_nodes)?
                     else {
                         return Ok(DporOutcome::BoundExceeded {
                             bound: DporBound::MaxWutNodes,
@@ -803,7 +785,6 @@ pub fn explore<M: ConcurrentModel>(
                         config.max_wut_nodes,
                         &mut ws,
                         &mut stats,
-                        alloc,
                     )? {
                         return Ok(DporOutcome::BoundExceeded {
                             bound: DporBound::MaxWutNodes,
@@ -881,7 +862,7 @@ pub fn explore<M: ConcurrentModel>(
                 }
                 if sibling == NO_NODE {
                     let Some(child) =
-                        alloc_wut_node(wut_nodes, alternative, config.max_wut_nodes, alloc)?
+                        alloc_wut_node(wut_nodes, alternative, config.max_wut_nodes)?
                     else {
                         return Ok(DporOutcome::BoundExceeded {
                             bound: DporBound::MaxWutNodes,
@@ -895,15 +876,12 @@ pub fn explore<M: ConcurrentModel>(
         }
 
         frame.active_child = next_child;
-        ws.trace
-            .try_push(live_event, alloc)
-            .map_err(|_| DporError::AllocFailure)?;
+        ws.trace.push(live_event);
         if ws.trace.len() > stats.max_depth_reached {
             stats.max_depth_reached = ws.trace.len();
         }
 
-        ws.frames
-            .try_push(
+        ws.frames.push(
                 DfsFrame {
                     state: next_state,
                     sleep: child_sleep,
@@ -911,9 +889,7 @@ pub fn explore<M: ConcurrentModel>(
                     entered: false,
                     active_child: NO_NODE,
                 },
-                alloc,
-            )
-            .map_err(|_| DporError::AllocFailure)?;
+            );
     }
 
     Ok(DporOutcome::Safe { stats })

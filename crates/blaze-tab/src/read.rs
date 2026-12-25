@@ -5,6 +5,7 @@
 //! no unchecked index or stop macro is used, and every error reports byte offset, `line:col`,
 //! and structural path.
 
+use blaze_own::cap::StringCompat;
 use core::ops::Range;
 
 use blaze_data::{Build, Int, Step, Value};
@@ -59,7 +60,7 @@ struct Parser<'t, 'a> {
 }
 
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
-const _: () = assert!(core::mem::size_of::<Parser<'static, 'static>>() == 240);
+const _: () = assert!(core::mem::size_of::<Parser<'static, 'static>>() == 232);
 
 impl Drop for Parser<'_, '_> {
     fn drop(&mut self) {
@@ -293,7 +294,7 @@ impl<'t, 'a> Parser<'t, 'a> {
                             }
                             self.at += 1;
                             let start = self.names.len();
-                            { let alloc = *self.build.alloc(); self.names.push_str(key.as_str(), alloc) };
+                            {  self.names.push_str(key.as_str()) };
                             if let Some(frame) = self.frames.as_mut_slice().last_mut() {
                                 *frame = Frame::MapValue { key: start..self.names.len() };
                             }
@@ -341,7 +342,7 @@ impl<'t, 'a> Parser<'t, 'a> {
                             self.charge_value()?;
                             self.at += 1;
                             self.build.start_map(0);
-                            { let alloc = *self.build.alloc(); self.frames.push(Frame::TableRow { col_index: 0 }, alloc) };
+                            {  self.frames.push(Frame::TableRow { col_index: 0 }) };
                         }
                     }
                 }
@@ -468,7 +469,7 @@ impl<'t, 'a> Parser<'t, 'a> {
                 }
                 self.at += 1;
                 self.build.start_map(0);
-                { let alloc = *self.build.alloc(); self.frames.push(Frame::Map { need_sep: false }, alloc) };
+                {  self.frames.push(Frame::Map { need_sep: false }) };
                 Ok(())
             }
             Some(b'[') => {
@@ -484,7 +485,7 @@ impl<'t, 'a> Parser<'t, 'a> {
                 } else {
                     self.at += 1;
                     self.build.start_list(0);
-                    { let alloc = *self.build.alloc(); self.frames.push(Frame::List { next_index: 0 }, alloc) };
+                    {  self.frames.push(Frame::List { next_index: 0 }) };
                     Ok(())
                 }
             }
@@ -635,13 +636,13 @@ impl<'t, 'a> Parser<'t, 'a> {
                     }
                     let col = self.parse_key(Expected::ColumnName)?;
                     let offset = self.names.len();
-                    self.names.push_str(col.as_str(), alloc);
-                    let inserted = seen.insert(col, alloc);
+                    self.names.push_str(col.as_str());
+                    let inserted = seen.insert(col);
                     if !inserted {
                         let name = self.names.as_str().get(offset..).ok_or_else(|| self.err(col_at, What::Utf8))?;
                         return Err(self.err_with_key(col_at, name, What::DuplicateColumn));
                     }
-                    self.headers.push(offset..self.names.len(), alloc);
+                    self.headers.push(offset..self.names.len());
                 }
             }
         }
@@ -657,7 +658,7 @@ impl<'t, 'a> Parser<'t, 'a> {
         self.at += 1;
 
         self.build.start_list(0);
-        self.frames.push(Frame::Table { first_col: start, row_index: 0 }, alloc);
+        self.frames.push(Frame::Table { first_col: start, row_index: 0 });
         Ok(())
     }
 
@@ -1021,15 +1022,15 @@ impl<'t, 'a> Parser<'t, 'a> {
         if is_float {
             let raw = self.text.get(start..i).ok_or_else(|| self.err(start, What::Utf8))?;
             let parsed = if has_underscore {
-                { let alloc = *self.build.alloc();
-                    let mut clean = cap::String::with_capacity(raw.len().min(4096), alloc);
+                { 
+                    let mut clean = cap::String::with_capacity(raw.len().min(4096));
                     for ch in raw.chars() {
                         if ch != '_' {
-                            clean.push(ch, alloc);
+                            clean.push(ch);
                         }
                     }
                     let result = clean.as_str().parse::<f64>();
-                    clean.free(alloc);
+                    drop(clean);
                     result
                 }
             } else {

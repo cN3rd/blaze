@@ -2,6 +2,7 @@
 //! when a driver's loop stops polling, as the daemon's did inside a maintain pass (lane
 //! reaphang, 2026-11-03), and the one place a child leaves it, its reap.
 
+use blaze_own::cap::VecCompat;
 use std::path::{Path, PathBuf};
 
 use super::{State, Unreaped, Waiter, reap, start, unreaped, wait_exited};
@@ -22,11 +23,10 @@ fn sh(script: &str) -> Box<Command> {
 
 /// `pid` as the list says it now. Other tests' children are listed too: only `pid` is looked at.
 fn listed(pid: blaze_sys::posix::types::pid_t) -> Option<Unreaped> {
-    let heap = blaze_own::Erased::new(blaze_own::testing::TestHeap);
-    { let alloc = heap.handle();
-        let report = crate::ok(unreaped(alloc));
+    { 
+        let report = crate::ok(unreaped());
         let found = report.iter().find(|it| it.pid == pid).cloned();
-        report.free(alloc);
+        drop(report);
         found
     }
 }

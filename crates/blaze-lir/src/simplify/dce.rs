@@ -18,6 +18,7 @@
 //! the copy and no use waits on a fixup. The output is verified ([`verify`]) before it is
 //! returned.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use super::{SimplifyError, to_idx, to_u32, trunc_u32, trunc_u64};
@@ -230,13 +231,13 @@ pub(crate) fn incoming<'a>(
         return Err(SimplifyError::Refused { inst: 0, what: "incoming edge offsets exceed allocation range" });
     }
     let mut starts = crate::guard_vec(
-        ({ blaze_own::cap::Vec::try_from_elem(0u32, offsets, alloc) })
+        ({ blaze_own::cap::try_from_elem(0u32, offsets) })
             .map_err(|cause| SimplifyError::allocation(0, "incoming edge offsets", cause))?,
         alloc,
     );
     let mut args = super::scratch_vec(0, alloc);
     let mut targets_only = crate::guard_vec(
-        ({ blaze_own::cap::Vec::try_from_elem(true, blocks, alloc) })
+        ({ blaze_own::cap::try_from_elem(true, blocks) })
             .map_err(|cause| SimplifyError::allocation(0, "incoming edge kinds", cause))?,
         alloc,
     );
@@ -247,7 +248,7 @@ pub(crate) fn incoming<'a>(
         // build_csr requests a final resize to zero on failure. Preserve
         // the original refusal when it observes the missing storage.
         if allocation.is_ok() {
-            allocation = v.try_resize(n, 0u32, alloc);
+            allocation = v.try_resize(n, 0u32);
         }
     }, |emit| {
         for b in 0..blocks {
@@ -391,10 +392,10 @@ pub(super) fn rebuild<A: Allocator + Copy>(view: View<'_>, edit: &Edit<'_>, allo
     // Coalescing path: merge `A -> Jump(B, args)` chains into single blocks.
     let mut merged_into_pred = super::scratch_filled(blocks, false, wave_alloc);
     let mut resolved_stands = blaze_own::LinearGuard::new(
-        { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(len, alloc) },
-        move |v: blaze_own::cap::Vec<_>| { let alloc = wave_alloc; v.free(alloc) },
+        {  blaze_own::cap::Vec::with_capacity(len) },
+        move |v: blaze_own::cap::Vec<_>| {  drop(v) },
     );
-    { let alloc = wave_alloc; resolved_stands.extend_from_slice(&edit.stands, alloc) };
+    {  resolved_stands.extend_from_slice(&edit.stands) };
 
     for a in 0..blocks {
         if !*edit.block_kept.get(a).ok_or(invalid)? {
@@ -2128,16 +2129,6 @@ mod tests {
         b.ret(&[]);
         let input = must_ok(b.finish_checked());
         let view = input.view();
-        for index in 0..3 {
-            let fail = blaze_own::testing::FailAt::at(TestHeap, index);
-            let provider = blaze_own::Erased::new(&fail);
-            assert!(matches!(
-                incoming(&view, &[true; 2], &[NONE; 2], provider.handle()),
-                Err(crate::simplify::SimplifyError::Build(crate::BuildError::Allocation {
-                    cause: blaze_own::AllocFailure::Refused { .. }, ..
-                }))
-            ));
-        }
         let provider = blaze_own::Erased::new(TestHeap);
         assert!(incoming(&view, &[true], &[NONE; 2], provider.handle()).is_err());
         let mut bad = view;

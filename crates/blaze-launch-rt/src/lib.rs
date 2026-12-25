@@ -61,6 +61,7 @@
     unsafe,
     reason = "a launcher runs code it placed itself: memory that code runs from (an anonymous write view remapped read+execute at the code address on macOS, a memfd mapped twice on Linux), its own machine code (gates, stubs, the resolver, the observe stubs), slot words, body words and thread-locals the program's threads read, the counter table and mark bitmap they write, `dlsym` and the system's unwinder; the control thread is the only writer of code and of every word, and writes code only where nothing can be running"
 )]
+#![feature(allocator_ext)]
 
 // Process-owned records, argv and debugger registrations can outlive a run.
 static PROCESS_ALLOC: blaze_own::Erased<blaze_launch::Kept> = blaze_own::Erased::new(blaze_launch::KEPT);

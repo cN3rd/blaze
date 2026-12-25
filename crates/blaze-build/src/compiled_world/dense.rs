@@ -10,6 +10,7 @@
 //!   order within each phase. The caller binds the root to a crate, so session
 //!   crate numbering and the order of completion never enter the bytes.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, replace_linear};
 use blaze_own::cap::Vec;
 
@@ -114,25 +115,25 @@ impl<'a> DenseShardWorld<'a> {
         if counts.len() > (usize::MAX >> 1) / core::mem::size_of::<CrateRange>() {
             return Err(Overflow("dense crate directory"));
         }
-        let mut crates = scratch(Vec::try_with_capacity(counts.len(), alloc)
+        let mut crates = scratch(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(counts.len()).map_err(blaze_own::AllocFailure::from)
             .map_err(super::WorldFormatError::Allocation)?, alloc);
         let mut total = 0usize;
         for &count in counts {
             let items = u32_to_usize(count);
-            crates.push(CrateRange { first: total, items }, alloc);
+            crates.push(CrateRange { first: total, items });
             total = total.checked_add(shard_blocks(items))
                 .ok_or(Overflow("dense shard count"))?;
         }
-        let mut shards = Vec::try_with_capacity(total, alloc).map_err(super::WorldFormatError::Allocation)?;
+        let mut shards = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(total).map_err(blaze_own::AllocFailure::from).map_err(super::WorldFormatError::Allocation)?;
         for _ in 0..total {
-            shards.push(Storage::Vacant, alloc);
+            shards.push(Storage::Vacant);
         }
         Ok(Self { crates: LinearGuard::dismiss(crates), shards, unfinished: total })
     }
 
     pub(super) fn release(&mut self, alloc: Alloc<'_>) {
         replace_linear(&mut self.shards, Vec::new()).drop_with_alloc_elems(alloc);
-        self.crates.clear_and_free(alloc);
+        self.crates.clear(); self.crates.shrink_to_fit();
     }
 
     pub(super) fn unfinished(&self) -> usize {
@@ -188,12 +189,12 @@ impl<'a> DenseShardWorld<'a> {
         alloc: Alloc<'_>,
     ) -> Result<Option<DenseShardId>, InsertError> {
         let Slot { id, index, count, row } = self.slot(krate, item, phase).ok_or(InsertError::InvalidIndex)?;
-        let Some(storage) = self.shards.get_mut_at(index) else {
+        let Some(storage) = self.shards.get_mut(index) else {
             return Err(InsertError::InvalidIndex);
         };
         if matches!(storage, Storage::Vacant) {
             let remaining = PHASES * count;
-            let slots = Vec::try_from_elem(None, remaining, alloc).map_err(InsertError::Allocation)?;
+            let slots = blaze_own::cap::try_from_elem(None, remaining).map_err(InsertError::Allocation)?;
             replace_linear(storage, Storage::Hot { slots, remaining }).drop_with(alloc);
         }
         let Storage::Hot { slots, remaining } = storage else {
@@ -219,8 +220,7 @@ impl<'a> DenseShardWorld<'a> {
     pub(super) fn encode(
         &self,
         id: DenseShardId,
-        bytes: &mut Vec<u8>,
-        alloc: Alloc<'_>,
+        bytes: &mut Vec<u8>
     ) -> WorldResult<ContentId> {
         let (index, count) = self.locate(id).ok_or(Invalid("dense shard id"))?;
         let Some(Storage::Hot { slots, remaining: 0 }) = self.shards.get(index) else {
@@ -237,15 +237,15 @@ impl<'a> DenseShardWorld<'a> {
             return Err(Overflow("dense frame"));
         }
         bytes.clear();
-        bytes.try_reserve_exact(capacity, alloc).map_err(super::WorldFormatError::Allocation)?;
-        bytes.resize(MANIFEST_HEADER_LEN, 0, alloc);
-        bytes.extend_from_slice(&TAG, alloc);
-        bytes.extend_from_slice(&id.shard.0.to_le_bytes(), alloc);
+        bytes.try_reserve_exact(capacity).map_err(blaze_own::AllocFailure::from).map_err(super::WorldFormatError::Allocation)?;
+        bytes.resize(MANIFEST_HEADER_LEN, 0);
+        bytes.extend_from_slice(&TAG);
+        bytes.extend_from_slice(&id.shard.0.to_le_bytes());
         let count = u32::try_from(count).map_err(|_| Overflow("dense item count"))?;
-        bytes.extend_from_slice(&count.to_le_bytes(), alloc);
-        bytes.resize(prefix, 0, alloc);
+        bytes.extend_from_slice(&count.to_le_bytes());
+        bytes.resize(prefix, 0);
         for (i, slot) in slots.iter().enumerate() {
-            bytes.extend_from_slice(slot.ok_or(Invalid("missing dense phase"))?, alloc);
+            bytes.extend_from_slice(slot.ok_or(Invalid("missing dense phase"))?);
             let end = u32::try_from(bytes.len() - prefix).map_err(|_| Overflow("dense payload"))?;
             let at = MANIFEST_HEADER_LEN + HEADER + (i + 1) * 4;
             bytes.get_mut(at..at + 4).ok_or(Invalid("dense offset"))?
@@ -266,7 +266,7 @@ impl<'a> DenseShardWorld<'a> {
         alloc: Alloc<'_>,
     ) -> WorldResult<()> {
         let (index, count) = self.locate(id).ok_or(Invalid("dense shard id"))?;
-        let Some(storage) = self.shards.get_mut_at(index) else {
+        let Some(storage) = self.shards.get_mut(index) else {
             return Err(Invalid("dense shard id"));
         };
         if !matches!(storage, Storage::Vacant) {

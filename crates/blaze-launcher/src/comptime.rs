@@ -15,6 +15,8 @@
 //! `posix::io::real()` on macOS. LEFT, named where it stops: on Linux it is refused, as
 //! blaze-sys has no `dlsym` there and blaze-comptime-sys's `Real::dlsym` is required.
 
+use blaze_own::BoxCompat;
+use blaze_own::cap::VecCompat;
 use core::ffi::{c_char, c_int};
 use core::time::Duration;
 
@@ -119,7 +121,7 @@ fn frame_alloc(why: blaze_own::AllocFailure) -> TransportError {
 impl Pipe {
     /// Takes at most one body, leaving later frames in the read buffer. While a frame is
     /// incomplete, `into` holds its prefix and all bytes seen so far.
-    fn take_frame(&mut self, into: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<bool, TransportError> {
+    fn take_frame(&mut self, into: &mut Vec<u8>) -> Result<bool, TransportError> {
         if self.pending.is_empty() {
             return Ok(false);
         }
@@ -127,17 +129,17 @@ impl Pipe {
         if into.is_empty() {
             // Coalesced whole frames need only one copy.
             if let Some((body, took)) = split_frame(bytes, WireLimits::SHIPPED).map_err(malformed_frame)? {
-                into.try_extend_from_slice(body, alloc).map_err(frame_alloc)?;
+                into.try_extend_from_slice(body).map_err(frame_alloc)?;
                 self.pending.start = self.pending.start.checked_add(took)
                     .filter(|end| *end <= self.pending.end)
                     .ok_or(TransportError::Frame)?;
                 return Ok(true);
             }
-            { into.try_extend_from_slice(bytes, alloc).map_err(frame_alloc)?; }
+            { into.try_extend_from_slice(bytes).map_err(frame_alloc)?; }
             self.pending.start = self.pending.end;
             return Ok(false);
         }
-        { into.try_extend_from_slice(bytes, alloc).map_err(frame_alloc)?; }
+        { into.try_extend_from_slice(bytes).map_err(frame_alloc)?; }
         self.pending.start = self.pending.end;
         let frame = into.as_mut_slice();
         let Some((body, took)) = split_frame(frame, WireLimits::SHIPPED).map_err(malformed_frame)? else {
@@ -172,7 +174,7 @@ impl Transport for Pipe {
         into.clear();
         let deadline = mono().map_err(io)?.saturating_add(ANSWER_WITHIN_NS);
         loop {
-            if self.take_frame(into, alloc)? {
+            if self.take_frame(into)? {
                 return Ok(());
             }
             // Recheck the frame deadline and readiness after either syscall is interrupted.
@@ -264,7 +266,7 @@ pub(crate) fn install(alloc: Alloc<'static>) -> Result<(), ComptimeError> {
     let real = real()?;
     let pipe = Pipe { fd: FD, pending: 0..0, chunk: [0; CHUNK] };
     // The layer keeps its transport for the process's life: a box in `alloc`, never freed.
-    let pipe = blaze_own::Box::try_new_in(pipe, alloc)
+    let pipe = blaze_own::try_box_in(pipe, alloc)
         .map_err(|refused| ComptimeError::TransportAlloc(refused.why))?;
     let transport: &'static mut dyn Transport = blaze_own::Box::leak_static(pipe);
     let opts = ChildOpts { os: OS, limits: Limits { page, .. }, alloc, transport, real };
@@ -317,7 +319,7 @@ mod tests {
             for chunk in wire.chunks(width) {
                 pipe.chunk[..chunk.len()].copy_from_slice(chunk);
                 pipe.pending = 0..chunk.len();
-                while pipe.take_frame(&mut body, alloc).expect("valid frame") {
+                while pipe.take_frame(&mut body).expect("valid frame") {
                     assert_eq!(body.as_slice(), expected[seen]);
                     seen += 1;
                     body.clear();

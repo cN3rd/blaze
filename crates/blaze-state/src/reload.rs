@@ -42,9 +42,9 @@ use crate::vfs_tx::{CommittedGen, ReceivedSchema};
 
 // A driver may deliver an arbitrarily deep plan even on a stale generation.
 // Release only a verified, depth-bounded plan into the host state machine.
-struct ReceivedPlan<A: Allocator + Copy>(MigrationPlan<A>);
+struct ReceivedPlan<A: Allocator + Copy + core::alloc::AllocatorClone>(MigrationPlan<A>);
 
-impl<A: Allocator + Copy> Drop for ReceivedPlan<A> {
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> Drop for ReceivedPlan<A> {
     fn drop(&mut self) {
         if let MigrationPlan::NeedsSynthesizedMigration { report, prompt_spec } = &mut self.0 {
             prompt_spec.from_schema.clear_iteratively();
@@ -476,7 +476,7 @@ enum HostState<A: Allocator> {
 }
 
 /// Sans-IO quiescent turn-boundary hot-reload host (`blaze run --vfs repo.bgit [--live]`).
-pub struct ReloadHost<E, A: Allocator + Copy> {
+pub struct ReloadHost<E, A: Allocator + Copy + core::alloc::AllocatorClone> {
     current: CommittedGen,
     current_schema: SchemaHash,
     limits: ReloadLimits,
@@ -492,7 +492,7 @@ pub struct ReloadHost<E, A: Allocator + Copy> {
     alloc: A,
 }
 
-impl<E, A: Allocator + Copy> Drop for ReloadHost<E, A> {
+impl<E, A: Allocator + Copy + core::alloc::AllocatorClone> Drop for ReloadHost<E, A> {
     fn drop(&mut self) {
         let storage = Erased::new(self.alloc);
         replace_linear(&mut self.queued, VecDeque::new()).drop_with(storage.handle());
@@ -501,7 +501,7 @@ impl<E, A: Allocator + Copy> Drop for ReloadHost<E, A> {
     }
 }
 
-impl<E, A: Allocator + Copy> ReloadHost<E, A> {
+impl<E, A: Allocator + Copy + core::alloc::AllocatorClone> ReloadHost<E, A> {
     /// Initialize a read-only [`ReloadHost`] pinned to initial committed generation `initial`
     /// and its verified [`SchemaHash`].
     pub fn new(
@@ -600,7 +600,7 @@ impl<E, A: Allocator + Copy> ReloadHost<E, A> {
         if let Some(owner) = &self.owner {
             return Ok(Arc::clone(owner));
         }
-        let owner = Arc::try_new_in((), self.alloc).map_err(|r| StateError::Alloc(r.why))?;
+        let owner = blaze_own::try_arc_in((), self.alloc).map_err(|r| StateError::Alloc(r.why))?;
         self.owner = Some(Arc::clone(&owner));
         Ok(owner)
     }
@@ -1056,7 +1056,7 @@ impl<E, A: Allocator + Copy> ReloadHost<E, A> {
     }
 }
 
-impl<E, A: Allocator + Copy> DoWorkflow for ReloadHost<E, A>
+impl<E, A: Allocator + Copy + core::alloc::AllocatorClone> DoWorkflow for ReloadHost<E, A>
 where
     Arc<(), A>: Clone,
 {

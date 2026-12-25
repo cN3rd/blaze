@@ -27,7 +27,7 @@ fn decode(name: &str, out: &mut String, alloc: Alloc<'_>) {
             !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_hexdigit() || byte == b'@')
         }).map_or(spelling, |(symbol, _)| symbol);
         let decoded = if let Some(path) = spelling.strip_prefix("_ZN").and_then(|s| s.strip_suffix('E')) {
-            legacy(path, out, alloc)
+            legacy(path, out)
         } else if let Some(path) = spelling.strip_prefix("_R") {
             v0(path, out, alloc)
         } else {
@@ -38,7 +38,7 @@ fn decode(name: &str, out: &mut String, alloc: Alloc<'_>) {
         }
     }
     out.truncate(0);
-    out.push_str(name, alloc);
+    out.push_str(name);
 }
 
 fn decimal(input: &mut &str) -> Option<usize> {
@@ -61,7 +61,7 @@ fn take<'s>(input: &mut &'s str, bytes: usize) -> Option<&'s str> {
     Some(left)
 }
 
-fn legacy(mut input: &str, out: &mut String, alloc: Alloc<'_>) -> Option<()> {
+fn legacy(mut input: &str, out: &mut String) -> Option<()> {
     let mut rust = false;
     while !input.is_empty() {
         let len = decimal(&mut input)?;
@@ -76,21 +76,21 @@ fn legacy(mut input: &str, out: &mut String, alloc: Alloc<'_>) -> Option<()> {
             break;
         }
         if !out.is_empty() {
-            out.push_str("::", alloc);
+            out.push_str("::");
         }
-        rust |= legacy_part(part, out, alloc)?;
+        rust |= legacy_part(part, out)?;
     }
     // Rust and Itanium C++ share the length-prefixed path syntax. A Rust
     // escape or the rustc hash distinguishes ordinary Rust legacy names.
     (rust && !out.is_empty()).then_some(())
 }
 
-fn legacy_part(part: &str, out: &mut String, alloc: Alloc<'_>) -> Option<bool> {
+fn legacy_part(part: &str, out: &mut String) -> Option<bool> {
     let mut rest = part.strip_prefix('_').filter(|rest| rest.starts_with('$')).unwrap_or(part);
     let mut escaped = false;
     while let Some(first) = rest.chars().next() {
         if let Some(tail) = rest.strip_prefix("..") {
-            out.push_str("::", alloc);
+            out.push_str("::");
             rest = tail;
             escaped = true;
         } else if let Some(escape) = rest.strip_prefix('$') {
@@ -117,14 +117,14 @@ fn legacy_part(part: &str, out: &mut String, alloc: Alloc<'_>) -> Option<bool> {
                     c
                 }
             };
-            out.push(value, alloc);
+            out.push(value);
             rest = tail;
             escaped = true;
         } else {
             if !(first.is_ascii_alphanumeric() || matches!(first, '_' | '.')) {
                 return None;
             }
-            out.push(first, alloc);
+            out.push(first);
             rest = rest.get(first.len_utf8()..)?;
         }
     }
@@ -156,7 +156,7 @@ fn v0_path(full: &str, input: &mut &str, out: &mut String, depth: usize, alloc: 
             if name.is_empty() {
                 return None;
             }
-            push_identifier(out, name, unicode, alloc)
+            push_identifier(out, name, unicode)
         }
         "N" => {
             let namespace = take(input, 1)?.bytes().next()?;
@@ -166,22 +166,22 @@ fn v0_path(full: &str, input: &mut &str, out: &mut String, depth: usize, alloc: 
             v0_path(full, input, out, depth - 1, alloc)?;
             let index = disambiguator(input)?;
             let (name, unicode) = identifier(input)?;
-            out.push_str("::", alloc);
+            out.push_str("::");
             if namespace.is_ascii_lowercase() {
                 if name.is_empty() {
                     return None;
                 }
-                return push_identifier(out, name, unicode, alloc);
+                return push_identifier(out, name, unicode);
             }
-            out.push('{', alloc);
+            out.push('{');
             match namespace {
-                b'C' => out.push_str("closure", alloc),
-                b'S' => out.push_str("shim", alloc),
-                _ => out.push(char::from(namespace), alloc),
+                b'C' => out.push_str("closure"),
+                b'S' => out.push_str("shim"),
+                _ => out.push(char::from(namespace)),
             }
             if !name.is_empty() {
-                out.push(':', alloc);
-                push_identifier(out, name, unicode, alloc)?;
+                out.push(':');
+                push_identifier(out, name, unicode)?;
             }
             format_into(out, format_args!("#{index}}}"), alloc);
             Some(())
@@ -235,18 +235,18 @@ fn identifier<'s>(input: &mut &'s str) -> Option<(&'s str, bool)> {
     name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_').then_some((name, unicode))
 }
 
-fn push_identifier(out: &mut String, name: &str, unicode: bool, alloc: Alloc<'_>) -> Option<()> {
+fn push_identifier(out: &mut String, name: &str, unicode: bool) -> Option<()> {
     if unicode {
-        punycode(name, out, alloc)?;
+        punycode(name, out)?;
     } else {
-        out.push_str(name, alloc);
+        out.push_str(name);
     }
     Some(())
 }
 
 /// RFC 3492 Bootstring with Rust v0's underscore delimiter. The fixed buffer
 /// bounds both the width of the scratch space and the insertion work.
-fn punycode(name: &str, out: &mut String, alloc: Alloc<'_>) -> Option<()> {
+fn punycode(name: &str, out: &mut String) -> Option<()> {
     let (basic, extended) = name.rsplit_once('_').unwrap_or(("", name));
     if extended.is_empty() {
         return None;
@@ -295,7 +295,7 @@ fn punycode(name: &str, out: &mut String, alloc: Alloc<'_>) -> Option<()> {
         index += 1;
     }
     for &c in chars.get(..len)? {
-        out.push(c, alloc);
+        out.push(c);
     }
     Some(())
 }

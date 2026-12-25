@@ -494,20 +494,9 @@ fn synthesize_metal_schedules(
     let optimal = synthesize_schedule(spec, profile)
         .map_err(|e| format!("synthesize_schedule failed: {e}"))?;
 
-    // synth::enumerate_verified ranks every tile before truncation. Bound M/N/K
-    // choices, stages, DMA modes and consumer/producer warp counts respectively.
-    // Inline grows the newest vector in place. Keep its backing bytes off the stack.
+    // synth::enumerate_verified ranks every tile before truncation.
     const TOP_K: usize = 2048;
-    const RANKED: usize = (8usize * 8 * 6 * 4 * 2 * 4 * 3).next_power_of_two();
-    const BYTES: usize = RANKED * core::mem::size_of::<(u128, SynthesizedSchedule)>()
-        + TOP_K * core::mem::size_of::<SynthesizedSchedule>()
-        + core::mem::align_of::<(u128, SynthesizedSchedule)>();
-    static SCRATCH: std::sync::Mutex<Inline<BYTES>> = std::sync::Mutex::new(Inline::new());
-    let mut arena = SCRATCH.lock().map_err(|_| "schedule scratch lock poisoned")?;
-    arena.reset();
-    let erased = Erased::new(&*arena);
-    let alloc = erased.handle();
-    let top = { synthesize_top_k_schedules(spec, profile, TOP_K, alloc) }
+    let top = synthesize_top_k_schedules(spec, profile, TOP_K)
         .map_err(|e| format!("synthesize_top_k_schedules failed: {e}"))?;
 
     let dispatch_sched = if let Some((seq_len, head_dim)) = flash_attn_dims {
@@ -544,7 +533,6 @@ fn synthesize_metal_schedules(
             .find(|s| fits_mm(s, max_threads_per_tg.min(256)))
             .or_else(|| top.iter().copied().find(|s| fits_mm(s, max_threads_per_tg)))
     };
-    top.drop_with(alloc);
     let dispatch_sched = dispatch_sched.ok_or_else(|| {
         format!(
             "no synthesized schedule fits Metal limits (max_threads_per_tg={max_threads_per_tg}, max_tg_mem_bytes={max_tg_mem_bytes})"
@@ -582,10 +570,10 @@ fn run_agx_archive_benchmark(
     let mut msl_src = String::new();
     let emitted = (|| {
         {
-            let a_id = graph.input(0, Shape::d2(m, k), ScalarTy::F16, NumericPolicy::FLASH_F32, alloc);
-            let b_id = graph.input(1, Shape::d2(k, n), ScalarTy::F16, NumericPolicy::FLASH_F32, alloc);
-            let c_id = graph.matmul(a_id, b_id, false, NumericPolicy::FLASH_F32, alloc);
-            graph.set_output(c_id, alloc);
+            let a_id = graph.input(0, Shape::d2(m, k), ScalarTy::F16, NumericPolicy::FLASH_F32);
+            let b_id = graph.input(1, Shape::d2(k, n), ScalarTy::F16, NumericPolicy::FLASH_F32);
+            let c_id = graph.matmul(a_id, b_id, false, NumericPolicy::FLASH_F32);
+            graph.set_output(c_id);
             graph.verify().map_err(|e| format!("AGX archive bench: AIR verify failed: {e}"))?;
             let _ = optimize_graph(&mut graph, alloc);
         }
@@ -724,10 +712,10 @@ fn run_matmul_benchmark(
 
     let mut graph = LinearGuard::new(ComputeGraph::new(), |g: ComputeGraph| g.drop_with(alloc));
     {
-        let a_id = graph.input(0, Shape::d2(m, k), ScalarTy::F16, NumericPolicy::FLASH_F32, alloc);
-        let b_id = graph.input(1, Shape::d2(k, n), ScalarTy::F16, NumericPolicy::FLASH_F32, alloc);
-        let c_id = graph.matmul(a_id, b_id, false, NumericPolicy::FLASH_F32, alloc);
-        graph.set_output(c_id, alloc);
+        let a_id = graph.input(0, Shape::d2(m, k), ScalarTy::F16, NumericPolicy::FLASH_F32);
+        let b_id = graph.input(1, Shape::d2(k, n), ScalarTy::F16, NumericPolicy::FLASH_F32);
+        let c_id = graph.matmul(a_id, b_id, false, NumericPolicy::FLASH_F32);
+        graph.set_output(c_id);
         graph.verify().map_err(|e| format!("{workload}: AIR verify failed: {e}"))?;
         let _ = optimize_graph(&mut graph, alloc);
     }
@@ -999,15 +987,15 @@ fn run_flash_attention_benchmark(
     let mut graph = LinearGuard::new(ComputeGraph::new(), |g: ComputeGraph| g.drop_with(alloc));
     let stats = {
         let qkv_shape = Shape::d2(seq_len, head_dim);
-        let q_id = graph.input(0, qkv_shape, ScalarTy::F16, NumericPolicy::FLASH_F32, alloc);
-        let k_id = graph.input(1, qkv_shape, ScalarTy::F16, NumericPolicy::FLASH_F32, alloc);
-        let v_id = graph.input(2, qkv_shape, ScalarTy::F16, NumericPolicy::FLASH_F32, alloc);
+        let q_id = graph.input(0, qkv_shape, ScalarTy::F16, NumericPolicy::FLASH_F32);
+        let k_id = graph.input(1, qkv_shape, ScalarTy::F16, NumericPolicy::FLASH_F32);
+        let v_id = graph.input(2, qkv_shape, ScalarTy::F16, NumericPolicy::FLASH_F32);
 
-        let qk = graph.matmul(q_id, k_id, true, NumericPolicy::FLASH_F32, alloc);
-        let scaled = graph.scale(qk, scale, NumericPolicy::FLASH_F32, alloc);
-        let probs = graph.softmax(scaled, 1, NumericPolicy::FLASH_F32, alloc);
-        let out_id = graph.matmul(probs, v_id, false, NumericPolicy::FLASH_F32, alloc);
-        graph.set_output(out_id, alloc);
+        let qk = graph.matmul(q_id, k_id, true, NumericPolicy::FLASH_F32);
+        let scaled = graph.scale(qk, scale, NumericPolicy::FLASH_F32);
+        let probs = graph.softmax(scaled, 1, NumericPolicy::FLASH_F32);
+        let out_id = graph.matmul(probs, v_id, false, NumericPolicy::FLASH_F32);
+        graph.set_output(out_id);
         graph.verify().map_err(|e| format!("{workload}: pre-fusion AIR verify failed: {e}"))?;
         optimize_graph(&mut graph, alloc)
     };
@@ -1429,10 +1417,10 @@ fn run_msl41_matmul_benchmark(
     let mut msl_src = String::new();
     let emitted = (|| -> Result<_, String> {
         {
-            let a_id = graph.input(0, Shape::d2(m, k), scalar_ty, policy, alloc);
-            let b_id = graph.input(1, Shape::d2(k, n), scalar_ty, policy, alloc);
-            let c_id = graph.matmul(a_id, b_id, false, policy, alloc);
-            graph.set_output(c_id, alloc);
+            let a_id = graph.input(0, Shape::d2(m, k), scalar_ty, policy);
+            let b_id = graph.input(1, Shape::d2(k, n), scalar_ty, policy);
+            let c_id = graph.matmul(a_id, b_id, false, policy);
+            graph.set_output(c_id);
             graph.verify().map_err(|e| format!("{workload}: AIR verify failed: {e}"))?;
             let _ = optimize_graph(&mut graph, alloc);
         }
@@ -1809,15 +1797,15 @@ fn run_msl41_flash_attn_benchmark(
     let mut graph = LinearGuard::new(ComputeGraph::new(), |g: ComputeGraph| g.drop_with(alloc));
     let stats = {
         let qkv_shape = Shape::d2(seq_len, head_dim);
-        let q_id = graph.input(0, qkv_shape, scalar_ty, NumericPolicy::FLASH_F32, alloc);
-        let k_id = graph.input(1, qkv_shape, scalar_ty, NumericPolicy::FLASH_F32, alloc);
-        let v_id = graph.input(2, qkv_shape, scalar_ty, NumericPolicy::FLASH_F32, alloc);
+        let q_id = graph.input(0, qkv_shape, scalar_ty, NumericPolicy::FLASH_F32);
+        let k_id = graph.input(1, qkv_shape, scalar_ty, NumericPolicy::FLASH_F32);
+        let v_id = graph.input(2, qkv_shape, scalar_ty, NumericPolicy::FLASH_F32);
 
-        let qk = graph.matmul(q_id, k_id, true, NumericPolicy::FLASH_F32, alloc);
-        let scaled = graph.scale(qk, scale, NumericPolicy::FLASH_F32, alloc);
-        let probs = graph.softmax(scaled, 1, NumericPolicy::FLASH_F32, alloc);
-        let out_id = graph.matmul(probs, v_id, false, NumericPolicy::FLASH_F32, alloc);
-        graph.set_output(out_id, alloc);
+        let qk = graph.matmul(q_id, k_id, true, NumericPolicy::FLASH_F32);
+        let scaled = graph.scale(qk, scale, NumericPolicy::FLASH_F32);
+        let probs = graph.softmax(scaled, 1, NumericPolicy::FLASH_F32);
+        let out_id = graph.matmul(probs, v_id, false, NumericPolicy::FLASH_F32);
+        graph.set_output(out_id);
         graph.verify().map_err(|e| format!("{workload}: pre-fusion AIR verify failed: {e}"))?;
         optimize_graph(&mut graph, alloc)
     };
@@ -2065,10 +2053,10 @@ fn run_large_ane_matmul_benchmark(
 
     let mut graph = LinearGuard::new(ComputeGraph::new(), |g: ComputeGraph| g.drop_with(alloc));
     {
-        let a_id = graph.input(0, Shape::d2(m, k), ScalarTy::F16, NumericPolicy::FLASH_F32, alloc);
-        let b_id = graph.input(1, Shape::d2(k, n), ScalarTy::F16, NumericPolicy::FLASH_F32, alloc);
-        let c_id = graph.matmul(a_id, b_id, false, NumericPolicy::FLASH_F32, alloc);
-        graph.set_output(c_id, alloc);
+        let a_id = graph.input(0, Shape::d2(m, k), ScalarTy::F16, NumericPolicy::FLASH_F32);
+        let b_id = graph.input(1, Shape::d2(k, n), ScalarTy::F16, NumericPolicy::FLASH_F32);
+        let c_id = graph.matmul(a_id, b_id, false, NumericPolicy::FLASH_F32);
+        graph.set_output(c_id);
         graph.verify().map_err(|e| format!("{workload}: AIR verify failed: {e}"))?;
         let _ = optimize_graph(&mut graph, alloc);
     }

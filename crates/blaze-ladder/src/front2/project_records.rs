@@ -24,6 +24,7 @@
 //! `blaze_zir::item_chain`; tests/front2_project_records.rs passes a chain without the
 //! enclosing entries' part and asserts the collision of two members of one name is refused.
 
+use blaze_own::cap::VecCompat;
 use blaze_zir::file_items::Outline;
 use blaze_id::ItemKey as LibKey;
 use blaze_ids::ContentId;
@@ -177,7 +178,7 @@ fn list_in<'n, 'a, S: BodySource<'n>>(names: S, krate: usize, listing: Listing, 
         Some(files) => matches!(names.written_in(key), Some(At::File(file)) if files.0.contains(&file)),
     };
     let mut items = Covariant::new(Vec::new(), alloc);
-    names.each_item(krate, &mut |key, _module| { items.push(key, alloc) });
+    names.each_item(krate, &mut |key, _module| { items.push(key) });
     // Each file's text, asked once: a body's start is its text's offset in it.
     let mut files = guard(blaze_hash::cap::Map::new(), alloc);
     let mut start_in = |file: u32, text: &str| -> Option<u32> {
@@ -214,7 +215,7 @@ fn list_in<'n, 'a, S: BodySource<'n>>(names: S, krate: usize, listing: Listing, 
                 let at = file.and_then(|(file, _)| start_in(file, it.text).map(|start| BodyAt { file, start }));
                 // A text outside its file's (a macro wrote it) has no entry in the file's outline.
                 let entry = if at.is_some() { file } else { None };
-                out.push(Listed { body: BodyRef::Free(key), at, entry }, alloc);
+                out.push(Listed { body: BodyRef::Free(key), at, entry });
             }
             ItemKind::Impl | ItemKind::Trait => {
                 if !in_files(key) {
@@ -226,7 +227,7 @@ fn list_in<'n, 'a, S: BodySource<'n>>(names: S, krate: usize, listing: Listing, 
                 });
                 let is_trait = kind == ItemKind::Trait;
                 names.each_member(key, &mut |m| {
-                    members.push(m.key, alloc);
+                    members.push(m.key);
                     let Some(name) = m.name else { return };
                     let kind = if m.kind == ItemKind::Function {
                         MemberKind::Fn
@@ -249,7 +250,7 @@ fn list_in<'n, 'a, S: BodySource<'n>>(names: S, krate: usize, listing: Listing, 
                         (Some(at), None) => Some((at.file, m.item)),
                         (None, _) | (Some(_), Some(_)) => None,
                     };
-                    out.push(Listed { body: BodyRef::Member { container: key, is_trait, kind, name }, at, entry }, alloc);
+                    out.push(Listed { body: BodyRef::Member { container: key, is_trait, kind, name }, at, entry });
                 });
             }
             ItemKind::Function | ItemKind::Const | ItemKind::Static | ItemKind::Struct
@@ -362,7 +363,7 @@ pub fn index_by_chain<'n, S: BodySource<'n>>(names: S, listed: &[Listed<'n>], ch
     let mut unplaced = 0u32;
     for l in listed {
         match l.entry {
-            Some((file, entry)) => { placed.push((file, entry.0, l.body), alloc) },
+            Some((file, entry)) => { placed.push((file, entry.0, l.body)) },
             None => unplaced += 1,
         }
     }
@@ -375,7 +376,7 @@ pub fn index_by_chain<'n, S: BodySource<'n>>(names: S, listed: &[Listed<'n>], ch
         let mut refused: Option<ChainError<'n>> = None;
         let outlined = names.with_outline(file, alloc, &mut |text, outline| {
             let result = {
-                chain_rows(file, run.iter().map(|&(_, entry, body)| (entry, body)), text, outline, chain, &mut rows, alloc)
+                chain_rows(file, run.iter().map(|&(_, entry, body)| (entry, body)), text, outline, chain, &mut rows)
             };
             if let Err(error) = result {
                 refused = Some(error);
@@ -406,16 +407,16 @@ pub fn index_outlined_by_chain<'n>(
     chain: ChainOf<'_>,
     alloc: Alloc<'n>,
 ) -> Result<ByChain<'n>, ChainError<'n>> {
-    let mut placed = { Covariant::new(Vec::with_capacity(listed.len(), alloc), alloc) };
+    let mut placed = { Covariant::new(Vec::with_capacity(listed.len()), alloc) };
     for l in listed {
         match l.entry {
-            Some((at, entry)) if at == file => { placed.push((entry.0, l.body), alloc) },
+            Some((at, entry)) if at == file => { placed.push((entry.0, l.body)) },
             None | Some(_) => return Err(ChainError::NoEntry { file, entry: u32::MAX, body: l.body }),
         }
     }
     placed.sort_unstable();
-    let mut rows = { Covariant::new(Vec::with_capacity(placed.len(), alloc), alloc) };
-    chain_rows(file, placed.iter().copied(), text, outline, chain, &mut rows, alloc)?;
+    let mut rows = { Covariant::new(Vec::with_capacity(placed.len()), alloc) };
+    chain_rows(file, placed.iter().copied(), text, outline, chain, &mut rows)?;
     by_chain_of(rows, 0, alloc)
 }
 
@@ -433,16 +434,16 @@ pub fn index_view_by_chain<'n>(
     chain: &dyn Fn(FileItemsView<'_>, ItemIndex) -> ContentId,
     alloc: Alloc<'n>,
 ) -> Result<ByChain<'n>, ChainError<'n>> {
-    let mut placed = { Covariant::new(Vec::with_capacity(listed.len(), alloc), alloc) };
+    let mut placed = { Covariant::new(Vec::with_capacity(listed.len()), alloc) };
     for l in listed {
         match l.entry {
-            Some((at, entry)) if at == file => { placed.push((entry.0, l.body), alloc) },
+            Some((at, entry)) if at == file => { placed.push((entry.0, l.body)) },
             None | Some(_) => return Err(ChainError::NoEntry { file, entry: u32::MAX, body: l.body }),
         }
     }
     placed.sort_unstable();
     let cap = only_entries.map_or(placed.len(), |wanted| wanted.len().min(placed.len()));
-    let mut rows = { Covariant::new(Vec::with_capacity(cap, alloc), alloc) };
+    let mut rows = { Covariant::new(Vec::with_capacity(cap), alloc) };
     for &(entry, body) in placed.iter() {
         let idx = ItemIndex(entry);
         let Some(found) = view.item(idx) else {
@@ -454,7 +455,7 @@ pub fn index_view_by_chain<'n>(
         }
         if only_entries.map_or(true, |wanted| wanted.binary_search(&entry).is_ok()) {
             let id = chain(view, idx);
-            rows.push((file, id, entry, body), alloc);
+            rows.push((file, id, entry, body));
         }
     }
     by_chain_of(rows, 0, alloc)
@@ -477,8 +478,7 @@ fn chain_rows<'n>(
     text: &str,
     outline: &Outline<'_>,
     chain: ChainOf<'_>,
-    rows: &mut Vec<(u32, ContentId, u32, BodyRef<'n>)>,
-    alloc: Alloc<'_>,
+    rows: &mut Vec<(u32, ContentId, u32, BodyRef<'n>)>
 ) -> Result<(), ChainError<'n>> {
     for (entry, body) in run {
         let Some(item) = usize::try_from(entry).ok().and_then(|at| outline.items().get(at)) else {
@@ -487,7 +487,7 @@ fn chain_rows<'n>(
         if !body_fits_kind(body, item.kind()) {
             return Err(ChainError::NotItsKind { file, entry, found: item.kind(), body });
         }
-        rows.push((file, chain(outline, item, text), entry, body), alloc);
+        rows.push((file, chain(outline, item, text), entry, body));
     }
     Ok(())
 }
@@ -506,14 +506,15 @@ fn by_chain_of<'n>(mut rows: Covariant<'n, Vec<(u32, ContentId, u32, BodyRef<'n>
             }
         }
     }
-    let mut kept = { Covariant::new(Vec::with_capacity(rows.len(), alloc), alloc) };
-    kept.extend_from_iter(rows.iter().map(|&(file, chain, _, body)| (file, chain, body)), alloc);
+    let mut kept = { Covariant::new(Vec::with_capacity(rows.len()), alloc) };
+    kept.extend(rows.iter().map(|&(file, chain, _, body)| (file, chain, body)));
     Ok(ByChain { rows: kept, unplaced })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{BodyRef, ChainError, ContentId, Covariant, LibKey, Vec, by_chain_of};
+    use blaze_own::cap::VecCompat;
+use super::{BodyRef, ChainError, ContentId, Covariant, LibKey, Vec, by_chain_of};
 
     fn key(byte: u8) -> LibKey {
         LibKey(ContentId([byte; 32]))
@@ -531,14 +532,14 @@ mod tests {
         // one physical file via `#[path = "..."]` — are both preserved.
         let multi = {
             let mut rows = Covariant::new(Vec::new(), alloc);
-            rows.push((0, chain, 5, body_b), alloc);
-            rows.push((0, chain, 5, body_a), alloc);
+            rows.push((0, chain, 5, body_b));
+            rows.push((0, chain, 5, body_a));
             rows
         };
         let by = crate::must_ok(by_chain_of(multi, 0, alloc), "multi-mounted same entry must succeed");
         let got = {
             let mut out = Covariant::new(Vec::new(), alloc);
-            out.extend_from_iter(by.all(0, chain), alloc);
+            out.extend(by.all(0, chain));
             out
         };
         assert_eq!(got.as_slice(), &[body_a, body_b]);
@@ -549,7 +550,7 @@ mod tests {
         let unique_chain = ContentId([8u8; 32]);
         let single = {
             let mut rows = Covariant::new(Vec::new(), alloc);
-            rows.push((0, unique_chain, 2, body_a), alloc);
+            rows.push((0, unique_chain, 2, body_a));
             rows
         };
         let by_single = crate::must_ok(by_chain_of(single, 0, alloc), "unique entry must succeed");
@@ -559,8 +560,8 @@ mod tests {
         // Negative 1: two DIFFERENT outline entries sharing one (file, chain) must collide.
         let diff_entry = {
             let mut rows = Covariant::new(Vec::new(), alloc);
-            rows.push((0, chain, 4, body_a), alloc);
-            rows.push((0, chain, 6, body_b), alloc);
+            rows.push((0, chain, 4, body_a));
+            rows.push((0, chain, 6, body_b));
             rows
         };
         assert!(matches!(by_chain_of(diff_entry, 0, alloc), Err(ChainError::Collision { file: 0, .. })));
@@ -568,8 +569,8 @@ mod tests {
         // Negative 2: duplicate identical (file, chain, entry, body) must collide.
         let dup_body = {
             let mut rows = Covariant::new(Vec::new(), alloc);
-            rows.push((0, chain, 5, body_a), alloc);
-            rows.push((0, chain, 5, body_a), alloc);
+            rows.push((0, chain, 5, body_a));
+            rows.push((0, chain, 5, body_a));
             rows
         };
         assert!(matches!(by_chain_of(dup_body, 0, alloc), Err(ChainError::Collision { file: 0, .. })));

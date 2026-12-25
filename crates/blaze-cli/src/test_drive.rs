@@ -40,6 +40,9 @@
 //! calls' answers found in the store; today's cost is an exec of the launcher per test, which
 //! the zygote (piece 9) removes. The time of each failing test is in its failure line.
 
+use blaze_own::VecIntoGlobal;
+use blaze_own::cap::VecInCompat;
+use blaze_own::cap::VecCompat;
 use core::cell::{Cell, RefCell};
 use core::fmt::{self, Write as _};
 use core::future::{Future, poll_fn};
@@ -1199,9 +1202,8 @@ impl<'o> OutputStream<'o> {
             self.tail.copy_within(over.., 0);
             self.tail.truncate(kept);
         }
-        let owner = self.tail.get().1;
-        { let alloc = owner;
-            self.tail.extend_from_slice(bytes, alloc);
+        { 
+            self.tail.extend_from_slice(bytes);
         }
     }
 }
@@ -1546,7 +1548,7 @@ impl<'b, R: RunOne, C: Fn() -> Nanos> OneEach<'b, R, C> {
     fn bin_not_run(&mut self, row: u32, why: crate::test_bins::BinServeError) -> Result<(), RunError> {
         if let Some(at) = self.running.iter().position(|running| running.row == row) {
             let Running { test, .. } = self.running.swap_remove(at);
-            { let alloc = self.alloc; self.batch.push(Item::NotServed { row, test, why }, alloc); }
+            {  self.batch.push(Item::NotServed { row, test, why }); }
             return Ok(());
         }
         let ended = |item: &Item| matches!(item, Item::Ended { row: of, .. } if *of == row);
@@ -1685,7 +1687,7 @@ impl<'b, R: RunOne, C: Fn() -> Nanos> OneEach<'b, R, C> {
                     return Err(RunError::Seam { call: "serving a test process", errno: 0, suite: Some(self.suite) });
                 }
             };
-            { let alloc = self.alloc; self.batch.push(item, alloc); }
+            {  self.batch.push(item); }
         }
         Ok(())
     }
@@ -1695,7 +1697,7 @@ impl<R: RunOne, C: Fn() -> Nanos> Zygotes for OneEach<'_, R, C> {
     fn start(&mut self, suite: SuiteId, width: u32) -> Result<Start, RunError> {
         self.suite = suite;
         self.width = bstd::int::idx(width);
-        { let alloc = self.alloc; self.pending.push(Item::Ready, alloc); }
+        {  self.pending.push(Item::Ready); }
         Ok(Start::Running)
     }
 
@@ -1725,9 +1727,9 @@ impl<R: RunOne, C: Fn() -> Nanos> Zygotes for OneEach<'_, R, C> {
     }
 
     fn end(&mut self) -> Result<(), RunError> {
-        { let alloc = self.alloc;
-            self.pending.push(Item::Closed, alloc);
-            self.pending.push(Item::Exited(ZygoteExit::Exited { code: 0 }), alloc);
+        { 
+            self.pending.push(Item::Closed);
+            self.pending.push(Item::Exited(ZygoteExit::Exited { code: 0 }));
         }
         Ok(())
     }
@@ -1745,7 +1747,7 @@ impl<R: RunOne, C: Fn() -> Nanos> Zygotes for OneEach<'_, R, C> {
             } else {
                 self.pending.reverse();
                 while let Some(item) = self.pending.pop() {
-                    { let alloc = self.alloc; self.batch.push(item, alloc); }
+                    {  self.batch.push(item); }
                 }
             }
         }
@@ -1781,7 +1783,7 @@ impl<R: RunOne, C: Fn() -> Nanos> Zygotes for OneEach<'_, R, C> {
             let runs = self.runs;
             let not_served = &mut self.not_served;
             let alloc = self.alloc;
-            let pumped = runs.pump_bins(&mut |row, why| { not_served.push((row, why), alloc); });
+            let pumped = runs.pump_bins(&mut |row, why| { not_served.push((row, why)); });
             // Each test a binary was not served to gets its own NOT RUN first; the others go on.
             let mut refused = core::mem::replace(&mut self.not_served, { Scratch::new(alloc) });
             refused.reverse();
@@ -1970,7 +1972,7 @@ mod pool_tests {
             for (id, path) in [(99, "core::panicking::panic_fmt"), (next, "suite::hot")] {
                 let item = ItemKey(u128::from(id));
                 if !Locality::cold(item, None, || Named::Path(path.into())) {
-                    edges.push((usize::from(id), [id; 32], item), alloc);
+                    edges.push((usize::from(id), [id; 32], item));
                 }
             }
             edges
@@ -1991,7 +1993,7 @@ mod pool_tests {
             let mut edges = SuiteEdges::new(alloc);
             for row in 0..=COLD_PREFETCH_FANOUT {
                 let id = u8::try_from(row + 10).expect("small fanout");
-                edges.push((row, [id; 32], ItemKey(u128::from(id))), alloc);
+                edges.push((row, [id; 32], ItemKey(u128::from(id))));
             }
             edges
         };
@@ -2111,8 +2113,8 @@ mod pool_tests {
                 let heap = blaze_own::testing::heap().alloc();
                 Err(OneError::BinServe(crate::test_bins::BinServeError {
                     owner: self.owner,
-                    package: { let alloc = heap; Covariant::new(cap::String::from_str("binapp", alloc), heap) },
-                    bin: { let alloc = heap; Covariant::new(cap::String::from_str("helper", alloc), heap) },
+                    package: {  Covariant::new(str::to_owned("binapp"), heap) },
+                    bin: {  Covariant::new(str::to_owned("helper"), heap) },
                     why: crate::test_bins::BinServeWhy::Protocol("injected failure"),
                 }))
             }
@@ -2198,8 +2200,8 @@ mod pool_tests {
                 self.told.set(self.told.get() | bit);
                 not_served(row, crate::test_bins::BinServeError {
                     owner: Some((0, row)),
-                    package: { let alloc = heap; Covariant::new(cap::String::from_str("bgit", alloc), heap) },
-                    bin: { let alloc = heap; Covariant::new(cap::String::from_str("bgit", alloc), heap) },
+                    package: {  Covariant::new(str::to_owned("bgit"), heap) },
+                    bin: {  Covariant::new(str::to_owned("bgit"), heap) },
                     why,
                 });
                 any = true;
@@ -2353,16 +2355,15 @@ mod pool_tests {
                 1 => "m::staller",
                 _ => "m::other",
             };
-            { let alloc = g;
+            { 
                 asked.push(blaze_run::plan::Asked {
                     test: TestId(bytes),
                     path,
                     ignore: None,
                     bench: false,
                     should_panic: blaze_run::plan::ShouldPanic::No,
-                },
-                alloc);
-                owners.push(SuiteId(0), alloc);
+                });
+                owners.push(SuiteId(0));
             }
         }
         let owners_slice = owners.as_slice();
@@ -2384,7 +2385,7 @@ mod pool_tests {
                 match effect {
                     Effect::Run { .. } | Effect::Kill { .. } => runner.effect(effect)?,
                     Effect::Print { text: bytes } => {
-                        { let alloc = g; text.push_str(core::str::from_utf8(bytes.as_slice()).expect("utf8 output"), alloc); }
+                        {  text.push_str(core::str::from_utf8(bytes.as_slice()).expect("utf8 output")); }
                     }
                     Effect::Done { status } => done = Some(*status),
                     Effect::Open { .. } | Effect::Moved { .. } | Effect::Look { .. }
@@ -2908,9 +2909,9 @@ impl<'q, 'h, 'p, 's, 'n> SuitePrefetch<'q, 'h, 'p, 's, 'n> {
     ) -> Self {
         { let alloc = tables;
             let mut slots = Scratch::with_capacity(count, alloc);
-            slots.extend_from_iter((0..count).map(|_| None), alloc);
+            slots.extend((0..count).map(|_| None));
             let mut suites = Scratch::with_capacity(caches.len(), alloc);
-            suites.extend_from_iter(caches.iter().map(|_| None), alloc);
+            suites.extend(caches.iter().map(|_| None));
             Self { code, base, slots, suites, caches, lent, cx, tables }
         }
     }
@@ -3196,10 +3197,10 @@ pub(crate) struct Launched<'c, 'h, 'l, 'a, 'p, 's, 'n, 'q> {
 /// while keeping wall clock on `:os` so `SystemTime::now()` remains `NotKept::Clock`.
 fn format_test_provider<'a>(test: LibKey, alloc: Alloc<'a>) -> Covariant<'a, cap::String> {
     let seed = ContentId::of("blaze test provider seed 1", &test.0.0).0;
-    let mut out = Covariant::new(cap::String::with_capacity(2 + 64 + 3, alloc), alloc);
-    out.push_str("1:", alloc);
-    out.push_str(blaze_hex::encode_array_str(&seed, &mut [0; 64]), alloc);
-    out.push_str(":os", alloc);
+    let mut out = Covariant::new(cap::String::with_capacity(2 + 64 + 3), alloc);
+    out.push_str("1:");
+    out.push_str(blaze_hex::encode_array_str(&seed, &mut [0; 64]));
+    out.push_str(":os");
     out
 }
 
@@ -3207,7 +3208,7 @@ fn format_test_provider<'a>(test: LibKey, alloc: Alloc<'a>) -> Covariant<'a, cap
 #[cfg(any(target_os = "macos", test))]
 fn base_profile<'a, 's>(temp: &'s str, control: Option<&'s str>, alloc: Alloc<'a>) -> Result<Covariant<'a, cap::String>, blaze_run::child::ChildError<'s>> {
     let profile = blaze_run::child::seatbelt(temp, control, alloc)?;
-    Ok(Covariant::new(cap::String::from_str(profile.as_str(), alloc), alloc))
+    Ok(Covariant::new(str::to_owned(profile.as_str()), alloc))
 }
 
 /// The test profile with the one grant a native image needs: `dlopen` maps `<store>/<64 hex>`
@@ -3219,13 +3220,12 @@ fn with_native<'a>(mut profile: Covariant<'a, cap::String>, store: &str, native:
     if store.contains(['"', '\\', '\n']) || !send.hex.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(OneError::Profile { why: Box::from("the native library's path holds a quote, a backslash or a line break, which a profile string cannot hold") });
     }
-    let owner = profile.get().1;
-    { let alloc = owner;
-        profile.push_str("(allow file-map-executable (literal \"", alloc);
-        profile.push_str(store, alloc);
-        profile.push_str("/", alloc);
-        profile.push_str(send.hex, alloc);
-        profile.push_str("\"))\n", alloc);
+    { 
+        profile.push_str("(allow file-map-executable (literal \"");
+        profile.push_str(store);
+        profile.push_str("/");
+        profile.push_str(send.hex);
+        profile.push_str("\"))\n");
     }
     Ok(profile)
 }
@@ -3239,11 +3239,10 @@ fn with_boot_image<'a>(mut profile: Covariant<'a, cap::String>, image_path: &str
             why: Box::from("the warm-boot image's path holds a quote, a backslash or a line break, which a profile string cannot hold"),
         });
     }
-    let owner = profile.get().1;
-    { let alloc = owner;
-        profile.push_str("(allow file-read-data file-read-metadata (literal \"", alloc);
-        profile.push_str(image_path, alloc);
-        profile.push_str("\"))\n", alloc);
+    { 
+        profile.push_str("(allow file-read-data file-read-metadata (literal \"");
+        profile.push_str(image_path);
+        profile.push_str("\"))\n");
     }
     Ok(profile)
 }
@@ -3255,11 +3254,10 @@ fn with_unwound<'a>(mut profile: Covariant<'a, cap::String>, unwound: Option<&st
     if path.contains(['"', '\\', '\n']) {
         return Err(OneError::Profile { why: Box::from("the unwind marker's path holds a quote, a backslash or a line break, which a profile string cannot hold") });
     }
-    let owner = profile.get().1;
-    { let alloc = owner;
-        profile.push_str("(allow file-write* (literal \"", alloc);
-        profile.push_str(path, alloc);
-        profile.push_str("\"))\n", alloc);
+    { 
+        profile.push_str("(allow file-write* (literal \"");
+        profile.push_str(path);
+        profile.push_str("\"))\n");
     }
     Ok(profile)
 }
@@ -3361,7 +3359,7 @@ impl StderrCapture<'_> {
         let mut buf = { Scratch::with_capacity(want, alloc) };
         if !self.spilled {
             let start = self.prefix.len().checked_sub(want).ok_or_else(|| OneError::CaptureBounds)?;
-            buf.extend_from_slice(self.prefix.get(start..).ok_or_else(|| OneError::CaptureBounds)?, alloc);
+            buf.extend_from_slice(self.prefix.get(start..).ok_or_else(|| OneError::CaptureBounds)?);
             return Ok(buf);
         }
         let prefix_len_u64 = self.prefix.len().widen_to::<u64>();
@@ -3369,7 +3367,7 @@ impl StderrCapture<'_> {
         let mut file_off = 0u64;
         if start < prefix_len_u64 {
             let prefix_start = usize::try_from(start).map_err(|_| OneError::CaptureBounds)?;
-            buf.extend_from_slice(self.prefix.get(prefix_start..).ok_or_else(|| OneError::CaptureBounds)?, alloc);
+            buf.extend_from_slice(self.prefix.get(prefix_start..).ok_or_else(|| OneError::CaptureBounds)?);
         } else {
             file_off = start - prefix_len_u64;
         }
@@ -3388,7 +3386,7 @@ impl StderrCapture<'_> {
             if n == 0 {
                 return Err(OneError::ShortCapture { read: prefix_len_u64.checked_add(off).ok_or_else(|| OneError::CaptureBounds)?, written: self.bytes });
             }
-            { buf.extend_from_slice(slice.get(..n).ok_or_else(|| OneError::CaptureBounds)?, alloc); }
+            { buf.extend_from_slice(slice.get(..n).ok_or_else(|| OneError::CaptureBounds)?); }
             read += n;
         }
         Ok(buf)
@@ -3534,9 +3532,9 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
             send.load_mode == crate::engine_native::NativeLoadMode::Eager || !self.tests.harnessed()
         });
         let (mut keep, mut keep_detail): (Result<(), NotKept>, Option<Covariant<'static, cap::String>>) = if !self.tests.harnessed() {
-            (Err(NotKept::Untraced), Some({ let alloc = self.tables; Covariant::new(cap::String::from_str("custom harness", alloc), self.tables) }))
+            (Err(NotKept::Untraced), Some({  Covariant::new(str::to_owned("custom harness"), self.tables) }))
         } else if eager_native {
-            (Err(NotKept::Foreign), Some({ let alloc = self.tables; Covariant::new(cap::String::from_str("eager native image", alloc), self.tables) }))
+            (Err(NotKept::Foreign), Some({  Covariant::new(str::to_owned("eager native image"), self.tables) }))
         } else {
             (Ok(()), None)
         };
@@ -3583,7 +3581,7 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
             let digest = blaze_own::text::format(frame, core::format_args!("{}", blaze_hex::Hex(&image.record.0.0)));
             boot_path = Some(blaze_own::text::format(frame, core::format_args!("{}/{}", self.boot.path, digest.as_str())));
             boot_digest = Some(digest);
-            { let alloc = self.cache_alloc; self.boot.roots.borrow_mut().push(image.root, alloc); }
+            {  self.boot.roots.borrow_mut().push(image.root); }
         }
         let boot_image_hit = boot_path.is_some();
         // The slab owns initial slot numbering and its personality. Native words on a hit
@@ -3649,9 +3647,9 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
         #[cfg(target_os = "macos")]
         let mut bin_socket_text: Option<String<&Frame>> = None;
         #[cfg(target_os = "macos")]
-        let mut bin_natives: Scratch<'_, crate::engine_native::NativeSend<'_>> = { Scratch::new() };
+        let mut bin_natives: Scratch<'_, crate::engine_native::NativeSend<'_>> = { Scratch::new(alloc) };
         #[cfg(target_os = "macos")]
-        let mut bin_boot_images: Scratch<'_, &str> = { Scratch::new() };
+        let mut bin_boot_images: Scratch<'_, &str> = { Scratch::new(alloc) };
         let mut _row_stubs = None;
         if let Some(bins_cell) = self.bins.filter(|_| self.expose_bins) {
             let bins_ref = bins_cell.borrow();
@@ -3775,7 +3773,7 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
                 alloc,
             )?;
             let args = {
-                let mut args = Scratch::with_capacity(self.args.len() + 3);
+                let mut args = Scratch::with_capacity(self.args.len() + 3, alloc);
                 args.extend_from_slice(&["-p", profile.as_str(), self.launcher]);
                 args.extend_from_slice(self.args);
                 args
@@ -4180,8 +4178,7 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
                             signals.add_host_nanos(elapsed);
                             calls.push(FirstCall {
                                 symbol, elapsed, made: counts.made, found: counts.found, unkeyed: counts.unkeyed,
-                            },
-                            alloc);
+                            });
                         }
                         Some(ChildAnswer::Waiting(need)) => {
                             match need {
@@ -4317,9 +4314,9 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
             if matches!(completion, ChildCompletion::LegacyPanic) {
                 let tail = stderr.tail_bytes(cx, alloc)?;
                 for chunk in tail.utf8_chunks() {
-                    lossy.push_str(chunk.valid(), alloc);
+                    lossy.push_str(chunk.valid());
                     if !chunk.invalid().is_empty() {
-                        lossy.push('\u{FFFD}', alloc);
+                        lossy.push('\u{FFFD}');
                     }
                 }
             }
@@ -4359,12 +4356,12 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
         }
         if entered_fns.is_empty() && keep.is_ok() {
             keep = Err(NotKept::Untraced);
-            keep_detail = Some({ let alloc = self.tables; Covariant::new(cap::String::from_str("no traced functions entered", alloc), self.tables) });
+            keep_detail = Some({  Covariant::new(str::to_owned("no traced functions entered"), self.tables) });
         }
         codes_guard.finish()?;
         if let Some((key, geom)) = probe.filter(|_| !boot_image_hit && !calls.is_empty()) {
             let mut symbols = { Scratch::with_capacity(calls.len().min(suite_cache::WARM_CAP), alloc) };
-            symbols.extend_from_iter(calls.iter().take(suite_cache::WARM_CAP).map(|call| call.symbol), alloc);
+            symbols.extend(calls.iter().take(suite_cache::WARM_CAP).map(|call| call.symbol));
             let mut image = { Scratch::new(alloc) };
             let mut frontier = { Scratch::new(alloc) };
             let bound = self.suite_cache.borrow().build_warm_boot_image(
@@ -4374,7 +4371,7 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
                 let (_, root) = crate::boot_image::save_warm_image(
                     cx, self.boot.records_dir(cx, frame)?, self.lent, key, image.as_slice(), frontier.as_slice(),
                 ).map_err(OneError::BootImage)?;
-                { let alloc = self.cache_alloc; self.boot.roots.borrow_mut().push(root, alloc); }
+                {  self.boot.roots.borrow_mut().push(root); }
             }
         }
         entered_fns.sort_unstable_by_key(|e| e.symbol);
@@ -4386,8 +4383,8 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
                 if entered.last() == Some(&entry.symbol) {
                     continue;
                 }
-                { let alloc = self.tables; entered.push(entry.symbol, alloc); }
-                { let alloc = self.cache_alloc; sink.push((self.suite, entry), alloc); }
+                {  entered.push(entry.symbol); }
+                {  sink.push((self.suite, entry)); }
             }
         }
         Ok(RunOutcome { how: ended, keep, keep_detail, panic_text, entered, reads: { let alloc = self.tables; Scratch::new(alloc) } })
@@ -4629,7 +4626,7 @@ impl<'a> ChildCompletion<'a> {
                 if needs_text && message.is_none() {
                     return missing();
                 }
-                let text = { Covariant::new(cap::String::from_str(message.unwrap_or(""), alloc), alloc) };
+                let text = { Covariant::new(str::to_owned(message.unwrap_or("")), alloc) };
                 (How::Reported(Said::Panicked { at: None }), text)
             }
             Self::Other(how) => (how, Covariant::new(cap::String::new(), alloc)),
@@ -5346,8 +5343,8 @@ pub(crate) fn prepare_suites_with_opts<'a, 'm: 'a, D: blaze_core::Driver>(
                 row.path = path.into_bump_str();
             }
             suite_selected = suite_selected.saturating_add(1);
-            row_meta.push((row.test, suite_id, row.ignore.is_some(), row.bench), alloc);
-            rows.push(row, alloc);
+            row_meta.push((row.test, suite_id, row.ignore.is_some(), row.bench));
+            rows.push(row);
             owners_bump.push(suite_id);
             prior_not_kept.push(heads.get(index).and_then(|head| head.row(row.test))
                 .map_or(false, |prior| matches!(prior.kept.last, blaze_run::plan::Last::NotKept(_))));
@@ -5383,15 +5380,15 @@ pub(crate) fn prepare_suites_with_opts<'a, 'm: 'a, D: blaze_core::Driver>(
                 Effect::Look { suite, test, row } => {
                     let found = look_test_pass(&machine, &cache, suite, test, row, print, alloc)?;
                     if !found {
-                        { looked_misses.push(test, alloc); }
+                        { looked_misses.push(test); }
                     }
                     machine.step(Event::Looked { test, found }, now(), &mut out_effects)?;
                 }
                 Effect::Run { suite, test, row, deadline } => {
-                    pending_runs.push(Effect::Run { suite, test, row, deadline }, alloc);
+                    pending_runs.push(Effect::Run { suite, test, row, deadline });
                 },
                 Effect::Kill { suite, test } => {
-                    pending_runs.push(Effect::Kill { suite, test }, alloc);
+                    pending_runs.push(Effect::Kill { suite, test });
                 },
                 Effect::File { suite, test, address, slot, ref bytes, ref output } => {
                     if let Some(output) = output {
@@ -5529,11 +5526,10 @@ impl<'a, 'm> DirtySuites<'a, 'm, bstd::io::LentDriver> {
         let snapshot = crate::store::StoreSnapshot::from_lent(lent).map_err(DriveError::PolyCodeSnapshot)?;
         let backing_poly_code = crate::engine_seeds::StandingPolyCodeBacking::handle(snapshot, heap.shared());
         let mut fronts: Scratch<'static, SuiteFront> = { let alloc = heap.alloc(); Scratch::with_capacity(total_fronts, alloc) };
-        { let alloc = heap.alloc();
-            fronts.extend_from_iter((0..total_fronts).map(|_| {
+        { 
+            fronts.extend((0..total_fronts).map(|_| {
                 SuiteFront::new(heap.shared(), self.backing_heads.clone(), Some(backing_poly_code.clone()))
-            }),
-            alloc);
+            }));
         }
         let backing_heads = self.backing_heads.as_ref();
         let status = match CODES {
@@ -5567,7 +5563,7 @@ impl<'a, 'm> DirtySuites<'a, 'm, bstd::io::LentDriver> {
             let missing = || DriveError::One(OneError::NoRow { row: flat });
             let at = usize::try_from(flat).map_err(|_| missing())?;
             let location = self.locations.get(at).ok_or_else(missing)?;
-            { let alloc = self.alloc; outcomes.push(((location.suite.0, location.row), entry.outcome), alloc); }
+            {  outcomes.push(((location.suite.0, location.row), entry.outcome)); }
         }
         outcomes.sort_unstable_by_key(|&(key, _)| key);
         for (index, suite) in suites.iter().enumerate() {
@@ -5654,28 +5650,26 @@ fn pooled<'h, 'id: 'h, 'p>(
     let mut sides: Scratch<'static, Option<SuiteSource<'_>>> = { let alloc = heap.alloc(); Scratch::with_capacity(total_suites, alloc) };
     for (index, suite) in suites.iter().enumerate() {
         let front = fronts.get(index);
-        { let alloc = heap.alloc();
+        { 
             sides.push(suite.as_ref().zip(front).map(|(suite, front)| SuiteSource {
                 crates: suite.crates,
                 builder: suite.builder,
                 make_watch,
                 front,
                 impl_shelf: suite.names.impl_shelf,
-            }),
-            alloc);
+            }));
         }
     }
     for (idx, bin) in bins.iter().enumerate() {
         let front = fronts.get(suites.len().saturating_add(idx));
-        { let alloc = heap.alloc();
+        { 
             sides.push(front.map(|front| SuiteSource {
                 crates: bin.crates,
                 builder: bin.builder,
                 make_watch,
                 front,
                 impl_shelf: bin.names.impl_shelf,
-            }),
-            alloc);
+            }));
         }
     }
     let test_children: usize = suites.iter().map(|suite| suite.as_ref().map_or(0, |suite| suite.unit.tests.len())).sum();
@@ -6037,7 +6031,7 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n, D: blaze_core::Driver>(
     }
     let spawner = host.spawner().map_err(DriveError::Missing)?;
     let mut vars = { Scratch::new(alloc) };
-    vars.extend_from_iter(env.each(), alloc);
+    vars.extend(env.each());
     let sock_nonce = u64::try_from(clock.now().since_start().as_nanos()).unwrap_or(0)
         ^ (u64::from(host.pid()).rotate_left(32));
     let bin_fronts = fronts.get(suites.len()..).unwrap_or(&[]);
@@ -6080,9 +6074,9 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n, D: blaze_core::Driver>(
         if suite.is_some() {
             let dir = LazySuiteDir::new(&mine, index);
             let temp = blaze_own::text::format(frame, core::format_args!("{}/{}/{index}", temps_root.as_str(), command.as_str()));
-            dirs.push(Some((dir, temp)), alloc);
+            dirs.push(Some((dir, temp)));
         } else {
-            dirs.push(None, alloc);
+            dirs.push(None);
         }
     }
     // 3. Lazy per-suite `SuiteCache` shells (`load_verified` deferred until a suite runs a test),
@@ -6098,12 +6092,12 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n, D: blaze_core::Driver>(
             Some(suite) => {
                 let sf = share_front.then(|| fronts.get(index).map(SuiteFront::handle)).flatten();
                 let sc = suite_cache::SuiteCache::new(suite.names, suite.builder, typed, tables, make_watch, sf);
-                suite_caches.push(Some(RefCell::new(sc)), alloc);
-                roots_caches.push(Some(RefCell::new(RootsCache::new(alloc))), alloc);
+                suite_caches.push(Some(RefCell::new(sc)));
+                roots_caches.push(Some(RefCell::new(RootsCache::new(alloc))));
             }
             None => {
-                suite_caches.push(None, alloc);
-                roots_caches.push(None, alloc);
+                suite_caches.push(None);
+                roots_caches.push(None);
             }
         }
     }
@@ -6115,8 +6109,8 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n, D: blaze_core::Driver>(
     let pool_clock = PoolClock::Bstd(clock);
     for (index, ((suite, suite_cache), roots_cache)) in suites.iter().zip(suite_caches.iter()).zip(roots_caches.iter()).enumerate() {
         let Some(suite) = suite else {
-            launches.push(None, alloc);
-            checks.push(None, alloc);
+            launches.push(None);
+            checks.push(None);
             continue;
         };
         let unit = suite.unit;
@@ -6151,8 +6145,7 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n, D: blaze_core::Driver>(
             expose_bins: unit.expose_bins,
             roots_cache,
             grants_wire,
-        }),
-        alloc);
+        }));
         child_base += tests.len();
         checks.push(Some(EntryCheck {
             tests,
@@ -6163,8 +6156,7 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n, D: blaze_core::Driver>(
             roots_cache,
             roots_alloc: alloc,
             said: Covariant::new(cap::String::new(), alloc),
-        }),
-        alloc);
+        }));
     }
     let now = || Nanos(u64::try_from(clock.now().since_start().as_nanos()).unwrap_or(u64::MAX));
     let launched = Selected { suites: launches.as_mut_slice(), rows: locations };
@@ -6187,7 +6179,7 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n, D: blaze_core::Driver>(
     let mut runner = Runner::new(zygotes, &config.plan, TestHost::THIS, alloc);
     let mut verified_loaded = {
         let mut loaded = Scratch::with_capacity(suites.len(), alloc);
-        loaded.resize(suites.len(), false, alloc);
+        loaded.resize(suites.len(), false);
         loaded
     };
     let mut on_run = |flat: u32, active_cache: &mut crate::test_cache::TestCache<'a, 'm, D>| {
@@ -6584,7 +6576,7 @@ mod should_panic_tests {
             };
             output.push(case.output);
             let mut text = Covariant::new(cap::String::new(), heap);
-            { let alloc = heap; text.push_str(case.panic_text, alloc); }
+            {  text.push_str(case.panic_text); }
             Ok(RunOutcome {
                 how: case.how,
                 keep: Err(NotKept::Untraced),
@@ -6623,16 +6615,15 @@ mod should_panic_tests {
             let mut bytes = [0u8; 32];
             bytes[0] = 0x77;
             bytes[1] = u8::try_from(row).unwrap_or(u8::MAX);
-            { let alloc = g;
+            { 
                 asked.push(blaze_run::plan::Asked {
                     test: TestId(bytes),
                     path: case.path,
                     ignore: None,
                     bench: false,
                     should_panic: case.should_panic,
-                },
-                alloc);
-                owners.push(SuiteId(0), alloc);
+                });
+                owners.push(SuiteId(0));
             }
         }
         let owners_slice = owners.as_slice();
@@ -6664,7 +6655,7 @@ mod should_panic_tests {
                     Effect::Run { .. } | Effect::Kill { .. } => runner.effect(effect)?,
                     Effect::Print { text: bytes } => {
                         if let Ok(valid) = core::str::from_utf8(bytes.as_slice()) {
-                            { let alloc = g; text.push_str(valid, alloc); }
+                            {  text.push_str(valid); }
                         }
                     }
                     Effect::Done { status } => done = Some(*status),
@@ -7011,8 +7002,8 @@ mod zero_spawn_tests {
             let code_key = self.keys.get(idx).copied().unwrap_or([0; 32]);
             let suite = SuiteId(row);
             let mut name = { let alloc = self.alloc; Scratch::with_capacity(20, alloc) };
-            { let alloc = self.alloc;
-                name.extend_from_slice(&instance_name_bytes(tabled), alloc);
+            { 
+                name.extend_from_slice(&instance_name_bytes(tabled));
                 self.entered_sink.borrow_mut().push((
                     suite,
                     crate::test_cache::EnteredFn {
@@ -7021,12 +7012,11 @@ mod zero_spawn_tests {
                         tabled,
                         name,
                     },
-                ),
-                alloc);
+                ));
             }
             let heap = blaze_own::testing::heap().alloc();
             let mut entered = { let alloc = heap; Scratch::new(alloc) };
-            { let alloc = heap; entered.push(sym, alloc); }
+            {  entered.push(sym); }
             Ok(RunOutcome {
                 how: How::Reported(Said::Returned),
                 keep: Ok(()),
@@ -7153,7 +7143,7 @@ mod zero_spawn_tests {
 
         let mut summary = Covariant::new(cap::String::new(), heap);
         let mut print = |bytes: &[u8]| {
-            { let alloc = heap; summary.push_str(expect_ok(core::str::from_utf8(bytes)), alloc); }
+            {  summary.push_str(expect_ok(core::str::from_utf8(bytes))); }
             Ok(())
         };
         let PreparedSuites::Done(status) = expect_ok(prepare_suites_with(
@@ -7253,7 +7243,7 @@ mod zero_spawn_tests {
             let mut cold_out = Covariant::new(cap::String::new(), heap);
             let mut cold_print = |bytes: &[u8]| -> Result<(), DriveError> {
                 if let Ok(text) = core::str::from_utf8(bytes) {
-                    { let alloc = heap; cold_out.push_str(text, alloc); }
+                    {  cold_out.push_str(text); }
                 }
                 Ok(())
             };
@@ -7325,7 +7315,7 @@ mod zero_spawn_tests {
         let mut warm_out = Covariant::new(cap::String::new(), heap);
         let mut warm_print = |bytes: &[u8]| -> Result<(), DriveError> {
             if let Ok(text) = core::str::from_utf8(bytes) {
-                { let alloc = heap; warm_out.push_str(text, alloc); }
+                {  warm_out.push_str(text); }
             }
             Ok(())
         };
@@ -7349,7 +7339,7 @@ mod zero_spawn_tests {
         let mut err_out = Covariant::new(cap::String::new(), heap);
         let mut err_print = |bytes: &[u8]| -> Result<(), DriveError> {
             if let Ok(text) = core::str::from_utf8(bytes) {
-                { let alloc = heap; err_out.push_str(text, alloc); }
+                {  err_out.push_str(text); }
             }
             Ok(())
         };
@@ -7377,7 +7367,7 @@ mod zero_spawn_tests {
         let mut partial_out = Covariant::new(cap::String::new(), heap);
         let mut partial_print = |bytes: &[u8]| -> Result<(), DriveError> {
             if let Ok(text) = core::str::from_utf8(bytes) {
-                { let alloc = heap; partial_out.push_str(text, alloc); }
+                {  partial_out.push_str(text); }
             }
             Ok(())
         };
@@ -7491,16 +7481,15 @@ mod zero_spawn_tests {
             let mut bytes = [0u8; 32];
             bytes[0] = 0x77;
             bytes[1] = u8::try_from(row).unwrap_or(u8::MAX);
-            { let alloc = heap;
+            { 
                 asked.push(blaze_run::plan::Asked {
                     test: TestId(bytes),
                     path: "m::queued",
                     ignore: None,
                     bench: false,
                     should_panic: blaze_run::plan::ShouldPanic::No,
-                },
-                alloc);
-                owners.push(SuiteId(0), alloc);
+                });
+                owners.push(SuiteId(0));
             }
         }
         let runs = InterruptibleRuns { started: Cell::new(0), dropped: Cell::new(0), tick: Cell::new(0) };
@@ -7525,7 +7514,7 @@ mod zero_spawn_tests {
         let mut printed = Covariant::new(cap::String::new(), heap);
         let mut print = |bytes: &[u8]| -> Result<(), DriveError> {
             if let Ok(s) = core::str::from_utf8(bytes) {
-                { let alloc = heap; printed.push_str(s, alloc); }
+                {  printed.push_str(s); }
             }
             Ok(())
         };
@@ -7698,16 +7687,15 @@ mod zero_spawn_tests {
         let heads = [Head::EMPTY];
         let mut asked = { let alloc = heap; Scratch::with_capacity(bstd::int::idx(TOTAL), alloc) };
         for i in 0..TOTAL {
-            { let alloc = heap;
+            { 
                 asked.push(Asked {
                     test: TestId([u8::try_from(i).expect("fixture index") + 1; 32]),
                     path: "t",
                     ignore: None,
                     bench: false,
                     should_panic: blaze_run::plan::ShouldPanic::No,
-                },
-                alloc);
-                owners.push(SuiteId(0), alloc);
+                });
+                owners.push(SuiteId(0));
             }
         }
         let signals = Signals::default();
@@ -7809,30 +7797,28 @@ mod zero_spawn_tests {
                 let code_key = self.keys.get(idx).copied().unwrap_or([0; 32]);
                 let suite = SuiteId(row);
                 let mut name = { let alloc = self.alloc; Scratch::with_capacity(20, alloc) };
-                { let alloc = self.alloc;
-                    name.extend_from_slice(&instance_name_bytes(tabled), alloc);
+                { 
+                    name.extend_from_slice(&instance_name_bytes(tabled));
                     self.entered_sink.borrow_mut().push((
                         suite,
                         crate::test_cache::EnteredFn { symbol: sym, code_key, tabled, name },
-                    ),
-                    alloc);
+                    ));
                 }
                 let heap = blaze_own::testing::heap().alloc();
                 let mut entered = { let alloc = heap; Scratch::new(alloc) };
-                { let alloc = heap; entered.push(sym, alloc); }
+                {  entered.push(sym); }
                 let mut reads = { let alloc = heap; Scratch::new(alloc) };
                 let keep = if row == 0 {
                     let rname = ReadKind::FileBytes.read_name("fixtures/a.json");
-                    { let alloc = heap; reads.push(rname, alloc); }
-                    { let alloc = self.alloc;
+                    {  reads.push(rname); }
+                    { 
                         self.read_sink.borrow_mut().push((
                             suite,
                             RecordedRead {
                                 kind: ReadKind::FileBytes,
-                                target: { let alloc = self.alloc; Covariant::new(cap::String::from_str("fixtures/a.json", alloc), self.alloc) },
+                                target: {  Covariant::new(str::to_owned("fixtures/a.json"), self.alloc) },
                             },
-                        ),
-                        alloc);
+                        ));
                     }
                     Ok(())
                 } else {
@@ -7924,7 +7910,7 @@ mod zero_spawn_tests {
             let mut out = Covariant::new(cap::String::new(), heap);
             let mut print = |bytes: &[u8]| -> Result<(), DriveError> {
                 if let Ok(s) = core::str::from_utf8(bytes) {
-                    { let alloc = heap; out.push_str(s, alloc); }
+                    {  out.push_str(s); }
                 }
                 Ok(())
             };
@@ -7964,7 +7950,7 @@ mod zero_spawn_tests {
             let mut out = Covariant::new(cap::String::new(), heap);
             let mut print = |bytes: &[u8]| -> Result<(), DriveError> {
                 if let Ok(s) = core::str::from_utf8(bytes) {
-                    { let alloc = heap; out.push_str(s, alloc); }
+                    {  out.push_str(s); }
                 }
                 Ok(())
             };
@@ -7984,7 +7970,7 @@ mod zero_spawn_tests {
             let mut out = Covariant::new(cap::String::new(), heap);
             let mut print = |bytes: &[u8]| -> Result<(), DriveError> {
                 if let Ok(s) = core::str::from_utf8(bytes) {
-                    { let alloc = heap; out.push_str(s, alloc); }
+                    {  out.push_str(s); }
                 }
                 Ok(())
             };
@@ -8287,9 +8273,9 @@ mod process_per_test_tests {
             let mut bytes = [0u8; 32];
             bytes[0] = 0x66;
             bytes[1] = u8::try_from(idx).unwrap_or(u8::MAX);
-            { let alloc = heap;
-                asked.push(Asked { test: TestId(bytes), path, ignore: None, should_panic: ShouldPanic::No, bench: false }, alloc);
-                owners.push(SuiteId(0), alloc);
+            { 
+                asked.push(Asked { test: TestId(bytes), path, ignore: None, should_panic: ShouldPanic::No, bench: false });
+                owners.push(SuiteId(0));
             }
         }
         let tick = Cell::new(0u64);
@@ -8406,7 +8392,7 @@ mod process_per_test_tests {
         let mut printed = Covariant::new(cap::String::new(), heap);
         let mut print = |bytes: &[u8]| -> Result<(), DriveError> {
             if let Ok(s) = core::str::from_utf8(bytes) {
-                { let alloc = heap; printed.push_str(s, alloc); }
+                {  printed.push_str(s); }
             }
             Ok(())
         };

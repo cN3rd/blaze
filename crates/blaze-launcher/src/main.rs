@@ -6,6 +6,7 @@
 // register_tool/custom_inner_attributes: `#![blaze::sans_io]` on `bootstrap_stream`.
 #![feature(default_field_values, register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
+#![feature(allocator_ext)]
 
 mod bootstrap;
 pub(crate) mod bootstrap_stream;

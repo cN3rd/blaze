@@ -297,7 +297,7 @@ fn binary_probe_answer_round_trips_and_resolves_once_via_cache() {
     };
     let mut bytes = {
         let mut bytes = Scratch::new(alloc);
-        encode_answer(&ans, &mut bytes, alloc);
+        encode_answer(&ans, &mut bytes);
         bytes
     };
     let decoded = decode_answer(bytes.as_slice(), alloc).required("decode");
@@ -818,7 +818,6 @@ fn header_search_and_package_paths_are_not_deferred_or_cached_unkeyed() {
         encode_answer(
             &ProbeAnswer { code: 0, stdout: GuardedString::new(alloc), stderr: GuardedString::new(alloc) },
             &mut encoded_hit,
-            alloc,
         );
         encoded_hit
     };

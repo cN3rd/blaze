@@ -3,6 +3,7 @@
 //!
 //! Pure `#![no_std]`, `#![forbid(unsafe_code)]`, `#![blaze::sans_io]`, zero recursion, zero stops.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -286,10 +287,7 @@ fn emit_ecs_item_tree<A: Allocator + Copy + 'static>(
     while ri > 0 {
         ri -= 1;
         if let Some(&ch) = top_children.get(ri) {
-            ({
-                stack.0.try_push(Step::Enter { ent: ch, level: 0 }, scratch)
-            })
-            .map_err(|r| SiteError::Alloc(r.why))?;
+            stack.0.push(Step::Enter { ent: ch, level: 0 });
         }
     }
 
@@ -329,18 +327,15 @@ fn emit_ecs_item_tree<A: Allocator + Copy + 'static>(
                 emit_words_html(world, handles, model, node.words.as_slice(), out)?;
                 out.try_push_str("</div>")?;
 
-                ({ stack.0.try_push(Step::CloseLi, scratch) }).map_err(|r| SiteError::Alloc(r.why))?;
+                stack.0.push(Step::CloseLi);
                 if has_children {
                     out.try_push_str("<ul class=\"sub-list\">")?;
-                    ({ stack.0.try_push(Step::CloseSubUl, scratch) }).map_err(|r| SiteError::Alloc(r.why))?;
+                    stack.0.push(Step::CloseSubUl);
                     let mut ci = ecs_children.len();
                     while ci > 0 {
                         ci -= 1;
                         if let Some(&ch) = ecs_children.get(ci) {
-                            ({
-                                stack.0.try_push(Step::Enter { ent: ch, level: level.saturating_add(1) }, scratch)
-                            })
-                            .map_err(|r| SiteError::Alloc(r.why))?;
+                            stack.0.push(Step::Enter { ent: ch, level: level.saturating_add(1) });
                         }
                     }
                 }

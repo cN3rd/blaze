@@ -430,7 +430,7 @@ impl<'a> RootTable<'a> {
             encode_instance_into(item, args, ground, &mut self.name, alloc).map_err(|error| RootsError::Symbol { what, error })?;
             let symbol = fn_symbol_of_name(&self.name);
             self.rows.push(tabled, &self.name);
-            self.symbols.push(symbol, alloc);
+            self.symbols.push(symbol);
             Ok(symbol)
         }
     }
@@ -569,11 +569,10 @@ fn make_shim_entry<'a>(shim: &Shim<'_>, isa: Isa, alloc: Alloc<'a>) -> Result<En
     let funcs = [Callee::Symbol(shim.lang_start.symbol), Callee::Symbol(shim.main.symbol)];
     let names = InstanceNames { funcs: &funcs, statics: &[], c_statics: &[], vtables: &[], tls: &[] };
     let mut declared = {
-        Covariant::new(CapVec::from_slice(&[
+        Covariant::new(<[_]>::to_vec(&[
             Declared { tabled: shim.lang_start.tabled, name: shim.lang_start.name },
             Declared { tabled: shim.main.tabled, name: shim.main.name },
-        ],
-        alloc), alloc)
+        ]), alloc)
     };
     make_entry(func.verified(), &names, crate::front2::builtins_shim::Routines::NONE, &mut declared, isa, alloc)
 }

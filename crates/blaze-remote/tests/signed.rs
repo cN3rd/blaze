@@ -17,6 +17,7 @@
 #![feature(register_tool)]
 #![register_tool(blaze)]
 
+use blaze_own::cap::VecInCompat;
 use blaze_cas::plain::{ENTRY, FOOTER, HEADER, Namespace};
 use blaze_ed25519::Refused as Ed;
 use blaze_ids::ContentId;

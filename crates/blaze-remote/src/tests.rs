@@ -12,6 +12,8 @@
 //! store's segment writer and directory source answer in std's types, blaze-sim's `Broke`
 //! holds std's text, and the command tests read and write a temporary directory.
 
+use blaze_own::cap::VecInCompat;
+use blaze_own::cap::VecCompat;
 use core::cell::Cell;
 
 use blaze_cas::plain::{self, ENTRY, FOOTER, HEADER, LocalDir, Namespace, SEGMENT_MOST, Source};
@@ -950,9 +952,9 @@ fn rlnc_iblt_bundle_is_pulled_whole_and_checked_once() {
     let mut batch = Vec::new_in(alloc);
     blaze_cas::iblt::encode_batch(&[fabricated], &mut batch).expect("well-formed forged IBLT batch");
     let mut frame = blaze_own::LinearGuard::new(blaze_own::cap::Vec::<u8>::new(), |v| {
-        v.free(alloc)
+        drop(v)
     });
-    crate::bundle_sketch::encode_frame(&batch, |chunk| { frame.try_extend_from_slice(chunk, alloc) })
+    crate::bundle_sketch::encode_frame(&batch, |chunk| { frame.try_extend_from_slice(chunk) })
         .expect("well-formed forged RLNC frame");
     let original = {
         let mut store = store.borrow_mut();
@@ -1180,7 +1182,7 @@ fn no_cache_or_a_disabled_one_contacts_nothing() {
 
 /// The hex of the SHA-256 of `label`: a value derived from a constant, never a real secret.
 fn derived<'a>(label: &[u8], alloc: Alloc<'a>) -> Text<'a> {
-    blaze_hex::encode_in(&blaze_sha256::digest(label), alloc)
+    String::from_str_in(&blaze_hex::encode(&blaze_sha256::digest(label)), alloc)
 }
 
 /// The invariant: on a machine that is not a trusted writer (the store's default settings), a
@@ -1226,7 +1228,7 @@ fn settings_never_show_a_secret() {
     let alloc = heap.alloc();
     let mut seed = [0u8; 32];
     Tape::seeded(15).fill(&mut seed, "seed");
-    let (seed_hex, secret_hex) = (blaze_hex::encode_in(&seed, alloc), blaze_hex::encode_in(&seed[..16], alloc));
+    let (seed_hex, secret_hex) = (blaze_hex::encode(&seed), blaze_hex::encode(&seed[..16]));
     let vars = [
         var("BLAZE_CACHE_ENDPOINT", "https://bucket.invalid"),
         var("BLAZE_CACHE_BUCKET", "b"),
@@ -1321,7 +1323,7 @@ fn hmac(key: &[u8], message: &[u8]) -> [u8; 32] {
 #[test]
 fn sigv4_signs_as_the_algorithm_defines() {
     let alloc = alloc();
-    let hex_of = |bytes: &[u8]| blaze_hex::encode_in(bytes, alloc);
+    let hex_of = |bytes: &[u8]| String::from_str_in(&blaze_hex::encode(bytes), alloc);
     let rfc4231_case_1 = hmac(&[0x0b; 20], b"Hi There");
     assert_eq!(hex_of(&rfc4231_case_1), "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7");
 
@@ -1474,10 +1476,10 @@ fn a_remote_action_is_byte_identical_to_a_local_one() {
     for (n, payload) in (0..8u8).zip(DATA) {
         records.insert(rref(1, n), payload);
     }
-    fn run_task<'a>(inputs: &exec::Inputs<'_, 'a>, out: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'a>) -> Result<(), exec::TaskError> {
+    fn run_task<'a>(inputs: &exec::Inputs<'_, 'a>, out: &mut blaze_own::cap::Vec<u8>) -> Result<(), exec::TaskError> {
         for n in 0..3u8 {
             let bytes = inputs.read(rref(1, n)).map_err(exec::TaskError::Denied)?;
-            out.try_extend_from_slice(bytes, alloc).map_err(exec::TaskError::Allocate)?;
+            out.try_extend_from_slice(bytes).map_err(exec::TaskError::Allocate)?;
         }
         Ok(())
     }

@@ -14,6 +14,8 @@
 //! A test core on blaze-own, with no std: the store, its clients and every answer are in the
 //! allocator the store is made in ([`shared`]), the test's heap.
 
+use blaze_own::cap::VecCompat;
+use blaze_own::cap::VecInCompat;
 use core::cell::RefCell;
 
 use blaze_own::{Alloc, BTreeMap, Rc, String, Vec, format_in};

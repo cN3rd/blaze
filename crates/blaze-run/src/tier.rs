@@ -342,7 +342,7 @@ impl<'id, 'a> Tier<'id, 'a> {
                     }
                 }
                 let code = optimized.code;
-                self.records.insert(slot, optimized, self.alloc);
+                self.records.insert(slot, optimized);
                 *self.state(slot)? = State::Optimized;
                 out.push(Effect::File { slot });
                 out.push(Effect::Publish { slot, code });
@@ -363,7 +363,7 @@ impl<'id, 'a> Tier<'id, 'a> {
                         None => {
                             let mut jobs = GuardedVec::new_in(self.alloc);
                             jobs.push(slot);
-                            self.making.insert(*key, jobs, self.alloc);
+                            self.making.insert(*key, jobs);
                             out.push(Effect::Make { key: *key });
                         }
                     }
@@ -383,7 +383,7 @@ impl<'id, 'a> Tier<'id, 'a> {
     /// The record `key` was made (or could not be): each job that lacked it is entered again
     /// once it lacks nothing, or fails.
     pub fn made(&mut self, key: RecordKey, result: Result<(), Why>, out: &mut GuardedVec<'_, Effect>) -> Result<(), Error> {
-        let jobs = { self.making.remove(&key, self.alloc) };
+        let jobs = { self.making.remove(&key) };
         let Some(jobs) = jobs else {
             return Err(Error::NotNeeded { key });
         };

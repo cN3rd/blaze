@@ -7,6 +7,9 @@
 //! blaze-kit; a wrong export (another type under the name, or none) fails here to build or to
 //! give the value asserted. Each passes with the harness's `ok` line and prints nothing else.
 
+use blaze_own::cap::VecInCompat;
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use super::{root, world};
 use crate::{
     Plant,
@@ -123,11 +126,11 @@ fn many_strings_are_one_buffer() {
     use crate::text::FixedString;
     let (_io, cx) = task();
     let erased = Erased::new(cx.frame());
-    { let alloc = erased.handle();
-        let mut s = CapString::from_str("blaze", alloc);
-        s.push_str("-cap", alloc);
+    { 
+        let mut s = CapString::from("blaze");
+        s.push_str("-cap");
         assert_eq!(s.as_str(), "blaze-cap");
-        s.drop_in_bump();
+        drop(s);
     }
 
     let mut short: FixedString<8> = FixedString::new();
@@ -190,8 +193,8 @@ fn the_ordered_maps_say_which_they_are() {
         let mut tree_set = BTreeSet::new_in(cx.frame());
         tree_set.insert(8u32);
         assert!(flat_set.contains(&3) && tree_set.contains(&8));
-        flat.free(alloc);
-        flat_set.free(alloc);
+        flat.free();
+        flat_set.free();
     }
 }
 
@@ -245,8 +248,8 @@ fn canonical_containers_round_trip_with_an_allocator_capability() {
         bits.push(true, alloc);
         tags.push(3, alloc);
         assert_eq!((bits.count_ones(), tags.get(0)), (1, Some(3)));
-        bits.free(alloc);
-        tags.free(alloc);
+        bits.free();
+        tags.free();
 
         let mut flat_map = FlatMap::new();
         let mut flat_set = FlatSet::new();
@@ -254,20 +257,20 @@ fn canonical_containers_round_trip_with_an_allocator_capability() {
         assert!(flat_set.insert(3u32, alloc));
         assert_eq!(flat_map.get(&7), Some(&"seven"));
         assert!(flat_set.contains(&3));
-        flat_map.free(alloc);
-        flat_set.free(alloc);
+        flat_map.free();
+        flat_set.free();
 
         let mut soa = Soa::<(u32, u8)>::new();
         let mut vec = Vec::new();
-        let string = String::from_str("seven", alloc);
+        let string = String::from("seven");
         soa.push((7, 3), alloc);
-        vec.push(7u32, alloc);
+        vec.push(7u32);
         assert_eq!(soa.columns(), (&[7][..], &[3][..]));
         assert_eq!(vec.as_slice(), &[7]);
         assert_eq!(string.as_str(), "seven");
         soa.free(alloc);
-        vec.free(alloc);
-        string.free(alloc);
+        drop(vec);
+        drop(string);
 
         let mut map = Map::new();
         let mut set = Set::new();
@@ -365,7 +368,7 @@ fn batteries_are_exposed_and_work_in_a_frame() {
 
     // bstd::hex + bstd::digest (HMAC-SHA256 + CRC32)
     let mac = crate::digest::hmac_sha256(b"key", b"msg");
-    let mac_hex = crate::hex::encode_in(&mac, alloc);
+    let mac_hex = crate::hex::encode(&mac);
     assert_eq!(crate::hex::decode_array::<32>(mac_hex.as_bytes()).expect("dec"), mac);
     let mut crc = crate::digest::Crc32::new();
     crc.update(b"123456789");
@@ -398,7 +401,7 @@ fn batteries_are_exposed_and_work_in_a_frame() {
     assert_eq!(tbl.row_count(), 2);
 
     // Facade re-exports: base64, json, cbor, toml, semver, compress, search, bitflags, tar
-    let b64 = crate::base64::STANDARD.encode_in(b"blaze", alloc);
+    let b64 = crate::base64::STANDARD.encode(b"blaze");
     assert_eq!(b64.as_str(), "YmxhemU=");
 
     let val = crate::json::read_in(b"{\"ok\":true}", crate::json::Limits::SHIPPED, alloc).expect("json");
@@ -424,7 +427,7 @@ fn batteries_are_exposed_and_work_in_a_frame() {
     assert!(!gz.is_empty());
 
     assert_eq!(crate::search::memchr(b'z', b"blaze"), Some(3));
-    let mut tar_buf = crate::vec::Vec::new_in(alloc);
+    let mut tar_buf = std::vec::Vec::new();
     let mut writer = crate::tar::Writer::new();
     writer.finish(&mut tar_buf).expect("finish tar");
     assert!(!tar_buf.is_empty());
@@ -605,8 +608,8 @@ fn batteries_are_exposed_and_work_in_a_frame() {
     }
 
     let mut dns_pkt = LinearGuard::new(crate::cap::Vec::<u8>::new(), move |v| v.drop_with(scratch));
-    ({ let alloc = scratch;
-        crate::dns::encode_query_into(0x1234, "example.com", crate::dns::RecordType::A, true, &mut dns_pkt, alloc)
+    ({ 
+        crate::dns::encode_query_into(0x1234, "example.com", crate::dns::RecordType::A, true, &mut dns_pkt)
     }).expect("dns enc");
     let dns_msg = crate::dns::decode_message_in(dns_pkt.as_slice(), crate::dns::DnsLimits::USUAL, alloc)
         .expect("dns dec");
@@ -633,8 +636,8 @@ fn batteries_are_exposed_and_work_in_a_frame() {
 
     // Batch 5 codecs & checksums: zstd, lz4, snappy, xxh32, xxh64, crc32c
     let sample = b"blaze-std zstd lz4 snappy compression test payload blaze-std zstd lz4 snappy!";
-    let zc = crate::zstd::compress_in(sample, crate::zstd::CompressOpts::DEFAULT, alloc).expect("zstd c");
-    let zd = crate::zstd::decompress_in(zc.as_slice(), crate::zstd::ZstdLimits::USUAL, alloc).expect("zstd d");
+    let zc = crate::zstd::compress(sample, crate::zstd::CompressOpts::DEFAULT).expect("zstd c");
+    let zd = crate::zstd::decompress(zc.as_slice(), crate::zstd::ZstdLimits::USUAL).expect("zstd d");
     assert_eq!(zd.as_slice(), sample);
 
     let lc = crate::lz4::compress_frame_in(sample, crate::lz4::Lz4FrameOpts::DEFAULT, alloc).expect("lz4 c");
@@ -688,7 +691,7 @@ fn unified_using_alloc_soa_table_and_columnar_primitives_round_trip() -> Result<
         plain_soa.drop_with(handle);
 
         let mut table = Table::<Point>::new();
-        let r0 = table.push(Point { x: 7, y: 9 }, alloc);
+        let r0 = table.push(Point { x: 7, y: 9 });
         assert_eq!((table[r0].x, table[r0].y), (7, 9));
         table.drop_with(handle);
 
@@ -713,12 +716,12 @@ fn unified_using_alloc_soa_table_and_columnar_primitives_round_trip() -> Result<
         assert_eq!(tags.get(0), Some(15));
         tags.drop_with(handle);
 
-        let s = String::from_str("ok=1", alloc);
+        let s = String::from("ok=1");
         assert_eq!(s.as_str(), "ok=1");
         let mut v = LinearGuard::new(Vec::<String>::new(), move |vec: Vec<String>| {
             vec.drop_with_alloc_elems(handle);
         });
-        v.push(s, alloc);
+        v.push(s);
         assert_eq!(v[0].as_str(), "ok=1");
         drop(v);
     }

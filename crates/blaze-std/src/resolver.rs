@@ -11,6 +11,7 @@
 //! [`Net`]: crate::net::Net
 //! [`Net::resolver`]: crate::net::Net::resolver
 
+use blaze_own::cap::VecCompat;
 use alloc::{format, string::ToString};
 use core::{fmt, net::SocketAddr};
 
@@ -55,10 +56,10 @@ impl Resolver {
     }
 
     /// Append every resolved address using the allocator that owns `into`.
-    pub fn lookup_into(&self, cx: &Cx, name: &HostPort, into: &mut Vec<SocketAddr>, alloc: Alloc<'_>) -> Result<usize, NetError>
+    pub fn lookup_into(&self, cx: &Cx, name: &HostPort, into: &mut Vec<SocketAddr>) -> Result<usize, NetError>
 {
         self.resolve(cx, name, |addresses| {
-            ({ into.try_extend_from_slice(addresses, alloc) }).map_err(|error| {
+            ({ into.try_extend_from_slice(addresses) }).map_err(|error| {
                 let stopped = crate::mem::scratch_oom(error, "bstd::resolver");
                 net::error(NetOp::Lookup, &Addr::Tcp(name.clone()), NetKind::Stopped(stopped))
             })?;

@@ -687,7 +687,7 @@ impl<'w, 'a> SceneBuilder<'w, 'a> {
     where
         F: FnOnce(&mut SceneBuilder<'_, 'a>, Entity) -> Result<(), EcsError>,
     {
-        let e = self.world.spawn(alloc)?;
+        let e = self.world.spawn()?;
         let pf_tag = self.world.prefab();
         self.world.add_tag(e, pf_tag, alloc)?;
         self.attach_parent(e, alloc)?;

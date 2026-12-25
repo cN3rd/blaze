@@ -23,6 +23,7 @@
 //! a visible one of the name at a later step. If none is found, report E0616 and use the
 //! first private field's type for recovery. `offset_of!` reports E0616 immediately.
 
+use blaze_own::cap::VecCompat;
 use crate::diag::{About, At, DiagCode};
 use crate::error::{CheckError, Malformed, ParamSite, Stop};
 use crate::ids::{ExprId, ItemKey, LangItem, Name};
@@ -298,9 +299,7 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, '_, W, C> {
                 if let Some(last) = steps.last().copied() {
                     if let TyView::Array(elem, _) = self.view(last.ty) {
                         let slice = self.mk(TyView::Slice(elem))?;
-                        ({ let alloc = self.alloc;
-                            steps.value_mut().try_push(crate::machine::Step { ty: slice, overloaded: false }, alloc)
-                        }).map_err(|r| crate::error::table_alloc(r.why))?;
+                        steps.value_mut().push(crate::machine::Step { ty: slice, overloaded: false });
                     }
                 }
                 let index_trait = self.lang(LangItem::Index)?;

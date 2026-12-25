@@ -18,6 +18,7 @@
 #![register_tool(blaze)]
 #![blaze::host_glue]
 
+use blaze_own::cap::VecInCompat;
 use std::collections::BTreeMap;
 use std::io::{self, Read};
 use std::{path::{Path, PathBuf}, process::ExitCode};

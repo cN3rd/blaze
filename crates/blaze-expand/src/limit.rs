@@ -20,11 +20,10 @@ pub(crate) fn check_table<T>(len: usize, additional: usize, table: Table) -> Res
 pub(crate) fn reserve_table<T>(
     rows: &mut Vec<T>,
     additional: usize,
-    table: Table,
-    alloc: Alloc<'_>,
+    table: Table
 ) -> Result<(), StreamError> {
     check_table::<T>(rows.len(), additional, table)?;
-    rows.try_reserve(additional, alloc).map_err(|_| StreamError::TooLarge { table })
+    rows.try_reserve(additional).map_err(|_| StreamError::TooLarge { table })
 }
 
 /// `#![recursion_limit = "n"]`: how deep calls made by calls may go.

@@ -11,6 +11,7 @@
 //!   `allow_external_refs` is enabled) lifts the CLOSED barrier by importing external `RefRec`s
 //!   and remapping `DataRec` relocations and source positions.
 
+use blaze_own::cap::VecCompat;
 use alloc::vec::Vec;
 use core::alloc::Allocator;
 use core::cmp::Ordering;
@@ -84,8 +85,7 @@ impl<A: Allocator> Inlined<A> {
 impl<A: Allocator> Drop for Inlined<A> {
     fn drop(&mut self) {
         // The private fields keep the read list paired with its function's allocator.
-        let arena = Erased::new(self.func.allocator());
-        { let alloc = arena.handle(); self.read.clear_and_free(alloc) }
+        {  self.read.clear(); self.read.shrink_to_fit() }
     }
 }
 

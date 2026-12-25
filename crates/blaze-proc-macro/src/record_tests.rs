@@ -583,8 +583,8 @@ fn c_probe_cross_world_sim_program(io: &Io, planted_shared_temp: bool) -> Result
         let seal = blaze_ids::ContentId::of(super::SEAL, body).0;
         {
             let mut out = crate::guarded::Scratch::with_capacity(body.len() + seal.len(), alloc);
-            out.extend_from_slice(body, alloc);
-            out.extend_from_slice(&seal, alloc);
+            out.extend_from_slice(body);
+            out.extend_from_slice(&seal);
             out
         }
     };
@@ -827,7 +827,7 @@ fn zero_production_native_world_or_io_native_in_proc_macro_src() {
                 let name = entries.name(i);
                 if name.ends_with(".rs") && name != "tests.rs" && !name.ends_with("_tests.rs") {
                     let rel = entries.path(i).required("walk rel path");
-                    files.push(rel, alloc);
+                    files.push(rel);
                 }
             }
             Ok::<_, bstd::fs::FsError>(())

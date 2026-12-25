@@ -13,6 +13,7 @@
 //! - test code (`TestBits::ANY`) and `#[allow(blaze::aos_hot_traversal)]` /
 //!   `#[expect(blaze::aos_hot_traversal)]` / `#![allow(blaze::aos_hot_traversal)]`.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, DropWith, cap::Vec};
 
 use crate::rules::scope_track::is_locally_allowed;
@@ -105,13 +106,13 @@ impl<'u> Stream<'u> {
                 if is_locally_allowed(view, i, "aos_hot_traversal") {
                     return;
                 }
-                { let alloc = sink.alloc;
+                { 
                     let traversal = Traversal {
                         at: i, open, close, next: open + 1, name,
                         field: None, invalid: false, saw_debug_print: false,
                         top_semis: 0, brace_depth: 0,
                     };
-                    let _recorded = sink.record(self.loops.try_push(traversal, alloc));
+                    self.loops.push(traversal);
                 }
             }
         }

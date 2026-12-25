@@ -320,12 +320,12 @@ fn a_misaligned_section_is_refused_by_name() {
     let base: &'static [u8] = blaze_scope::resolve::aligned(&[7u8; 64], blaze_own::testing::bump());
     let name: Name = blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId::of("blaze-cli run records in place test crate", b"bent")));
     let mut counts = crate::engine_records::ReadCounts::default();
-    let whole = match <InPlace as Route>::section(name, "names section", &base[..32], &mut counts, g) {
+    let whole = match <InPlace as Route>::section(name, "names section", &base[..32], &mut counts) {
         Ok(value) => value,
         Err(e) => panic!("CONTROL: an aligned section was refused: {e}"),
     };
     assert_eq!(whole.as_ptr(), base.as_ptr(), "CONTROL: the aligned section was not borrowed");
-    match <InPlace as Route>::section(name, "names section", &base[1..33], &mut counts, g) {
+    match <InPlace as Route>::section(name, "names section", &base[1..33], &mut counts) {
         Err(error @ ReadError::Misaligned { which: "names section", .. }) => {
             let ReadError::Misaligned { name: named, .. } = &error else { unreachable!() };
             assert_eq!(*named, name, "the refusal names another record");
@@ -409,10 +409,10 @@ fn exports_cache_serves_repeat_reads_without_store_gets() {
         panic!("commit: {e:?}");
     }
     let mut read = EngineRecords::new(g);
-    let first = read.exports::<crate::engine_records::InPlace>(&cx, &mut store, &crates[0].input, g).expect("first exports read");
+    let first = read.exports::<crate::engine_records::InPlace>(&cx, &mut store, &crates[0].input).expect("first exports read");
     assert_eq!(store.gets, 1, "first read hits the store once");
     for _ in 0..10 {
-        let again = read.exports::<crate::engine_records::InPlace>(&cx, &mut store, &crates[0].input, g).expect("cached exports read");
+        let again = read.exports::<crate::engine_records::InPlace>(&cx, &mut store, &crates[0].input).expect("cached exports read");
         assert_eq!(again.exports.as_ptr(), first.exports.as_ptr(), "cached borrow points to same mapping");
     }
     assert_eq!(store.gets, 1, "repeat exports reads never hit the store again");

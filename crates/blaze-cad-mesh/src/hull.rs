@@ -570,14 +570,14 @@ fn output<'a>(st: &State<'_, '_>, alloc: Alloc<'a>, s: Alloc<'_>, step: u32) -> 
     for (v, (index, &point)) in new_index.as_mut_slice().iter_mut().zip(st.pts).enumerate() {
         if *index == 0 {
             *index = len32(hull.points.len());
-            crate::vecs::append(alloc, &mut hull.points, point)?;
-            crate::vecs::append(alloc, &mut hull.sources, len32(v))?;
+            crate::vecs::append(&mut hull.points, point)?;
+            crate::vecs::append(&mut hull.sources, len32(v))?;
         }
     }
     for f in st.faces.as_slice().iter().filter(|f| f.alive()) {
         let [a, b, c] = f.v;
         let index = |v| new_index.as_slice().get(at(v)).copied().ok_or(HullError::Numerical { step, eye: v });
-        crate::vecs::append(alloc, &mut hull.triangles, least_first([index(a)?, index(b)?, index(c)?]))?;
+        crate::vecs::append(&mut hull.triangles, least_first([index(a)?, index(b)?, index(c)?]))?;
     }
     hull.triangles.sort_unstable();
     Ok(LinearGuard::dismiss(hull))

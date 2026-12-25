@@ -86,7 +86,7 @@ pub(crate) enum BindItem {
     Goto(Block, PatId),
 }
 
-impl<F: Facts, A: Allocator + Copy, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, A, R> {
+impl<F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, A, R> {
     /// For every secondary `Pat::Bind` inside a `Pat::Or`, maps that binding's `PatId` to the
     /// first binding `PatId` of the same name within the same enclosing outermost `Pat::Or`
     /// (pre-order, left to right). Bindings outside any `Pat::Or` (such as synthetic
@@ -98,8 +98,7 @@ impl<F: Facts, A: Allocator + Copy, R: crate::lower::one_call::CallRule> Lower<'
     pub(crate) fn first_binds(
         &self,
         root: PatId,
-        out: &mut Vec<(PatId, PatId, usize)>,
-        alloc: Alloc<'_>,
+        out: &mut Vec<(PatId, PatId, usize)>
     ) -> Result<(BTreeSet<PatId, A>, BTreeSet<PatId, A>), Refusal> {
         struct Subtree {
             pat: PatId,
@@ -143,7 +142,7 @@ impl<F: Facts, A: Allocator + Copy, R: crate::lower::one_call::CallRule> Lower<'
                     && self.binding_ty(q)?.ty == self.pattern_type(q)?;
                 if outside.is_some() {
                     if let Some(&first) = firsts.get(&name) {
-                        out.push((q, first, steps), alloc);
+                        out.push((q, first, steps));
                     } else {
                         firsts.insert(name, q);
                     }

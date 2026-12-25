@@ -16,6 +16,7 @@
 //! unresolved paths); the crate's names record still carries every one (blaze-scope
 //! names_record.rs, the failed-calls section) for a reader that looks a name up behind it.
 
+use blaze_own::cap::VecCompat;
 use blaze_scope::resolve::CrateNames;
 
 use super::{Unresolved, find_word};
@@ -44,7 +45,7 @@ where
     }
     let alloc = bump.alloc();
     let mut calls = { crate::guarded::Scratch::new(alloc) };
-    calls.extend_from_iter(c.expansions.iter().filter(|(_, e)| e.refused().is_some()).map(|(call, _)| *call), alloc);
+    calls.extend(c.expansions.iter().filter(|(_, e)| e.refused().is_some()).map(|(call, _)| *call));
     calls.sort_unstable();
     for call in calls.iter() {
         let Some(row) = blaze_scope::names_record::refused_row(c, *call, bump) else { continue };

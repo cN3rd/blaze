@@ -480,11 +480,11 @@ fn parse_index_body<'i, 'a>(
                 return Err(err(pos, ErrorKind::BudgetExceeded));
             }
             prev_v4.truncate(kept);
-            prev_v4.extend_from_slice(suffix, alloc);
+            prev_v4.extend_from_slice(suffix);
             at = pos + suffix.len() + 1;
 
             let p_start = v4_paths.len();
-            v4_paths.extend_from_slice(&prev_v4, alloc);
+            v4_paths.extend_from_slice(&prev_v4);
             (p_start, prev_v4.len())
         } else {
             let p_start = at;
@@ -541,7 +541,7 @@ fn parse_index_body<'i, 'a>(
                     conflicted_count = conflicted_count.saturating_add(1);
                     let entry = ConflictEntry { path_start, path_len, stage_mask: stage_bit };
                     if let Some(previous) = pending_conflict.replace(entry) {
-                        conflicts.push(previous, alloc);
+                        conflicts.push(previous);
                     }
                 }
             }
@@ -566,11 +566,10 @@ fn parse_index_body<'i, 'a>(
             assume_valid,
             skip_worktree,
             intent_to_add,
-        },
-        alloc);
+        });
     }
     if let Some(entry) = pending_conflict {
-        conflicts.push(entry, alloc);
+        conflicts.push(entry);
     }
 
     // Parse extensions (TREE cache-tree; refuse split index `link`).
@@ -694,8 +693,7 @@ fn parse_cache_tree<'a>(
             oid,
             first_child: u32::MAX,
             next_sibling: u32::MAX,
-        },
-        alloc);
+        });
 
         // Attach to parent if stack is non-empty.
         if let Some((parent_idx, rem, last_child)) = stack.last_mut() {
@@ -714,7 +712,7 @@ fn parse_cache_tree<'a>(
             if stack.len() >= usize::from(depth) {
                 return Err(err(pos, ErrorKind::DepthExceeded { most: depth }));
             }
-            stack.push((my_idx, subtree_count, u32::MAX), alloc);
+            stack.push((my_idx, subtree_count, u32::MAX));
         } else {
             while let Some(&(_, rem, _)) = stack.last() {
                 if rem == 0 {

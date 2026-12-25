@@ -1,3 +1,5 @@
+use blaze_own::cap::BTreeSetCompat;
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_typeck::typed_body::{
@@ -34,7 +36,7 @@ enum PatternChildren {
     Skip,
 }
 
-impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
+impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
     // A move on one edge cannot invalidate the origins on sibling edges or
     // loop backedges. Restore the enclosing depth even when lowering fails.
     pub(super) fn in_control(
@@ -53,13 +55,13 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         result
     }
 
-    pub(super) fn unit(&mut self, place: PlaceId, span: Span, alloc: Alloc<'a>) -> Result<(), BuildError>
+    pub(super) fn unit(&mut self, place: PlaceId, span: Span) -> Result<(), BuildError>
 {
         let ty = self.place_row(place)?.ty;
         if !matches!(self.node(ty)?, PNode::Tuple(fields) if fields.len == 0) {
             return Err(malformed("an AIR unit expression whose destination is not unit"));
         }
-        let unit = self.constant(ty, ConstKind::Scalar { bits: 0 }, alloc)?;
+        let unit = self.constant(ty, ConstKind::Scalar { bits: 0 })?;
         self.assign(place, Value::Use(unit), span)
     }
 
@@ -72,7 +74,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
     ) -> Result<(), BuildError> {
         match value {
             Some(value) => self.lower_into(value, dest, alloc),
-            None => self.unit(dest, span, alloc),
+            None => self.unit(dest, span),
         }
     }
 
@@ -118,8 +120,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 loop_id: 0, expr, dest, head: None, backedge: false, exit, mark, defer_mark,
                 local_mark: self.air.0.locals.len(),
                 alloc_scope_mark: scoped_region_mark,
-            },
-            alloc);
+            });
         }
         let list = self
             .body
@@ -200,7 +201,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             Stmt::Item => Ok(()),
             Stmt::Expr { expr, .. } => {
                 if let Expr::Defer(cleanup) = self.expr(expr)? {
-                    self.work.0.defers.push(cleanup, alloc);
+                    self.work.0.defers.push(cleanup);
                     return Ok(());
                 }
                 let mark = self.work.0.live.len();
@@ -323,7 +324,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         if self.is_integer(src)? {
             let target = self.pattern_type(pat, alloc)?.air_ty();
             if src != target && self.is_integer(target)? {
-                let dest = self.temp(target, init, alloc)?;
+                let dest = self.temp(target, init)?;
                 self.lower_into(init, dest, alloc)?;
                 return Ok(dest);
             }
@@ -344,7 +345,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             = (self.pat(pat)?, else_)
         {
             let ty = self.binding_type(pat, alloc)?;
-            let place = self.declare_var(ty, pat, mutable, alloc)?;
+            let place = self.declare_var(ty, pat, mutable)?;
             self.schedule(place, true, span)?;
             if let Some(init) = init {
                 // A reference initializer extends storage through the let scope.
@@ -396,8 +397,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             self.begin(failure)?;
             self.exit_scope(mark, defers, span, alloc)?;
             let bad_scope = || malformed("a let-else scope outside its enclosing block");
-            let success_locals = scratch(Vec::from_slice(self.work.0.live.get(mark..).ok_or_else(bad_scope)?, alloc), alloc);
-            let success_defers = scratch(Vec::from_slice(self.work.0.defers.get(defers..).ok_or_else(bad_scope)?, alloc), alloc);
+            let success_locals = scratch(<[_]>::to_vec(self.work.0.live.get(mark..).ok_or_else(bad_scope)?), alloc);
+            let success_defers = scratch(<[_]>::to_vec(self.work.0.defers.get(defers..).ok_or_else(bad_scope)?), alloc);
             self.work.0.live.truncate(mark);
             self.work.0.defers.truncate(defers);
             self.in_control(|cx| { cx.discard(otherwise, alloc) })?;
@@ -406,8 +407,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             }
             self.work.0.live.truncate(mark);
             self.work.0.defers.truncate(defers);
-            self.work.0.live.extend_from_slice(&success_locals, alloc);
-            self.work.0.defers.extend_from_slice(&success_defers, alloc);
+            self.work.0.live.extend_from_slice(&success_locals);
+            self.work.0.defers.extend_from_slice(&success_defers);
             self.begin(matched)?;
         } else if choice.is_empty() {
             self.bind_pattern(pat, source, alloc)?;
@@ -445,7 +446,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
     fn extended_temps(&self, expr: ExprId, extend_place: bool, alloc: Alloc<'a>) -> Result<Guarded<'a, Vec<ExprId>>, BuildError> {
         let mut extended = guard(Vec::new(), alloc);
         let mut visit = |expr| {
-            extended.0.push(expr, alloc);
+            extended.0.push(expr);
             false
         };
         if extend_place {
@@ -486,13 +487,13 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         let temps = self.work.0.live.get(start..end).ok_or(malformed("an initializer scope"))?;
         for entry in temps {
             if is_extended(entry)? {
-                entries.push(*entry, alloc);
+                entries.push(*entry);
             }
         }
         let first_short = start + entries.len();
         for entry in temps {
             if !is_extended(entry)? {
-                entries.push(*entry, alloc);
+                entries.push(*entry);
             }
         }
         let scope = self.work.0.live.get_mut(start..).ok_or(malformed("an initializer scope"))?;
@@ -523,7 +524,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             // The merged prefix includes earlier arms' conditional entries.
             // A cleanup cached in this arm would skip those entries on unwind.
             entry.cleanup = None;
-            joined.push(entry, alloc);
+            joined.push(entry);
         }
         Ok(())
     }
@@ -561,10 +562,10 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         } else {
             let value = self.boolean_condition(cond, alloc)?;
             if self.work.0.live.len() == mark {
-                return self.test_switch(value, 0, fail, self.span(cond), alloc);
+                return self.test_switch(value, 0, fail, self.span(cond));
             }
             let cleanup = self.block(BlockKind::Normal)?;
-            self.test_switch(value, 0, cleanup, self.span(cond), alloc)?;
+            self.test_switch(value, 0, cleanup, self.span(cond))?;
             let success = self
                 .current
                 .take()
@@ -591,11 +592,11 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         self.work.0.live.truncate(mark);
         self.work.0.defers.truncate(defers);
         let ty = self.place_row(dest)?.ty;
-        let yes = self.constant(ty, ConstKind::Scalar { bits: 1 }, alloc)?;
+        let yes = self.constant(ty, ConstKind::Scalar { bits: 1 })?;
         self.assign(dest, Value::Use(yes), span)?;
         self.emit(StmtKind::Goto(join), span)?;
         self.begin(fail)?;
-        let no = self.constant(ty, ConstKind::Scalar { bits: 0 }, alloc)?;
+        let no = self.constant(ty, ConstKind::Scalar { bits: 0 })?;
         self.assign(dest, Value::Use(no), span)?;
         self.emit(StmtKind::Goto(join), span)?;
         self.begin(join)
@@ -607,7 +608,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         let defers = self.work.0.defers.len();
         let value = self.operand(cond, alloc)?;
         let ty = self.new_type(PNode::Bool, alloc)?;
-        let result = self.local(ty, NonParamLocalKind::Temp(cond.0), false, alloc)?;
+        let result = self.local(ty, NonParamLocalKind::Temp(cond.0), false)?;
         let span = self.span(cond);
         self.assign(result, Value::Use(value), span)?;
         self.exit_scope(mark, defers, span, alloc)?;
@@ -663,7 +664,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         self.work.0.defers.truncate(defers);
         if self.has_jump(join)? {
             self.begin(join)?;
-            self.work.0.live.extend_from_slice(&joined, alloc);
+            self.work.0.live.extend_from_slice(&joined);
         } else {
             self.work.0.live.truncate(mark);
         }
@@ -683,7 +684,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         let joined = self.block(BlockKind::Normal)?;
         let or = matches!(self.expr(expr)?, Expr::Binary { op: RustBin::Or, .. });
         let span = self.span(expr);
-        self.test_switch(condition, u128::from(or), short, span, alloc)?;
+        self.test_switch(condition, u128::from(or), short, span)?;
         let mark = self.work.0.live.len();
         let defers = self.work.0.defers.len();
         self.lower_into(rhs, dest, alloc)?;
@@ -695,7 +696,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         self.work.0.defers.truncate(defers);
         self.begin(short)?;
         let ty = self.place_row(dest)?.ty;
-        let value = self.constant(ty, ConstKind::Scalar { bits: u128::from(or) }, alloc)?;
+        let value = self.constant(ty, ConstKind::Scalar { bits: u128::from(or) })?;
         self.assign(dest, Value::Use(value), span)?;
         self.emit(StmtKind::Goto(joined), span)?;
         self.begin(joined)
@@ -720,8 +721,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             local_mark: self.air.0.locals.len(),
             alloc_scope_mark: scoped_region_mark,
             exit, mark: live_mark, defer_mark,
-        },
-        alloc);
+        });
         self.emit(StmtKind::Goto(head), span)?;
         self.begin(head)?;
         self.discard(body, alloc)?;
@@ -853,7 +853,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             let defers = self.work.0.defers.len();
             let mut nested_combinations = 0;
             loop {
-                let mut next = scratch(choice.clone_in(alloc), alloc);
+                let mut next = scratch(choice.clone(), alloc);
                 let more = self.advance_choices(arm.pat, &mut next, &mut nested_combinations, alloc)?;
                 let fail = if more { self.block(BlockKind::Normal)? } else { arm_fail };
                 let (source, commit) = self.residual_source(arm.pat, scrutinee, fail, expr, guarded_residual, alloc)?;
@@ -875,7 +875,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 }
                 let source = if let Some(ty) = commit {
                     // Take the original payload only after the subpattern and guard succeed.
-                    let owned = self.local(ty, NonParamLocalKind::Temp(expr.0), true, alloc)?;
+                    let owned = self.local(ty, NonParamLocalKind::Temp(expr.0), true)?;
                     self.remap_union(expr, scrutinee, owned, UnionTransfer::Narrow(fail), span, alloc)?;
                     owned
                 } else {
@@ -916,7 +916,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             self.begin(join)?;
             // Only the arms introduce temporary scopes. The enclosing expression
             // may still use a borrow of the scrutinee after the match returns.
-            self.work.0.live.extend_from_slice(&joined, alloc);
+            self.work.0.live.extend_from_slice(&joined);
         } else {
             self.work.0.live.truncate(outer);
             self.work.0.defers.truncate(outer_defers);
@@ -937,7 +937,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         let mut slots = IndexSlots::new_in(self.backing);
         let mut visited = scratch(Vec::<(PatId, bool)>::new(), alloc);
         let mut work = scratch(Vec::new(), alloc);
-        work.push(Work::Enter(root), alloc);
+        work.push(Work::Enter(root));
         while let Some(step) = work.pop() {
             let pat = match step {
                 Work::Enter(pat) => pat,
@@ -956,30 +956,30 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 continue;
             }
             let i = visited.len();
-            visited.push((pat, true), alloc);
+            visited.push((pat, true));
             slots.record_push(&visited, i, hash, |&(id, _)| u64::from(id.0));
-            work.push(Work::Exit(i), alloc);
+            work.push(Work::Exit(i));
             match visit(pat, form)? {
                 PatternChildren::Skip => continue,
                 PatternChildren::Selected(child) => {
-                    work.push(Work::Enter(child), alloc);
+                    work.push(Work::Enter(child));
                     continue;
                 }
                 PatternChildren::All => {}
             }
             match form {
-                Pat::Bind { sub, .. } => work.extend_from_iter(sub.map(Work::Enter), alloc),
-                Pat::Ref { inner, .. } => work.push(Work::Enter(inner), alloc),
+                Pat::Bind { sub, .. } => work.extend(sub.map(Work::Enter)),
+                Pat::Ref { inner, .. } => work.push(Work::Enter(inner)),
                 Pat::Tuple { elems, .. } | Pat::TupleStruct { elems, .. }
                 | Pat::Slice { elems, .. } | Pat::Or { alts: elems } => {
                     let pats = self.body.pat_lists.get(list_range(elems)?)
                         .ok_or(malformed("an AIR pattern list"))?;
-                    work.extend_from_iter(pats.iter().rev().copied().map(Work::Enter), alloc);
+                    work.extend(pats.iter().rev().copied().map(Work::Enter));
                 }
                 Pat::Struct { fields, .. } | Pat::Record { fields, .. } => {
                     let fields = self.body.field_pats.get(list_range(fields)?)
                         .ok_or(malformed("an AIR field pattern list"))?;
-                    work.extend_from_iter(fields.iter().rev().map(|field| Work::Enter(field.pat)), alloc);
+                    work.extend(fields.iter().rev().map(|field| Work::Enter(field.pat)));
                 }
                 Pat::Missing | Pat::Wild | Pat::Lit(_) | Pat::NegLit(_) | Pat::Path(_)
                 | Pat::Range { .. } | Pat::Regex { .. } => {}
@@ -1004,7 +1004,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             if let Pat::Or { alts } = form {
                 if seen == choice.len() {
                     let count = usize::try_from(alts.len).map_err(|_| malformed("an AIR or-pattern count"))?;
-                    choice.push((pat, 0, count), alloc);
+                    choice.push((pat, 0, count));
                 }
                 seen += 1;
                 return Ok(PatternChildren::Selected(self.chosen_pattern(pat, choice)?));
@@ -1047,7 +1047,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         let mut bindings = guard(Vec::new(), alloc);
         self.walk_pattern(root, |pat, form| {
             if let Pat::Bind { name, .. } = form {
-                bindings.0.push((name, pat), alloc);
+                bindings.0.push((name, pat));
             } else if matches!(form, Pat::Or { .. }) {
                 if let Some(choice) = choice {
                     return Ok(PatternChildren::Selected(self.chosen_pattern(pat, choice)?));
@@ -1087,7 +1087,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         let done = self.block(BlockKind::Normal)?;
         let mut nested_combinations = 0;
         loop {
-            let mut next = scratch(choice.clone_in(alloc), alloc);
+            let mut next = scratch(choice.clone(), alloc);
             let more = self.advance_choices(pat, &mut next, &mut nested_combinations, alloc)?;
             let miss = if more { self.block(BlockKind::Normal)? } else { fail };
             self.test_pattern(pat, source, miss, expr, choice, alloc)?;
@@ -1108,20 +1108,18 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         on: Operand,
         value: u128,
         target: Block,
-        span: Span,
-        alloc: Alloc<'a>,
+        span: Span
     ) -> Result<(), BuildError> {
         let next = self.block(BlockKind::Normal)?;
-        self.branch_switch(on, value, target, next, span, alloc)?;
+        self.branch_switch(on, value, target, next, span)?;
         self.begin(next)
     }
 
     fn branch_switch(
-        &mut self, on: Operand, value: u128, target: Block, otherwise: Block, span: Span,
-        alloc: Alloc<'a>,
+        &mut self, on: Operand, value: u128, target: Block, otherwise: Block, span: Span
     ) -> Result<(), BuildError> {
         let start = ix(self.air.0.cases.len())?;
-        self.air.0.cases.push(SwitchCase { value, target }, alloc);
+        self.air.0.cases.push(SwitchCase { value, target });
         let cases = Range { start, end: ix(self.air.0.cases.len())? };
         self.emit(StmtKind::SwitchInt { on, cases, otherwise }, span)
     }
@@ -1138,7 +1136,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 return Err(malformed("an AIR binding declaration without a binding"));
             };
             let ty = self.binding_type(pat, alloc)?;
-            let place = self.declare_var(ty, pat, ann.mutable, alloc)?;
+            let place = self.declare_var(ty, pat, ann.mutable)?;
             self.schedule(place, true, self.pat_span(pat))?;
             self.bind(pat, place)?;
         }
@@ -1150,7 +1148,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         alloc: Alloc<'a>,
     ) -> Result<Operand, BuildError> {
         let ty = self.new_type(PNode::Uint(UintTy::Usize), alloc)?;
-        let tag = self.local(ty, NonParamLocalKind::Temp(expr.0), false, alloc)?;
+        let tag = self.local(ty, NonParamLocalKind::Temp(expr.0), false)?;
         self.assign(tag, Value::Discriminant(source), span)?;
         Ok(Operand::Copy(tag))
     }
@@ -1164,14 +1162,15 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         let mut pending = scratch(Vec::new(), alloc);
         let mut seen = guard(blaze_own::cap::BTreeSet::new(), alloc);
         let scratch_error = |cause| BuildError::AirBody(blaze_typeck::typed_body::BodyError::Scratch(cause));
-        pending.try_push(root, alloc).map_err(|r| scratch_error(r.why))?;
+        pending.push(root);
         while let Some(id) = pending.pop() {
-            if !seen.0.try_insert(id, alloc).map_err(|r| scratch_error(r.why))? {
+            if !seen.0.try_insert(id).map_err(|r| scratch_error(r.why))? {
                 continue;
             }
             let expr = self.expr(id)?;
             let mut enqueue = |child| {
-                pending.try_push(child, alloc).map_err(|r| scratch_error(r.why))
+                pending.push(child);
+                Ok::<(), BuildError>(())
             };
             if let Expr::Local(local) = expr {
                 if bindings.iter().any(|&(_, pat)| pat == local) {
@@ -1181,9 +1180,9 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 let rows = self.body.asm_operands.get(list_range(operands)?)
                     .ok_or(malformed("AIR assembly operands"))?;
                 for row in rows {
-                    enqueue(row.expr)?;
+                    enqueue(row.expr);
                     if let Some(out) = row.out_expr {
-                        enqueue(out)?;
+                        enqueue(out);
                     }
                 }
             } else {
@@ -1228,7 +1227,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             }
             return Ok((source, Some(target)));
         }
-        let dest = self.local(target, NonParamLocalKind::Temp(expr.0), true, alloc)?;
+        let dest = self.local(target, NonParamLocalKind::Temp(expr.0), true)?;
         // A failing subpattern must not take ownership of the payload.
         let probe = sub.is_some();
         let transfer = if probe { UnionTransfer::Probe(fail) } else { UnionTransfer::Narrow(fail) };
@@ -1262,7 +1261,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                     let span = self.pat_span(pat);
                     let tag = self.union_tag(expr, source, span, alloc)?;
                     let target = self.block(BlockKind::Normal)?;
-                    self.branch_switch(tag, u128::from(variant), target, fail, span, alloc)?;
+                    self.branch_switch(tag, u128::from(variant), target, fail, span)?;
                     self.begin(target)?;
                 }
                 let down = self.project(source, Proj::Downcast(variant), ty, alloc)?;
@@ -1374,9 +1373,9 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                     (BindPhase::Guard { .. }, None) => {
                         let source_ty = self.ground_row(src_ty)?;
                         let ref_ty = self.new_type(PNode::Ref(Mutbl::Not, source_ty), alloc)?;
-                        let reference = self.local(ref_ty, NonParamLocalKind::Temp(pat.0), false, alloc)?;
+                        let reference = self.local(ref_ty, NonParamLocalKind::Temp(pat.0), false)?;
                         self.schedule(reference, true, span)?;
-                        self.borrow(reference, source, BorrowKind::Shared, span, alloc)?;
+                        self.borrow(reference, source, BorrowKind::Shared, span)?;
                         let guarded = self.project(reference, Proj::Deref, src_ty, alloc)?;
                         self.bind(pat, guarded)?;
                         source
@@ -1388,7 +1387,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                         let dest = if phase == BindPhase::Existing {
                             self.binding(pat)?
                         } else {
-                            let dest = self.declare_var(binding_ty, pat, ann.mutable, alloc)?;
+                            let dest = self.declare_var(binding_ty, pat, ann.mutable)?;
                             self.schedule(dest, true, span)?;
                             dest
                         };
@@ -1403,7 +1402,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                                     kind: CastKind::PtrToPtr, operand: Operand::Copy(wide), ty,
                                 }, span)?;
                             } else {
-                                self.borrow(dest, source, Self::borrow_kind(mutbl), span, alloc)?;
+                                self.borrow(dest, source, Self::borrow_kind(mutbl), span)?;
                             }
                         } else {
                             let value = self.consume(source)?;
@@ -1534,9 +1533,9 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 return Err(BuildError::UnsupportedPat { pat, what: "a C string literal pattern" });
             }
             Pat::Lit(lit) | Pat::NegLit(lit) => {
-                let rhs = self.pattern_lit(pat, source, lit, alloc)?;
+                let rhs = self.pattern_lit(pat, source, lit)?;
                 let cond = self.test_value(expr, BinOp::Eq, Operand::Copy(source), rhs, alloc)?;
-                self.test_switch(cond, 0, fail, span, alloc)?;
+                self.test_switch(cond, 0, fail, span)?;
             }
             Pat::Range { lo, hi, inclusive } => {
                 for (bound, op) in
@@ -1545,7 +1544,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                     if let Some(bound) = bound {
                         let rhs = match self.pat(bound)? {
                             Pat::Lit(lit) | Pat::NegLit(lit) => {
-                                self.pattern_lit(bound, source, lit, alloc)?
+                                self.pattern_lit(bound, source, lit)?
                             }
                             Pat::Path(_) => self.pattern_const(bound, source, alloc)?,
                             Pat::Missing | Pat::Wild | Pat::Bind { .. } | Pat::Tuple { .. }
@@ -1559,7 +1558,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                             }
                         };
                         let cond = self.test_value(expr, op, Operand::Copy(source), rhs, alloc)?;
-                        self.test_switch(cond, 0, fail, span, alloc)?;
+                        self.test_switch(cond, 0, fail, span)?;
                     }
                 }
             }
@@ -1585,9 +1584,9 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 let rhs = self.pattern_const(pat, source, alloc)?;
                 let ty = self.operand_type(rhs)?;
                 if !self.adts.symbolic_air() && matches!(self.node(ty)?, PNode::Float(_)) {
-                    self.reject_nan_pattern(pat, ty, alloc)?;
+                    self.reject_nan_pattern(pat, ty)?;
                 }
-                let rhs_place = self.local(ty, NonParamLocalKind::Temp(expr.0), false, alloc)?;
+                let rhs_place = self.local(ty, NonParamLocalKind::Temp(expr.0), false)?;
                 self.assign(rhs_place, Value::Use(rhs), span)?;
                 self.compare_pattern_places(pat, source, rhs_place, fail, expr, 0, alloc)?;
             }
@@ -1601,9 +1600,9 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                     let discr = self.variant_discriminant(item, variant, adt.variants.len())?;
                     let tag = self.enum_discriminant(expr, source, item, alloc)?;
                     let ty = self.operand_type(tag)?;
-                    let bits = self.constant(ty, ConstKind::Scalar { bits: discr }, alloc)?;
+                    let bits = self.constant(ty, ConstKind::Scalar { bits: discr })?;
                     let cond = self.test_value(expr, BinOp::Eq, tag, bits, alloc)?;
-                    self.test_switch(cond, 0, fail, span, alloc)?;
+                    self.test_switch(cond, 0, fail, span)?;
                 }
                 for &(pat, src) in self.pattern_fields(pat, source, alloc)?.0.iter() {
                     self.test_pattern(pat, src, fail, expr, choice, alloc)?;
@@ -1616,14 +1615,14 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             }
             Pat::Slice { elems, rest } => {
                 let len_ty = self.new_type(PNode::Uint(blaze_typeck::UintTy::Usize), alloc)?;
-                let len = self.temp(len_ty, expr, alloc)?;
+                let len = self.temp(len_ty, expr)?;
                 self.assign(len, Value::Len(source), span)?;
                 let count = elems.len.checked_sub(u32::from(rest.is_some()))
                     .ok_or(malformed("a rest pattern in an empty slice pattern"))?;
-                let count = self.constant(len_ty, ConstKind::Scalar { bits: u128::from(count) }, alloc)?;
+                let count = self.constant(len_ty, ConstKind::Scalar { bits: u128::from(count) })?;
                 let op = if rest.is_some() { BinOp::Ge } else { BinOp::Eq };
                 let cond = self.test_value(expr, op, Operand::Copy(len), count, alloc)?;
-                self.test_switch(cond, 0, fail, span, alloc)?;
+                self.test_switch(cond, 0, fail, span)?;
                 for &(pat, src) in self.pattern_fields(pat, source, alloc)?.0.iter() {
                     self.test_pattern(pat, src, fail, expr, choice, alloc)?;
                 }
@@ -1637,8 +1636,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         &mut self,
         pat: PatId,
         source: PlaceId,
-        lit: Lit,
-        alloc: Alloc<'a>,
+        lit: Lit
     ) -> Result<Operand, BuildError>
 {
         let ty = self.place_row(source)?.ty;
@@ -1671,7 +1669,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 });
             }
         };
-        self.constant(ty, ConstKind::Scalar { bits }, alloc)
+        self.constant(ty, ConstKind::Scalar { bits })
     }
 
     fn pattern_const(&mut self, pat: PatId, source: PlaceId, alloc: Alloc<'a>) -> Result<Operand, BuildError>
@@ -1680,19 +1678,19 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             return Err(malformed("an AIR pattern constant without a definition"));
         };
         let ty = self.place_row(source)?.ty;
-        let args = self.ground_args(self.checked.pat_const_args_of(pat).unwrap_or(List::EMPTY), alloc)?;
+        let args = self.ground_args(self.checked.pat_const_args_of(pat).unwrap_or(List::EMPTY))?;
         let kind = ConstKind::Item {
-            item: self.item(key, ref_kind::CONST, alloc)?,
+            item: self.item(key, ref_kind::CONST)?,
             args: self.type_list(args, 0, alloc)?,
         };
-        self.constant(ty, kind, alloc)
+        self.constant(ty, kind)
     }
 
-    fn reject_nan_pattern(&mut self, pat: PatId, ty: AirTy, alloc: Alloc<'a>) -> Result<(), BuildError> {
+    fn reject_nan_pattern(&mut self, pat: PatId, ty: AirTy) -> Result<(), BuildError> {
         let Some(Def::Const(item)) = self.pat_def(pat)? else {
             return Err(malformed("an AIR float pattern without its constant"));
         };
-        let args = self.ground_args(self.checked.pat_const_args_of(pat).unwrap_or(List::EMPTY), alloc)?;
+        let args = self.ground_args(self.checked.pat_const_args_of(pat).unwrap_or(List::EMPTY))?;
         let types = self.subst.ground.view();
         let args = types.list(args).map_err(BuildError::Erasure)?;
         let record = self.adts.const_record(item, args)
@@ -1743,17 +1741,16 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         let length = self.pattern_len(source, expr, span, alloc)?;
         let expected = self.constant(
             self.operand_type(length)?, ConstKind::Scalar { bits: Cast::<usize, u128>::widen(bytes.len()) },
-            alloc,
         )?;
         let matches = self.test_value(expr, BinOp::Eq, length, expected, alloc)?;
-        self.test_switch(matches, 0, fail, span, alloc)?;
+        self.test_switch(matches, 0, fail, span)?;
         let count = ix(bytes.len())?;
         for (i, &bits) in bytes.iter().enumerate() {
             let proj = Proj::ConstIndex { offset: ix(i)?, min_length: count, from_end: false };
             let element = self.project(source, proj, byte, alloc)?;
-            let expected = self.constant(byte, ConstKind::Scalar { bits: u128::from(bits) }, alloc)?;
+            let expected = self.constant(byte, ConstKind::Scalar { bits: u128::from(bits) })?;
             let matches = self.test_value(expr, BinOp::Eq, Operand::Copy(element), expected, alloc)?;
-            self.test_switch(matches, 0, fail, span, alloc)?;
+            self.test_switch(matches, 0, fail, span)?;
         }
         Ok(())
     }
@@ -1761,7 +1758,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
     pub(super) fn pattern_len(&mut self, place: PlaceId, expr: ExprId, span: Span, alloc: Alloc<'a>) -> Result<Operand, BuildError>
 {
         let ty = self.new_type(PNode::Uint(UintTy::Usize), alloc)?;
-        let len = self.local(ty, NonParamLocalKind::Temp(expr.0), false, alloc)?;
+        let len = self.local(ty, NonParamLocalKind::Temp(expr.0), false)?;
         self.assign(len, Value::Len(place), span)?;
         Ok(Operand::Copy(len))
     }
@@ -1778,7 +1775,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         match self.node(ty)? {
             PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_) | PNode::Pat(..) => {
                 let cond = self.test_value(expr, BinOp::Eq, Operand::Copy(lhs), Operand::Copy(rhs), alloc)?;
-                self.test_switch(cond, 0, fail, span, alloc)
+                self.test_switch(cond, 0, fail, span)
             }
             PNode::Ref(_, inner) => {
                 let inner = self.air_type(inner, alloc)?;
@@ -1809,7 +1806,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                         let left_tag = self.enum_discriminant(expr, lhs, item, alloc)?;
                         let right_tag = self.enum_discriminant(expr, rhs, item, alloc)?;
                         let cond = self.test_value(expr, BinOp::Eq, left_tag, right_tag, alloc)?;
-                        self.test_switch(cond, 0, fail, span, alloc)?;
+                        self.test_switch(cond, 0, fail, span)?;
                         let done = self.block(BlockKind::Normal)?;
                         let repr = self.adts.facts().repr(item).map_err(missing_record)?;
                         let mut prev = None;
@@ -1821,11 +1818,10 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                             let bits = self.constant(
                                 self.operand_type(left_tag)?,
                                 ConstKind::Scalar { bits: u128::from_ne_bytes(discr.to_ne_bytes()) },
-                                alloc,
                             )?;
                             let next = self.block(BlockKind::Normal)?;
                             let cond = self.test_value(expr, BinOp::Eq, left_tag, bits, alloc)?;
-                            self.test_switch(cond, 0, next, span, alloc)?;
+                            self.test_switch(cond, 0, next, span)?;
                             self.compare_pattern_fields(pat, lhs, rhs, ty, i, variant.fields.len, fail, expr, depth + 1, alloc)?;
                             self.emit(StmtKind::Goto(done), span)?;
                             self.begin(next)?;
@@ -1868,10 +1864,10 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         let count = self.pattern_len(lhs, expr, span, alloc)?;
         let right_count = self.pattern_len(rhs, expr, span, alloc)?;
         let same = self.test_value(expr, BinOp::Eq, count, right_count, alloc)?;
-        self.test_switch(same, 0, fail, span, alloc)?;
+        self.test_switch(same, 0, fail, span)?;
         let usize_ty = self.operand_type(count)?;
-        let index = self.local(usize_ty, NonParamLocalKind::Temp(expr.0), true, alloc)?;
-        let zero = self.constant(usize_ty, ConstKind::Scalar { bits: 0 }, alloc)?;
+        let index = self.local(usize_ty, NonParamLocalKind::Temp(expr.0), true)?;
+        let zero = self.constant(usize_ty, ConstKind::Scalar { bits: 0 })?;
         self.assign(index, Value::Use(zero), span)?;
         let head = self.block(BlockKind::Normal)?;
         let done = self.block(BlockKind::Normal)?;
@@ -1879,12 +1875,12 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         self.begin(head)?;
         let at = Operand::Copy(index);
         let more = self.test_value(expr, BinOp::Lt, at, count, alloc)?;
-        self.test_switch(more, 0, done, span, alloc)?;
+        self.test_switch(more, 0, done, span)?;
         let proj = Proj::Index(self.place_row(index)?.local);
         let lhs = self.project(lhs, proj, item, alloc)?;
         let rhs = self.project(rhs, proj, item, alloc)?;
         self.compare_pattern_places(pat, lhs, rhs, fail, expr, depth, alloc)?;
-        let one = self.constant(usize_ty, ConstKind::Scalar { bits: 1 }, alloc)?;
+        let one = self.constant(usize_ty, ConstKind::Scalar { bits: 1 })?;
         self.assign(index, Value::Binary { op: BinOp::Add, lhs: at, rhs: one }, span)?;
         self.emit(StmtKind::Goto(head), span)?;
         self.begin(done)
@@ -1905,7 +1901,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                     return Err(malformed("a reference pattern of non-reference type"));
                 };
                 let ty = self.air_type(pointee, alloc)?;
-                out.0.push((inner, self.project(source, Proj::Deref, ty, alloc)?), alloc);
+                out.0.push((inner, self.project(source, Proj::Deref, ty, alloc)?));
             }
             Pat::Tuple { elems, rest } | Pat::TupleStruct { elems, rest, .. } => {
                 let node = self.node(ty)?;
@@ -1942,7 +1938,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                     // i < elems.len, so the shifted index is strictly below count.
                     let index = if rest.map_or(false, |rest| i >= rest) { skipped + i } else { i };
                     let ty = self.field_type(ty, variant, index, alloc)?;
-                    out.0.push((child, self.project(src, Proj::Field(index), ty, alloc)?), alloc);
+                    out.0.push((child, self.project(src, Proj::Field(index), ty, alloc)?));
                 }
             }
             Pat::Struct { fields, .. } | Pat::Record { fields, .. } => {
@@ -1955,7 +1951,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                         .record_names(schema)
                         .ok_or(malformed("record pattern names"))?;
                     let mut copied = scratch(Vec::new(), alloc);
-                    copied.extend_from_slice(names, alloc);
+                    copied.extend_from_slice(names);
                     (0, copied)
                 } else if let PNode::Adt(item, _) = node {
                     let (_, variant) =
@@ -1972,7 +1968,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                     let len = usize::try_from(range.len).map_err(|_| bad())?;
                     let end = start.checked_add(len).ok_or_else(bad)?;
                     let fields = adt.fields.get(start..end).ok_or_else(bad)?;
-                    names.extend_from_iter(fields.iter().map(|field| field.name), alloc);
+                    names.extend(fields.iter().map(|field| field.name));
                     (variant, names)
                 } else {
                     return Err(malformed("a brace pattern of non-aggregate type"));
@@ -1990,7 +1986,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                         .ok_or(malformed("a named pattern field"))?;
                     let index = ix(index)?;
                     let ty = self.field_type(ty, variant, index, alloc)?;
-                    out.0.push((field.pat, self.project(src, Proj::Field(index), ty, alloc)?), alloc);
+                    out.0.push((field.pat, self.project(src, Proj::Field(index), ty, alloc)?));
                 }
             }
             Pat::Slice { elems, rest } => {
@@ -2014,7 +2010,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                         if self.pat(child)? != Pat::Wild {
                             let ty = self.pattern_type(child, alloc)?.air_ty();
                             let proj = Proj::Subslice { from: j, to: elems.len - j - 1, from_end: true };
-                            out.0.push((child, self.project(source, proj, ty, alloc)?), alloc);
+                            out.0.push((child, self.project(source, proj, ty, alloc)?));
                         }
                         continue;
                     }
@@ -2028,8 +2024,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                             item,
                             alloc,
                         )?,
-                    ),
-                    alloc);
+                    ));
                 }
             }
             Pat::Path(_) => {}

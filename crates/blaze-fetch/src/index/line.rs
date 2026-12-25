@@ -22,6 +22,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_json::{Event, Expected, Reader, Str, What};
 use blaze_own::cap::Vec as CapVec;
 use blaze_own::{Alloc, DropWith, Int as _, LinearGuard, String};
@@ -310,12 +311,11 @@ pub fn parse_in<'a>(
             return Err(refused(no, Field::File, Bad::TooManyLines { most: most_lines }));
         }
         let version = Line { table: &mut table, scratch: &mut scratch, no, len: line.len(), alloc }.read(name, line)?;
-        ({ parsed.try_push((version, row, line), alloc) })
-            .map_err(|error| refused(no, Field::File, Bad::Alloc(error.why)))?;
+        parsed.push((version, row, line));
     }
     let mut order = LinearGuard::new(
-        { CapVec::<u32>::try_with_capacity(parsed.len(), alloc) }
-            .map_err(|why| refused(0, Field::File, Bad::Alloc(why)))?,
+        { <CapVec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(parsed.len()) }
+            .map_err(|why| refused(0, Field::File, Bad::Alloc(why.into())))?,
         |indices| indices.drop_with(alloc),
     );
     {
@@ -340,7 +340,7 @@ pub fn parse_in<'a>(
                 }
             }
             previous = Some((version, *line));
-            order.push(*row, alloc);
+            order.push(*row);
         }
     }
     drop(parsed);
@@ -532,8 +532,7 @@ impl<'a> Line<'_, '_, 'a> {
                 None => Status::Candidate,
             }
         };
-        ({ let alloc = self.alloc; self.table.versions.try_push(row, alloc) })
-            .map_err(|error| self.refused(Field::File, Bad::Alloc(error.why)))?;
+        self.table.versions.push(row);
         Ok(version)
     }
 
@@ -639,8 +638,7 @@ impl<'a> Line<'_, '_, 'a> {
             whole = false;
         }
         if whole {
-            ({ let alloc = self.alloc; self.table.deps.try_push(dep, alloc) })
-                .map_err(|error| self.refused(Field::Deps, Bad::Alloc(error.why)))?;
+            self.table.deps.push(dep);
         }
         Ok(())
     }
@@ -660,8 +658,7 @@ impl<'a> Line<'_, '_, 'a> {
                 Event::Text(text) if field == Field::DepFeatures && text.raw().is_empty() => {}
                 Event::Text(text) => {
                     let span = self.table.text(&text).map_err(|bad| self.refused(field, bad))?;
-                    ({ let alloc = self.alloc; self.table.values.try_push(span, alloc) })
-                        .map_err(|error| self.refused(field, Bad::Alloc(error.why)))?;
+                    self.table.values.push(span);
                 }
                 other @ (Event::Null | Event::Bool(_) | Event::Int(_) | Event::Float(_) | Event::Key(_)
                     | Event::StartList | Event::StartMap | Event::EndMap) => {
@@ -682,8 +679,7 @@ impl<'a> Line<'_, '_, 'a> {
             match self.next(reader)? {
                 Event::StartList => {
                     let (values, _) = self.feature_values(reader, field, invalid)?;
-                    ({ let alloc = self.alloc; self.table.features.try_push(FRow { name, values }, alloc) })
-                        .map_err(|error| self.refused(field, Bad::Alloc(error.why)))?;
+                    self.table.features.push(FRow { name, values });
                 }
                 other @ (Event::Null | Event::Bool(_) | Event::Int(_) | Event::Float(_) | Event::Text(_)
                     | Event::Key(_) | Event::EndList | Event::StartMap | Event::EndMap) => {

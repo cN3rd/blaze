@@ -42,6 +42,7 @@
 // The system's random source (`std::random`): [`Effect::Random`] on every target.
 #![feature(random)]
 
+use blaze_own::cap::VecCompat;
 pub mod atomic;
 pub mod boot;
 pub mod busy;
@@ -368,9 +369,9 @@ impl Confined {
         dir: std::path::PathBuf,
     ) -> Result<Self, ConfineError> {
         let mut launch = Self { program, args: cap::Vec::new(), env: cap::Vec::new(), dir };
-        { let alloc = Alloc::global();
-            launch.args.try_extend_from_iter(args, alloc).map_err(ConfineError::Allocation)?;
-            launch.env.try_extend_from_iter(env, alloc).map_err(ConfineError::Allocation)?;
+        { 
+            launch.args.extend(args);
+            launch.env.extend(env);
         }
         Ok(launch)
     }
@@ -1848,11 +1849,11 @@ impl Traced {
         untraceable: impl IntoIterator<Item = Untraceable>,
     ) -> Result<Self, ConfineError> {
         let mut data = TraceData::default();
-        { let alloc = Alloc::global();
-            data.files.try_extend_from_iter(files, alloc).map_err(ConfineError::Allocation)?;
-            data.dirs.try_extend_from_iter(dirs, alloc).map_err(ConfineError::Allocation)?;
-            data.env.try_extend_from_iter(env, alloc).map_err(ConfineError::Allocation)?;
-            data.untraceable.try_extend_from_iter(untraceable, alloc).map_err(ConfineError::Allocation)?;
+        { 
+            data.files.extend(files);
+            data.dirs.extend(dirs);
+            data.env.extend(env);
+            data.untraceable.extend(untraceable);
         }
         Ok(Self(std::sync::Arc::new(data)))
     }

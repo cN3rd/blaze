@@ -6,6 +6,7 @@
 //!   total even for 100,000 items), recycling them via equality-guarded updates with zero entity
 //!   spawn/despawn churn while scrolling!
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_ecs::Entity;
@@ -44,9 +45,8 @@ pub struct VirtualList<A: Allocator + Copy + 'static> {
 
 impl<A: Allocator + Copy + 'static> Drop for VirtualList<A> {
     fn drop(&mut self) {
-        let storage = Erased::new(self.rows.alloc);
-        { let alloc = storage.handle();
-            self.pool.clear_and_free(alloc);
+        { 
+            self.pool.clear(); self.pool.shrink_to_fit();
         }
     }
 }
@@ -75,16 +75,15 @@ const _: () = assert!(core::mem::size_of::<RowStorage<Alloc<'static>>>() == 80);
 
 impl<A: Allocator + Copy> Drop for RowStorage<A> {
     fn drop(&mut self) {
-        let storage = Erased::new(self.alloc);
-        { let alloc = storage.handle();
-            self.heights.clear_and_free(alloc);
-            self.fenwick.clear_and_free(alloc);
-            self.bound_item.clear_and_free(alloc);
+        { 
+            self.heights.clear(); self.heights.shrink_to_fit();
+            self.fenwick.clear(); self.fenwick.shrink_to_fit();
+            self.bound_item.clear(); self.bound_item.shrink_to_fit();
         }
     }
 }
 
-impl<A: Allocator + Copy + 'static> VirtualList<A> {
+impl<A: Allocator + Copy + 'static + core::alloc::AllocatorClone> VirtualList<A> {
     /// Create a fixed-height virtual list over `total_items` items (zero per-item allocation!).
     pub fn new_fixed_in(total_items: usize, row_height: f32, alloc: A) -> Self {
         Self {
@@ -106,16 +105,15 @@ impl<A: Allocator + Copy + 'static> VirtualList<A> {
     pub fn new_variable_in(row_heights: &[f32], alloc: A) -> Result<Self, UiError> {
         let n = row_heights.len();
         let mut list = Self::new_fixed_in(n, 22.0, alloc);
-        let storage = Erased::new(alloc);
-        { let alloc = storage.handle();
+        { 
             let rows = &mut list.rows;
-            rows.heights.try_reserve_exact(n, alloc)?;
-            rows.fenwick.try_reserve_exact(n.saturating_add(1), alloc)?;
-            rows.fenwick.try_push(0.0, alloc).map_err(|r| UiError::Alloc(r.why))?;
+            rows.heights.try_reserve_exact(n).map_err(blaze_own::AllocFailure::from)?;
+            rows.fenwick.try_reserve_exact(n.saturating_add(1)).map_err(blaze_own::AllocFailure::from)?;
+            rows.fenwick.push(0.0);
             for &h in row_heights {
                 let clamped = h.max(8.0).min(f32::MAX);
-                rows.heights.try_push(clamped, alloc).map_err(|r| UiError::Alloc(r.why))?;
-                rows.fenwick.try_push(0.0, alloc).map_err(|r| UiError::Alloc(r.why))?;
+                rows.heights.push(clamped);
+                rows.fenwick.push(0.0);
             }
         }
         for i in 0..n {
@@ -261,10 +259,10 @@ impl<A: Allocator + Copy + 'static> VirtualList<A> {
         }
         // Keep the previous bindings intact until both buffers can hold the new pool.
         let row_storage = Erased::new(self.rows.alloc);
-        { let alloc = row_storage.handle();
-            self.pool.try_reserve_exact(pool_size.saturating_sub(self.pool.len()), alloc)?;
+        { 
+            self.pool.try_reserve_exact(pool_size.saturating_sub(self.pool.len())).map_err(blaze_own::AllocFailure::from)?;
             let bound = &mut self.rows.bound_item;
-            bound.try_reserve_exact(pool_size.saturating_sub(bound.len()), alloc)?;
+            bound.try_reserve_exact(pool_size.saturating_sub(bound.len())).map_err(blaze_own::AllocFailure::from)?;
         }
         self.action_base = action_base;
         self.pool.clear();
@@ -284,9 +282,8 @@ impl<A: Allocator + Copy + 'static> VirtualList<A> {
                 act,
                 alloc,
             )?;
-            ({ let alloc = row_storage.handle(); self.pool.try_push(row, alloc) }).map_err(|r| UiError::Alloc(r.why))?;
-            ({ let alloc = row_storage.handle(); self.rows.bound_item.try_push(UNBOUND, alloc) })
-                .map_err(|r| UiError::Alloc(r.why))?;
+            self.pool.push(row);
+            self.rows.bound_item.push(UNBOUND);
         }
         Ok(())
     }

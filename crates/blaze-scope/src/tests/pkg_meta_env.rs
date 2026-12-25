@@ -84,7 +84,7 @@ fn the_metadata_round_trips_through_facts_and_a_script_pair_shadows_it() {
     let printed = "cargo:rustc-env=CARGO_PKG_AUTHORS=from-script\n";
     let out = blaze_build_script::Outputs::read(printed.as_bytes(), "/out", blaze_build_script::instr::OutputLimits::DEFAULT, alloc).unwrap_or_else(|e| panic!("{e:?}"));
     let mut bytes = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
-    out.encode(&mut bytes.0, alloc);
+    out.encode(&mut bytes.0);
     let record = blaze_build_script::OutputsRef::open(&bytes.0).unwrap_or_else(|e| panic!("{e:?}"));
     let env = CrateEnv::of(EnvFacts { build_script: true, script: Some(record), ..facts(SeenRoot::Package, Some(META)) }, alloc).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(env.get("CARGO_PKG_AUTHORS"), Ok(Some("from-script")), "the script's pair is given after cargo's");

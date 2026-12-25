@@ -6,6 +6,7 @@
 #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::cmp::Ordering;
 
@@ -435,16 +436,16 @@ pub struct BloomHaveIndex {
 impl BloomHaveIndex {
     /// Allocates an empty [`BloomHaveIndex`] with `block_count` 256-bit split blocks
     /// (`1..=MAX_BLOOM_BLOCKS`).
-    pub fn try_new(block_count: usize, alloc: Alloc<'_>) -> Result<Self, RemoteCasError> {
+    pub fn try_new(block_count: usize) -> Result<Self, RemoteCasError> {
         validate_block_count(block_count)?;
-        let blocks = Vec::try_from_elem(BloomBlock::ZERO, block_count, alloc)
+        let blocks = blaze_own::cap::try_from_elem(BloomBlock::ZERO, block_count)
             .map_err(RemoteCasError::allocation)?;
         Ok(BloomHaveIndex { blocks })
     }
 
     /// Allocates an empty 64 KiB [`BloomHaveIndex`] (`DEFAULT_BLOCKS = 2048` blocks).
-    pub fn try_default_64k(alloc: Alloc<'_>) -> Result<Self, RemoteCasError> {
-        Self::try_new(DEFAULT_BLOCKS, alloc)
+    pub fn try_default_64k() -> Result<Self, RemoteCasError> {
+        Self::try_new(DEFAULT_BLOCKS)
     }
 
     /// Frees the backing block vector in `alloc`.
@@ -508,14 +509,14 @@ impl BloomHaveIndex {
             });
         }
         let mut out = LinearGuard::new(
-            Vec::try_with_capacity(count, alloc)
+            <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(blaze_own::AllocFailure::from)
                 .map_err(RemoteCasError::allocation)?,
             move |v: Vec<BloomBlock>| v.drop_with(alloc),
         );
         let left = self.blocks.as_slice();
         let right = other.blocks.as_slice();
         for (&a, &b) in left.iter().zip(right.iter()) {
-            out.try_push(a.union(b), alloc).map_err(RemoteCasError::insertion)?;
+            out.push(a.union(b));
         }
         Ok(BloomHaveIndex { blocks: LinearGuard::dismiss(out) })
     }
@@ -1399,7 +1400,7 @@ pub struct RemoteCasSync {
 }
 
 impl RemoteCasSync {
-    pub fn start(config: RemoteCasSyncConfig, alloc: Alloc<'_>) -> Result<Self, RemoteCasError> {
+    pub fn start(config: RemoteCasSyncConfig) -> Result<Self, RemoteCasError> {
         let pgo_url = match config.org_id {
             Some(org_id) if config.prefetch_pgo => Some(org_private_pgo_url(org_id.as_str())?),
             Some(_) | None => None,
@@ -1411,8 +1412,7 @@ impl RemoteCasSync {
             flush_window_ms: config.flush_window_ms.max(1),
             initial_iblt_symbols: DEFAULT_INITIAL_IBLT_SYMBOLS,
             require_signed_public: true,
-        },
-        alloc)?;
+        })?;
         Ok(Self {
             delta, pgo_url, ribbon_bytes: None, pgo_bytes: None,
             already_cached_push_skipped: 0, already_cached_push_bytes_saved: 0,
@@ -1477,13 +1477,12 @@ impl RemoteCasSync {
             move |p: FunctionDeltaUpgradePlan| p.drop_with(alloc),
         );
         let mut keys = LinearGuard::new(
-            Vec::try_with_capacity(plan.missing_functions().len(), alloc)
+            <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(plan.missing_functions().len()).map_err(blaze_own::AllocFailure::from)
                 .map_err(RemoteCasError::allocation)?,
             move |v: Vec<[u8; 32]>| v.drop_with(alloc),
         );
         for missing in plan.missing_functions() {
-            keys.try_push(missing.key, alloc)
-                .map_err(RemoteCasError::insertion)?;
+            keys.push(missing.key);
         }
         self.delta
             .queue_confirmed_missing_keys(remote_manifest.namespace, keys.as_slice(), now_ms, alloc)?;
@@ -1495,8 +1494,7 @@ impl RemoteCasSync {
     pub fn race_missing_code_records(
         plan: &FunctionDeltaUpgradePlan,
         coordinator: &mut SpeculativeRaceCoordinator,
-        now_us: u64,
-        alloc: Alloc<'_>,
+        now_us: u64
     ) -> Result<usize, RaceError> {
         let mut dispatched = 0usize;
         for missing in plan.missing_functions() {
@@ -1510,8 +1508,7 @@ impl RemoteCasSync {
                 byte_offset: 0,
                 byte_len,
                 now_us,
-            },
-            alloc)?;
+            })?;
             if matches!(status, RaceStartStatus::Dispatched { .. }) {
                 dispatched = dispatched.saturating_add(1);
             }
@@ -1569,7 +1566,7 @@ impl RemoteCasSync {
             return Err(RemoteCasError::DeltaSync(DeltaSyncError::BatchLimitExceeded));
         }
         let mut actions = LinearGuard::new(
-            Vec::try_with_capacity(pending.len(), alloc).map_err(RemoteCasError::allocation)?,
+            <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(pending.len()).map_err(blaze_own::AllocFailure::from).map_err(RemoteCasError::allocation)?,
             move |v: Vec<RemoteCasAction>| v.drop_with(alloc),
         );
         for &action in pending {
@@ -1583,7 +1580,7 @@ impl RemoteCasSync {
                 DeltaSyncAction::PushDeltaBatch { batch_id, namespace, endpoint_url, record_count, total_bytes, requires_oidc } =>
                     RemoteCasAction::PushDeltaBatch { batch_id, namespace, endpoint_url, record_count, total_bytes, requires_oidc },
             };
-            actions.try_push(action, alloc).map_err(RemoteCasError::insertion)?;
+            actions.push(action);
         }
         self.delta.drain_actions().drop_with(alloc);
         Ok(LinearGuard::dismiss(actions))
@@ -1775,7 +1772,7 @@ fn encode_items<T>(
         .and_then(|n| n.checked_add(BATCH_HEADER_BYTES + BATCH_TRAILER_BYTES))
         .ok_or(RemoteCasError::LengthOverflow)?;
     let mut out = LinearGuard::new(
-        Vec::try_with_capacity(total_len, alloc)
+        <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(total_len).map_err(blaze_own::AllocFailure::from)
             .map_err(RemoteCasError::allocation)?,
         move |v: Vec<u8>| v.drop_with(alloc),
     );
@@ -1784,7 +1781,7 @@ fn encode_items<T>(
     {
         let mut write = |bytes: &[u8]| {
             hasher.update(bytes);
-            out.try_extend_from_slice(bytes, alloc).map_err(RemoteCasError::allocation)
+            out.try_extend_from_slice(bytes).map_err(RemoteCasError::allocation)
         };
         write(&BATCH_MAGIC)?;
         write(&BATCH_VERSION.to_le_bytes())?;
@@ -1811,7 +1808,7 @@ fn encode_items<T>(
             write(payload)?;
         }
     }
-    out.try_extend_from_slice(&hasher.finalize(), alloc)
+    out.try_extend_from_slice(&hasher.finalize())
         .map_err(RemoteCasError::allocation)?;
     Ok(LinearGuard::dismiss(out))
 }
@@ -1833,7 +1830,7 @@ fn decode_items<'a, T: Copy, M>(
     })?;
     add_payload(0, payload_bytes, max_payload_bytes)?;
     let mut items = LinearGuard::new(
-        Vec::try_with_capacity(count, alloc)
+        <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(blaze_own::AllocFailure::from)
             .map_err(RemoteCasError::allocation)?,
         move |v: Vec<T>| v.drop_with(alloc),
     );
@@ -1854,8 +1851,7 @@ fn decode_items<'a, T: Copy, M>(
         total = add_payload(total, len, max_payload_bytes)?;
         cursor = head_end.checked_add(len).ok_or(RemoteCasError::LengthOverflow)?;
         let payload = body.get(head_end..cursor).ok_or_else(|| truncated(cursor))?;
-        items.try_push(make_item(key, meta, payload), alloc)
-            .map_err(RemoteCasError::insertion)?;
+        items.push(make_item(key, meta, payload));
     }
     if cursor != body.len() {
         return Err(RemoteCasError::FrameLengthMismatch {
@@ -1949,7 +1945,8 @@ fn read_u32_le(bytes: &[u8], offset: usize) -> Result<u32, RemoteCasError> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::testing::{Counting, TestHeap};
+    use blaze_own::cap::VecCompat;
+use blaze_own::testing::{Counting, TestHeap};
 
     use super::*;
 
@@ -1973,11 +1970,11 @@ mod tests {
         let erased = Erased::new(&counting);
         { let alloc = erased.handle();
             let mut left = LinearGuard::new(
-                must_ok(BloomHaveIndex::try_default_64k(alloc), "left Bloom index"),
+                must_ok(BloomHaveIndex::try_default_64k(), "left Bloom index"),
                 move |b: BloomHaveIndex| b.drop_with(alloc),
             );
             let mut right = LinearGuard::new(
-                must_ok(BloomHaveIndex::try_default_64k(alloc), "right Bloom index"),
+                must_ok(BloomHaveIndex::try_default_64k(), "right Bloom index"),
                 move |b: BloomHaveIndex| b.drop_with(alloc),
             );
             assert!(left.body_bytes() == 65_536);
@@ -2025,9 +2022,9 @@ mod tests {
             assert!(req_dec.key(1) == Some(k1));
             assert!(req_dec.key(2) == Some(k2));
 
-            let mut bad_req = { let alloc = grant;
+            let mut bad_req = { 
                 LinearGuard::new(
-                    must_ok(Vec::try_from_slice(req_wire.as_slice(), alloc), "clone pull req"),
+                    must_ok(blaze_own::cap::try_to_vec(req_wire.as_slice()), "clone pull req"),
                     move |v: Vec<u8>| v.drop_with(grant),
                 )
             };
@@ -2181,7 +2178,7 @@ mod tests {
         { let alloc = erased.handle();
             let ns = must_ok(RecordNamespace::org_private("acme"), "private namespace");
             let config = must_ok(RemoteCasSyncConfig::try_new(Some("acme")), "sync config");
-            let mut sync = must_ok(RemoteCasSync::start(config, alloc), "sync start");
+            let mut sync = must_ok(RemoteCasSync::start(config), "sync start");
             let actions = must_ok(sync.drain_actions(alloc), "boot action");
             let [RemoteCasAction::PrefetchBootIndex { ribbon_url, pgo_url, requires_oidc }] = actions.as_slice()
                 else { panic!("expected Ribbon prefetch") };
@@ -2255,7 +2252,6 @@ mod tests {
         { let alloc = erased.handle();
             let mut sync = must_ok(RemoteCasSync::start(
                 must_ok(RemoteCasSyncConfig::try_new(None), "public config"),
-                alloc,
             ), "sync start");
             let local = [[1; 32]];
             let server_only = [2; 32];
@@ -2273,7 +2269,7 @@ mod tests {
             let request = must_ok(decode_iblt_message(req_wire, DeltaSyncLimits::SHIPPED, alloc), "decode request");
             let IbltMessage::ReconcileReq(client) = &request else { panic!("expected reconcile request") };
             let server = must_ok(RatelessSketch::from_keys(&[local[0], server_only], 0, symbols, seed, alloc), "server sketch");
-            let difference = must_ok(server.subtract(client, alloc), "subtract sketches");
+            let difference = must_ok(server.subtract(client), "subtract sketches");
             let response = IbltMessage::ReconcileResp { seed, outcome: must_ok(difference.peel(alloc), "peel delta") };
             let wire = must_ok(encode_iblt_message(&response, alloc), "encode reconcile response");
             let step = must_ok(sync.on_iblt_reconcile_response(wire.as_slice(), &local, RecordNamespace::PublicOss, 0, alloc), "apply delta");
@@ -2300,13 +2296,13 @@ mod tests {
         let erased = Erased::new(&counting);
         { let alloc = erased.handle();
             let mut bloom = LinearGuard::new(
-                must_ok(BloomHaveIndex::try_default_64k(alloc), "bloom"),
+                must_ok(BloomHaveIndex::try_default_64k(), "bloom"),
                 move |b: BloomHaveIndex| b.drop_with(alloc),
             );
             let ns = must_ok(RecordNamespace::org_private("acme"), "acme ns");
             let RecordNamespace::OrgPrivate { org_id } = ns else { panic!("expected org") };
             let config = must_ok(RemoteCasSyncConfig::try_new(Some("acme")), "config");
-            let mut sync = must_ok(RemoteCasSync::start(config, alloc), "sync start");
+            let mut sync = must_ok(RemoteCasSync::start(config), "sync start");
             must_ok(sync.drain_actions(alloc), "drain boot").drop_with(alloc);
             must_ok(sync.on_boot_ribbon_absent(alloc), "ribbon absent");
 
@@ -2316,35 +2312,31 @@ mod tests {
             const CHANGED_LEN: usize = 4_096;
 
             let mut local_keys = must_ok(
-                Vec::try_with_capacity(usize::try_from(FN_COUNT).unwrap_or(500), alloc),
+                <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(usize::try_from(FN_COUNT).unwrap_or(500)),
                 "local_keys",
             );
             let mut manifest_fns = must_ok(
-                Vec::try_with_capacity(usize::try_from(FN_COUNT).unwrap_or(500), alloc),
+                <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(usize::try_from(FN_COUNT).unwrap_or(500)),
                 "manifest_fns",
             );
             for fn_id in 0..FN_COUNT {
                 let key = blaze_ids::b3::hash(&fn_id.to_le_bytes());
                 bloom.insert(&key);
-                must_ok(local_keys.try_push(key, alloc), "push local key");
+                local_keys.push(key);
                 if fn_id != CHANGED_FN {
-                    must_ok(
-                        manifest_fns.try_push(FunctionCodeRecordRef {
+                    manifest_fns.push(FunctionCodeRecordRef {
                             fn_id,
                             key,
                             wire_bytes: 10_000,
                             namespace: ns,
-                        },
-                        alloc),
-                        "push unchanged fn",
-                    );
+                        });
                 }
             }
 
             // Construct the single canonical 4 KB BZWC01 CodeRecord for edited function #42.
-            let mut bzwc01_payload = must_ok(Vec::try_with_capacity(CHANGED_LEN, alloc), "payload");
+            let mut bzwc01_payload = must_ok(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(CHANGED_LEN), "payload");
             for _ in 0..CHANGED_LEN {
-                must_ok(bzwc01_payload.try_push(0u8, alloc), "push zero");
+                bzwc01_payload.push(0u8);
             }
             {
                 let slice = bzwc01_payload.as_mut_slice();
@@ -2365,16 +2357,12 @@ mod tests {
                 slice[24..56].copy_from_slice(&inner);
             }
             let changed_key = blaze_ids::b3::hash(bzwc01_payload.as_slice());
-            must_ok(
-                manifest_fns.try_push(FunctionCodeRecordRef {
+            manifest_fns.push(FunctionCodeRecordRef {
                     fn_id: CHANGED_FN,
                     key: changed_key,
                     wire_bytes: u64::try_from(CHANGED_LEN).unwrap_or(0),
                     namespace: ns,
-                },
-                alloc),
-                "push changed fn",
-            );
+                });
 
             // Plan upgrade via Bloom + rateless IBLT wired through RemoteCasSync!
             let plan = must_ok(
@@ -2420,7 +2408,6 @@ mod tests {
                     SourceId(1),
                     RaceTransport::LanIxtp01UdpFec,
                     crate::p2p_swarm::PeerStats::default_lan_peer(),
-                    alloc,
                 ),
                 "reg lan",
             );
@@ -2429,12 +2416,11 @@ mod tests {
                     SourceId(2),
                     RaceTransport::CloudflareR2Http3,
                     crate::p2p_swarm::PeerStats::default_origin_cdn(),
-                    alloc,
                 ),
                 "reg r2",
             );
             let raced = must_ok(
-                RemoteCasSync::race_missing_code_records(&plan, &mut coord, 0, alloc),
+                RemoteCasSync::race_missing_code_records(&plan, &mut coord, 0),
                 "race missing",
             );
             assert!(raced == 1);
@@ -2465,8 +2451,7 @@ mod tests {
                     trusted_pubkeys: &[],
                     require_signed_public: true,
                     now_us: 300,
-                },
-                alloc),
+                }),
                 "lan win",
             );
             assert!(won);

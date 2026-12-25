@@ -2,6 +2,7 @@
 //! profile and startup records. Records are keyed by instance SYMBOLS (names that survive edits)
 //! and hold no address and no time (point 6).
 
+use blaze_own::cap::VecCompat;
 use blaze_code::record::Symbol;
 use blaze_own::{Alloc, cap::Vec};
 
@@ -49,9 +50,9 @@ pub struct Profile<'a> {
 
 impl Drop for Profile<'_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc;
-            self.rows.clear_and_free(alloc);
-            self.edges.clear_and_free(alloc);
+        { 
+            self.rows.clear(); self.rows.shrink_to_fit();
+            self.edges.clear(); self.edges.shrink_to_fit();
         }
     }
 }
@@ -72,8 +73,8 @@ pub struct Startup<'a> {
 
 impl Drop for Startup<'_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc;
-            self.order.clear_and_free(alloc);
+        { 
+            self.order.clear(); self.order.shrink_to_fit();
         }
     }
 }

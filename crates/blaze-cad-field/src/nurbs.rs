@@ -7,6 +7,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_math::Vec3;
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
 use blaze_units::Length;
@@ -130,14 +131,13 @@ fn bishop_frames<'a>(
             p = next;
             t = tan;
         }
-        { out.try_push(SweepFrame {
+        { out.push(SweepFrame {
             point: vec3_to_length3(p),
             tangent: t.to_array(),
             normal: n.to_array(),
             width,
             depth,
-        },
-        alloc).map_err(|refused| refused.why)? };
+        }) };
     }
     Ok(LinearGuard::dismiss(out))
 }
@@ -267,8 +267,7 @@ fn knot_count(n: usize, degree: usize) -> Result<usize, CadError> {
 /// Release the returned vector with `drop_with(alloc)`.
 pub fn clamped_uniform_knots<'a>(
     num_ctrl: usize,
-    degree: usize,
-    alloc: Alloc<'a>,
+    degree: usize
 ) -> Result<Vec<f64>, CadError> {
     if degree == 0 || degree > MAX_NURBS_DEGREE {
         let d = u64::try_from(degree).unwrap_or(u64::MAX);
@@ -285,15 +284,11 @@ pub fn clamped_uniform_knots<'a>(
     let Ok(interior) = u32::try_from(num_ctrl - degree) else {
         return Err(bad("num_ctrl", Value::Count(crate::wide(num_ctrl)), "span count fits in u32"));
     };
-    let mut knots = { Vec::try_with_capacity(m, alloc)? };
+    let mut knots = { <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(m).map_err(blaze_own::AllocFailure::from)? };
     let values = (0..=degree).map(|_| 0.0)
         .chain((1..interior).map(|step| f64::from(step) / f64::from(interior)))
         .chain((0..=degree).map(|_| 1.0));
-    let result = { knots.try_extend_from_iter(values, alloc) };
-    if let Err(error) = result {
-        knots.drop_with(alloc);
-        return Err(error.into());
-    }
+    knots.extend(values);
     Ok(knots)
 }
 
@@ -567,12 +562,11 @@ impl<'s> NurbsCurve3<'s> {
             } else {
                 None
             };
-            { out.try_push(RailPoint {
+            { out.push(RailPoint {
                 z: z_len,
                 value: Length::nm(snap_nm(val_m)),
                 tangent,
-            },
-            alloc).map_err(|refused| refused.why)? };
+            }) };
         }
         Ok(LinearGuard::dismiss(out))
     }

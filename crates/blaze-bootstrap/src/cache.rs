@@ -325,7 +325,7 @@ mod tests {
         let symbol = Named::Symbol(Symbol([42; 32]));
         let original = key(version, target, tier, symbol, b"a", 1, 1, trap);
         let mut record = Emitted::new_in(alloc);
-        record.code.push(0xc3, alloc);
+        record.code.push(0xc3);
         let bytes = encoded(&crate::must_ok(seal_x86_64(record), "seal x86-64 record"), alloc);
         let frame = crate::must_ok(
             encode_cache_entry(&original, bytes.as_slice(), alloc),

@@ -736,7 +736,8 @@ pub fn load_bundle_natives(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use blaze_own::cap::VecCompat;
+use super::*;
     use blaze_launch::bundle_archive::{NativeArtifactInput, encode_into, host_target_triple};
     use blaze_own::cap;
 
@@ -873,7 +874,7 @@ mod tests {
 
         // Tamper test + planted-bug control (Rule 23):
         // Flip 1 bit in the embedded native payload inside the archive.
-        let mut tampered = { guard(wire.get().0.clone_in(alloc), alloc) };
+        let mut tampered = { guard(wire.get().0.clone(), alloc) };
         let pos = tampered.as_slice()
             .windows(payload.len())
             .position(|w| w == payload)
@@ -1031,7 +1032,7 @@ mod tests {
             (Region::ThreadZero, ZERO_AT, 0, 0),
             (Region::Zero, ZERO_AT, 16, 3),
         ].map(|(region, at, len, align_log2)| Placed { region, at, len, align_log2 });
-        let mut bytes = { cap::Vec::from_elem(0u8, usize::from_ne_bytes((ZERO_AT - START).to_ne_bytes())) };
+        let mut bytes = { cap::Vec::from_iter(core::iter::repeat_n(0u8, usize::from_ne_bytes((ZERO_AT - START).to_ne_bytes()))) };
         let put32 = |buf: &mut [u8], at: u64, v: u32| {
             let i = usize::from_ne_bytes((at - START).to_ne_bytes());
             buf[i..i + 4].copy_from_slice(&v.to_le_bytes());
@@ -1093,28 +1094,28 @@ mod tests {
 
         let image = {
             let mut regions = cap::Vec::new();
-            regions.extend_from_iter(rows);
+            regions.extend(rows);
             guard(Image {
                 platform,
                 regions,
                 bytes,
                 file_start: START,
                 end: ZERO_AT + 16,
-                fixups: cap::Vec::from_slice(&fixups),
+                fixups: <[_]>::to_vec(&fixups),
                 tls: cap::Vec::new(),
-                imports: cap::Vec::from_slice(&[Import { name: puts, weak: false }]),
-                exports: cap::Vec::from_slice(&exports),
-                words: cap::Vec::from_slice(&[word]),
+                imports: <[_]>::to_vec(&[Import { name: puts, weak: false }]),
+                exports: <[_]>::to_vec(&exports),
+                words: <[_]>::to_vec(&[word]),
                 inits: 1,
                 descriptor_at: DATA_AT,
-                libraries: cap::Vec::from_slice(&[libc]),
+                libraries: <[_]>::to_vec(&[libc]),
                 unwind: cap::Vec::new(),
                 frames: cap::Vec::new(),
                 eh_pointers: cap::Vec::new(),
             }, alloc)
         };
         let mut bnl2_file = guard(cap::Vec::new(), alloc);
-        ({ write_bnl2(&image.get().0, IDENT, &mut bnl2_file.get_mut().0) }).expect("write synthetic BNL2");
+        ({ write_bnl2(&image.get().0, IDENT, &mut bnl2_file.get_mut().0, alloc) }).expect("write synthetic BNL2");
 
         let target = host_target_triple();
         let archive_name = if cfg!(target_os = "macos") {

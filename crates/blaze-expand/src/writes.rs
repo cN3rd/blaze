@@ -245,8 +245,8 @@ impl<'d, 'a> MacroWrites<'d, 'a> {
             self.set_any(AnyWhy::Depth);
             return;
         }
-        { let alloc = self.names.1;
-            self.names.0.push(name, alloc);
+        { 
+            self.names.0.push(name);
         }
     }
 
@@ -255,9 +255,9 @@ impl<'d, 'a> MacroWrites<'d, 'a> {
             self.set_any(AnyWhy::Depth);
             return;
         }
-        { let alloc = self.nested.1;
-            self.nested.0.reserve(1, alloc);
-            self.nested.0.push(call, alloc);
+        { 
+            self.nested.0.reserve(1);
+            self.nested.0.push(call);
         }
     }
 
@@ -281,7 +281,7 @@ impl<'d, 'a> MacroWrites<'d, 'a> {
                 let mut frags = guard(CapVec::<Option<Frag>>::new(), alloc);
                 for arm in program.arms.iter() {
                     frags.0.clear();
-                    frags.0.resize(wide(arm.binders), None, alloc);
+                    frags.0.resize(wide(arm.binders), None);
                     let mut at = wide(arm.locs);
                     while let Some(loc) = program.locs.get(at) {
                         match *loc {
@@ -372,7 +372,7 @@ impl<'d, 'a> MacroWrites<'d, 'a> {
                 continue;
             };
             if def.content() == writes.content {
-                selves.0.push(at, alloc);
+                selves.0.push(at);
                 continue;
             }
             if depth + 1 >= MOST_NESTED {
@@ -397,8 +397,8 @@ impl<'d, 'a> MacroWrites<'d, 'a> {
                 writes.set_any(AnyWhy::NestedCall);
             }
             check_table::<Written<'d>>(writes.names.0.len(), sub.names.0.len(), Table::Tokens)?;
-            { let alloc = writes.names.1;
-                writes.names.0.extend_from_slice(&sub.names.0, alloc);
+            { 
+                writes.names.0.extend_from_slice(&sub.names.0);
             }
             if sub.from_input {
                 writes.take_input(call, sub.exports_from_input);
@@ -459,11 +459,11 @@ impl<'d, 'a> MacroWrites<'d, 'a> {
 
     /// The summary of one call whose input is `input` (`None`: the definition's own summary): the
     /// names in `out`, sorted and each once.
-    pub fn for_call<'w>(&self, input: Option<&'w TokenStream<'w>>, out: &mut CapVec<&'w str>, alloc: Alloc<'_>) -> CallWrites
+    pub fn for_call<'w>(&self, input: Option<&'w TokenStream<'w>>, out: &mut CapVec<&'w str>) -> CallWrites
     where
         'd: 'w,
     {
-        self.for_call_keeping(input, &|_: &Written<'d>| true, out, alloc)
+        self.for_call_keeping(input, &|_: &Written<'d>| true, out)
     }
 
     /// [`MacroWrites::for_call`] with only the literal names `keep` keeps: the seam a planted
@@ -472,8 +472,7 @@ impl<'d, 'a> MacroWrites<'d, 'a> {
         &self,
         input: Option<&'w TokenStream<'w>>,
         keep: &impl Fn(&Written<'d>) -> bool,
-        out: &mut CapVec<&'w str>,
-        alloc: Alloc<'_>,
+        out: &mut CapVec<&'w str>
     ) -> CallWrites
     where
         'd: 'w,
@@ -499,18 +498,18 @@ impl<'d, 'a> MacroWrites<'d, 'a> {
         out.clear();
         let extra = input.map_or(0, |stream| stream.len());
         if check_table::<&str>(self.names.0.len(), extra, Table::Tokens).is_err()
-            || out.try_reserve(self.names.0.len() + extra, alloc).is_err()
+            || out.try_reserve(self.names.0.len() + extra).is_err()
         {
             return CallWrites::Any(AnyWhy::Depth);
         }
         for written in self.names.0.iter().filter(|w| keep(w)) {
-            out.push(written.name, alloc);
+            out.push(written.name);
             exports |= written.exported;
         }
         if let Some(input) = input {
             for token in input.tokens() {
                 if let TokenKind::Ident { .. } = token.kind {
-                    out.push(input.text_of(token), alloc);
+                    out.push(input.text_of(token));
                 }
             }
             exports |= self.exports_from_input;
@@ -623,7 +622,7 @@ impl<'p, 'd, 'a> Walk<'p, 'd, 'a> {
     fn atoms_into(&self, from: u32, to: u32, depth: usize, out: &mut MacroWrites<'d, 'a>, atoms: &mut CapVec<Atom>, alloc: Alloc<'_>) {
         let mut storage = guard(CapVec::<(usize, usize, usize)>::new(), alloc);
         let stack = &mut storage.0;
-        stack.push((wide(from), wide(to), depth), alloc);
+        stack.push((wide(from), wide(to), depth));
         while let Some((at, to, d)) = stack.last_mut() {
             if *d > MOST_WALK_DEPTH {
                 out.set_any(AnyWhy::Depth);
@@ -645,20 +644,19 @@ impl<'p, 'd, 'a> Walk<'p, 'd, 'a> {
                         TokenKind::Ident { raw, .. } => Atom::Word { tok, raw: raw == Raw::Yes },
                         TokenKind::Literal { .. } | TokenKind::Punct { .. }
                         | TokenKind::Open(_) | TokenKind::Close(_) => Atom::Lit,
-                    },
-                    alloc);
+                    });
                     *at = cur + 1;
                 }
                 Op::Crate(_) => {
-                    atoms.push(Atom::Crate, alloc);
+                    atoms.push(Atom::Crate);
                     *at = cur + 1;
                 }
                 Op::Puncts { at: tok, len } => {
-                    atoms.push(Atom::Punct { ch: self.d.char(tok), len }, alloc);
+                    atoms.push(Atom::Punct { ch: self.d.char(tok), len });
                     *at = cur + 1;
                 }
                 Op::Var { binder, .. } => {
-                    atoms.push(Atom::Var { binder }, alloc);
+                    atoms.push(Atom::Var { binder });
                     *at = cur + 1;
                 }
                 Op::Group { delim, end, .. } => {
@@ -666,7 +664,7 @@ impl<'p, 'd, 'a> Walk<'p, 'd, 'a> {
                         out.set_any(AnyWhy::Depth);
                         return;
                     };
-                    atoms.push(Atom::Group { delim, from, to: end }, alloc);
+                    atoms.push(Atom::Group { delim, from, to: end });
                     *at = wide(end);
                 }
                 Op::Repeat { end, sep, .. } => {
@@ -675,17 +673,17 @@ impl<'p, 'd, 'a> Walk<'p, 'd, 'a> {
                     }
                     let next_d = *d + 1;
                     *at = wide(end);
-                    stack.push((cur + 1, wide(end), next_d), alloc);
+                    stack.push((cur + 1, wide(end), next_d));
                 }
                 Op::Ignore { .. } => {
                     *at = cur + 1;
                 }
                 Op::Index { .. } | Op::Len { .. } | Op::Count { .. } => {
-                    atoms.push(Atom::Lit, alloc);
+                    atoms.push(Atom::Lit);
                     *at = cur + 1;
                 }
                 Op::Concat { .. } => {
-                    atoms.push(Atom::Made, alloc);
+                    atoms.push(Atom::Made);
                     *at = cur + 1;
                 }
             }
@@ -1000,8 +998,8 @@ impl<'p, 'd, 'a> Walk<'p, 'd, 'a> {
         for op in ops {
             match *op {
                 Op::Tok(tok) if matches!(self.d.kind(tok), TokenKind::Ident { .. }) => {
-                    { let alloc = self.alloc;
-                        call.literals.0.push(self.d.text(tok), alloc);
+                    { 
+                        call.literals.0.push(self.d.text(tok));
                     }
                 }
                 Op::Var { .. } | Op::Ignore { .. } => call.has_vars = true,
@@ -1026,7 +1024,7 @@ impl<'p, 'd, 'a> Walk<'p, 'd, 'a> {
         let groups: &mut CapVec<Guarded<'a, CapVec<Atom>>> = &mut group_storage.0;
         let mut stack_storage = guard(CapVec::new(), alloc);
         let stack: &mut CapVec<(Option<usize>, usize, usize, usize)> = &mut stack_storage.0;
-        stack.push((None, 0, atoms.len(), depth), alloc);
+        stack.push((None, 0, atoms.len(), depth));
         while let Some((src, start, end, depth)) = stack.pop() {
             let cur = match src {
                 None => atoms.get(start..end).unwrap_or(&[]),
@@ -1083,19 +1081,19 @@ impl<'p, 'd, 'a> Walk<'p, 'd, 'a> {
                             // astlog-ignore: expand-hand-extent (LEFT: cfg_attr metas can contain `$x` in a transcriber, D158)
                             if matches!(a, Atom::Punct { ch: ',', .. }) {
                                 if skipped_first && part_start < i {
-                                    ranges.push((part_start, i), alloc);
+                                    ranges.push((part_start, i));
                                 }
                                 skipped_first = true;
                                 part_start = i + 1;
                             }
                         }
                         if skipped_first && part_start < g.0.len() {
-                            ranges.push((part_start, g.0.len()), alloc);
+                            ranges.push((part_start, g.0.len()));
                         }
-                        groups.reserve(1, alloc);
-                        groups.push(g, alloc);
+                        groups.reserve(1);
+                        groups.push(g);
                         for &(s, e) in ranges.iter().rev() {
-                            stack.push((Some(idx), s, e, depth + 1), alloc);
+                            stack.push((Some(idx), s, e, depth + 1));
                         }
                     }
                 }
@@ -1103,9 +1101,9 @@ impl<'p, 'd, 'a> Walk<'p, 'd, 'a> {
                     if let Some(g) = group {
                         let idx = groups.len();
                         let len = g.0.len();
-                        groups.reserve(1, alloc);
-                        groups.push(g, alloc);
-                        stack.push((Some(idx), 0, len, depth + 1), alloc);
+                        groups.reserve(1);
+                        groups.push(g);
+                        stack.push((Some(idx), 0, len, depth + 1));
                     }
                 }
                 "global_allocator" => {
@@ -1183,7 +1181,7 @@ impl<'p, 'd, 'a> Walk<'p, 'd, 'a> {
         }
         let mut storage = guard(CapVec::<Frame<'d, 'a>>::new(), alloc);
         let stack = &mut storage.0;
-        stack.push(Frame { owned: None, at: 0, last: None, parent, depth }, alloc);
+        stack.push(Frame { owned: None, at: 0, last: None, parent, depth });
         while let Some(top) = stack.last_mut() {
             if top.depth > MOST_WALK_DEPTH {
                 out.set_any(AnyWhy::Depth);
@@ -1237,9 +1235,9 @@ impl<'p, 'd, 'a> Walk<'p, 'd, 'a> {
                 Atom::Group { delim: Delim::Brace, from, to } => {
                     let child_depth = top.depth + 1;
                     let child_parent = top.last.take();
-                    stack.reserve(1, alloc);
+                    stack.reserve(1);
                     let inner = self.atoms(from, to, child_depth, out);
-                    stack.push(Frame { owned: Some(inner), at: 0, last: None, parent: child_parent, depth: child_depth }, alloc);
+                    stack.push(Frame { owned: Some(inner), at: 0, last: None, parent: child_parent, depth: child_depth });
                 }
                 Atom::Punct { .. } | Atom::Lit | Atom::Group { .. } => {}
             }

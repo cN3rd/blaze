@@ -17,7 +17,7 @@ pub(crate) fn make_crate(name: &str, version: &str, lib_rs: &[u8]) -> blaze_own:
     use blaze_text::{Writes as _, text_in};
 
     let a = blaze_own::testing::heap().alloc();
-    let mut tar = OwnVec::new_in(a);
+    let mut tar = std::vec::Vec::new();
     let mut w = Writer::new();
     let folder = text_in(a, |o| o.str(name).str("-").str(version));
     w.entry(folder.as_str(), Make::Dir, &[], &mut tar).expect("dir");
@@ -53,7 +53,7 @@ fn stripped_tar_rejects_nonportable_paths_before_emitting_entries() {
         ("root/link/", Make::Symlink { target: "file" }),
         ("root/link", Make::Symlink { target: "..\\escape" }),
     ] {
-        let mut tar = OwnVec::new_in(a);
+        let mut tar = std::vec::Vec::new();
         let mut writer = Writer::new();
         writer.entry("root/link", kind, &[], &mut tar).expect("entry");
         writer.finish(&mut tar).expect("tar end");
@@ -83,7 +83,7 @@ fn stripped_tar_checks_pax_and_gnu_names_and_allows_directory_slashes() {
     use blaze_tar::{Make, Writer};
 
     let a = blaze_own::testing::heap().alloc();
-    let mut tar = OwnVec::new_in(a);
+    let mut tar = std::vec::Vec::new();
     let mut writer = Writer::new();
     writer.entry("root/dir", Make::Dir, &[], &mut tar).expect("dir");
     writer.entry("root/dir/first", Make::File { exec: false }, b"abc", &mut tar).expect("first file");
@@ -310,7 +310,7 @@ fn blzfpk04_compresses_small_and_large_rust_files_and_round_trips() {
     let mut large_rs = test_vec::<u8>();
     for i in 0..900u32 {
         let line = format!("pub const fn f_{i}(x: u64) -> u64 {{ x.wrapping_add({i}) }}\n");
-        large_rs.extend_from_slice(line.as_bytes(), alloc);
+        large_rs.extend_from_slice(line.as_bytes());
     }
     let tiny = b"tiny\n";
 
@@ -422,6 +422,6 @@ pub(crate) fn test_vec<T>() -> TestVec<T> {
 
 pub(crate) fn test_bytes(src: &[u8]) -> TestVec<u8> {
     let mut bytes = test_vec();
-    { let alloc = blaze_own::testing::heap().alloc(); bytes.extend_from_slice(src, alloc); }
+    {  bytes.extend_from_slice(src); }
     bytes
 }

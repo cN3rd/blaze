@@ -1,6 +1,7 @@
 //! Token-only lint recognizers. Each rule has a fixed trigger and uses bounded lookaround
 //! and delimiter links from the shared lex. Unresolved syntax is left to later lint passes.
 
+use blaze_own::cap::VecCompat;
 use blaze_lint_defs::{Level, LintId, LintSet};
 use blaze_own::{Alloc, cap::Vec};
 
@@ -442,8 +443,7 @@ impl<'o, 'a> Stream<'o, 'a> {
         i: usize,
         in_use: bool,
         function_end: Option<usize>,
-        parent: usize,
-        alloc: Alloc<'_>,
+        parent: usize
     ) -> Result<(), LintError> {
         let v = Tokens { text, toks, links };
         let t = toks[i];
@@ -455,8 +455,8 @@ impl<'o, 'a> Stream<'o, 'a> {
                 if start < parent && parent.checked_add(1) == Some(i) && end < toks.len() {
                     self.pending_function = None;
                     if let Some(outer) = self.function.take() {
-                        { let alloc = stack.allocator();
-                            stack.columns_mut().try_push(outer, alloc)?;
+                        { 
+                            stack.columns_mut().push(outer);
                         }
                     }
                     self.function = Some(Function { start, end, score: 0, control_end: 0 });
@@ -471,7 +471,7 @@ impl<'o, 'a> Stream<'o, 'a> {
         let in_macro = i < self.macro_end;
         if WAVE2 && !in_use && !in_macro {
             if let (Some(state), Some(out)) = (&mut self.wave2_state, &mut self.out) {
-                state.token(v, i, parent, out, alloc)?;
+                state.token(v, i, parent, out)?;
             }
         }
         if t.in_attr() {
@@ -479,7 +479,7 @@ impl<'o, 'a> Stream<'o, 'a> {
         }
         if WAVE2 && !in_macro {
             if let Some(out) = &mut self.out {
-                crate::wave2::token(self.active.1, class(t), v, i, in_use, function_end, out, alloc)?;
+                crate::wave2::token(self.active.1, class(t), v, i, in_use, function_end, out)?;
             }
         }
         if !in_macro && t.k == K::P(b'!') {
@@ -507,7 +507,7 @@ impl<'o, 'a> Stream<'o, 'a> {
             }
             if let Some(range) = self.check(CHECKS[at], v, i, in_use, function_end) {
                 if let Some(out) = &mut self.out {
-                    out.try_push(SyntaxFinding { lint: IDS[at], range }, alloc)?;
+                    out.push(SyntaxFinding { lint: IDS[at], range });
                 }
             }
         }

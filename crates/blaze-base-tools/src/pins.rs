@@ -29,6 +29,8 @@
 //! [`crate::answers_file`]). A digest still `PENDING` reads here (the file is whole); it is the
 //! set ([`crate::BaseSet::from_row`]) that refuses it by name.
 
+use blaze_own::cap::BTreeSetCompat;
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_data::Int;
@@ -148,9 +150,9 @@ impl<'t> Row<'t, '_> {
         let capacity = self.groups.iter().fold(0usize, |count, group| {
             count.saturating_add(group.programs.len()).min(MOST_PROGRAMS)
         });
-        let mut out = guard(Vec::<&str>::try_with_capacity(capacity, alloc)?, alloc);
+        let mut out = guard(<Vec::<&str> as blaze_own::cap::TryAlloc>::try_reserved(capacity)?, alloc);
         for group in self.groups.iter() {
-            out.try_extend_from_slice(group.programs.as_slice(), alloc)?;
+            out.try_extend_from_slice(group.programs.as_slice())?;
         }
         out.sort_unstable();
         Ok(LinearGuard::dismiss(out))
@@ -559,7 +561,7 @@ impl<'t, 'a> Parse<'t, 'a> {
             if !group_ok(name) {
                 return Err(self.error(name, PinsWhy::BadName));
             }
-            if !group_names.try_insert(name, alloc).map_err(|e| self.error(name, PinsWhy::Memory(e.why)))? {
+            if !group_names.try_insert(name).map_err(|e| self.error(name, PinsWhy::Memory(e.why)))? {
                 return Err(self.error(name, PinsWhy::TwoKeys));
             }
             let Event::StartList = self.next()? else { return Err(self.shape("a list of program names")) };
@@ -574,7 +576,7 @@ impl<'t, 'a> Parse<'t, 'a> {
                 if !name_ok(program) {
                     return Err(self.error(program, PinsWhy::BadName));
                 }
-                if !program_names.try_insert(program, alloc).map_err(|e| self.error(program, PinsWhy::Memory(e.why)))? {
+                if !program_names.try_insert(program).map_err(|e| self.error(program, PinsWhy::Memory(e.why)))? {
                     return Err(self.error(program, PinsWhy::TwoPrograms));
                 }
                 if program_names.len() > MOST_PROGRAMS {

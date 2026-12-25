@@ -2612,7 +2612,7 @@ pub(crate) fn tier_one_with_squaring_steps<A: Allocator + Copy>(
                 let closure_data = if plant == Plant::None && (2..=256).contains(&o)
                     && subset_is_cyclic(&out, o)
                 {
-                    let data = { let alloc = cap; scratch_words(bit_matrix_words(o, o), alloc) }?;
+                    let data = {  scratch_words(bit_matrix_words(o, o)) }?;
                     let mut adjacency_data = { let alloc = cap; guarded(data, alloc) };
                     let mut adjacency = BitMatrixMut::new(o, o, &mut adjacency_data)?;
                     for from in 0..o {
@@ -2805,7 +2805,7 @@ pub(crate) fn tier_one_with_squaring_steps<A: Allocator + Copy>(
 }
 
 /// Location-sensitive loan and placeholder findings, in diagnostic order.
-pub fn tier_two<A: Allocator + Copy>(
+pub fn tier_two<A: Allocator + Copy + core::alloc::AllocatorClone>(
     flow: &Flow<A>,
     facts: &Facts<A>,
     plant: Plant,
@@ -2818,7 +2818,7 @@ pub fn tier_two<A: Allocator + Copy>(
     tier_two_validated(flow, facts, plant, alloc)
 }
 
-pub(crate) fn tier_two_validated<A: Allocator + Copy>(
+pub(crate) fn tier_two_validated<A: Allocator + Copy + core::alloc::AllocatorClone>(
     flow: &Flow<A>,
     facts: &Facts<A>,
     plant: Plant,
@@ -2848,7 +2848,7 @@ fn tier_two_oracle<A: Allocator + Copy>(
 }
 
 #[cfg(test)]
-pub(crate) fn assert_tiers_equal_for_fixture<A: Allocator + Copy>(flow: &Flow<A>) {
+pub(crate) fn assert_tiers_equal_for_fixture<A: Allocator + Copy + core::alloc::AllocatorClone>(flow: &Flow<A>) {
     let alloc = *flow.stmts.allocator();
     let facts = crate::must_ok(facts(flow, alloc), "fixture liveness converges");
     crate::must_ok(tier_two(flow, &facts, Plant::None, alloc), "fixture loan analysis converges");

@@ -17,6 +17,7 @@
 //! iterative (zero recursion), zero panics, zero integer `as` casts, and allocator-parametric
 //! (`blaze_own` + `blaze_hash`).
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt::Write as _;
 
@@ -236,7 +237,7 @@ pub fn collect_import_hints<A: Allocator + Copy>(
     let output_erased = Erased::new(alloc);
     let scratch = output_erased.handle();
     let mut parents = guard(Vec::new(), scratch);
-    { let alloc = scratch; parents.0.push(None, alloc) };
+    {  parents.0.push(None) };
     let mut steps = 0usize;
     while let Some(parent) = parents.0.pop() {
         if steps >= MAX_SCAN_STEPS {
@@ -249,7 +250,7 @@ pub fn collect_import_hints<A: Allocator + Copy>(
             }
             match item.detail {
                 ItemDetail::Mod { inline: true, .. } => {
-                    { let alloc = scratch; parents.0.push(Some(idx), alloc) };
+                    {  parents.0.push(Some(idx)) };
                 }
                 ItemDetail::Mod { inline: false, path } => {
                     if let Some(name_r) = item.name {
@@ -811,8 +812,8 @@ fn collect_file_items<'src, 'mem, A: Allocator + Copy>(
     scratch: Alloc<'mem>,
 ) {
     let mut work = guard(Vec::new(), scratch);
-    { let alloc = scratch;
-        work.0.push(FrameItem { parent: None, container: None, container_kind: None, depth: 0 }, alloc);
+    { 
+        work.0.push(FrameItem { parent: None, container: None, container_kind: None, depth: 0 });
     }
     let mut children = guard(Vec::new(), scratch);
     let mut next_frames = guard(Vec::new(), scratch);
@@ -824,8 +825,8 @@ fn collect_file_items<'src, 'mem, A: Allocator + Copy>(
         }
         // Collect children in order so pushing nested containers preserves source order.
         children.0.clear();
-        { let alloc = scratch;
-            children.0.extend_from_iter(outline.children(frame.parent).map(|(idx, item)| (idx, *item)), alloc);
+        { 
+            children.0.extend(outline.children(frame.parent).map(|(idx, item)| (idx, *item)));
         }
 
         for &(idx, item) in children.0.iter() {
@@ -847,7 +848,7 @@ fn collect_file_items<'src, 'mem, A: Allocator + Copy>(
 
             if kind == ItemKind::Use {
                 if is_local {
-                    { let alloc = scratch; out_use_ranges.push((byte_start, byte_end), alloc) };
+                    {  out_use_ranges.push((byte_start, byte_end)) };
                     if let ItemDetail::Use { tree: Some(tree_r) } = item.detail {
                         expand_use_tree(item.text(source, tree_r), out_imports, scratch);
                     }
@@ -885,13 +886,13 @@ fn collect_file_items<'src, 'mem, A: Allocator + Copy>(
             );
             let qualified = { let alloc = scratch;
                 if let Some(cont) = frame.container.as_ref().filter(|cont| !cont.is_empty() && kind != ItemKind::Impl) {
-                    let mut q = Covariant::new(String::with_capacity(cont.len().saturating_add(short_name.len()).min(4096) + 2, alloc), alloc);
-                    q.push_str(cont.as_str(), alloc);
-                    q.push_str("::", alloc);
-                    q.push_str(short_name, alloc);
+                    let mut q = Covariant::new(String::with_capacity(cont.len().saturating_add(short_name.len()).min(4096) + 2), alloc);
+                    q.push_str(cont.as_str());
+                    q.push_str("::");
+                    q.push_str(short_name);
                     q
                 } else {
-                    Covariant::new(String::from_str(short_name, alloc), alloc)
+                    Covariant::new(String::from(short_name), alloc)
                 }
             };
 
@@ -900,7 +901,7 @@ fn collect_file_items<'src, 'mem, A: Allocator + Copy>(
 
             // Outline includes top-level items plus methods/associated items inside impl/trait/mod (not struct fields).
             if is_local && !matches!(kind, ItemKind::Field | ItemKind::Variant) && frame.depth <= 1 {
-                { let alloc = scratch;
+                { 
                     out_outline.push(OutlineEntry {
                         kind: kind_str,
                         name: OwnString::from_str_in(qualified.as_str(), output_alloc),
@@ -909,8 +910,7 @@ fn collect_file_items<'src, 'mem, A: Allocator + Copy>(
                         line,
                         end_line,
                         depth: frame.depth,
-                    },
-                    alloc);
+                    });
                 }
             }
 
@@ -924,23 +924,22 @@ fn collect_file_items<'src, 'mem, A: Allocator + Copy>(
             {
                 { let alloc = scratch;
                     let container = (kind != ItemKind::Module)
-                        .then(|| Covariant::new(String::from_str(short_name, alloc), alloc));
+                        .then(|| Covariant::new(String::from(short_name), alloc));
                     next_frames.0.push(FrameItem {
                         parent: Some(idx),
                         container,
                         container_kind: Some(kind),
                         depth: frame.depth.saturating_add(1),
-                    },
-                    alloc);
+                    });
                 }
             }
 
             if index_item {
                 { let alloc = scratch;
-                    let summary = Covariant::new(String::from_str(summary_opt.unwrap_or(""), alloc), alloc);
+                    let summary = Covariant::new(String::from(summary_opt.unwrap_or("")), alloc);
                     let doc = doc_opt.unwrap_or_else(|| Covariant::new(String::new(), alloc));
                     out_defs.push(DefRecord {
-                        short_name: Covariant::new(String::from_str(short_name, alloc), alloc),
+                        short_name: Covariant::new(String::from(short_name), alloc),
                         qualified_name: qualified,
                         kind: kind_str,
                         signature: sig,
@@ -952,15 +951,14 @@ fn collect_file_items<'src, 'mem, A: Allocator + Copy>(
                         def_byte_end: byte_end,
                         is_local,
                         is_method: kind == ItemKind::Function && matches!(frame.container_kind, Some(ItemKind::Impl | ItemKind::Trait)),
-                    },
-                    alloc);
+                    });
                 }
             }
         }
 
         // Push nested frames in reverse so popping visits them in source order.
         while let Some(nf) = next_frames.0.pop() {
-            { let alloc = scratch; work.0.push(nf, alloc) };
+            {  work.0.push(nf) };
         }
     }
 
@@ -1148,7 +1146,7 @@ fn resolve_slice_docs<A: Allocator + Copy>(
                 while i < slice_end && bytes.get(i).copied().is_some_and(is_ident_cont) {
                     i += 1;
                 }
-                { let alloc = scratch; segs.0.push((s_start, i), alloc) };
+                {  segs.0.push((s_start, i)) };
                 // Check for `::` chaining (ignoring spaces only? standard Rust paths rarely split `::`, check exact `::`).
                 if bytes.get(i) == Some(&b':')
                     && bytes.get(i + 1) == Some(&b':')
@@ -1285,10 +1283,10 @@ fn resolve_token_path(
 
 fn qualified_index(by_qualified: &Map<&str, usize>, parent: &str, name: &str, alloc: Alloc<'_>) -> Option<usize>
 {
-    let mut pair = guard(String::with_capacity(parent.len().saturating_add(name.len()).min(4096) + 2, alloc), alloc);
-    pair.0.push_str(parent, alloc);
-    pair.0.push_str("::", alloc);
-    pair.0.push_str(name, alloc);
+    let mut pair = guard(String::with_capacity(parent.len().saturating_add(name.len()).min(4096) + 2), alloc);
+    pair.0.push_str(parent);
+    pair.0.push_str("::");
+    pair.0.push_str(name);
     by_qualified.get(pair.0.as_str()).copied()
 }
 
@@ -1363,20 +1361,20 @@ fn extract_clean_signature<'mem>(
         .trim();
 
     // Collapse multi-line signatures into one clean readable line.
-    let mut out = Covariant::new(String::with_capacity(trimmed.len().min(160), alloc), alloc);
+    let mut out = Covariant::new(String::with_capacity(trimmed.len().min(160)), alloc);
     let mut prev_ws = false;
     for ch in trimmed.chars() {
         if ch.is_whitespace() {
             if !prev_ws && !out.is_empty() {
-                out.push(' ', alloc);
+                out.push(' ');
                 prev_ws = true;
             }
         } else {
-            out.push(ch, alloc);
+            out.push(ch);
             prev_ws = false;
         }
         if out.len() >= 180 {
-            out.push_str("...", alloc);
+            out.push_str("...");
             break;
         }
     }
@@ -1403,7 +1401,7 @@ fn extract_doc_from_slice<'mem>(
             None => attr.range.of(source),
         }
         .trim();
-        append_cleaned_doc_attr(raw, &mut out, &mut chars, max_chars, &mut truncated, alloc);
+        append_cleaned_doc_attr(raw, &mut out, &mut chars, max_chars, &mut truncated);
         if truncated {
             break;
         }
@@ -1415,7 +1413,7 @@ fn extract_doc_from_slice<'mem>(
         None
     } else {
         if truncated {
-            out.push_str("...", alloc);
+            out.push_str("...");
         }
         Some(out)
     }
@@ -1426,12 +1424,11 @@ fn append_cleaned_doc_attr(
     out: &mut String,
     chars: &mut usize,
     max_chars: usize,
-    truncated: &mut bool,
-    alloc: Alloc<'_>,
+    truncated: &mut bool
 ) {
     if let Some(rest) = raw.strip_prefix("///").or_else(|| raw.strip_prefix("//!")) {
         let line = rest.strip_prefix(' ').unwrap_or(rest).trim_end();
-        push_doc_line(line, out, chars, max_chars, truncated, alloc);
+        push_doc_line(line, out, chars, max_chars, truncated);
         return;
     }
     if let Some(rest) = raw.strip_prefix("/**").or_else(|| raw.strip_prefix("/*!")) {
@@ -1439,7 +1436,7 @@ fn append_cleaned_doc_attr(
         for raw_line in inner.lines() {
             let t = raw_line.trim_start();
             let stripped = t.strip_prefix('*').map_or(t, |s| s.strip_prefix(' ').unwrap_or(s)).trim_end();
-            push_doc_line(stripped, out, chars, max_chars, truncated, alloc);
+            push_doc_line(stripped, out, chars, max_chars, truncated);
             if *truncated {
                 return;
             }
@@ -1451,7 +1448,7 @@ fn append_cleaned_doc_attr(
         let rhs = rhs.trim().trim_end_matches(']').trim();
         let unquoted = unquote_basic_str(rhs);
         for line in unquoted.lines() {
-            push_doc_line(line.trim_end(), out, chars, max_chars, truncated, alloc);
+            push_doc_line(line.trim_end(), out, chars, max_chars, truncated);
             if *truncated {
                 return;
             }
@@ -1464,8 +1461,7 @@ fn push_doc_line(
     out: &mut String,
     chars: &mut usize,
     max_chars: usize,
-    truncated: &mut bool,
-    alloc: Alloc<'_>,
+    truncated: &mut bool
 ) {
     if line.is_empty() && out.is_empty() {
         return;
@@ -1475,7 +1471,7 @@ fn push_doc_line(
             *truncated = true;
             return;
         }
-        out.push('\n', alloc);
+        out.push('\n');
         *chars += 1;
     }
     for ch in line.chars() {
@@ -1483,7 +1479,7 @@ fn push_doc_line(
             *truncated = true;
             return;
         }
-        out.push(ch, alloc);
+        out.push(ch);
         *chars += 1;
     }
 }
@@ -1518,7 +1514,7 @@ fn expand_use_tree<'src, 'mem>(
 ) {
     let mut stack = guard(Vec::new(), scratch);
     { let alloc = scratch;
-        stack.0.push(UseTreeEntry { prefix: Covariant::new(Vec::new(), alloc), rest_start: 0, rest_end: tree.len() }, alloc);
+        stack.0.push(UseTreeEntry { prefix: Covariant::new(Vec::new(), alloc), rest_start: 0, rest_end: tree.len() });
     }
     let mut parts = guard(Vec::new(), scratch);
     let mut steps = 0usize;
@@ -1533,7 +1529,7 @@ fn expand_use_tree<'src, 'mem>(
         let s = trimmed.trim_end();
         if s.is_empty() || s == "*" {
             if !entry.prefix.is_empty() {
-                { let alloc = scratch; out.push(UseBinding { path: entry.prefix, alias: "*" }, alloc) };
+                {  out.push(UseBinding { path: entry.prefix, alias: "*" }) };
             }
             continue;
         }
@@ -1543,12 +1539,12 @@ fn expand_use_tree<'src, 'mem>(
                 let Some(head) = s.get(..open) else { return };
                 let head = head.trim().trim_end_matches("::").trim();
                 let mut base = { let alloc = scratch;
-                    let mut base = guard(Vec::with_capacity(entry.prefix.len().min(4096) + 4, alloc), alloc);
-                    base.0.extend_from_slice(entry.prefix.as_slice(), alloc);
+                    let mut base = guard(Vec::with_capacity(entry.prefix.len().min(4096) + 4), alloc);
+                    base.0.extend_from_slice(entry.prefix.as_slice());
                     base
                 };
-                { let alloc = scratch;
-                    base.0.extend_from_iter(head.split("::").map(|seg| seg.trim()).filter(|p| !p.is_empty()), alloc);
+                { 
+                    base.0.extend(head.split("::").map(|seg| seg.trim()).filter(|p| !p.is_empty()));
                 }
                 let Some(inner) = s.get(open + 1..close) else { return };
                 // The entry's start is already relative to the whole tree.
@@ -1561,21 +1557,20 @@ fn expand_use_tree<'src, 'mem>(
                         b'{' => depth = depth.saturating_add(1),
                         b'}' => depth = depth.saturating_sub(1),
                         b',' if depth == 0 => {
-                            { let alloc = scratch; parts.0.push((part_start, idx), alloc) };
+                            {  parts.0.push((part_start, idx)) };
                             part_start = idx + 1;
                         }
                         _ => {}
                     }
                 }
-                { let alloc = scratch; parts.0.push((part_start, inner.len()), alloc) };
+                {  parts.0.push((part_start, inner.len())) };
                 for &(ps, pe) in parts.0.iter().rev() {
                     { let alloc = scratch;
                         stack.0.push(UseTreeEntry {
-                            prefix: Covariant::new(Vec::from_slice(base.0.as_slice(), alloc), alloc),
+                            prefix: Covariant::new(<[_]>::to_vec(base.0.as_slice()), alloc),
                             rest_start: inner_base_off + ps,
                             rest_end: inner_base_off + pe,
-                        },
-                        alloc);
+                        });
                     }
                 }
                 continue;
@@ -1590,12 +1585,12 @@ fn expand_use_tree<'src, 'mem>(
         let mut full = entry.prefix;
         for seg in path_part.split("::").map(|seg| seg.trim()).filter(|p| !p.is_empty()) {
             if seg != "self" {
-                { let alloc = scratch; full.push(seg, alloc) };
+                {  full.push(seg) };
             }
         }
         let alias_str = explicit_alias.or_else(|| full.last().copied()).unwrap_or("");
         if !full.is_empty() && !alias_str.is_empty() && alias_str != "_" {
-            { let alloc = scratch; out.push(UseBinding { path: full, alias: alias_str }, alloc) };
+            {  out.push(UseBinding { path: full, alias: alias_str }) };
         }
     }
 }

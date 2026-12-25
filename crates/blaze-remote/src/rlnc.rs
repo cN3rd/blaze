@@ -320,8 +320,8 @@ impl Drop for Decoder<'_> {
     }
 }
 
-fn zeroed(len: usize, alloc: Alloc<'_>) -> Result<Vec<u8>, Error> {
-    Vec::try_from_elem(0, len, alloc).map_err(|cause| match cause {
+fn zeroed(len: usize) -> Result<Vec<u8>, Error> {
+    blaze_own::cap::try_from_elem(0, len).map_err(|cause| match cause {
         AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. } => Error::Capacity,
     })
 }
@@ -338,9 +338,9 @@ impl<'a> Decoder<'a> {
             return Err(Error::Capacity);
         }
         {
-            let rows = LinearGuard::new(zeroed(rows, alloc)?, |v| v.drop_with(alloc));
-            let data = LinearGuard::new(zeroed(data, alloc)?, |v| v.drop_with(alloc));
-            let scratch = zeroed(scratch, alloc)?;
+            let rows = LinearGuard::new(zeroed(rows)?, |v| v.drop_with(alloc));
+            let data = LinearGuard::new(zeroed(data)?, |v| v.drop_with(alloc));
+            let scratch = zeroed(scratch)?;
             Ok(Self {
                 shape,
                 rank: 0,
@@ -433,7 +433,8 @@ impl<'a> Decoder<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Coefficients, Decoder, Encoder, Error, Packet, PacketBuffer, Progress, RecodeBuffer, Sequence, Shape, inverse, multiply, recode};
+    use blaze_own::cap::VecCompat;
+use super::{Coefficients, Decoder, Encoder, Error, Packet, PacketBuffer, Progress, RecodeBuffer, Sequence, Shape, inverse, multiply, recode};
     use blaze_ids::b3;
     use blaze_own::Alloc;
 
@@ -669,13 +670,13 @@ mod tests {
         let symbols = 256;
         let mut source = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
         for _ in 0..symbols {
-            source.push(iblt.next_symbol().unwrap(), alloc);
+            source.push(iblt.next_symbol().unwrap());
         }
         let mut batch = Vec::new_in(alloc);
         encode_batch(&source, &mut batch).unwrap();
         assert_eq!(batch.len(), batch_len(symbols).unwrap());
         let mut encoded = LinearGuard::new(cap::Vec::<u8>::new(), |v| v.drop_with(alloc));
-        encode_frame(&batch, |chunk| { encoded.try_extend_from_slice(chunk, alloc) }).unwrap();
+        encode_frame(&batch, |chunk| { encoded.try_extend_from_slice(chunk) }).unwrap();
         assert_eq!(encoded.len(), frame_len(symbols).unwrap());
         // This frame spans multiple generations. Damage an interior packet of the first.
         let damaged = encoded.len() / 4;

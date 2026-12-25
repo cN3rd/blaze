@@ -6,6 +6,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::hash::Hash;
 
 use blaze_hash::cap::{Map, OrderMap, OrderSet, Set};
@@ -280,7 +281,7 @@ pub fn bilinear_join(
         for a in left.entries() {
             for head in a.key.head.query_heads() {
                 let prev = first.0.insert((a.key.trait_id, head), links.0.len(), alloc);
-                links.0.push((a, prev), alloc);
+                links.0.push((a, prev));
             }
         }
         for b in right.entries() {
@@ -320,14 +321,14 @@ impl Bucket {
         Self { impls: Vec::new(), columns: Vec::new(), stride: 0, digest: 0 }
     }
 
-    fn write(&mut self, rows: &[ImplRow], alloc: Alloc<'_>) {
+    fn write(&mut self, rows: &[ImplRow]) {
         self.impls.clear();
-        self.impls.extend_from_iter(rows.iter().map(|row| row.impl_def), alloc);
+        self.impls.extend(rows.iter().map(|row| row.impl_def));
         // Keep the complete support for retractions. Ask reports Limit::Table
         // for oversized views before filtering, so never truncate their length.
         self.stride = u32::try_from(rows.len()).map_or(0, prefilter::stride_for);
         self.columns.clear();
-        self.columns.resize(WIDTH * crate::index(self.stride), 0, alloc);
+        self.columns.resize(WIDTH * crate::index(self.stride), 0);
         prefilter::write_columns(rows.iter().map(|row| &row.fingerprint), self.stride, self.columns.as_mut_slice());
         self.digest =
             prefilter::bucket_digest(rows.iter().map(|row| (row.impl_def, row.header_digest, &row.fingerprint)));
@@ -399,16 +400,16 @@ impl<'storage> TraitImpls<'storage> {
         }
     }
 
-    fn append(&self, head: SelfHeadKey, rows: &mut Vec<ImplRow>, alloc: Alloc<'_>) {
+    fn append(&self, head: SelfHeadKey, rows: &mut Vec<ImplRow>) {
         if let Some(bucket) = self.rows.get(&head) {
-            rows.extend_from_iter(bucket.0.entries().map(|entry| entry.key), alloc);
+            rows.extend(bucket.0.entries().map(|entry| entry.key));
         }
     }
 
     fn refresh_blankets(&mut self, alloc: Alloc<'storage>) {
         self.blankets.clear();
         if let Some(bucket) = self.rows.get(&SelfHeadKey::BLANKET) {
-            self.blankets.extend_from_iter(bucket.0.entries().map(|entry| entry.key), alloc);
+            self.blankets.extend(bucket.0.entries().map(|entry| entry.key));
             self.blankets.sort_unstable_by_key(|row| row.impl_def);
         }
         if self.blankets.is_empty() {
@@ -416,7 +417,7 @@ impl<'storage> TraitImpls<'storage> {
         } else {
             let rows = self.blankets.as_slice();
             update_bucket(&mut self.buckets, SelfHeadKey::BLANKET, Bucket::new, |bucket| {
-                bucket.write(rows, alloc);
+                bucket.write(rows);
             },
             alloc);
         }
@@ -428,12 +429,12 @@ impl<'storage> TraitImpls<'storage> {
         match head.0 {
             Shape::AnyInt => {
                 for &integer in self.int_heads.iter() {
-                    self.append(integer, rows, alloc);
+                    self.append(integer, rows);
                 }
             }
             Shape::AnyFloat => {
                 for shape in FLOATS.into_iter().map(Shape::Float) {
-                    self.append(SelfHeadKey(shape), rows, alloc);
+                    self.append(SelfHeadKey(shape), rows);
                 }
             }
             Shape::Pat | Shape::Bool | Shape::Char | Shape::Str | Shape::Never
@@ -441,7 +442,7 @@ impl<'storage> TraitImpls<'storage> {
             | Shape::OutRef | Shape::Ptr(_) | Shape::Array | Shape::Slice | Shape::Adt(_)
             | Shape::Foreign(_) | Shape::FnDef(_) | Shape::FnPtr(_) | Shape::Closure(_)
             | Shape::Coroutine(_) | Shape::Dynamic(_) | Shape::Int(_) | Shape::Uint(_)
-            | Shape::Float(_) => self.append(head, rows, alloc),
+            | Shape::Float(_) => self.append(head, rows),
             Shape::Blanket => return, // Already rebuilt before any head consumes its suffix.
         }
         if rows.is_empty() {
@@ -450,8 +451,8 @@ impl<'storage> TraitImpls<'storage> {
             return;
         }
         rows.sort_unstable_by_key(|row| row.impl_def);
-        rows.extend_from_slice(self.blankets.as_slice(), alloc);
-        update_bucket(&mut self.buckets, head, Bucket::new, |bucket| bucket.write(rows.as_slice(), alloc), alloc);
+        rows.extend_from_slice(self.blankets.as_slice());
+        update_bucket(&mut self.buckets, head, Bucket::new, |bucket| bucket.write(rows.as_slice()), alloc);
     }
 }
 

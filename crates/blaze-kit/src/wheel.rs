@@ -128,7 +128,7 @@ impl<T, A: Allocator> TimerWheel<T, A> {
         if needed > blaze_int::idx(MOST).saturating_sub(self.entries.len()) {
             return Err(overflow(type_name::<Self>(), self.entries.len(), needed));
         }
-        self.entries.try_reserve(needed)
+        self.entries.try_reserve(needed).map_err(blaze_own::AllocFailure::from)
     }
 
     /// The list a timer of `deadline` goes on now.
@@ -206,7 +206,7 @@ impl<T, A: Allocator> TimerWheel<T, A> {
                 Ok(_) | Err(_) => return Err(Refused { value, why: overflow(type_name::<Self>(), len, 1) }),
             };
             if let Err(why) = self.entries.try_reserve(1) {
-                return Err(Refused { value, why });
+                return Err(Refused { value, why: blaze_own::AllocFailure::from(why) });
             }
             self.entries.push(Entry { deadline, prev: NONE, next: NONE, generation: 0, list: 0, value: None });
             self.free = raw;

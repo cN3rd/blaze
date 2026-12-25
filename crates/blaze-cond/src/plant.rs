@@ -1,14 +1,14 @@
-//! The bugs a control can plant in the arena (D165, rule 78: a strategy is a type parameter at
+//! The bugs a control can plant in a diagram (D165, rule 78: a strategy is a type parameter at
 //! one seam). A [`PlantedBdd`](crate::PlantedBdd) holds its plant as its type parameter
-//! `P: Planted<CondPlant>`; [`Bdd`](crate::Bdd), the arena that ships, is `PlantedBdd<'_,
-//! NoPlant>`, whose every `has` is `false`, so each check compiles away. The truth-table oracle's
-//! controls (tests/mod.rs) make an arena with a value of this enum.
+//! `P: Planted<CondPlant>`; [`Bdd`](crate::Bdd), the diagram that ships, is
+//! `PlantedBdd<NoPlant>`, whose every `has` is `false`, so each check compiles away. The
+//! truth-table oracle's controls (tests/mod.rs) make a diagram with a value of this enum.
 
 #![blaze::sans_io]
 
 use blaze_own::planted::Plants;
 
-/// A bug a control plants in the arena.
+/// A bug a control plants in the diagram.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CondPlant {
     /// Nothing planted: the code as it is.

@@ -9,6 +9,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_air::const_eval_seam::ConstUsingCaps;
 use blaze_hash::HashMap;
 use blaze_own::{Alloc, Soa, Vec, blaze_int::Cast};
@@ -1936,14 +1937,14 @@ fn param_column<T: Copy>(
                 let param = Param::decode(node)?;
                 if !param.variadic {
                     let value = project(param.using_name, param.pat)?;
-                    column.try_push(value, alloc).map_err(|r| crate::error::table_alloc(r.why))?;
+                    column.push(value);
                 }
             }
         }
         Some(1) => {
             for &raw in view.ids(params)? {
                 let value = project(None, (raw != NONE).then_some(PatId(raw)))?;
-                column.try_push(value, alloc).map_err(|r| crate::error::table_alloc(r.why))?;
+                column.push(value);
             }
         }
         Some(_) | None => return Err(crate::zir::Refused::NoBody),
@@ -2118,27 +2119,27 @@ impl<'a> Hashes<'a> {
         let work = self.work.value_mut();
         let kids = self.kids.value_mut();
         work.clear();
-        ({ let alloc = self.alloc; work.try_push((root, false), alloc) }).map_err(|r| crate::error::table_alloc(r.why))?;
+        work.push((root, false));
         while let Some((n, expanded)) = work.pop() {
             if self.memo.contains_key(&(tab, n)) {
                 continue;
             }
             let node = t.node(PTy(n))?;
             kids.clear();
-            ({ let alloc = self.alloc; crate::portable::node_children(t, node, kids, alloc) })?;
+            ({  crate::portable::node_children(t, node, kids) })?;
             // A future's output and interior are terms too, though conversion does not walk
             // them (a head never holds a future: infer/facts.rs refuses one): its digest covers
             // them, by content like every other child.
             if let crate::portable::PNode::Future(_, o, i) = node {
-                ({ let alloc = self.alloc; kids.try_extend_from_slice(&[o.0, i.0], alloc) }).map_err(crate::error::table_alloc)?;
+                ({  kids.try_extend_from_slice(&[o.0, i.0]) }).map_err(crate::error::table_alloc)?;
             }
             if !expanded {
-                ({ let alloc = self.alloc; work.try_push((n, true), alloc) }).map_err(|r| crate::error::table_alloc(r.why))?;
+                work.push((n, true));
                 for &c in kids.iter() {
                     if c >= n {
                         return Err(CheckError::Malformed(Malformed::TypeOrder { node: n, child: c }));
                     }
-                    ({ let alloc = self.alloc; work.try_push((c, false), alloc) }).map_err(|r| crate::error::table_alloc(r.why))?;
+                    work.push((c, false));
                 }
                 continue;
             }
@@ -2935,8 +2936,8 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
                 missing: got.is_err(),
                 ground_goal: l.cursor.ground_goal,
             };
-            { let alloc = self.hashes.alloc;
-                l.log.value_mut().asks.try_push(ask, alloc).map_err(|r| crate::error::table_alloc(r.why))?;
+            { 
+                l.log.value_mut().asks.push(ask);
             }
         }
         match got {
@@ -2944,7 +2945,7 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
                 if !self.digests.contains_key(&q) {
                     let d = digest(&mut self.hashes, &v)?;
                     if d.is_some() {
-                        self.entries.try_reserve(1).map_err(crate::error::table_alloc)?;
+                        self.entries.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
                     }
                     self.digests.try_get_or_insert_with(&q, |&key| (key, d)).map_err(crate::error::table_alloc)?;
                     if let Some(d) = d {
@@ -2998,8 +2999,7 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
             questions.push(match bp.lang {
                 Some(l) => Question::LangPath(l),
                 None => Question::Path(bp.scope, PathIdx(i)),
-            },
-            alloc);
+            });
         }
         let mut scopes = blaze_hash::HashSet::new_in(alloc);
         for e in body.exprs {
@@ -3007,7 +3007,7 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
                 if !scopes.insert(scope) {
                     continue;
                 }
-                questions.push(Question::TraitsInScope(scope), alloc);
+                questions.push(Question::TraitsInScope(scope));
             }
         }
         self.world.prefetch(Self::seal(), &questions);
@@ -3019,7 +3019,7 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
                 None => {
                     names.clear();
                     let Ok(segs) = body.segment_list(bp.segments) else { continue };
-                    names.extend_from_iter(segs.iter().map(|s| s.name), alloc);
+                    names.extend(segs.iter().map(|s| s.name));
                     let path = PathIdx(i);
                     self.ask_ahead(Question::Path(bp.scope, path), |w| w.resolve_path(Self::seal(), bp.scope, path, &names)).map(|r| r.ok().map(|r| r.def))
                 }
@@ -3027,18 +3027,18 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
             let Ok(Some(def)) = def else { continue };
             match def {
                 Def::Fn(k) => {
-                    questions.push(Question::FnSig(k), alloc);
-                    questions.push(Question::Predicates(k), alloc);
+                    questions.push(Question::FnSig(k));
+                    questions.push(Question::Predicates(k));
                 }
                 Def::Ctor { adt: k, .. } | Def::Adt(k) => {
-                    questions.push(Question::Adt(k), alloc);
-                    questions.push(Question::Predicates(k), alloc);
+                    questions.push(Question::Adt(k));
+                    questions.push(Question::Predicates(k));
                 }
-                Def::Trait(k) => questions.push(Question::TraitDef(k), alloc),
-                Def::Const(k) | Def::Static(k, _) => questions.push(Question::FnSig(k), alloc),
+                Def::Trait(k) => questions.push(Question::TraitDef(k)),
+                Def::Const(k) | Def::Static(k, _) => questions.push(Question::FnSig(k)),
                 Def::Alias(k) => {
-                    questions.push(Question::TypeAlias(k), alloc);
-                    questions.push(Question::ConstParams(k), alloc);
+                    questions.push(Question::TypeAlias(k));
+                    questions.push(Question::ConstParams(k));
                 }
                 Def::TyParam(_) | Def::Prim(_) | Def::SelfTy => {}
             }
@@ -3047,8 +3047,8 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
             let crate::body::Expr::MethodCall { scope, name, .. } = *e else { continue };
             let Ok(traits) = self.ask_ahead(Question::TraitsInScope(scope), |w| w.traits_in_scope(Self::seal(), scope)) else { continue };
             for &t in traits {
-                questions.push(Question::AssocItem(t, name), alloc);
-                questions.push(Question::TraitDef(t), alloc);
+                questions.push(Question::AssocItem(t, name));
+                questions.push(Question::TraitDef(t));
             }
         }
         questions.sort_unstable();

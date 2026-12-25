@@ -289,8 +289,7 @@ pub fn inspect_macho_fast_resign(
 pub fn resign_macho_after_patch(
     bytes: &mut blaze_own::cap::Vec<u8>,
     slot_offset: usize,
-    slot_len: usize,
-    alloc: Alloc<'_>,
+    slot_len: usize
 ) -> Result<(), &'static str> {
     const MH_MAGIC_64: u32 = 0xFEED_FACF;
     const LC_SEGMENT_64: u32 = 0x19;
@@ -388,7 +387,7 @@ pub fn resign_macho_after_patch(
     bytes.get_mut(linkedit_off + 48..linkedit_off + 56).ok_or("truncated __LINKEDIT filesize")?
         .copy_from_slice(&new_linkedit_filesize.to_le_bytes());
     bytes.truncate(sig_off);
-    if !blaze_export::sign::sign(bytes, "blaze-launcher", text_len, true, alloc) {
+    if !blaze_export::sign::sign(bytes, "blaze-launcher", text_len, true) {
         return Err("could not append launcher Mach-O signature");
     }
     Ok(())
@@ -681,7 +680,7 @@ pub fn read_geometry_sidecar(sidecar_path: &str) -> Option<LauncherGeometry> {
 }
 
 fn sidecar_temp<'a>(sidecar_path: &str, pid: u32, alloc: Alloc<'a>) -> Guarded<'a, String> {
-    let mut tmp = guard(String::with_capacity(sidecar_path.len().saturating_add(24), alloc), alloc);
+    let mut tmp = guard(String::with_capacity(sidecar_path.len().saturating_add(24)), alloc);
     format_into(&mut tmp.0, format_args!("{sidecar_path}.tmp.{pid}"), alloc);
     tmp
 }
@@ -926,7 +925,7 @@ pub fn clone_and_patch_launcher(
         .ok_or(ClonePatchError::Slot("slot out of bounds"))?;
 
     let path = {
-        let mut path = guard(String::with_capacity(output_path.len().saturating_add(32), alloc), alloc);
+        let mut path = guard(String::with_capacity(output_path.len().saturating_add(32)), alloc);
         match output_path.rsplit_once('/') {
             Some((dir, file)) => format_into(&mut path.0, format_args!("{dir}/.{file}.blaze-jit-{pid}.tmp"), alloc),
             None => format_into(&mut path.0, format_args!(".{output_path}.blaze-jit-{pid}.tmp"), alloc),

@@ -15,6 +15,7 @@
 //! evaluates (normalizing the self type) constrain the frame, and those still pending are
 //! copied into every candidate's probe, as the reference's probes inherit `nested_goals`.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::Vec as CapVec;
 use blaze_own::{Alloc, Vec};
 
@@ -204,7 +205,7 @@ impl<'a> SmallTys<'a> {
             Err(SolveError::Limit(crate::error::Limit::Walk))
         } else {
             {
-                let items = CapVec::try_from_elem(Ty::NONE, len, alloc).map_err(SolveError::Allocation)?;
+                let items = blaze_own::cap::try_from_elem(Ty::NONE, len).map_err(SolveError::Allocation)?;
                 Ok(SmallTys::Heap(guard(items, alloc)))
             }
         }
@@ -267,8 +268,8 @@ pub struct Cx<'c, 'a, T: Tys, F: Facts> {
 
 impl<'c, 'a, T: Tys, F: Facts> Cx<'c, 'a, T, F> {
     pub(crate) fn push_candidate(&self, out: &mut CapVec<Cand>, candidate: Cand) -> Result<(), SolveError> {
-        { let alloc = self.alloc;
-            out.try_push(candidate, alloc).map_err(|e| SolveError::Allocation(e.why))
+        { 
+            Ok(out.push(candidate))
         }
     }
 
@@ -543,8 +544,8 @@ impl<'c, 'a, T: Tys, F: Facts> Cx<'c, 'a, T, F> {
 
     /// [`Cx::add_from`] under `bound` higher-ranked bound variables (`for<'a, ..>`).
     pub fn add_bound_from(&mut self, source: GoalSource, pred: Pred, bound: u32, reach: Reach) -> Result<(), SolveError> {
-        { let alloc = self.alloc;
-            self.added.try_push(Added { source, pred, bound, via_only: false, reach }, alloc).map_err(|e| SolveError::Allocation(e.why))
+        { 
+            Ok(self.added.push(Added { source, pred, bound, via_only: false, reach }))
         }
     }
 
@@ -559,8 +560,8 @@ impl<'c, 'a, T: Tys, F: Facts> Cx<'c, 'a, T, F> {
     /// `TraitGoalProvenVia`).
     pub fn add_via(&mut self, pred: Pred) -> Result<(), SolveError> {
         let reach = Reach::Nth(crate::error::row(self.added.len())?);
-        { let alloc = self.alloc;
-            self.added.try_push(Added { source: GoalSource::Misc, pred, bound: 0, via_only: true, reach }, alloc).map_err(|e| SolveError::Allocation(e.why))
+        { 
+            Ok(self.added.push(Added { source: GoalSource::Misc, pred, bound: 0, via_only: true, reach }))
         }
     }
 
@@ -762,13 +763,13 @@ pub fn filter_specialized_impls(
     let storage = m.resps.scratch.alloc;
     let mut maximal = guard(CapVec::<(usize, Def)>::new(), storage);
     let mut keep = guard(CapVec::<bool>::new(), storage);
-    { let alloc = storage;
-        keep.0.try_reserve(cands.len(), alloc).map_err(SolveError::Allocation)?;
-        maximal.0.try_reserve(cands.len(), alloc).map_err(SolveError::Allocation)?;
+    { 
+        keep.0.try_reserve(cands.len()).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
+        maximal.0.try_reserve(cands.len()).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
     }
     for (i, row) in cands.iter().enumerate() {
         let Source::Impl(a) = row.cand.source else {
-            { let alloc = storage; keep.0.push(true, alloc); }
+            {  keep.0.push(true); }
             continue;
         };
         let mut retain = true;
@@ -787,7 +788,7 @@ pub fn filter_specialized_impls(
                 };
                 if ab && !ba && can_ab {
                     *keep.0.get_mut(k).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))? = false;
-                    maximal.0.remove_swap(j);
+                    maximal.0.swap_remove(j);
                     continue;
                 }
                 if ba && !ab && can_ba {
@@ -797,9 +798,9 @@ pub fn filter_specialized_impls(
             }
             j += 1;
         }
-        { let alloc = storage; keep.0.push(retain, alloc); }
+        {  keep.0.push(retain); }
         if retain {
-            { let alloc = storage; maximal.0.push((i, a), alloc); }
+            {  maximal.0.push((i, a)); }
         }
     }
     let mut flags = keep.0.iter();
@@ -955,7 +956,7 @@ mod tests {
         let mut rows = guard(CapVec::new(), alloc);
         let row = |id| Done { cand: Cand::new(Source::Impl(Def(id)), Rule::Certain(Certainty::Yes)), resp };
         for id in 0..64 {
-            rows.0.push(row(id), alloc);
+            rows.0.push(row(id));
         }
         let mut queries = 0;
         filter_specialized_impls(&m, TypingMode::Analysis, InferenceConstraints::NotAllowed, &mut rows.0, &mut |a, b| {
@@ -966,7 +967,7 @@ mod tests {
         assert_eq!(rows.0.len(), 1);
         assert_eq!(rows.0[0].cand.source, Source::Impl(Def(63)));
 
-        rows.0.push(row(64), alloc);
+        rows.0.push(row(64));
         filter_specialized_impls(&m, TypingMode::Analysis, InferenceConstraints::Allowed, &mut rows.0, &mut |_, _| {
             Ok(true)
         })?;

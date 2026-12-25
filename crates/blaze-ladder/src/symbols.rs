@@ -114,12 +114,12 @@ pub struct CallContextKey {
     pub type_arg_shape_digest: ContentId,
 }
 
-pub(crate) fn append_witness_context(name: &mut CapVec<u8>, context: CallContextKey, specialized: bool, alloc: Alloc<'_>)
+pub(crate) fn append_witness_context(name: &mut CapVec<u8>, context: CallContextKey, specialized: bool)
 {
-    name.extend_from_slice(if specialized { WITNESS_SPECIALIZATION_TAG } else { WITNESS_OBSERVATION_TAG }, alloc);
-    name.extend_from_slice(&context.caller_body_digest.0, alloc);
-    name.extend_from_slice(&context.callee_body_digest.0, alloc);
-    name.extend_from_slice(&context.type_arg_shape_digest.0, alloc);
+    name.extend_from_slice(if specialized { WITNESS_SPECIALIZATION_TAG } else { WITNESS_OBSERVATION_TAG });
+    name.extend_from_slice(&context.caller_body_digest.0);
+    name.extend_from_slice(&context.callee_body_digest.0);
+    name.extend_from_slice(&context.type_arg_shape_digest.0);
 }
 
 /// The attributed context of a specialized slot's declared instance name.
@@ -212,7 +212,7 @@ pub fn item_identity(item: ItemKey) -> ContentId {
 /// Appends the instance name of `item` at `args` (a list of `ground`) to `out`.
 pub fn encode_instance_into(item: ItemKey, args: List, ground: PTys<'_>, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), SymbolError>
 {
-    out.extend_from_slice(&item.0.to_le_bytes(), alloc);
+    out.extend_from_slice(&item.0.to_le_bytes());
     let top = ground.list(args).map_err(|_| SymbolError::NotGround { what: "an argument list past the ground table" })?;
     encode_forest(top, ground, out, alloc)
 }
@@ -229,17 +229,17 @@ fn encode_forest(top: &[PTy], ground: PTys<'_>, out: &mut CapVec<u8>, alloc: All
         return Err(SymbolError::TooLarge { nodes: 0, bytes: overhead });
     }
     let roots = u32::try_from(top.len()).map_err(|_| SymbolError::TableFull)?;
-    out.extend_from_slice(&roots.to_le_bytes(), alloc);
+    out.extend_from_slice(&roots.to_le_bytes());
     if top.is_empty() {
         return Ok(());
     }
     let count_at = out.len();
-    out.extend_from_slice(&0u32.to_le_bytes(), alloc);
+    out.extend_from_slice(&0u32.to_le_bytes());
     let base = out.len();
     let mut forest = Forest::new_in(alloc);
-    let mut refs = guard(CapVec::with_capacity(top.len(), alloc), alloc);
+    let mut refs = guard(CapVec::with_capacity(top.len()), alloc);
     for &t in top {
-        refs.0.push(forest.node_of(t, ground, out, base, alloc)?, alloc);
+        refs.0.push(forest.node_of(t, ground, out, base, alloc)?);
     }
     let count = u32::try_from(forest.spans.len()).map_err(|_| SymbolError::TableFull)?;
     let bytes = overhead + (out.len() - base);
@@ -249,7 +249,7 @@ fn encode_forest(top: &[PTy], ground: PTys<'_>, out: &mut CapVec<u8>, alloc: All
     out.as_mut_slice().get_mut(count_at..base).ok_or(SymbolError::Truncated { at: count_at })?
         .copy_from_slice(&count.to_le_bytes());
     for r in refs.0.iter() {
-        out.extend_from_slice(&r.to_le_bytes(), alloc);
+        out.extend_from_slice(&r.to_le_bytes());
     }
     Ok(())
 }
@@ -313,7 +313,7 @@ fn probe(slots: &[u32], hash: u64, mut is: impl FnMut(usize) -> bool) -> Result<
 
 /// `slots` made long enough (16 at first, doubled) for `rows + 1` rows at most half full, every
 /// row filed again by `hash_of` when it grows.
-fn room(slots: &mut CapVec<u32>, rows: usize, hash_of: impl Fn(usize) -> Option<u64>, alloc: Alloc<'_>) -> Result<(), SymbolError>
+fn room(slots: &mut CapVec<u32>, rows: usize, hash_of: impl Fn(usize) -> Option<u64>) -> Result<(), SymbolError>
 {
     let needed = rows.checked_add(1).and_then(|n| n.checked_mul(2)).ok_or(SymbolError::TableFull)?;
     if needed <= slots.len() {
@@ -321,7 +321,7 @@ fn room(slots: &mut CapVec<u32>, rows: usize, hash_of: impl Fn(usize) -> Option<
     }
     let len = needed.max(16).checked_next_power_of_two().ok_or(SymbolError::TableFull)?;
     slots.clear();
-    slots.resize(len, 0, alloc);
+    slots.resize(len, 0);
     let mask = len - 1;
     for row in 0..rows {
         let mut at = slot_of(hash_of(row).ok_or(SymbolError::TableFull)?, len);
@@ -363,14 +363,14 @@ impl<'s> Forest<'s> {
         Some(memo.get(row)?.1)
     }
 
-    fn memo_put(&mut self, t: PTy, node: u32, alloc: Alloc<'_>) -> Result<(), SymbolError> {
+    fn memo_put(&mut self, t: PTy, node: u32) -> Result<(), SymbolError> {
         let Forest { memo, by_ty, .. } = self;
         let rows = memo.as_slice();
-        room(by_ty, rows.len(), |row| Some(ty_hash(rows.get(row)?.0)), alloc)?;
+        room(by_ty, rows.len(), |row| Some(ty_hash(rows.get(row)?.0)))?;
         if let Err(at) = probe(by_ty, ty_hash(t), |row| rows.get(row).is_some_and(|m| m.0 == t)) {
             *by_ty.as_mut_slice().get_mut(at).ok_or(SymbolError::TableFull)? =
                 u32::try_from(memo.len() + 1).map_err(|_| SymbolError::TableFull)?;
-            memo.push((t, node), alloc);
+            memo.push((t, node));
         }
         Ok(())
     }
@@ -391,25 +391,25 @@ impl<'s> Forest<'s> {
                 let at = (blaze_own::blaze_int::idx(f.kids_at)).checked_add(have).ok_or(SymbolError::TableFull)?;
                 let child = *self.kids.as_slice().get(at).ok_or(SymbolError::TableFull)?;
                 match self.memo_get(child) {
-                    Some(node) => self.done.push(node, alloc),
+                    Some(node) => self.done.push(node),
                     None => self.open(child, ground, alloc)?,
                 }
                 continue;
             }
             // Every child is written: this node, by its head and its children's references.
             self.node.clear();
-            head(f.node, &mut self.node, alloc)?;
-            self.node.extend_from_slice(&f.kids_len.to_le_bytes(), alloc);
+            head(f.node, &mut self.node)?;
+            self.node.extend_from_slice(&f.kids_len.to_le_bytes());
             for &r in self.done.as_slice().get(blaze_own::blaze_int::idx(f.done_at)..).ok_or(SymbolError::TableFull)? {
-                self.node.extend_from_slice(&r.to_le_bytes(), alloc);
+                self.node.extend_from_slice(&r.to_le_bytes());
             }
-            let node = self.write(out, base, alloc)?;
-            self.memo_put(f.ty, node, alloc)?;
+            let node = self.write(out, base)?;
+            self.memo_put(f.ty, node)?;
             self.kids.truncate(blaze_own::blaze_int::idx(f.kids_at));
             self.done.truncate(blaze_own::blaze_int::idx(f.done_at));
             self.frames.pop();
             if !self.frames.is_empty() {
-                self.done.push(node, alloc);
+                self.done.push(node);
             }
             last = node;
         }
@@ -421,7 +421,7 @@ impl<'s> Forest<'s> {
         let node = ground.node(t).map_err(|_| SymbolError::NotGround { what: "a type past the ground table" })?;
         // Refused here, before any child is walked, when it has no ground form.
         self.node.clear();
-        head(node, &mut self.node, alloc)?;
+        head(node, &mut self.node)?;
         let kids_at = self.kids.len();
         ground.children_of(node, &mut ExtendScratch(&mut self.kids, alloc))
             .map_err(|_| SymbolError::NotGround { what: "a type's list past the ground table" })?;
@@ -429,13 +429,13 @@ impl<'s> Forest<'s> {
         let kids_len = u32::try_from(self.kids.len() - kids_at).map_err(|_| SymbolError::TableFull)?;
         let kids_at = u32::try_from(kids_at).map_err(|_| SymbolError::TableFull)?;
         let done_at = u32::try_from(self.done.len()).map_err(|_| SymbolError::TableFull)?;
-        self.frames.push(Frame { ty: t, node, kids_at, kids_len, done_at }, alloc);
+        self.frames.push(Frame { ty: t, node, kids_at, kids_len, done_at });
         Ok(())
     }
 
     /// The node whose bytes are `self.node`: the one already written with these bytes, or a
     /// new one appended to `out` (its nodes start at `base`), within the caps.
-    fn write(&mut self, out: &mut CapVec<u8>, base: usize, alloc: Alloc<'_>) -> Result<u32, SymbolError> {
+    fn write(&mut self, out: &mut CapVec<u8>, base: usize) -> Result<u32, SymbolError> {
         let Forest { spans, by_bytes, node, .. } = self;
         let found = {
             let written = out.as_slice().get(base..).ok_or(SymbolError::Truncated { at: base })?;
@@ -446,7 +446,7 @@ impl<'s> Forest<'s> {
             };
             // FNV-1a: fixed and seedless, it decides only where a node is looked for, never
             // what is written.
-            room(by_bytes, rows.len(), |row| Some(blaze_hash::fnv1a_64(at(row)?)), alloc)?;
+            room(by_bytes, rows.len(), |row| Some(blaze_hash::fnv1a_64(at(row)?)))?;
             probe(by_bytes, blaze_hash::fnv1a_64(node.as_slice()), |row| at(row) == Some(node.as_slice()))
         };
         match found {
@@ -461,8 +461,8 @@ impl<'s> Forest<'s> {
                 let start = u32::try_from(start).map_err(|_| SymbolError::TableFull)?;
                 let len = u32::try_from(node.len()).map_err(|_| SymbolError::TableFull)?;
                 *by_bytes.as_mut_slice().get_mut(slot).ok_or(SymbolError::TableFull)? = row + 1;
-                out.extend_from_slice(node.as_slice(), alloc);
-                spans.push((start, len), alloc);
+                out.extend_from_slice(node.as_slice());
+                spans.push((start, len));
                 Ok(row)
             }
         }
@@ -471,72 +471,72 @@ impl<'s> Forest<'s> {
 
 /// Appends `node`'s tag and payload (the module doc's table), or refuses a type with no ground
 /// form by name.
-fn head(node: PNode, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), SymbolError> {
+fn head(node: PNode, out: &mut CapVec<u8>) -> Result<(), SymbolError> {
     match node {
-        PNode::Bool => out.push(0, alloc),
-        PNode::Char => out.push(1, alloc),
-        PNode::Int(i) => out.extend_from_slice(&[2, i.code_u8()], alloc),
-        PNode::Uint(u) => out.extend_from_slice(&[3, u.code_u8()], alloc),
-        PNode::Float(x) => out.extend_from_slice(&[4, crate::front2::head_record::float_tag(x)], alloc),
-        PNode::Str => out.push(5, alloc),
-        PNode::Never => out.push(6, alloc),
-        PNode::Tuple(_) => out.push(7, alloc),
+        PNode::Bool => out.push(0),
+        PNode::Char => out.push(1),
+        PNode::Int(i) => out.extend_from_slice(&[2, i.code_u8()]),
+        PNode::Uint(u) => out.extend_from_slice(&[3, u.code_u8()]),
+        PNode::Float(x) => out.extend_from_slice(&[4, crate::front2::head_record::float_tag(x)]),
+        PNode::Str => out.push(5),
+        PNode::Never => out.push(6),
+        PNode::Tuple(_) => out.push(7),
         PNode::Record(s, _) => {
-            out.push(25, alloc);
-            out.extend_from_slice(&s.0.to_le_bytes(), alloc);
+            out.push(25);
+            out.extend_from_slice(&s.0.to_le_bytes());
         }
-        PNode::Union(_) => out.push(26, alloc),
-        PNode::Ref(m, _) => out.extend_from_slice(&[8, crate::front2::head_record::mutbl_tag(m)], alloc),
-        PNode::OutRef(_) => out.push(27, alloc),
-        PNode::Ptr(m, _) => out.extend_from_slice(&[9, crate::front2::head_record::mutbl_tag(m)], alloc),
-        PNode::Array(..) => out.push(10, alloc),
-        PNode::Slice(_) => out.push(11, alloc),
+        PNode::Union(_) => out.push(26),
+        PNode::Ref(m, _) => out.extend_from_slice(&[8, crate::front2::head_record::mutbl_tag(m)]),
+        PNode::OutRef(_) => out.push(27),
+        PNode::Ptr(m, _) => out.extend_from_slice(&[9, crate::front2::head_record::mutbl_tag(m)]),
+        PNode::Array(..) => out.push(10),
+        PNode::Slice(_) => out.push(11),
         PNode::Adt(k, _) => {
-            out.push(12, alloc);
-            out.extend_from_slice(&k.0.to_le_bytes(), alloc);
+            out.push(12);
+            out.extend_from_slice(&k.0.to_le_bytes());
         }
         PNode::FnDef(k, _) => {
-            out.push(13, alloc);
-            out.extend_from_slice(&k.0.to_le_bytes(), alloc);
+            out.push(13);
+            out.extend_from_slice(&k.0.to_le_bytes());
         }
         PNode::ConstValue { bits, .. } => {
-            out.push(14, alloc);
-            out.extend_from_slice(&bits.to_le_bytes(), alloc);
+            out.push(14);
+            out.extend_from_slice(&bits.to_le_bytes());
         }
-        PNode::Pat(..) => out.push(15, alloc),
-        PNode::Dynamic(_) => out.push(16, alloc),
+        PNode::Pat(..) => out.push(15),
+        PNode::Dynamic(_) => out.push(16),
         PNode::ExTrait(k, _) => {
-            out.push(17, alloc);
-            out.extend_from_slice(&k.0.to_le_bytes(), alloc);
+            out.push(17);
+            out.extend_from_slice(&k.0.to_le_bytes());
         }
         PNode::ExProj { trait_, name, .. } => {
-            out.push(18, alloc);
-            out.extend_from_slice(&trait_.0.to_le_bytes(), alloc);
-            out.extend_from_slice(&name.0.to_le_bytes(), alloc);
+            out.push(18);
+            out.extend_from_slice(&trait_.0.to_le_bytes());
+            out.extend_from_slice(&name.0.to_le_bytes());
         }
         PNode::ExAuto(k) => {
-            out.push(19, alloc);
-            out.extend_from_slice(&k.0.to_le_bytes(), alloc);
+            out.push(19);
+            out.extend_from_slice(&k.0.to_le_bytes());
         }
         PNode::Closure { owner, ordinal, .. } => {
-            out.push(20, alloc);
-            out.extend_from_slice(&owner.0.to_le_bytes(), alloc);
-            out.extend_from_slice(&ordinal.to_le_bytes(), alloc);
+            out.push(20);
+            out.extend_from_slice(&owner.0.to_le_bytes());
+            out.extend_from_slice(&ordinal.to_le_bytes());
         }
-        PNode::FnPtr(_, header) => out.extend_from_slice(&[21, header.bits()], alloc),
+        PNode::FnPtr(_, header) => out.extend_from_slice(&[21, header.bits()]),
         PNode::Future(..) => return Err(SymbolError::NotGround { what: "an async block's future named by its expression" }),
         // A future of another body by identity (`PNode::Coroutine`): its own tag, its owner and
         // ordinal, as a closure's; its children the owner's arguments.
         PNode::Coroutine { owner, ordinal, .. } => {
-            out.push(23, alloc);
-            out.extend_from_slice(&owner.0.to_le_bytes(), alloc);
-            out.extend_from_slice(&ordinal.to_le_bytes(), alloc);
+            out.push(23);
+            out.extend_from_slice(&owner.0.to_le_bytes());
+            out.extend_from_slice(&ordinal.to_le_bytes());
         }
         // An extern type: its item's key, no children (a tag no earlier name held, so no
         // symbol made before it moves).
         PNode::Foreign(k) => {
-            out.push(24, alloc);
-            out.extend_from_slice(&k.0.to_le_bytes(), alloc);
+            out.push(24);
+            out.extend_from_slice(&k.0.to_le_bytes());
         }
         PNode::Param(_) => return Err(SymbolError::NotGround { what: "a generic parameter" }),
         PNode::ConstParam(_) => return Err(SymbolError::NotGround { what: "a const generic parameter" }),
@@ -630,7 +630,7 @@ fn decode_forest(r: &mut Reader<'_>, ground: &mut PortableTys<'_>, alloc: Alloc<
     if bytes > NAME_MOST_BYTES || count > NAME_MOST_NODES {
         return Err(SymbolError::TooLarge { nodes: count, bytes });
     }
-    let mut nodes = guard(CapVec::with_capacity(blaze_own::blaze_int::idx(count), alloc), alloc);
+    let mut nodes = guard(CapVec::with_capacity(blaze_own::blaze_int::idx(count)), alloc);
     let mut kids = guard(CapVec::new(), alloc);
     for _ in 0..count {
         let at = r.at;
@@ -656,16 +656,16 @@ fn decode_forest(r: &mut Reader<'_>, ground: &mut PortableTys<'_>, alloc: Alloc<
         for _ in 0..want {
             let ref_at = r.at;
             let k = blaze_own::blaze_int::idx(r.u32()?);
-            kids.0.push(*nodes.0.get(k).ok_or(SymbolError::Ref { at: ref_at })?, alloc);
+            kids.0.push(*nodes.0.get(k).ok_or(SymbolError::Ref { at: ref_at })?);
         }
         let t = intern_node(Open { tag, wide, name: name_part, ordinal }, &kids.0, ground)?;
-        nodes.0.push(t, alloc);
+        nodes.0.push(t);
     }
-    let mut args = guard(CapVec::with_capacity(top, alloc), alloc);
+    let mut args = guard(CapVec::with_capacity(top), alloc);
     for _ in 0..top {
         let ref_at = r.at;
         let k = blaze_own::blaze_int::idx(r.u32()?);
-        args.0.push(*nodes.0.get(k).ok_or(SymbolError::Ref { at: ref_at })?, alloc);
+        args.0.push(*nodes.0.get(k).ok_or(SymbolError::Ref { at: ref_at })?);
     }
     ground.intern_list(&args.0).map_err(|_| SymbolError::TableFull)
 }
@@ -792,8 +792,8 @@ pub fn vtable_trees(table: VtableRef, ground: PTys<'_>, out: &mut CapVec<u8>, al
     if let Some(mask) = table.slot_mask {
         let words = u8::try_from(blaze_build::vtable::WITNESS_HEADER_WORDS)
             .map_err(|_| SymbolError::BadByte { what: "witness header size" })?;
-        out.extend_from_slice(&[0xFF, words], alloc);
-        out.extend_from_slice(&mask.to_le_bytes(), alloc);
+        out.extend_from_slice(&[0xFF, words]);
+        out.extend_from_slice(&mask.to_le_bytes());
     }
     Ok(())
 }
@@ -801,10 +801,10 @@ pub fn vtable_trees(table: VtableRef, ground: PTys<'_>, out: &mut CapVec<u8>, al
 /// The symbol of the vtable of `principal` whose trees are `trees` ([`vtable_trees`]): what a
 /// declared `Vtable` row (blaze-tier record/declared.rs) holds, hashed as [`vtable_symbol`] does.
 pub fn vtable_symbol_of_parts(principal: ItemKey, trees: &[u8], scratch: Alloc<'_>) -> Symbol {
-    { let alloc = scratch;
-        let mut name = guard(CapVec::with_capacity(16 + trees.len(), alloc), scratch);
-        name.0.extend_from_slice(&principal.0.to_le_bytes(), alloc);
-        name.0.extend_from_slice(trees, alloc);
+    { 
+        let mut name = guard(CapVec::with_capacity(16 + trees.len()), scratch);
+        name.0.extend_from_slice(&principal.0.to_le_bytes());
+        name.0.extend_from_slice(trees);
         Symbol(ContentId::of(VTABLE_DOMAIN, &name.0).0)
     }
 }
@@ -901,7 +901,7 @@ mod tests {
         assert_eq!(name_a.0.as_slice(), name_b.0.as_slice(), "canonical: the bytes are the structure's, not the table's ids");
         assert_eq!(fn_symbol_of_name(&name_a.0), fn_symbol_of_name(&name_b.0));
         // Control: the tree form of the same type.
-        let mut memo = { guard(CapVec::from_elem(None, b.view().len(), alloc), alloc) };
+        let mut memo = { guard(CapVec::from_iter(core::iter::repeat_n(None, b.view().len())), alloc) };
         let tree = tree_nodes(b.view(), t, &mut memo.0, alloc);
         assert_eq!(tree, (1u128 << 41) - 1);
         assert!(tree > u128::from(NAME_MOST_NODES), "control: the tree form is past the cap");
@@ -932,7 +932,7 @@ mod tests {
             name.0.clear();
             let mut items = guard(CapVec::new(), alloc);
             crate::must_ok(encode_instance_into(F, args, g.view(), &mut name.0, alloc), "a name");
-            crate::must_ok(crate::body_ids::each_item(&name.0, |k| items.0.push(k, alloc)), "it lists");
+            crate::must_ok(crate::body_ids::each_item(&name.0, |k| items.0.push(k)), "it lists");
             assert_eq!(nodes_of(&name.0), distinct, "T once, the closure once");
             assert_eq!(items.0.as_slice(), [F, OWNER], "the fn, then the closure's owner, once");
             *symbol = fn_symbol_of_name(&name.0);
@@ -994,10 +994,10 @@ mod tests {
         assert_eq!(decode_instance(&bare.0, &mut fresh, alloc).map(|(k, _)| k), Ok(F));
         // Controls: the last argument's reference past the nodes; a node count past the bytes.
         let last = name.len() - 4;
-        let mut bad = { guard(CapVec::from_slice(&name, alloc), alloc) };
+        let mut bad = { guard(<[_]>::to_vec(&name), alloc) };
         bad.0[last..].copy_from_slice(&u32::MAX.to_le_bytes());
         assert_eq!(decode_instance(&bad.0, &mut fresh, alloc).map(|(k, _)| k), Err(SymbolError::Ref { at: last }));
-        let mut short = { guard(CapVec::from_slice(&name, alloc), alloc) };
+        let mut short = { guard(<[_]>::to_vec(&name), alloc) };
         short.0[20..24].copy_from_slice(&u32::MAX.to_le_bytes());
         assert_eq!(decode_instance(&short.0, &mut fresh, alloc).map(|(k, _)| k), Err(SymbolError::Truncated { at: 20 }));
     }

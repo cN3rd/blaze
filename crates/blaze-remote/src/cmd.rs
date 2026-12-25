@@ -28,6 +28,8 @@
 //! `std` vector), and, in [`main`] alone (the binary's edge), the monotonic clock
 //! `std::time::Instant` the HTTP driver's deadlines read.
 
+use blaze_own::cap::BTreeSetCompat;
+use blaze_own::cap::VecCompat;
 use core::fmt;
 use std::path::Path;
 
@@ -522,8 +524,8 @@ fn push<'a>(root: &'a Path, env: Env<'_>, json: &str, now_s: u64, connect: Conne
                 return Err(CmdError::SegmentNotMapped { id, digest: seg.digest.0 });
             };
             ids.push(id);
-            digests.try_push(SegmentId(seg.digest), alloc).map_err(|err| Failure::Allocation(err.why))?;
-            segments.try_push(bytes, alloc).map_err(|err| Failure::Allocation(err.why))?;
+            digests.push(SegmentId(seg.digest));
+            segments.push(bytes);
         }
         if segments.is_empty() {
             return Err(CmdError::NothingToPush { namespace: input.namespace, other });
@@ -742,7 +744,7 @@ fn keys_sign<'a>(env: Env<'_>, json: &str, alloc: Alloc<'a>) -> Result<String<Al
     if !name::valid_relative(&input.out) {
         return Err(CmdError::Write { path: input.out, why: std::io::ErrorKind::InvalidInput.into() });
     }
-    let mut keys = Vec::try_with_capacity_in(entries.len(), alloc).map_err(Failure::Allocation)?;
+    let mut keys = Vec::try_with_capacity_in(entries.len(), alloc).map_err(blaze_own::AllocFailure::from).map_err(Failure::Allocation)?;
     let mut unique = blaze_own::BTreeSet::new_in(alloc);
     for it in entries.iter() {
         let Some(key) = PublicKey::from_hex(&it.key) else {
@@ -808,29 +810,27 @@ pub const EXPIRES_SOON_S: u64 = 30 * 86_400;
 /// the key list's validity for this machine's signing key at `now_s`. Contacts nothing.
 pub fn doctor<'a>(root: &'a Path, env: Env<'_>, now_s: u64, alloc: Alloc<'a>) -> Result<LinearGuard<cap::Vec<Row<'a>>, impl FnOnce(cap::Vec<Row<'a>>) + use<'a>>, blaze_own::AllocFailure> {
     let mut rows = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
-    let add = |rows: &mut cap::Vec<Row<'a>>, row| {
-        rows.try_push(row, alloc).map_err(|err| err.why)
-    };
+    let add = |rows: &mut cap::Vec<Row<'a>>, row| rows.push(row);
     let row = |what, verdict, said: String<Alloc<'a>>, fix: Option<&'static str>| Row { what, verdict, said, fix };
     let settings = match Settings::read(root, env, alloc) {
         Ok(it) => it,
         Err(why) => {
-            add(&mut rows, row("cache settings", Verdict::Fault, format_in!(alloc, "{why}"), Some("fix remote.json or remote-credentials.json, or the BLAZE_CACHE_* variables")))?;
+            add(&mut rows, row("cache settings", Verdict::Fault, format_in!(alloc, "{why}"), Some("fix remote.json or remote-credentials.json, or the BLAZE_CACHE_* variables")));
             return Ok(rows);
         }
     };
     let said = status(&settings, alloc);
     let first_line = String::from_str_in(said.lines().next().unwrap_or_default(), alloc);
-    add(&mut rows, row("cache", if settings.contacts().is_some() { Verdict::Ok } else { Verdict::Absent }, first_line, None))?;
+    add(&mut rows, row("cache", if settings.contacts().is_some() { Verdict::Ok } else { Verdict::Absent }, first_line, None));
     if settings.contacts().is_none() {
         return Ok(rows);
     }
     if settings.namespaces().is_empty() {
-        add(&mut rows, row("cache anchors", Verdict::Fault, String::from_str_in("no namespace has anchors, so every pull is refused", alloc), Some("set BLAZE_CACHE_PUBLIC_ANCHORS or remote.json `namespaces`")))?;
+        add(&mut rows, row("cache anchors", Verdict::Fault, String::from_str_in("no namespace has anchors, so every pull is refused", alloc), Some("set BLAZE_CACHE_PUBLIC_ANCHORS or remote.json `namespaces`")));
     }
     for ns in settings.namespaces().iter() {
         if ns.anchors().is_empty() {
-            add(&mut rows, row("cache anchors", Verdict::Fault, format_in!(alloc, "namespace {}: no anchor", ns.name()), Some("add the anchor's public key (`blaze cache keys public` where the anchor seed is)")))?;
+            add(&mut rows, row("cache anchors", Verdict::Fault, format_in!(alloc, "namespace {}: no anchor", ns.name()), Some("add the anchor's public key (`blaze cache keys public` where the anchor seed is)")));
         }
     }
     let (Some(path), Some(signer)) = (&settings.key_list, &settings.signer) else {
@@ -840,41 +840,41 @@ pub fn doctor<'a>(root: &'a Path, env: Env<'_>, now_s: u64, alloc: Alloc<'a>) ->
                 Verdict::Fault,
                 String::from_str_in("a signing seed and a key list go together, and only one is set", alloc),
                 Some("set both BLAZE_CACHE_SIGNING_SEED and BLAZE_CACHE_KEY_LIST, or neither"),
-            ))?;
+            ));
         }
         return Ok(rows);
     };
     let bytes = match read_whole(Path::new(path.as_str()), KEY_LIST_MOST, alloc) {
         Ok(Some(it)) => it.bytes,
         Ok(None) => {
-            add(&mut rows, row("cache key list", Verdict::Fault, format_in!(alloc, "{path}: no such file"), None))?;
+            add(&mut rows, row("cache key list", Verdict::Fault, format_in!(alloc, "{path}: no such file"), None));
             return Ok(rows);
         }
         Err(why) => {
-            add(&mut rows, row("cache key list", Verdict::Fault, format_in!(alloc, "{path}: {why}"), None))?;
+            add(&mut rows, row("cache key list", Verdict::Fault, format_in!(alloc, "{path}: {why}"), None));
             return Ok(rows);
         }
     };
     // The untrusted header only selects the configured anchors. Decode authenticates it.
     let Some(namespace) = crate::wire::u64_at(&bytes, 8).map(Namespace) else {
-        add(&mut rows, row("cache key list", Verdict::Fault, format_in!(alloc, "{path}: truncated key list namespace ({} bytes)", bytes.len()), None))?;
+        add(&mut rows, row("cache key list", Verdict::Fault, format_in!(alloc, "{path}: truncated key list namespace ({} bytes)", bytes.len()), None));
         return Ok(rows);
     };
     let Some(ns) = settings.namespace(namespace) else {
-        add(&mut rows, row("cache key list", Verdict::Fault, format_in!(alloc, "{path}: no settings for namespace {}", Space(namespace)), Some("configure the namespace and its anchors")))?;
+        add(&mut rows, row("cache key list", Verdict::Fault, format_in!(alloc, "{path}: no settings for namespace {}", Space(namespace)), Some("configure the namespace and its anchors")));
         return Ok(rows);
     };
     let ledger = Ledger::new(alloc);
     let list = match KeyList::decode(path, &bytes, ns.namespace, ns.anchors(), alloc, &ledger) {
         Ok(list) => list,
         Err(why) => {
-            add(&mut rows, row("cache key list", Verdict::Fault, format_in!(alloc, "{why}"), Some("check the configured anchors and signed key list")))?;
+            add(&mut rows, row("cache key list", Verdict::Fault, format_in!(alloc, "{why}"), Some("check the configured anchors and signed key list")));
             return Ok(rows);
         }
     };
     let me = signer.public();
     let Some(entry) = list.keys.iter().find(|it| it.key == me) else {
-        add(&mut rows, row("cache key list", Verdict::Fault, format_in!(alloc, "namespace {}: serial {} does not list this machine's key {me}", ns.name(), list.serial), Some("add the key and sign a new serial")))?;
+        add(&mut rows, row("cache key list", Verdict::Fault, format_in!(alloc, "namespace {}: serial {} does not list this machine's key {me}", ns.name(), list.serial), Some("add the key and sign a new serial")));
         return Ok(rows);
     };
     let (verdict, said) = if entry.revoked {
@@ -891,7 +891,7 @@ pub fn doctor<'a>(root: &'a Path, env: Env<'_>, now_s: u64, alloc: Alloc<'a>) ->
         (Verdict::Ok, format_in!(alloc, "key {me}: valid until {} (unix s), serial {} of namespace {}", entry.until, list.serial, ns.name()))
     };
     let fix = (verdict != Verdict::Ok).then_some("sign a new key list serial with `blaze cache keys sign`");
-    add(&mut rows, row("cache key list", verdict, said, fix))?;
+    add(&mut rows, row("cache key list", verdict, said, fix));
     Ok(rows)
 }
 
@@ -924,7 +924,7 @@ impl core::error::Error for StoreBundleInstallError {}
 /// 3. Stages all verified records into an isolated local [`blaze_cas::plain::Batch`] — on any
 ///    staging error, the batch is dropped and the store is untouched.
 /// 4. Opens `root` and commits the verified batch in ONE atomic generation flip.
-pub fn install_store_bundle<SA: core::alloc::Allocator + Clone>(
+pub fn install_store_bundle<SA: core::alloc::Allocator + Clone + core::alloc::AllocatorClone>(
     root: &Path,
     store_settings: &StoreSettings,
     bundle: &[u8],

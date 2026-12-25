@@ -26,6 +26,7 @@
 //! parameter (D165): [`Heap4::pop_planted`] and [`Heap4::push_pop_planted`]; [`Heap4::pop`] and
 //! [`Heap4::push_pop`] pass [`NoPlant`], so the shipped sift compiles the check away.
 
+use crate::cap::VecCompat;
 use core::{
     alloc::Allocator,
     marker::PhantomData,
@@ -179,7 +180,7 @@ impl<T: Ord, A: Allocator> Heap4<T, A> {
 
     /// Room for `additional` more pushes without allocating.
     pub fn try_reserve(&mut self, additional: usize) -> Result<(), AllocFailure> {
-        self.data.try_reserve(additional)
+        self.data.try_reserve(additional).map_err(crate::AllocFailure::from)
     }
 
     /// The least element.

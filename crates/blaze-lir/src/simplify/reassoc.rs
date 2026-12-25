@@ -137,7 +137,7 @@ fn normalize_call(
 
 /// Stable order for equal-depth leaves. Bound the tiny-tree insertion sort,
 /// then use one counting pass per key byte, reusing the DFS stack as scratch.
-fn order(leaves: &mut [u32], scratch: &mut Vec<u32>, depth: impl Fn(u32) -> u64, alloc: Alloc<'_>) -> Option<()> {
+fn order(leaves: &mut [u32], scratch: &mut Vec<u32>, depth: impl Fn(u32) -> u64) -> Option<()> {
     if leaves.len() <= 16 {
         for i in 1..leaves.len() {
             let mut j = i;
@@ -148,7 +148,7 @@ fn order(leaves: &mut [u32], scratch: &mut Vec<u32>, depth: impl Fn(u32) -> u64,
         }
         return Some(());
     }
-    scratch.resize(leaves.len(), 0, alloc);
+    scratch.resize(leaves.len(), 0);
     for byte in 0..8 {
         let digit = |v| depth(v).to_le_bytes().get(byte).copied().map(usize::from);
         let mut offsets = [0usize; 256];
@@ -306,9 +306,9 @@ fn plan(
                     stack.push(b);
                     stack.push(a);
                 } else if let Role::Alias(target) = nodes.get(j)?.role {
-                    leaves.push(target, alloc);
+                    leaves.push(target);
                 } else {
-                    leaves.push(v, alloc);
+                    leaves.push(v);
                 }
             }
             let tree = leaves.get_mut(start..)?;
@@ -317,7 +317,7 @@ fn plan(
                 // renumbering. Never apply the integer recurrence rotation to
                 // an ordered semigroup.
                 if proof.contains(AlgebraicLaws::COMMUTATIVE) {
-                    order(tree, &mut stack, u64::from, alloc)?;
+                    order(tree, &mut stack, u64::from)?;
                 }
                 if proof.contains(AlgebraicLaws::IDEMPOTENT)
                     || proof.contains(AlgebraicLaws::LEFT_IDENTITY)
@@ -354,7 +354,7 @@ fn plan(
                 }
                 continue;
             }
-            order(tree, &mut stack, &depth, alloc)?;
+            order(tree, &mut stack, &depth)?;
             let (&head, tail) = tree.split_first()?;
             let best = tail.iter().fold(depth(head), |d, &v| d.max(depth(v)) + latency);
             let root = to_u32(i);

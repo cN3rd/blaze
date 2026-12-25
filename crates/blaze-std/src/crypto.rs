@@ -51,6 +51,7 @@
 //! Zero `unsafe`, zero integer `as` casts, zero panicking slice indexes, zero recursion, and
 //! constant-time tag verification via [`crate::digest::ct_eq`].
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 pub use blaze_ed25519 as ed25519;
@@ -568,10 +569,10 @@ impl ChaCha20Poly1305 {
         alloc: Alloc<'_>,
     ) -> Result<Vec<u8>, AllocFailure> {
         let total = plaintext.len().saturating_add(TAG_LEN);
-        let mut out = LinearGuard::new(Vec::<u8>::try_with_capacity(total, alloc)?, move |v| v.drop_with(alloc));
-        out.try_extend_from_slice(plaintext, alloc)?;
+        let mut out = LinearGuard::new(<Vec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(total)?, move |v| v.drop_with(alloc));
+        out.try_extend_from_slice(plaintext)?;
         let tag = self.seal_in_place(nonce, aad, out.as_mut_slice());
-        out.try_extend_from_slice(&tag, alloc)?;
+        out.try_extend_from_slice(&tag)?;
         Ok(LinearGuard::dismiss(out))
     }
 
@@ -592,7 +593,7 @@ impl ChaCha20Poly1305 {
         let Ok(tag): Result<[u8; TAG_LEN], _> = tag_slice.try_into() else {
             return Err(CryptoError::CiphertextTooShort { len: ciphertext_and_tag.len() });
         };
-        let bytes = Vec::try_from_slice(ct, alloc).map_err(CryptoError::Alloc)?;
+        let bytes = blaze_own::cap::try_to_vec(ct).map_err(CryptoError::Alloc)?;
         let mut out = LinearGuard::new(bytes, move |v| v.drop_with(alloc));
         self.open_in_place(nonce, aad, out.as_mut_slice(), &tag).map_err(CryptoError::Auth)?;
         Ok(LinearGuard::dismiss(out))
@@ -898,7 +899,7 @@ mod tests {
     use blaze_sim::{Broke, Config};
 
     use super::*;
-    use crate::hex::{decode_array, decode_in};
+    use crate::hex::{decode, decode_array};
 
     #[test]
     fn rfc8439_section_2_8_2_chacha20_poly1305_vector() {
@@ -911,12 +912,11 @@ mod tests {
         let aad = decode_array::<12>(b"50515253c0c1c2c3c4c5c6c7").expect("aad");
         let plaintext = b"Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it.";
 
-        let expected_ct = decode_in(
+        let expected_ct = decode(
             b"d31a8d34648e60db7b86afbc53ef7ec2a4aded51296e08fea9e2b5a736ee62d6\
               3dbea45e8ca9671282fafb69da92728b1a71de0a9e060b2905d6a5b67ecd3b36\
               92ddbd7f2d778b8c9803aee328091b58fab324e4fad675945585808b4831d7bc\
               3ff4def08e4b7a9de576d26586cec64b6116",
-            h.alloc(),
         )
         .expect("expected ct");
         let expected_tag = decode_array::<16>(b"1ae10b594f09e26a7e902ecbd0600691").expect("tag");
@@ -1255,9 +1255,8 @@ mod tests {
         .expect("nonce24");
         let aad = crate::hex::decode_array::<12>(b"50515253c0c1c2c3c4c5c6c7").expect("aad");
         let pt = b"Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it.";
-        let expected_ct = crate::hex::decode_in(
+        let expected_ct = crate::hex::decode(
             b"bd6d179d3e83d43b9576579493c0e939572a1700252bfaccbed2902c21396cbb731c7f1b0b4aa6440bf3a82f4eda7e39ae64c6708c54c216cb96b72e1213b4522f8c9ba40db5d945b11b69b982c1bb9e3f3fac2bc369488f76b2383565d3fff921f9664c97637da9768812f615c68b13b52e",
-            h.alloc(),
         )
         .expect("ct");
         let expected_tag = crate::hex::decode_array::<16>(b"c0875924c1c7987947deafd8780acf49")

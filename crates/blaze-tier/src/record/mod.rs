@@ -28,6 +28,8 @@
 //! as byte ranges in the item's text, values by LIR index. Sorted at the boundary (rule 25), as
 //! each row's documentation says; the seal refuses an unsorted list by name.
 
+use blaze_own::cap::VecCompat;
+use alloc::vec::Vec as StdVec;
 use blaze_code::record::{InstanceKey, LEAST_CODE_ALIGN, LEAST_RELRO_ALIGN, Pad, PositionRow, Read, Space, Symbol, Target, TrapRow, Word};
 use blaze_code::unwind::{Frame, Row};
 use blaze_own::{Alloc, cap::{BTreeMap, Vec}};
@@ -202,14 +204,14 @@ pub struct Position {
 }
 
 /// One function as a tier emitted it: the new code record in memory.
-/// Grow the public buffers with the allocator passed to [`Self::new_in`], which also frees them.
+/// Grow the capability-backed rows with the allocator passed to [`Self::new_in`].
 pub struct Emitted<'a> {
     alloc: Alloc<'a>,
     // The append API returns a target index. Keep its first failure until seal.
     append_too_large: Option<&'static str>,
     // Construction only. Public rows may change, so validate a hit against the row.
     name_index: BTreeMap<Symbol, usize>,
-    pub code: Vec<u8>,
+    pub code: StdVec<u8>,
     pub relro: Vec<u8>,
     pub targets: Vec<Target>,
     pub relocs: Vec<Reloc>,
@@ -260,25 +262,24 @@ pub struct Emitted<'a> {
 impl Drop for Emitted<'_> {
     fn drop(&mut self) {
         { let alloc = self.alloc;
-            self.name_index.clear(alloc);
-            self.code.clear_and_free(alloc);
-            self.relro.clear_and_free(alloc);
-            self.targets.clear_and_free(alloc);
-            self.relocs.clear_and_free(alloc);
-            self.words.clear_and_free(alloc);
-            self.pads.clear_and_free(alloc);
-            self.unwind.clear_and_free(alloc);
-            self.loops.clear_and_free(alloc);
-            self.live.clear_and_free(alloc);
-            self.polls.clear_and_free(alloc);
-            self.frames.clear_and_free(alloc);
-            self.positions.clear_and_free(alloc);
-            self.reads.clear_and_free(alloc);
-            self.names.clear_and_free(alloc);
-            self.declared.clear_and_free(alloc);
-            self.text.clear_and_free(alloc);
-            self.traps.clear_and_free(alloc);
-            self.position_slots.clear_and_free(alloc);
+            self.name_index.clear();
+            self.relro.clear(); self.relro.shrink_to_fit();
+            self.targets.clear(); self.targets.shrink_to_fit();
+            self.relocs.clear(); self.relocs.shrink_to_fit();
+            self.words.clear(); self.words.shrink_to_fit();
+            self.pads.clear(); self.pads.shrink_to_fit();
+            self.unwind.clear(); self.unwind.shrink_to_fit();
+            self.loops.clear(); self.loops.shrink_to_fit();
+            self.live.clear(); self.live.shrink_to_fit();
+            self.polls.clear(); self.polls.shrink_to_fit();
+            self.frames.clear(); self.frames.shrink_to_fit();
+            self.positions.clear(); self.positions.shrink_to_fit();
+            self.reads.clear(); self.reads.shrink_to_fit();
+            self.names.clear(); self.names.shrink_to_fit();
+            self.declared.clear(); self.declared.shrink_to_fit();
+            self.text.clear(); self.text.shrink_to_fit();
+            self.traps.clear(); self.traps.shrink_to_fit();
+            self.position_slots.clear(); self.position_slots.shrink_to_fit();
         }
     }
 }
@@ -290,7 +291,7 @@ impl<'a> Emitted<'a> {
             alloc,
             append_too_large: None,
             name_index: BTreeMap::new(),
-            code: Vec::new(),
+            code: StdVec::new(),
             relro: Vec::new(),
             targets: Vec::new(),
             relocs: Vec::new(),
@@ -322,7 +323,7 @@ impl<'a> Emitted<'a> {
     }
 
     fn finish_emission(&mut self) -> Result<(), FormError> {
-        { let alloc = self.alloc; self.name_index.clear(alloc); }
+        { let alloc = self.alloc; self.name_index.clear(); }
         if let Some(what) = self.append_too_large {
             return Err(FormError::TooLarge { what });
         }
@@ -341,7 +342,7 @@ impl<'a> Emitted<'a> {
                 return blaze_code::record::OWN_CODE;
             }
         };
-        { let alloc = self.alloc; self.targets.push(target, alloc); }
+        {  self.targets.push(target); }
         idx
     }
 
@@ -366,9 +367,9 @@ impl<'a> Emitted<'a> {
             let moved = self.name_index.get(&symbol).is_some_and(|&i| self.names.get(i).map(|row| row.0) != Some(symbol));
             if self.name_index.is_empty() || moved {
                 { let alloc = self.alloc;
-                    self.name_index.clear(alloc);
+                    self.name_index.clear();
                     for (i, &(s, _, _)) in self.names.iter().enumerate() {
-                        let _ = self.name_index.insert(s, i, alloc);
+                        let _ = self.name_index.insert(s, i);
                     }
                 }
             }
@@ -387,10 +388,10 @@ impl<'a> Emitted<'a> {
             };
             { let alloc = self.alloc;
                 if !self.name_index.is_empty() {
-                    let _ = self.name_index.insert(symbol, self.names.len(), alloc);
+                    let _ = self.name_index.insert(symbol, self.names.len());
                 }
-                self.text.extend_from_slice(name.as_bytes(), alloc);
-                self.names.push((symbol, at, len), alloc);
+                self.text.extend_from_slice(name.as_bytes());
+                self.names.push((symbol, at, len));
             }
         }
         self.target(Target { space, symbol })

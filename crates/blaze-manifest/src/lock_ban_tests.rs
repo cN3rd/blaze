@@ -26,10 +26,10 @@ fn banned() -> String {
 
 const EXEMPT: [&str; 2] = ["lock_ban_tests.rs", "module_lock_tests.rs"];
 
-fn uses(file: &str, text: &str, banned: &str, out: &mut Vec<(String, usize)>, alloc: Alloc<'_>) {
+fn uses(file: &str, text: &str, banned: &str, out: &mut Vec<(String, usize)>) {
     for (n, line) in text.lines().enumerate() {
         if line.contains(banned) {
-            out.push((file.to_string(), n + 1), alloc);
+            out.push((file.to_string(), n + 1));
         }
     }
 }
@@ -43,20 +43,20 @@ fn sources(crates: &std::path::Path, banned: &str, out: &mut Vec<(String, usize)
     for entry in std::fs::read_dir(crates)? {
         let src = entry?.path().join("src");
         if src.is_dir() {
-            work.push(src, alloc);
+            work.push(src);
         }
     }
     while let Some(d) = work.pop() {
         for entry in std::fs::read_dir(&d)? {
             let p = entry?.path();
             if p.is_dir() {
-                work.push(p, alloc);
+                work.push(p);
             } else if p.extension().is_some_and(|e| e == "rs") && !p.file_name().is_some_and(|f| EXEMPT.iter().any(|x| f == *x)) {
                 match std::fs::read_to_string(&p) {
                     Ok(text) => {
                         files += 1;
                         saw_reader |= p.ends_with("blaze-proc-macro/src/module.rs");
-                        uses(&p.display().to_string(), &text, banned, out, alloc);
+                        uses(&p.display().to_string(), &text, banned, out);
                     }
                     // A non-UTF-8 source is no Rust file.
                     Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {}
@@ -81,7 +81,7 @@ fn no_crate_reads_a_lock_by_text() -> std::io::Result<()> {
         assert!(saw_reader, "the scan saw the module key's reader");
         assert!(found.is_empty(), "only the shared reader may read Cargo.lock: {:?}", found.as_slice());
         let line = format!("    for entry in lock.{banned}.skip(1) {{");
-        uses("planted.rs", &format!("fn f(lock: &str) {{\n{line}\n    }}\n}}\n"), &banned, &mut found, alloc);
+        uses("planted.rs", &format!("fn f(lock: &str) {{\n{line}\n    }}\n}}\n"), &banned, &mut found);
         assert_eq!(found.as_slice(), [("planted.rs".to_string(), 2)], "the scan finds a planted split");
     }
     Ok(())

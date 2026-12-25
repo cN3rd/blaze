@@ -12,6 +12,7 @@
 //!   followed by a deterministic smooth `tanh` soft limiter guaranteeing `|sample| <= 1.0` and
 //!   zero NaN/Inf.
 
+use blaze_own::cap::VecCompat;
 use bstd::math::{cosf, expf, sinf, sqrtf};
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::CompactVec};
 
@@ -846,15 +847,15 @@ impl AudioTrack {
 
     /// Releases the sample buffer back into `alloc`.
     #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
-        self.samples.free(alloc);
+    pub fn free(self) {
+        drop(self.samples);
     }
 }
 
 impl<'a> DropWith<Alloc<'a>> for AudioTrack {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.free(alloc)
+        self.free()
     }
 }
 
@@ -893,7 +894,7 @@ pub fn synthesize_frames(
         });
     }
 
-    let samples = CompactVec::try_with_capacity(total_samples, alloc).map_err(TtsError::Allocation)?;
+    let samples = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(total_samples).map_err(blaze_own::AllocFailure::from).map_err(TtsError::Allocation)?;
     let mut samples = LinearGuard::new(samples, |v| v.drop_with(alloc));
 
     let fs = u32_to_f32(SAMPLE_RATE_HZ);
@@ -1005,8 +1006,7 @@ pub fn synthesize_frames(
                 // Dividing by tanh(drive) restores unity gain at |raw| = 1
                 // but permits overshoot above that point.
                 let limited = f32_sanitize(0.98 * tanh_f32(raw * drive) * inv_tanh_drive);
-                samples.try_push(f32_clamp(limited, -0.98, 0.98), alloc)
-                    .map_err(|e| TtsError::Allocation(e.why))?;
+                samples.push(f32_clamp(limited, -0.98, 0.98));
             }
         }
 
@@ -1037,12 +1037,12 @@ pub fn synthesize_sustained_phoneme(
             limit: MAX_SYNTH_SAMPLES,
         });
     }
-    let frames = CompactVec::try_with_capacity(n, alloc).map_err(TtsError::Allocation)?;
+    let frames = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(n).map_err(blaze_own::AllocFailure::from).map_err(TtsError::Allocation)?;
     let mut frames = LinearGuard::new(frames, |v| v.drop_with(alloc));
     let denom = usize_to_f32(n);
     for i in 0..n {
         let progress = (usize_to_f32(i) + 0.5) / denom;
-        frames.try_push(ProsodyFrame {
+        frames.push(ProsodyFrame {
             phoneme,
             next_phoneme: phoneme,
             progress,
@@ -1051,8 +1051,7 @@ pub fn synthesize_sustained_phoneme(
             energy: 1.0,
             stress: crate::frontend::Stress::Primary,
             tone: crate::frontend::BoundaryTone::Continuation,
-        },
-        alloc).map_err(|e| TtsError::Allocation(e.why))?;
+        });
     }
     synthesize_frames(frames.as_slice(), opts, alloc)
 }

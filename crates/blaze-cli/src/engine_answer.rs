@@ -46,6 +46,8 @@
 //! pointer is an old home's answer, reported and rebuilt ([`Unreadable::Older`]), never read
 //! as BEL6 (the form is the pointer's place, D160: the magic is checked before any byte).
 
+use blaze_own::cap::VecCompat;
+use blaze_own::cap::VecInCompat;
 use core::fmt;
 use core::fmt::Write as _;
 use std::sync::OnceLock;

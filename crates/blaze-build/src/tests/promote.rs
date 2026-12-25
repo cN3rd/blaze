@@ -84,21 +84,19 @@ fn a_promoted_autoref_uses_constant_row_not_frame_temporary() {
     let imp_u32 = ItemKey(200);
     let imp_ref = ItemKey(201);
     let u32_ref_ty = w.ty(u32_ref);
-    { let alloc = blaze_own::testing::heap().alloc();
+    { 
         w.methods.0.push((
                 blaze_typeck::Shape::Uint(blaze_typeck::UintTy::U32),
                 blaze_typeck::Name::of("read_ref"),
                 blaze_typeck::AssocItem { container: imp_u32, item: ItemKey(20), kind: blaze_typeck::AssocKind::Fn { self_param: true } },
                 u32_t,
-            ),
-            alloc);
+            ));
         w.methods.0.push((
                 blaze_typeck::Shape::Ref(Mutbl::Not),
                 blaze_typeck::Name::of("read_ref_ref"),
                 blaze_typeck::AssocItem { container: imp_ref, item: ItemKey(21), kind: blaze_typeck::AssocKind::Fn { self_param: true } },
                 u32_ref_ty,
-            ),
-            alloc);
+            ));
     }
 
     // Case 1: `7u32.read_ref()` -> `7u32` is autoref-promoted to a constant row.

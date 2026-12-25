@@ -17,6 +17,7 @@
 //!    members covered by unguarded arms, preserving the scrutinee's original tags for
 //!    [`UnionPat::Variant`] and [`UnionPat::Residual`]. The pattern matrix checks exhaustiveness.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::Alloc;
 use blaze_ty::union_ty::{TryWidenPlan, UnionError, UnionTy, plan_try_widen};
 #[cfg(test)]
@@ -53,22 +54,20 @@ impl crate::PortableTys<'_> {
         let mut types = view.ids(list)?.iter().copied().map(TypeId);
         let alloc = self.alloc();
         let mut members = crate::scratch_vec(alloc);
-        let mut push = |member| {
-            ({ members.try_push(member, alloc) }).map_err(|r| crate::error::table_alloc(r.why))
-        };
+        let mut push = |member| members.push(member);
         let mut position = 0;
         for literal in view.union_literal_members(ty)? {
             let literal = literal?;
             while position < literal.position {
                 let id = types.next().ok_or(BadRow { column: "union members", tag: u16::MAX })?;
-                push(lower_type(self, id)?)?;
+                push(lower_type(self, id)?);
                 position += 1;
             }
-            push(lower_literal(self, literal)?)?;
+            push(lower_literal(self, literal)?);
             position = literal.position.checked_add(1).ok_or(crate::CheckError::Limit(crate::Limit::Table))?;
         }
         for id in types {
-            push(lower_type(self, id)?)?;
+            push(lower_type(self, id)?);
         }
         let members = self.intern_list(&members)?;
         Ok(self.intern(crate::PNode::Union(members))?)
@@ -95,7 +94,7 @@ impl crate::PTys<'_> {
         for &member in self.list(members)? {
             let ty = lower(cx, member)?;
             if ty != Ty::NEVER {
-                ({ raw.try_push(substitute(ty), alloc) }).map_err(|r| crate::error::table_alloc(r.why))?;
+                raw.push(substitute(ty));
             }
         }
         let union = UnionTy::from_members(cx, &raw, alloc)?;
@@ -321,8 +320,7 @@ pub fn check_union_match_arms<'a>(
     let scratch = cx.tys.allocator();
 
     let mut raw_arms = crate::scratch_vec::<MatchArm>(scratch);
-    ({ let alloc = scratch; raw_arms.try_extend_from_iter(arms.iter().map(|input| input.arm), alloc) })
-        .map_err(|cause| UnionTryError::Allocation(cause.into()))?;
+    raw_arms.extend(arms.iter().map(|input| input.arm));
     let exhaustiveness = check_match_exhaustiveness(cx, scrutinee, &raw_arms, alloc)?;
 
     let member_count = blaze_own::blaze_int::Cast::<usize, u32>::narrow(scrutinee.len())
@@ -353,8 +351,7 @@ pub fn check_union_match_arms<'a>(
             bound_ty,
             remaining_after: remaining.snapshot(scrutinee, alloc),
         };
-        arm_decisions.try_push(decision, alloc)
-            .map_err(|r| UnionTryError::Allocation(r.why.into()))?;
+        arm_decisions.push(decision);
     }
 
     let final_remaining = remaining.snapshot(scrutinee, alloc);
@@ -367,7 +364,8 @@ pub fn check_union_match_arms<'a>(
 
 #[cfg(test)]
 mod tests {
-    use super::{
+    use blaze_own::cap::VecInCompat;
+use super::{
         AdjustKind, ExprId, MatchArm, MatchExhaustiveness, NarrowResult, PatId, TryWidenPlan,
         Ty, TyCx, UnionError, UnionMatchArmInput, UnionPat, UnionTy,
         check_union_match_arms, check_union_try_operator, check_union_try_sites, erase_regions,

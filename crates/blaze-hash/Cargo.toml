@@ -27,6 +27,7 @@ shared = ["dep:blaze-reclaim"]
 blaze-own.workspace = true
 blaze-reclaim = { workspace = true, optional = true }
 blaze-swiss.workspace = true
+hashbrown.workspace = true
 
 # The shared tables' atomics, lock and tracked entries, explored by the model checker.
 [target.'cfg(blaze_check)'.dependencies]

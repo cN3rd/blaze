@@ -29,6 +29,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::cell::RefCell;
 use core::fmt;
 
@@ -301,7 +302,7 @@ impl fmt::Debug for Needs<'_> {
 
 impl Drop for Needs<'_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc.local(); self.cells.clear_and_free(alloc) };
+        {  self.cells.clear(); self.cells.shrink_to_fit() };
     }
 }
 
@@ -309,7 +310,7 @@ impl<'a> Needs<'a> {
     /// A need of `first`.
     pub fn new(first: CellId, alloc: SharedAlloc<'a>) -> Result<Needs<'a>, AllocFailure> {
         let mut needs = Needs { first, cells: CapVec::new(), alloc };
-        { let alloc = alloc.local(); needs.cells.try_push(first, alloc).map_err(|refused| refused.why)? };
+        {  needs.cells.push(first) };
         Ok(needs)
     }
 
@@ -319,8 +320,8 @@ impl<'a> Needs<'a> {
             Ok(_) => Ok(()),
             Err(_) if self.cells.len() >= NEEDS_CAP => Err(NeedError::Full),
             Err(at) => {
-                { let alloc = self.alloc.local();
-                    self.cells.try_insert_shift(at, cell, alloc).map_err(|refused| NeedError::Allocation(refused.why))?
+                { 
+                    self.cells.insert(at, cell)
                 };
                 if at == 0 {
                     self.first = cell;
@@ -377,7 +378,7 @@ pub struct Out<'a> {
 
 impl Drop for Out<'_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc.local(); self.made.clear_and_free(alloc) };
+        {  self.made.clear(); self.made.shrink_to_fit() };
     }
 }
 
@@ -406,9 +407,8 @@ impl<'a> Out<'a> {
     /// ([`Recorded::record`]); the maker must read one of its cells (engine.rs invariant 12).
     pub fn make(&mut self, planned: Planned, key: Key, outcome: Outcome<'a>, findings: u32) -> Result<(), Refusal> {
         let name = planned.name;
-        { let alloc = self.alloc.local();
-            self.made.try_push(MadeRecord { planned, key, outcome, findings }, alloc)
-                .map_err(|refused| Refusal::Allocation { name, error: refused.why })
+        { 
+            Ok(self.made.push(MadeRecord { planned, key, outcome, findings }))
         }
     }
 
@@ -416,7 +416,7 @@ impl<'a> Out<'a> {
     /// to be owed is refused.
     pub(crate) fn into_made(mut self, by: Name, into: &mut SVec<'a, Made<'a>>) -> Result<u32, Refusal> {
         let findings = self.findings;
-        into.try_reserve_exact(self.made.len()).map_err(|error| Refusal::Allocation { name: by, error })?;
+        into.try_reserve_exact(self.made.len()).map_err(|error| Refusal::Allocation { name: by, error: blaze_own::AllocFailure::from(error) })?;
         // Visit in insertion order. A refusal drops the remaining records with Out.
         self.made.reverse();
         while let Some(one) = self.made.pop() {

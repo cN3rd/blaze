@@ -92,7 +92,7 @@ fn reverse_declarations_and_replacements_keep_only_unrecorded_and_changed_tests(
         assert_eq!(tests.verdict(id(17)), Some(Verdict::Failed));
         assert_eq!(tests.verdict(id(22)), Some(Verdict::Passed));
         let mut got = LinearGuard::new(CapVec::new(), |ids: CapVec<TestId>| ids.drop_with(alloc));
-        got.push(id(99), alloc);
+        got.push(id(99));
         tests.affected(&[body(1), body(1)], &mut got, alloc);
         assert_eq!(got.as_slice(), &[id(99), id(5), id(17)]);
         tests.record(id(5), Verdict::Passed, &[]);

@@ -110,7 +110,7 @@ fn replay_rejects_extra_seeds_and_another_cases_progress_without_consuming_the_r
     let mut out = LinearGuard::new(CapVec::new(), |values: CapVec<PropAct>| values.drop_with(alloc));
     let (page, how) = must_ok(child(&spec, Fails::Returns), "initial failure");
     let board = must_ok(Board::open(&page), "first board");
-    must_ok(property.ended(&board, how, &mut out, alloc), "replay");
+    must_ok(property.ended(&board, how, &mut out), "replay");
     let [PropAct::Replay(run)] = out.as_slice() else { panic!("expected one replay") };
     let run = *run;
     out.clear();
@@ -130,13 +130,13 @@ fn replay_rejects_extra_seeds_and_another_cases_progress_without_consuming_the_r
     drop(writer);
     for page in [&extra, &wrong] {
         let board = must_ok(Board::open(page), "well-formed board");
-        let result = { property.ran(run.id, &board, how, &mut out, alloc) };
+        let result = { property.ran(run.id, &board, how, &mut out) };
         assert_eq!(result, Err(PropertyError::NotTheCandidate { id: run.id }));
         assert!(out.is_empty());
     }
     let (page, how) = must_ok(child(&replay, Fails::Returns), "correct replay");
     let board = must_ok(Board::open(&page), "replay board");
-    must_ok(property.ran(run.id, &board, how, &mut out, alloc), "accepted");
+    must_ok(property.ran(run.id, &board, how, &mut out), "accepted");
     assert!(matches!(out.as_slice(), [PropAct::Done(PropVerdict::Failed { .. })]));
 }
 
@@ -156,7 +156,7 @@ fn drive(given: &[&[u64]], fails: Fails, plant: PropPlant) -> Result<(), Broke> 
     let mut out = LinearGuard::new(CapVec::new(), |values: CapVec<PropAct>| values.drop_with(alloc));
     let (page, how) = child(&spec, fails)?;
     let board = Board::open(&page).map_err(harness)?;
-    property.ended(&board, how, &mut out, alloc).map_err(harness)?;
+    property.ended(&board, how, &mut out).map_err(harness)?;
     let mut runs: u32 = 0;
     let verdict = loop {
         let [act] = out.as_slice() else {
@@ -176,7 +176,7 @@ fn drive(given: &[&[u64]], fails: Fails, plant: PropPlant) -> Result<(), Broke> 
         let tapes = [property.tape()];
         let (page, how) = child(&rerun.spec(&tapes), fails)?;
         let board = Board::open(&page).map_err(harness)?;
-        property.ran(rerun.id, &board, how, &mut out, alloc).map_err(harness)?;
+        property.ran(rerun.id, &board, how, &mut out).map_err(harness)?;
     };
     let least = property.least();
     let mut line = String::new();

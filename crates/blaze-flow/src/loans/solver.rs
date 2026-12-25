@@ -205,13 +205,13 @@ fn deliver_edges<A: Allocator + Copy>(
 /// Sparse localized outlives relation: stores deduplicated canonical point-local subset edge
 /// slices ONLY for points that actually carry active subset edges, plus earliest unproven
 /// placeholder outlives findings.
-struct LocalizedSubsets<A: Allocator> {
+struct LocalizedSubsets<A: Allocator + core::alloc::AllocatorClone> {
     edge_pool: ScratchVec<Edge, A>,
     point_edges: ScratchVec<SliceRange, A>,
     first_unproven: BTreeMap<Edge, Point, A>,
 }
 
-impl<A: Allocator + Copy> LocalizedSubsets<A> {
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> LocalizedSubsets<A> {
     #[inline]
     fn edges_at(&self, point: usize) -> Result<&[Edge], Exhausted> {
         // No seed means the solver elided the entire point table.
@@ -642,7 +642,7 @@ fn is_origin_live_at<A: Allocator>(
 /// Polonius Alpha lazy unified-graph traversal for kept loans: explores reachable `(origin, point)`
 /// states strictly on demand from each kept loan's issue point `(row.origin, Mid(row.at))`,
 /// checking GEN/KILL conflicts at `Start(s)` and skipping unreachable dead `(origin, point)` pairs.
-fn lazy_traverse_loans<A: Allocator + Copy>(
+fn lazy_traverse_loans<A: Allocator + Copy + core::alloc::AllocatorClone>(
     flow: &Flow<A>,
     facts: &Facts<A>,
     keep: &Candidates<A>,
@@ -792,7 +792,7 @@ fn lazy_traverse_loans<A: Allocator + Copy>(
     Ok((invalid, returned))
 }
 
-pub(super) fn solve<A: Allocator + Copy, N>(
+pub(super) fn solve<A: Allocator + Copy + core::alloc::AllocatorClone, N>(
     function: N,
     flow: &Flow<A>,
     facts: &Facts<A>,
@@ -803,7 +803,7 @@ pub(super) fn solve<A: Allocator + Copy, N>(
     solve_with_stats(function, flow, facts, plant, alloc, meter).map(|(out, _)| out)
 }
 
-pub(super) fn solve_with_stats<A: Allocator + Copy, N>(
+pub(super) fn solve_with_stats<A: Allocator + Copy + core::alloc::AllocatorClone, N>(
     function: N,
     flow: &Flow<A>,
     facts: &Facts<A>,
@@ -820,7 +820,7 @@ pub(super) fn solve_with_stats<A: Allocator + Copy, N>(
     })
 }
 
-fn run<A: Allocator + Copy>(
+fn run<A: Allocator + Copy + core::alloc::AllocatorClone>(
     flow: &Flow<A>,
     facts: &Facts<A>,
     plant: Plant,

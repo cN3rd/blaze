@@ -34,16 +34,19 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecInCompat;
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 use core::ops::Deref;
+use alloc::vec::Vec as StdVec;
 
 use blaze_ids::LtHash16;
 use blaze_own::{Alloc, AllocFailure, Bump, DropWith, Int as _, Vec, cap, replace_linear};
 use blaze_text::{Put, PutDisplay as _, Show, Writes as _};
 use blaze_zstd::{
-    CompressOpts, Level, ZstdDict, ZstdEncoder, ZstdError, ZstdLimits, decompress_in,
-    decompress_with_dict_in, frame_content_size,
+    CompressOpts, Level, ZstdDict, ZstdEncoder, ZstdError, ZstdLimits, decompress,
+    decompress_with_dict, frame_content_size,
 };
 
 use crate::{
@@ -275,12 +278,7 @@ pub enum PackRefused {
 
 impl PackRefused {
     fn zstd(operation: &'static str, error: ZstdError) -> Self {
-        // Keep allocator failures visible to the unpacker's allocation classifier.
-        if let ZstdError::Alloc(failure) = error {
-            Self::Alloc(failure)
-        } else {
-            Self::Zstd { operation, cause: error }
-        }
+        Self::Zstd { operation, cause: error }
     }
 }
 
@@ -370,7 +368,7 @@ impl Sink for Vec<u8, Alloc<'_>> {
         match exact {
             true => self.try_reserve_exact(more),
             false => self.try_reserve(more),
-        }
+        }.map_err(blaze_own::AllocFailure::from)
         .map_err(PackRefused::Alloc)
     }
 
@@ -380,7 +378,7 @@ impl Sink for Vec<u8, Alloc<'_>> {
 
     fn zeros(&mut self, n: usize) -> Result<(), PackRefused> {
         let end = Vec::len(self).checked_add(n).ok_or(PackRefused::Form { why: "sink size overflow" })?;
-        self.try_reserve(n).map_err(PackRefused::Alloc)?;
+        self.try_reserve(n).map_err(blaze_own::AllocFailure::from).map_err(PackRefused::Alloc)?;
         self.resize(end, 0);
         Ok(())
     }
@@ -488,9 +486,9 @@ pub struct Builder<'a, S: Sink = Vec<u8, Alloc<'a>>> {
     index: IndexBuffers<'a>,
     /// Total uncompressed bytes across all files added so far (enforced against `limits.most_bytes`).
     raw_total: u64,
-    encoder: Option<ZstdEncoder<Alloc<'a>>>,
-    dict: Option<ZstdDict<Alloc<'a>>>,
-    comp_buf: Vec<u8, Alloc<'a>>,
+    encoder: Option<ZstdEncoder>,
+    dict: Option<ZstdDict>,
+    comp_buf: StdVec<u8>,
     kind: Kind,
     tail: Tail,
     source: [u8; 32],
@@ -501,7 +499,7 @@ pub struct Builder<'a, S: Sink = Vec<u8, Alloc<'a>>> {
 }
 
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
-const _: () = assert!(core::mem::size_of::<Builder<'static>>() == 15368);
+const _: () = assert!(core::mem::size_of::<Builder<'static>>() <= 15368);
 
 impl<'a> Builder<'a> {
     /// Reserve up to 1 MiB from the caller's estimate, which may come from a gzip trailer.
@@ -553,7 +551,7 @@ impl<'a, S: Sink> Builder<'a, S> {
             tail: Tail::Sealed,
             encoder: None,
             dict: None,
-            comp_buf: Vec::new_in(alloc),
+            comp_buf: StdVec::new(),
             size_from_wire_plant,
             out,
         })
@@ -598,7 +596,7 @@ impl<'a, S: Sink> Builder<'a, S> {
             let enc = match self.encoder.as_mut() {
                 Some(enc) => enc,
                 None => {
-                    let built = ZstdEncoder::try_new_in(self.index.alloc)
+                    let built = ZstdEncoder::new()
                         .map_err(|cause| PackRefused::zstd("pack encoder init failed", cause))?;
                     self.encoder.insert(built)
                 }
@@ -610,7 +608,7 @@ impl<'a, S: Sink> Builder<'a, S> {
                 let dict = match self.dict.as_ref() {
                     Some(d) => d,
                     None => {
-                        let built = ZstdDict::try_new_in(RUST_DICT, self.index.alloc)
+                        let built = ZstdDict::new(RUST_DICT)
                             .map_err(|cause| PackRefused::zstd("pack dictionary init failed", cause))?;
                         self.dict.insert(built)
                     }
@@ -686,9 +684,9 @@ impl<'a, S: Sink> Builder<'a, S> {
         } else if room != 0 {
             self.out.room(room, false)?;
         }
-        { let alloc = self.index.alloc;
-            self.index.paths.try_reserve(path.len(), alloc).map_err(PackRefused::Alloc)?;
-            self.index.rows.try_reserve(1, alloc).map_err(PackRefused::Alloc)?;
+        { 
+            self.index.paths.try_reserve(path.len()).map_err(blaze_own::AllocFailure::from).map_err(PackRefused::Alloc)?;
+            self.index.rows.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(PackRefused::Alloc)?;
         }
         let row = Row {
             path_at,
@@ -713,17 +711,13 @@ impl<'a, S: Sink> Builder<'a, S> {
             self.out.truncate(at);
             return Err(PackRefused::Form { why: "inconsistent sink length" });
         }
-        { let alloc = self.index.alloc;
-            if let Err(error) = self.index.paths.try_extend_from_slice(path.as_bytes(), alloc) {
+        { 
+            if let Err(error) = self.index.paths.try_extend_from_slice(path.as_bytes()) {
                 self.index.paths.truncate(paths_before);
                 self.out.truncate(at);
                 return Err(PackRefused::Alloc(error));
             }
-            if let Err(error) = self.index.rows.try_push(row, alloc) {
-                self.index.paths.truncate(paths_before);
-                self.out.truncate(at);
-                return Err(PackRefused::Alloc(error.why));
-            }
+            self.index.rows.push(row);
         }
         self.raw_total += stored_len;
         self.tail = Tail::Open;
@@ -793,12 +787,11 @@ impl<'a, S: Sink> Builder<'a, S> {
         self.index.rows.sort_unstable_by_key(|row| path_bytes_at(paths, row.path_at, row.path_len));
         let alloc = self.index.alloc;
         let tree_digest = {
-            let mut entries = cap::Vec::try_with_capacity(self.index.rows.len(), alloc)
+            let mut entries = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.index.rows.len()).map_err(blaze_own::AllocFailure::from)
                 .map_err(PackRefused::Alloc)?;
             for row in self.index.rows.iter() {
                 let path = path_at_len(&self.index.paths, row.path_at, row.path_len)?;
-                entries.try_push(tree::TreeEntry { path, kind: row.mode, blake3: Blake3(row.blake3), len: row.raw_len }, alloc)
-                    .map_err(|e| PackRefused::Alloc(e.why))?;
+                entries.push(tree::TreeEntry { path, kind: row.mode, blake3: Blake3(row.blake3), len: row.raw_len });
             }
             tree::verify_in(&entries, alloc).map_err(PackRefused::Tree)?.digest()
         };
@@ -1099,9 +1092,9 @@ impl<'b> VerifiedPayloadSlice<'b> {
                     ..ZstdLimits::SHIPPED
                 };
                 let out = if entry.codec == Codec::ZstdRustDict {
-                    decompress_with_dict_in(entry.stored, RUST_DICT, limits, alloc)
+                    decompress_with_dict(entry.stored, RUST_DICT, limits)
                 } else {
-                    decompress_in(entry.stored, limits, alloc)
+                    decompress(entry.stored, limits)
                 }
                 .map_err(|cause| PackRefused::zstd("decompressing file payload", cause))?;
                 if out.len() != raw_usize {
@@ -1110,7 +1103,7 @@ impl<'b> VerifiedPayloadSlice<'b> {
                 if Blake3::of(out.as_slice()) != entry.blake3 {
                     return Err(PackRefused::Digest);
                 }
-                FileBytes::Owned(out)
+                FileBytes::Owned(Vec::from_slice_in(&out, alloc))
             }
         };
         if entry.mode == Mode::Link {

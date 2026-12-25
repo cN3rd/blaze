@@ -916,7 +916,7 @@ unsafe fn send_inproc_call<'a>(
     let frame_fn = cb.comptime_frame.required("comptime_frame callback must be installed");
     let req = {
         let mut req = crate::guarded::Scratch::new(alloc);
-        write_call(call, &mut req, WireLimits::SHIPPED, alloc).required("encode call");
+        write_call(call, &mut req, WireLimits::SHIPPED).required("encode call");
         req
     };
     let mut reply_ptr: *const u8 = core::ptr::null();

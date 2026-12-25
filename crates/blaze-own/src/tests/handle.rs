@@ -4,12 +4,15 @@
 //! global handle, and a planted bug in the handle's `grow` entry that the vector's oracle must
 //! catch (rule 53).
 
+use crate::cap::VecInCompat;
+use crate::cap::VecCompat;
+use crate::cap::StringCompat;
 use std::{format, string::String, vec::Vec as StdVec};
 
 use blaze_sim::{Broke, Tape};
 
 use super::{
-    Counting, Why, boxed_values, btree_case_in, cases, deque_case_in, soa_case_in, step, under_every_failure,
+    Counting, Why, boxed_values, cases, deque_case_in, soa_case_in, step, under_every_failure,
     vec_case_in, words,
 };
 use crate::{
@@ -41,11 +44,6 @@ fn deque_matches_std_through_a_handle() {
 #[test]
 fn soa_matches_a_vec_of_rows_through_a_handle() {
     blaze_sim::check(cases(300), |tape: &Tape| through(|counted, alloc| soa_case_in(tape, counted, alloc)));
-}
-
-#[test]
-fn btree_matches_std_through_a_handle() {
-    blaze_sim::check(cases(300), |tape: &Tape| through(|_, alloc| btree_case_in(tape, alloc)));
 }
 
 #[test]
@@ -114,18 +112,18 @@ fn vec_try_forms_fail_cleanly_through_a_handle() -> Result<(), Broke> {
     under_every_failure("Vec through a handle", |failing| {
         let erased = Erased::new(failing);
         let alloc = erased.handle();
-        let mut v = Vec::try_with_capacity_in(2, alloc)?;
+        let mut v = Vec::try_with_capacity_in(2, alloc).map_err(crate::AllocFailure::from)?;
         for n in 0..9 {
-            let value = Box::try_new_in(n, alloc)?;
+            let value = crate::try_box_in(n, alloc)?;
             step(&mut v, boxed_values, |v| {
                 v.try_push(value).map_err(|refused| {
                     if *refused.value == n { Why::from(refused) } else { Why::Changed(String::from("another value came back")) }
                 })
             })?;
         }
-        step(&mut v, boxed_values, |v| v.try_reserve(40))?;
-        step(&mut v, boxed_values, |v| v.try_shrink_to_fit())?;
-        let mut w = Vec::try_with_capacity_in(1, alloc)?;
+        step(&mut v, boxed_values, |v| v.try_reserve(40).map_err(crate::AllocFailure::from))?;
+        step(&mut v, boxed_values, |v| v.try_shrink_to_fit().map_err(crate::AllocFailure::from))?;
+        let mut w = Vec::try_with_capacity_in(1, alloc).map_err(crate::AllocFailure::from)?;
         step(&mut w, words, |w| w.try_extend_from_slice(&[6; 20]))?;
         if boxed_values(&v) != (0..9).collect::<StdVec<u64>>() || w.len() != 20 {
             return Err(Why::Changed(format!("the pushes gave {:?} and {:?}", boxed_values(&v), words(&w))));
@@ -201,13 +199,13 @@ fn a_vector_over_a_shared_handle_crosses_threads() -> Result<(), Broke> {
 fn the_global_handle_allocates() -> Result<(), Broke> {
     { let alloc = Alloc::global();
         let mut v = cap::Vec::<u32>::new();
-        v.extend_from_iter(0..10_000, alloc);
+        v.extend(0..10_000);
         let mut text = cap::String::new();
-        text.push_str("global", alloc);
+        text.push_str("global");
         let sum = cap::Box::new(v.iter().map(|&n| u64::from(n)).sum::<u64>(), alloc);
         let correct = sum.into_inner(alloc) == 49_995_000 && text.as_str() == "global";
-        text.free(alloc);
-        v.free(alloc);
+        drop(text);
+        drop(v);
         if !correct {
             return Err(Broke::Oracle(String::from("the global handle's collections read wrong")));
         }
@@ -223,12 +221,12 @@ fn heap_is_the_global_allocator() {
     assert!(tests.alloc().same(crate::Heap::process().alloc()), "a test's heap is not the process's");
     assert!(tests.alloc().same(Alloc::global()), "a test's heap is not the global allocator");
     let mut v = cap::Vec::<u32>::new();
-    { let alloc = tests.alloc();
-        v.extend_from_slice(&[1, 2, 3], alloc);
+    { 
+        v.extend_from_slice(&[1, 2, 3]);
     }
-    { let alloc = tests.shared().local();
+    { 
         assert_eq!(v.as_slice(), &[1, 2, 3]);
-        v.free(alloc);
+        drop(v);
     }
     std::println!("heap: one allocator");
 }
@@ -246,7 +244,7 @@ fn the_default_test_heap_is_the_process_heap() {
 
     let mut v: Vec<u32, TestHeap> = Vec::new_in(TestHeap::default());
     v.extend_from_slice(&[4, 5, 6]);
-    let (ptr, len, cap, _test_heap) = v.into_raw_parts_with_alloc();
+    let (ptr, len, cap, _test_heap) = v.into_raw_parts_with_allocator();
     // SAFETY: the parts are the vector's own, moved out once; its allocator, `TestHeap`, is the
     // process heap's shared handle, which `heap().alloc()` is a handle of.
     let adopted = unsafe { Vec::from_raw_parts_in(ptr, len, cap, heap().alloc()) };

@@ -29,6 +29,8 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::BTreeSetCompat;
+use blaze_own::cap::VacantEntryCompat;
 use core::{
     cell::{Cell, RefCell},
     fmt,
@@ -491,7 +493,7 @@ impl<'a> KeyList<'a> {
             return Err(refuse(Why::Malformed("nonzero key list padding")));
         }
         let mut unique = BTreeSet::new_in(alloc);
-        let mut keys = Vec::try_with_capacity_in(count, alloc).map_err(|error| refuse(Why::Allocation(error)))?;
+        let mut keys = Vec::try_with_capacity_in(count, alloc).map_err(|error| refuse(Why::Allocation(blaze_own::AllocFailure::from(error))))?;
         for i in 0..count {
             let at = KEYS_HEADER + i * KEY_ENTRY;
             let key = PublicKey(key_at(bytes, at).ok_or_else(truncated)?);
@@ -644,7 +646,7 @@ struct Anchors<'a> {
 impl Anchors<'_> {
     fn set(&mut self, namespace: u64, keys: &[PublicKey]) {
         let slot = self.keys.entry(namespace).or_insert_with(cap::Vec::new);
-        let replacement = { let alloc = self.alloc; cap::Vec::from_slice(keys, alloc) };
+        let replacement = {  <[_]>::to_vec(keys) };
         replace_linear(slot, replacement).drop_with(self.alloc);
     }
 }

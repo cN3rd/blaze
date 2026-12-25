@@ -263,16 +263,16 @@ impl<A: Allocator> Request for VfsTxEffect<A> {
 
 // Driver-provided schemas can be discarded before validation, including on a
 // phase mismatch. Keep the drop guard private so SchemaDesc fields stay movable.
-pub(crate) struct ReceivedSchema<A: Allocator + Copy>(pub(crate) SchemaDesc<A>);
+pub(crate) struct ReceivedSchema<A: Allocator + Copy + core::alloc::AllocatorClone>(pub(crate) SchemaDesc<A>);
 
-impl<A: Allocator + Copy> Drop for ReceivedSchema<A> {
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> Drop for ReceivedSchema<A> {
     fn drop(&mut self) {
         self.0.clear_iteratively();
     }
 }
 
 /// Sans-IO commit-per-transaction verification gate (`bgit tx commit --verify`).
-pub struct VfsTxGate<A: Allocator + Copy> {
+pub struct VfsTxGate<A: Allocator + Copy + core::alloc::AllocatorClone> {
     tx_id: u64,
     base: Option<CommittedGen>,
     base_schema: ReceivedSchema<A>,
@@ -290,7 +290,7 @@ pub struct VfsTxGate<A: Allocator + Copy> {
     alloc: A,
 }
 
-impl<A: Allocator + Copy> VfsTxGate<A> {
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> VfsTxGate<A> {
     /// Create a new staged transaction gate over `base` (the current committed HEAD generation,
     /// or `None` for the initial root commit) and staged working-tree root `tx_root_b3`.
     pub fn new(
@@ -563,8 +563,7 @@ impl<A: Allocator + Copy> VfsTxGate<A> {
                 })?;
                 // A request survives suspension, but the driver's answer is only borrowed
                 // for this step. Allocate after checking the phase and before publication.
-                let erased = Erased::new(self.alloc);
-                let source = { let alloc = erased.handle(); cap::String::try_from_str(source_rust, alloc) };
+                let source = {  blaze_own::cap::try_to_owned(source_rust) };
                 let source_rust = match source {
                     Ok(text) => text,
                     Err(why) => return Ok(Some(self.emit_abort_effect(StateError::Alloc(why))?)),
@@ -645,7 +644,7 @@ impl<A: Allocator + Copy> VfsTxGate<A> {
     }
 }
 
-impl<A: Allocator + Copy> DoWorkflow for VfsTxGate<A> {
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> DoWorkflow for VfsTxGate<A> {
     type Req = VfsTxEffect<A>;
     type Out = Result<CommittedGen, StateError>;
 

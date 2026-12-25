@@ -5,6 +5,7 @@
 //! offset and length the file gives is held to the bytes it points into, and every count to
 //! what those bytes can hold, so a hostile file is a typed refusal, never a large allocation.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_columns::{Batch, Column, Field, Name, Scalar, Texts, Type, Values};
@@ -57,13 +58,12 @@ fn scratch<'a, T: 'a>(storage: Alloc<'a>) -> LinearGuard<cap::Vec<T>, impl FnOnc
 // Grow only after a run has been decoded. A short page can claim the full expansion limit.
 fn decode_hybrid<T>(
     out: &mut cap::Vec<T>, bytes: &[u8], width: u8, count: usize, name: &str,
-    what: &'static str, mut convert: impl FnMut(u32) -> Result<T, ParquetError>,
-    alloc: Alloc<'_>,
+    what: &'static str, mut convert: impl FnMut(u32) -> Result<T, ParquetError>
 ) -> Result<usize, ParquetError> {
     let mut result = Ok(());
     let used = levels::decode(bytes, width, count, |value| {
         if result.is_ok() {
-            result = convert(value).and_then(|it| out.try_push(it, alloc).map_err(|r| allocation(name, r.why)));
+            result = convert(value).and_then(|it| Ok(out.push(it)));
         }
     });
     result?;
@@ -186,16 +186,15 @@ fn leaves<A: Allocator + Copy>(
     schema: &[SchemaElement<A>],
     storage: A,
     out: &mut cap::Vec<Leaf>,
-    fields: &mut cap::Vec<Field<A>>,
-    alloc: Alloc<'_>,
+    fields: &mut cap::Vec<Field<A>>
 ) -> Result<(), ParquetError> {
     let root = schema.first().ok_or_else(|| corrupt("", "a schema without a root"))?;
     let Ok(children) = root.num_children.unwrap_or(0).narrow::<usize>() else {
         return Err(corrupt("", "a root of negative children"));
     };
     let capacity = children.min(schema.len()).min(INITIAL_CAPACITY);
-    out.try_reserve_exact(capacity, alloc).map_err(|why| allocation("", why))?;
-    fields.try_reserve_exact(capacity, alloc).map_err(|why| allocation("", why))?;
+    out.try_reserve_exact(capacity).map_err(|why| allocation("", why.into()))?;
+    fields.try_reserve_exact(capacity).map_err(|why| allocation("", why.into()))?;
     let mut at = 1;
     for _ in 0..children {
         let element = schema.get(at).ok_or_else(|| corrupt("", "a schema of fewer elements than its root's children"))?;
@@ -252,9 +251,8 @@ fn leaves<A: Allocator + Copy>(
         };
         let ty = if leaf.list { Type::List(leaf.scalar) } else { Type::One(leaf.scalar) };
         let owned = String::try_from_str_in(name, storage).map_err(|why| allocation(name, why))?;
-        fields.try_push(Field { name: Name::Owned(owned), ty, nullable: leaf.nullable }, alloc)
-            .map_err(|r| allocation(name, r.why))?;
-        out.try_push(leaf, alloc).map_err(|r| allocation(name, r.why))?;
+        fields.push(Field { name: Name::Owned(owned), ty, nullable: leaf.nullable });
+        out.push(leaf);
     }
     if at != schema.len() {
         return Err(corrupt("", "a schema of more elements than its root's children hold"));
@@ -288,8 +286,8 @@ struct Schema<A: Allocator + Copy> {
 
 impl<A: Allocator + Copy> Drop for Schema<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.leaves, cap::Vec::new()).drop_with_fn(&self.alloc, drop);
-        replace_linear(&mut self.fields, cap::Vec::new()).drop_with_fn(&self.alloc, drop);
+        drop(replace_linear(&mut self.leaves, cap::Vec::new()));
+        drop(replace_linear(&mut self.fields, cap::Vec::new()));
     }
 }
 
@@ -298,9 +296,8 @@ impl<'a, A: Allocator + Copy> File<'a, A> {
     pub fn open(bytes: &'a [u8], alloc: A) -> Result<File<'a, A>, ParquetError> {
         let (meta, data_end) = footer(bytes, alloc)?;
         let mut schema = Schema { leaves: cap::Vec::new(), fields: cap::Vec::new(), alloc };
-        let storage = Erased::new(alloc);
-        { let alloc = storage.handle();
-            leaves(&meta.schema, schema.alloc, &mut schema.leaves, &mut schema.fields, alloc)?;
+        { 
+            leaves(&meta.schema, schema.alloc, &mut schema.leaves, &mut schema.fields)?;
         }
         for group in meta.row_groups.iter() {
             if group.columns.len() != schema.leaves.len() {
@@ -380,9 +377,9 @@ impl<'a, A: Allocator + Copy> File<'a, A> {
             return Err(corrupt("", "a row group of negative rows"));
         };
         let mut fields = Vec::try_with_capacity_in(columns.len().min(INITIAL_CAPACITY), self.schema.alloc)
-            .map_err(|why| allocation("", why))?;
+            .map_err(|why| allocation("", blaze_own::AllocFailure::from(why)))?;
         let mut out = Vec::try_with_capacity_in(columns.len().min(INITIAL_CAPACITY), self.schema.alloc)
-            .map_err(|why| allocation("", why))?;
+            .map_err(|why| allocation("", blaze_own::AllocFailure::from(why)))?;
         for &column in columns {
             let field = self.fields().get(column).ok_or(ParquetError::Field { column: column_name(""), why: "a column past the file's" })?;
             let meta = group.columns.get(column).ok_or_else(|| corrupt(field.name(), "a missing chunk"))?
@@ -401,10 +398,10 @@ impl<'a, A: Allocator + Copy> File<'a, A> {
     /// the same allocation capability. Each batch owns its column buffers.
     pub fn read(&self, columns: &[usize], alloc: Alloc<'_>) -> Result<cap::Vec<Batch<A>>, ParquetError> {
         let mut out = scratch::<Batch<A>>(alloc);
-        out.try_reserve_exact(self.row_groups().min(INITIAL_CAPACITY), alloc)
-            .map_err(|why| allocation("", why))?;
+        out.try_reserve_exact(self.row_groups().min(INITIAL_CAPACITY))
+            .map_err(|why| allocation("", why.into()))?;
         for group in 0..self.row_groups() {
-            out.try_push(self.read_group(group, columns)?, alloc).map_err(|r| allocation("", r.why))?;
+            out.push(self.read_group(group, columns)?);
         }
         Ok(LinearGuard::dismiss(out))
     }
@@ -413,11 +410,11 @@ impl<'a, A: Allocator + Copy> File<'a, A> {
     pub fn read_all(&self) -> Result<Vec<Batch<A>, A>, ParquetError> {
         let storage = Erased::new(self.schema.alloc);
         let mut all = scratch(storage.handle());
-        { let alloc = storage.handle();
-            all.try_extend_from_iter(0..self.fields().len(), alloc).map_err(|why| allocation("", why))?;
+        { 
+            all.extend(0..self.fields().len());
         }
         let mut out = Vec::try_with_capacity_in(self.row_groups().min(INITIAL_CAPACITY), self.schema.alloc)
-            .map_err(|why| allocation("", why))?;
+            .map_err(|why| allocation("", blaze_own::AllocFailure::from(why)))?;
         for group in 0..self.row_groups() {
             out.try_push(self.read_group(group, &all)?).map_err(|r| allocation("", r.why))?;
         }
@@ -435,7 +432,7 @@ impl<'a, A: Allocator + Copy> File<'a, A> {
                 return Err(ParquetError::TooLarge { column: column_name(name), what: "cannot index requested columns" });
             };
             if code.widen_to::<usize>() == first.len() {
-                first.try_push(None, alloc).map_err(|r| allocation(name, r.why))?;
+                first.push(None);
             }
         }
         for (index, field) in self.fields().iter().enumerate() {
@@ -446,11 +443,11 @@ impl<'a, A: Allocator + Copy> File<'a, A> {
             }
         }
         let mut columns = scratch(alloc);
-        columns.try_reserve_exact(names.len().min(INITIAL_CAPACITY), alloc).map_err(|why| allocation("", why))?;
+        columns.try_reserve_exact(names.len().min(INITIAL_CAPACITY)).map_err(|why| allocation("", why.into()))?;
         for (&name, &code) in names.iter().zip(requested.codes()) {
             let index = first.get(code.widen_to::<usize>()).copied().flatten()
                 .ok_or_else(|| ParquetError::Field { column: column_name(name), why: "a column the file does not have" })?;
-            columns.try_push(index, alloc).map_err(|r| allocation(name, r.why))?;
+            columns.push(index);
         }
         self.read(&columns, alloc)
     }
@@ -667,15 +664,15 @@ impl<A: Allocator + Copy> Sink<A> {
         let capacity = capacity.min(INITIAL_CAPACITY);
         let refused = |why| allocation(name, why);
         Ok(match scalar {
-            Scalar::Bool => Sink::Bool(Vec::try_with_capacity_in(capacity, alloc).map_err(refused)?),
-            Scalar::I32 => Sink::I32(Vec::try_with_capacity_in(capacity, alloc).map_err(refused)?),
-            Scalar::U16 => Sink::U16(Vec::try_with_capacity_in(capacity, alloc).map_err(refused)?),
-            Scalar::U32 => Sink::U32(Vec::try_with_capacity_in(capacity, alloc).map_err(refused)?),
-            Scalar::I64 => Sink::I64(Vec::try_with_capacity_in(capacity, alloc).map_err(refused)?),
-            Scalar::U64 => Sink::U64(Vec::try_with_capacity_in(capacity, alloc).map_err(refused)?),
-            Scalar::F64 => Sink::F64(Vec::try_with_capacity_in(capacity, alloc).map_err(refused)?),
+            Scalar::Bool => Sink::Bool(Vec::try_with_capacity_in(capacity, alloc).map_err(blaze_own::AllocFailure::from).map_err(refused)?),
+            Scalar::I32 => Sink::I32(Vec::try_with_capacity_in(capacity, alloc).map_err(blaze_own::AllocFailure::from).map_err(refused)?),
+            Scalar::U16 => Sink::U16(Vec::try_with_capacity_in(capacity, alloc).map_err(blaze_own::AllocFailure::from).map_err(refused)?),
+            Scalar::U32 => Sink::U32(Vec::try_with_capacity_in(capacity, alloc).map_err(blaze_own::AllocFailure::from).map_err(refused)?),
+            Scalar::I64 => Sink::I64(Vec::try_with_capacity_in(capacity, alloc).map_err(blaze_own::AllocFailure::from).map_err(refused)?),
+            Scalar::U64 => Sink::U64(Vec::try_with_capacity_in(capacity, alloc).map_err(blaze_own::AllocFailure::from).map_err(refused)?),
+            Scalar::F64 => Sink::F64(Vec::try_with_capacity_in(capacity, alloc).map_err(blaze_own::AllocFailure::from).map_err(refused)?),
             Scalar::Text | Scalar::Dict => {
-                let mut offsets = Vec::try_with_capacity_in(capacity + 1, alloc).map_err(refused)?;
+                let mut offsets = Vec::try_with_capacity_in(capacity + 1, alloc).map_err(blaze_own::AllocFailure::from).map_err(refused)?;
                 offsets.try_push(0).map_err(|r| refused(r.why))?;
                 let texts = Texts::from_parts(offsets, String::new_in(alloc))
                     .map_err(|error| ParquetError::Column { column: column_name(name), error })?;
@@ -838,11 +835,11 @@ fn decode<A: Allocator + Copy>(
         delta::DeltaError::Corrupt(what) => corrupt(name, what),
     };
     let decode_lengths = |input: &[u8], out: &mut cap::Vec<i64>| -> Result<(usize, usize), ParquetError> {
-        out.try_reserve_exact(present.min(INITIAL_CAPACITY), alloc).map_err(|why| allocation(name, why))?;
+        out.try_reserve_exact(present.min(INITIAL_CAPACITY)).map_err(|why| allocation(name, why.into()))?;
         let mut result = Ok(());
         let decoded = delta::decode_i32(input, present, |it| {
             if result.is_ok() {
-                result = out.try_push(it, alloc).map_err(|r| allocation(name, r.why));
+                result = Ok(out.push(it));
             }
         });
         result?;
@@ -972,7 +969,7 @@ fn decode<A: Allocator + Copy>(
                 }
                 let (bytes, rest) = payload.split_at(len);
                 last.truncate(prefix);
-                last.try_extend_from_slice(bytes, alloc).map_err(|why| allocation(name, why))?;
+                last.try_extend_from_slice(bytes).map_err(|why| allocation(name, why))?;
                 payload = rest;
                 text(sink, &last, name)?;
             }
@@ -1077,7 +1074,7 @@ impl<'n, A: Allocator + Copy> State<'n, A> {
             rows,
             alloc,
             values: Sink::new(name, leaf.scalar, if leaf.list { 0 } else { rows }, room, alloc)?,
-            valid: Vec::try_with_capacity_in(rows.min(INITIAL_CAPACITY), alloc).map_err(|why| allocation(name, why))?,
+            valid: Vec::try_with_capacity_in(rows.min(INITIAL_CAPACITY), alloc).map_err(|why| allocation(name, blaze_own::AllocFailure::from(why)))?,
             offsets,
             begun: 0,
             entries: 0,
@@ -1085,7 +1082,7 @@ impl<'n, A: Allocator + Copy> State<'n, A> {
     }
 
     /// `count` levels of at most `max` into `out`, from the hybrid in `bytes`.
-    fn levels(&self, bytes: &[u8], max: u8, count: usize, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), ParquetError> {
+    fn levels(&self, bytes: &[u8], max: u8, count: usize, out: &mut cap::Vec<u8>) -> Result<(), ParquetError> {
         out.clear();
         let used = decode_hybrid(out, bytes, levels::bit_width(max.into()), count, self.name,
             "levels that end early or say too much", |level| {
@@ -1093,8 +1090,7 @@ impl<'n, A: Allocator + Copy> State<'n, A> {
                     return Err(corrupt(self.name, "a level past its maximum"));
                 }
                 Ok(level.truncate_to::<u8>())
-            },
-            alloc)?;
+            })?;
         if used != bytes.len() {
             return Err(corrupt(self.name, "trailing bytes in levels"));
         }
@@ -1134,7 +1130,7 @@ impl<'n, A: Allocator + Copy> State<'n, A> {
             let end = at.checked_add(len).ok_or_else(|| corrupt(name, "levels past memory"))?;
             let bytes = body.get(at..end).ok_or_else(|| corrupt(name, "a page ends inside its levels"))?;
             at = end;
-            self.levels(bytes, max, count, out, alloc)
+            self.levels(bytes, max, count, out)
         };
         if !v2 {
             for level in [data.repetition_level_encoding, data.definition_level_encoding] {
@@ -1183,8 +1179,7 @@ impl<'n, A: Allocator + Copy> State<'n, A> {
                             return Err(corrupt(name, "a dictionary index past its dictionary"));
                         }
                         Ok(it)
-                    },
-                    alloc)?;
+                    })?;
                 if used != packed.len() {
                     return Err(corrupt(name, "trailing bytes in dictionary indices"));
                 }

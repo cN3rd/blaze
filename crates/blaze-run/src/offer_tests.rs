@@ -9,6 +9,7 @@
 //! `test offer_tests::the_oracle_catches_an_offer_over_the_total ... ok` with stderr
 //! "plant IgnoreTotal: caught at case k of 512".
 
+use blaze_own::cap::VecCompat;
 use std::collections::VecDeque as StdDeque;
 
 use blaze_own::Alloc;
@@ -46,12 +47,12 @@ impl Graph for Nodes {
         self.bodies.get(index(instance)).copied().flatten()
     }
 
-    fn callees(&self, instance: InstanceKey, out: &mut CapVec<Edge>, alloc: Alloc<'_>) {
+    fn callees(&self, instance: InstanceKey, out: &mut CapVec<Edge>) {
         let edges = &self.edges[index(instance)];
         if self.reversed {
-            out.extend_from_iter(edges.iter().rev().copied(), alloc);
+            out.extend(edges.iter().rev().copied());
         } else {
-            out.extend_from_slice(edges, alloc);
+            out.extend_from_slice(edges);
         }
     }
 }

@@ -1,6 +1,8 @@
 //! Reactive Flecs 4.2 observers (`OnAdd`, `OnSet`, `OnRemove`) and multi-term `Monitor`
 //! observers (`OnEnter`, `OnLeave`) supporting exact IDs, wildcard `*`, and `Any` (`_`) pairs.
 
+use blaze_own::cap::BTreeSetCompat;
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_own::cap::{self, BTreeSet};
@@ -69,11 +71,10 @@ fn deliver(
     max_events: usize,
     dropped: &mut usize,
     callback: &mut Option<ObserverCallback<'_>>,
-    event: Event,
-    alloc: Alloc<'_>,
+    event: Event
 ) -> Result<(), EcsError> {
     if records.len() < max_events {
-        records.try_push(event, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+        records.push(event);
     } else {
         *dropped = dropped.saturating_add(1);
     }
@@ -116,8 +117,7 @@ impl<'a> Observer<'a> {
         &mut self,
         event: Event,
         wildcard: Entity,
-        any: Entity,
-        alloc: Alloc<'_>,
+        any: Entity
     ) -> Result<(), EcsError>
 {
         if self.kind != event.kind
@@ -131,7 +131,6 @@ impl<'a> Observer<'a> {
             &mut self.dropped_events,
             &mut self.callback,
             event,
-            alloc,
         )
     }
 }
@@ -190,13 +189,13 @@ impl<'a> Monitor<'a> {
         }
         // A failed allocation must leave membership unchanged for retries.
         if self.records.len() < self.max_events {
-            self.records.try_reserve(1, alloc)?;
+            self.records.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
         }
         let kind = if now_matches {
-            let _ = self.matched.try_insert(entity, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+            let _ = self.matched.try_insert(entity).map_err(|r| EcsError::Alloc(r.why))?;
             EventKind::OnEnter
         } else {
-            let _: bool = self.matched.remove(&entity, alloc);
+            let _: bool = self.matched.remove(&entity);
             EventKind::OnLeave
         };
         deliver(
@@ -205,7 +204,6 @@ impl<'a> Monitor<'a> {
             &mut self.dropped_events,
             &mut self.callback,
             Event { kind, entity, id: Id::Tag(entity) },
-            alloc,
         )
     }
 }

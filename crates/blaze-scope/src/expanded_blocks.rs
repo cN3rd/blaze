@@ -198,13 +198,13 @@ pub(crate) fn render<'a>(
     for (b, block) in (0u32..u32::MAX).zip(nested.blocks.iter()) {
         let inlined = matches!(outer, Outer::Inline { .. }) && b == 0;
         if is_written(b) && !inlined {
-            events.push((block.open, Event::Open(b)), alloc);
-            events.push((block.close, Event::Close), alloc);
+            events.push((block.open, Event::Open(b)));
+            events.push((block.close, Event::Close));
         }
     }
     for (i, item) in (0u32..u32::MAX).zip(nested.items.iter()) {
         if is_written(item.block) {
-            events.push((item.range.start, Event::Item(i)), alloc);
+            events.push((item.range.start, Event::Item(i)));
         }
     }
     // A macro call in statement position of a written block: the Reference, "Macro
@@ -214,7 +214,7 @@ pub(crate) fn render<'a>(
     // in text order.
     for (i, call) in (0u32..u32::MAX).zip(nested.calls.iter()) {
         if is_written(call.block) {
-            events.push((call.range.start, Event::Call(i)), alloc);
+            events.push((call.range.start, Event::Call(i)));
         }
     }
     // Text order: blocks nest and an item lies in its block, outside the blocks written

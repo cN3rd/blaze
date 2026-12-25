@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use core::fmt::{self, Write as _};
 
 use blaze_ecs::guarded::{Guarded, GuardedIn, guard, guard_in};
@@ -158,7 +159,7 @@ impl<'a> SiteClient<'a> {
             ];
             let mut rows = [Entity::NULL; 6];
             for (slot, row) in rows.iter_mut().zip(specs) {
-                let e = w.spawn(alloc)?;
+                let e = w.spawn()?;
                 w.set_parent(e, board, alloc)?;
                 w.set(e, row, alloc)?;
                 *slot = e;
@@ -183,7 +184,7 @@ impl<'a> SiteClient<'a> {
             loop {
                 let doc = read_search_doc(&mut rest, alloc)?;
                 if !doc.url.is_empty() && !doc.title.is_empty() {
-                    docs.0.try_push(doc, alloc).map_err(|err| SearchError::Capacity(err.why))?;
+                    docs.0.push(doc);
                 }
                 rest = rest.trim_start_matches(json_space);
                 if rest == "]" {
@@ -231,7 +232,7 @@ impl<'a> SiteClient<'a> {
                 }
             }
             if matched_all {
-                scored.0.try_push((score, idx), alloc).map_err(|err| err.why)?;
+                scored.0.push((score, idx));
             }
         }
 

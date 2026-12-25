@@ -16,6 +16,7 @@
 //! table. A record is visible to its own worker from its put, and to every other reader from
 //! its commit's flip; never before.
 
+use blaze_own::cap::VecCompat;
 use core::{
     alloc::Allocator,
     sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
@@ -111,7 +112,7 @@ impl Lane {
 
 /// The plain store, as one process holds it: lock-free reads, a lane per worker for puts, one
 /// writer for the commit and compaction.
-pub struct PlainStore<D: Driver, A: Allocator + Clone> {
+pub struct PlainStore<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> {
     writer: CachePadded<Lock<Driven<D, A>>>,
     /// Index `i` is the `i`th segment mapped; written under the writer's lock, read without it.
     table: SharedMap<usize, Mapped, Global>,
@@ -142,7 +143,7 @@ pub struct PlainStore<D: Driver, A: Allocator + Clone> {
     released: CachePadded<AtomicU64>,
 }
 
-impl<A: Allocator + Clone> PlainStore<Native, A> {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> PlainStore<Native, A> {
     /// The plain store in `root/plain`, with the namespaces `settings` name, the writer's
     /// store in `alloc`.
     pub fn open(root: &std::path::Path, settings: &Settings, alloc: A) -> Result<PlainStore<Native, A>, StoreError> {
@@ -151,7 +152,7 @@ impl<A: Allocator + Clone> PlainStore<Native, A> {
 }
 
 // `S`, the store's allocator: `A` names a read's frame in the methods below.
-impl<D: Driver, S: Allocator + Clone> PlainStore<D, S> {
+impl<D: Driver, S: Allocator + Clone + core::alloc::AllocatorClone> PlainStore<D, S> {
     /// The handle over an opened store, made whole first ([`Driven::map_all_for_maintenance`]): a reader of the
     /// handle cannot map, so every row is mapped (and every parked row checked) here.
     pub fn new(mut driven: Driven<D, S>) -> Result<PlainStore<D, S>, StoreError> {
@@ -193,10 +194,9 @@ impl<D: Driver, S: Allocator + Clone> PlainStore<D, S> {
         let core = writer.core();
         let generation = Generation(core.generation());
         let rows = core.named_rows();
-        let owner = Erased::new(Global);
-        { let alloc = owner.handle();
-            let mut live_ids = cap::Vec::with_capacity(rows.len(), alloc);
-            live_ids.extend_from_iter(rows.iter().filter(|it| it.local && !core.is_segment_dropped(it.id)).map(|it| it.digest), alloc);
+        { 
+            let mut live_ids = cap::Vec::with_capacity(rows.len());
+            live_ids.extend(rows.iter().filter(|it| it.local && !core.is_segment_dropped(it.id)).map(|it| it.digest));
             live_ids.sort_unstable();
             let is_live = |seg: &Segment| live_ids.binary_search(&seg.digest).is_ok();
             let from = self.len.load(Ordering::Relaxed);
@@ -236,7 +236,7 @@ impl<D: Driver, S: Allocator + Clone> PlainStore<D, S> {
                         if want {
                             mapped.live.store(true, Ordering::Release);
                         } else {
-                            retired.push(mapped, alloc);
+                            retired.push(mapped);
                         }
                     }
                 }
@@ -427,10 +427,9 @@ impl<D: Driver, S: Allocator + Clone> PlainStore<D, S> {
         // Each lane's batches, moved out for this commit and kept readable by its worker; a
         // lane's lock is held for the swap only, so its worker puts on into a fresh batch.
         let lanes = self.lanes.pin();
-        let owner = Erased::new(Global);
-        { let alloc = owner.handle();
+        { 
             let mut ordered = cap::Vec::new();
-            ordered.extend_from_iter(lanes.iter(), alloc);
+            ordered.extend(lanes.iter());
             ordered.sort_unstable_by_key(|&(id, _)| *id);
             if ordered.iter().any(|(_, lane)| lane.lock().flushing.is_some()) {
                 return Err(StoreError::Busy { phase: "finishing a previous lane commit" });
@@ -446,12 +445,12 @@ impl<D: Driver, S: Allocator + Clone> PlainStore<D, S> {
                 let open = core::mem::replace(&mut state.open, fresh);
                 let flushing = Arc::new_in(open, Global);
                 state.flushing = Some(Arc::clone(&flushing));
-                taken.push((lane, flushing), alloc);
+                taken.push((lane, flushing));
             }
             let outcome = {
                 let mut batches = cap::Vec::new();
                 for (_, held) in taken.iter() {
-                    batches.extend_from_iter(held.iter().map(|it| it.batch()).filter(|it| !it.is_empty()), alloc);
+                    batches.extend(held.iter().map(|it| it.batch()).filter(|it| !it.is_empty()));
                 }
                 writer.commit_with(&batches)
             };
@@ -517,7 +516,7 @@ fn copied<A: Allocator>(mapped: &Mapped, entry: &Entry, frame: A) -> Option<(Tag
 }
 
 // `S`, the store's allocator: `A` is the trait's, a read's frame.
-impl<D: Driver, S: Allocator + Clone> Store for PlainStore<D, S> {
+impl<D: Driver, S: Allocator + Clone + core::alloc::AllocatorClone> Store for PlainStore<D, S> {
     type Held<A: Allocator> = Vec<u8, A>;
     type Verified = Proof;
 
@@ -585,10 +584,9 @@ impl<D: Driver, S: Allocator + Clone> Store for PlainStore<D, S> {
         // The lanes' puts first, so the compaction's commit holds only its root.
         self.commit_lanes()?;
         let mut writer = self.writer.lock();
-        let owner = Erased::new(Global);
-        { let alloc = owner.handle();
-            let mut keys = cap::Vec::with_capacity(roots.len(), alloc);
-            keys.extend_from_iter(roots.iter().map(|it| Key(it.key)), alloc);
+        { 
+            let mut keys = cap::Vec::with_capacity(roots.len());
+            keys.extend(roots.iter().map(|it| Key(it.key)));
             writer.root("compact", &keys)?;
         }
         writer.core_mut().set_cap(cap);

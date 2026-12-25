@@ -340,14 +340,14 @@ fn pkg_config<'a>(args: &[&str], alloc: Alloc<'a>) -> Result<FactAnswer<'a>, Fac
                         if !is_module_or_version(word) {
                             return Err(FactRefused::PkgConfigArgs { arg: GuardedString::from_str(arg, alloc) });
                         }
-                        modules.push(word, alloc);
+                        modules.push(word);
                         state = ModuleParse::AfterModule;
                     }
                     ModuleParse::AfterModule => {
                         if is_operator(word) {
                             state = ModuleParse::ExpectVersion;
                         } else if is_module_or_version(word) {
-                            modules.push(word, alloc);
+                            modules.push(word);
                             state = ModuleParse::AfterModule;
                         } else {
                             return Err(FactRefused::PkgConfigArgs { arg: GuardedString::from_str(arg, alloc) });

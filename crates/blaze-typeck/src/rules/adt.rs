@@ -27,6 +27,7 @@
 //!   wfcheck `check_type_defn`): a rule of the ADT item, not of a body, so no body check here
 //!   reaches it; blaze-build layout.rs refuses such a layout as `Refusal::Malformed`.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::Alloc;
 
 use crate::body::{Expr, Segment};
@@ -71,10 +72,10 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             return Ok(Flow::Wait);
         }
         let mut tys = crate::scratch_vec::<Ty>(self.alloc);
-        ({ let alloc = self.alloc; tys.try_reserve(ids.len().min(super::MAX_INITIAL_CAPACITY), alloc) }).map_err(table_alloc)?;
+        ({  tys.try_reserve(ids.len().min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for (i, &el) in (0..elems.len).zip(ids.iter()) {
             let value = if i < n { self.ty.list_get(f.l, i) } else { self.checked_expr_ty(el)? };
-            ({ let alloc = self.alloc; tys.try_push(value, alloc) }).map_err(|r| table_alloc(r.why))?;
+            tys.push(value);
         }
         let l = self.mk_list(&tys)?;
         Ok(Flow::Done(self.mk(TyView::Tuple(l))?))
@@ -248,9 +249,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             return Ok(Some((k, variant, args)));
         }
         let mut names = crate::scratch_vec::<crate::ids::Name>(self.alloc);
-        ({ let alloc = self.alloc; names.try_reserve(segs.len().min(super::MAX_INITIAL_CAPACITY), alloc) }).map_err(table_alloc)?;
+        ({  names.try_reserve(segs.len().min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for s in segs {
-            ({ let alloc = self.alloc; names.try_push(s.name, alloc) }).map_err(|r| table_alloc(r.why))?;
+            names.push(s.name);
         }
         let last = segs.last().map(|s| s.name);
         // Anchored struct pattern `<T>::Variant { .. }`: resolve `T` directly as an enum type.
@@ -1008,9 +1009,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     if let Some(names) = self.record_names(schema) {
                         for (idx, &nm) in (0u32..n).zip(names.iter()) {
                             let value = (nm, self.ty.list_get(field_tys, idx));
-                            ({ let alloc = self.alloc; explicit_fields.try_push(value, alloc) }).map_err(|r| table_alloc(r.why))?;
+                            explicit_fields.push(value);
                             if !init_set.contains(nm) {
-                                ({ let alloc = self.alloc; unwritten.try_push(idx, alloc) }).map_err(|r| table_alloc(r.why))?;
+                                unwritten.push(idx);
                             }
                         }
                     }
@@ -1036,7 +1037,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                                 .expr_ty
                                 .get(init.expr.ix())
                                 .ok_or(CheckError::Malformed(Malformed::Expr(init.expr)))?;
-                            ({ let alloc = self.alloc; explicit_fields.try_push((init.name, ety), alloc) }).map_err(|r| table_alloc(r.why))?;
+                            explicit_fields.push((init.name, ety));
                             extended = true;
                         }
                         if extended {
@@ -1065,7 +1066,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                                     match defaults.get(i).copied().flatten() {
                                         Some(key) => {
                                             let idx = crate::table_index(i)?;
-                                            ({ let alloc = self.alloc; unwritten.try_push((idx, key), alloc) }).map_err(|r| table_alloc(r.why))?;
+                                            unwritten.push((idx, key));
                                         }
                                         None => {
                                             if missing.is_none() {
@@ -1119,7 +1120,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             return Err(CheckError::Malformed(Malformed::NoRecordSchema(e)).into());
         }
         let mut canonical = crate::scratch_vec::<Ty>(self.alloc);
-        ({ let alloc = self.alloc; canonical.try_resize(field_count, self.common.err, alloc) }).map_err(table_alloc)?;
+        ({  canonical.try_resize(field_count, self.common.err) }).map_err(table_alloc)?;
         for init in inits {
             let outside = CheckError::Malformed(Malformed::RecordFieldOutsideSchema { expr: e, name: init.name });
             let idx = self.record_field_index(schema, init.name).ok_or(outside)?;
@@ -1211,7 +1212,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                             merged.get_mut(pos).ok_or(CheckError::Malformed(Malformed::Expr(e)))?.1 = fty;
                         } else {
                             positions.insert(nm, merged.len());
-                            ({ let alloc = self.alloc; merged.try_push((nm, fty), alloc) }).map_err(|r| table_alloc(r.why))?;
+                            merged.push((nm, fty));
                         }
                     }
                 }
@@ -1241,7 +1242,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 merged.get_mut(pos).ok_or(CheckError::Malformed(Malformed::Expr(e)))?.1 = ety;
             } else {
                 positions.insert(init.name, merged.len());
-                ({ let alloc = self.alloc; merged.try_push((init.name, ety), alloc) }).map_err(|r| table_alloc(r.why))?;
+                merged.push((init.name, ety));
             }
         }
 
@@ -1383,7 +1384,8 @@ fn language_copy(v: TyView) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use crate::tests::success;
+    use blaze_own::cap::VecCompat;
+use crate::tests::success;
     use core::fmt::Write;
 
     use blaze_own::{FixedString, FixedVec};
@@ -1543,7 +1545,7 @@ mod tests {
                         let mut out = crate::scratch_vec(alloc);
                         for &id in ids {
                             let member = self.ty(view, blaze_zir::body::form::TypeId(id), tys)?;
-                            ({ out.try_push(member, alloc) }).map_err(|r| crate::error::table_alloc(r.why))?;
+                            out.push(member);
                         }
                         let list = tys.intern_list(&out)?;
                         Ok(tys.intern(PNode::Union(list))?)

@@ -32,6 +32,7 @@
 //! A handle ([`LastAnswer::Task`], [`LastAnswer::Cell`]) means something inside one answer only:
 //! the page form's are the engine's `Name` and `CellId`, the rows form's its dense ids.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_answer::{AnswerError, CellDigest, Flags, LinesKey, Serial, TreeDigest};
@@ -55,14 +56,14 @@ pub(crate) fn guarded_column<T: Copy>(
     capacity: usize,
     alloc: Alloc<'_>,
 ) -> LinearGuard<Vec<T>, impl FnOnce(Vec<T>)> {
-    guard_column({ Vec::with_capacity(capacity, alloc) }, alloc)
+    guard_column({ Vec::with_capacity(capacity) }, alloc)
 }
 
 pub(crate) fn try_guarded_column<T: Copy>(
     capacity: usize,
     alloc: Alloc<'_>,
 ) -> Result<LinearGuard<Vec<T>, impl FnOnce(Vec<T>)>, blaze_own::AllocFailure> {
-    Ok(guard_column({ Vec::try_with_capacity(capacity, alloc) }?, alloc))
+    Ok(guard_column({ <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity) }?, alloc))
 }
 
 pub(crate) fn collect_column<T: Copy>(
@@ -70,7 +71,7 @@ pub(crate) fn collect_column<T: Copy>(
     alloc: Alloc<'_>,
 ) -> Result<Vec<T>, blaze_own::AllocFailure> {
     let mut out = guard_column(Vec::new(), alloc);
-    out.try_extend_from_iter(values, alloc)?;
+    out.extend(values);
     Ok(LinearGuard::dismiss(out))
 }
 

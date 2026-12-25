@@ -168,15 +168,14 @@ pub fn outline_token_record<'a>(
                             attrs: TokenRange::new(attrs, attrs),
                             name: None,
                             digest: ContentId([0; 32]),
-                        },
-                        alloc);
+                        });
                         Some(index)
                     }
                     false => None,
                 };
                 let list = kind == SOURCE_FILE
                     || (is_list(kind) && parent.is_some_and(|p| p.entry.is_some()));
-                open.push(Open { kind, start: at, entry, list }, alloc);
+                open.push(Open { kind, start: at, entry, list });
                 0
             }
             Step::Exit => 1,
@@ -190,7 +189,7 @@ pub fn outline_token_record<'a>(
                 if ends_in_dot { 1 } else { 2 }
             }
             Step::Error { .. } => {
-                out.errors.push(at, alloc);
+                out.errors.push(at);
                 0
             }
         };
@@ -214,7 +213,7 @@ pub fn outline_token_record<'a>(
                 let Ok(owner) = usize::try_from(owner) else { return Err(refused) };
                 let entry = out.entries.get_mut(owner).ok_or(refused)?;
                 if node.kind == ATTR {
-                    out.attrs.push(range, alloc);
+                    out.attrs.push(range);
                     let Ok(end) = u32::try_from(out.attrs.len()) else { return Err(refused) };
                     entry.attrs.end = end;
                 } else if is_name_child(entry.kind, node.kind) && !range.is_empty() {
@@ -253,7 +252,7 @@ fn split_fields_and_metatypes_preserve_following_siblings_and_item_extents() -> 
             .map_err(|err| std::format!("fixture lexes: {err:?}"))?;
         let mut origins = vector::<TokenOrigin>(alloc);
         {
-            origins.resize(stream.len(), TokenOrigin::Made(Transparency::Transparent), alloc);
+            origins.resize(stream.len(), TokenOrigin::Made(Transparency::Transparent));
             let record = token_record(arena, &stream, &origins, &OriginMaps::NONE)
                 .map_err(|err| std::format!("fixture token record: {err:?}"))?;
             let tokens = Tokens::open(record).map_err(|err| std::format!("record opens: {err:?}"))?;

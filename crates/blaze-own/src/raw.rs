@@ -325,6 +325,8 @@ mod tests {
         unsafe fn deallocate(&self, _: NonNull<u8>, _: Layout) {}
     }
 
+    impl core::alloc::AllocatorNightly for FullChild {}
+
     impl Describe for FullChild {
         fn refusal(&self) -> Option<Full> {
             let who = Who { name: "names arena", at: Location::caller(), parent: Some(PARENT) };
@@ -350,6 +352,8 @@ mod tests {
         /// No valid block can be passed here because allocation always fails.
         unsafe fn deallocate(&self, _: NonNull<u8>, _: Layout) {}
     }
+
+    impl core::alloc::AllocatorNightly for Mute {}
 
     fn message_of(run: impl FnOnce()) -> StdString {
         let payload = match catch_unwind(AssertUnwindSafe(run)) {

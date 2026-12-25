@@ -314,17 +314,17 @@ pub fn tree_key(job: &TreeJob<'_, '_>, outputs: &OutputsRef<'_>, inputs: &TreeIn
 }
 
 /// `files` (sorted, checked) as a tree record into `out`.
-fn encode_tree(files: &[StoredFile<'_>], left_out: u32, out: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), core::num::TryFromIntError> {
+fn encode_tree(files: &[StoredFile<'_>], left_out: u32, out: &mut blaze_own::cap::Vec<u8>) -> Result<(), core::num::TryFromIntError> {
     out.clear();
-    out.extend_from_slice(TREE_MAGIC, alloc);
-    out.extend_from_slice(&left_out.to_le_bytes(), alloc);
-    out.extend_from_slice(&u32::try_from(files.len())?.to_le_bytes(), alloc);
+    out.extend_from_slice(TREE_MAGIC);
+    out.extend_from_slice(&left_out.to_le_bytes());
+    out.extend_from_slice(&u32::try_from(files.len())?.to_le_bytes());
     for file in files {
-        out.extend_from_slice(&u32::try_from(file.name.len())?.to_le_bytes(), alloc);
-        out.extend_from_slice(file.name.as_bytes(), alloc);
-        out.extend_from_slice(&file.len.to_le_bytes(), alloc);
-        out.extend_from_slice(&file.mode.word().to_le_bytes(), alloc);
-        out.extend_from_slice(&file.sha256, alloc);
+        out.extend_from_slice(&u32::try_from(file.name.len())?.to_le_bytes());
+        out.extend_from_slice(file.name.as_bytes());
+        out.extend_from_slice(&file.len.to_le_bytes());
+        out.extend_from_slice(&file.mode.word().to_le_bytes());
+        out.extend_from_slice(&file.sha256);
     }
     Ok(())
 }
@@ -438,7 +438,7 @@ pub fn run_tree<'a, 'b>(
     let present = |file: &StoredFile<'_>| area.verify(FileRef { sha256: file.sha256, len: file.len }).is_some();
     {
         let mut held = Scratch::new(alloc);
-        if store.get(key, &mut held, alloc).map_err(|crate::c_tasks::StoreFailed| TreeError::Store { package, operation: "read" })? {
+        if store.get(key, &mut held).map_err(|crate::c_tasks::StoreFailed| TreeError::Store { package, operation: "read" })? {
             let TreeRecord { files, left_out } = decode_record(&held, alloc).ok_or(TreeError::Damaged { package, key })?;
             if files.iter().all(present) {
                 return Ok(TreeDone { key, files, ran: false, left_out });
@@ -464,7 +464,7 @@ pub fn run_tree<'a, 'b>(
     }
     let bytes = {
         let mut bytes = Scratch::new(alloc);
-        encode_tree(&files, left_out, &mut bytes, alloc).map_err(|error| TreeError::RecordLength { package, error })?;
+        encode_tree(&files, left_out, &mut bytes).map_err(|error| TreeError::RecordLength { package, error })?;
         bytes
     };
     store.put(key, &bytes).map_err(|crate::c_tasks::StoreFailed| TreeError::Store { package, operation: "write" })?;

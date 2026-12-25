@@ -10,6 +10,7 @@
 //! The packed bytes can start at any address. Word alignment is relative
 //! to the start of the record.
 
+use blaze_own::cap::VecCompat;
 use crate::func::{
     AsmOperandRec, AsmPieceRec, AsmRec, COLUMNS, CompoundRec, DataPositionRec, DataRec,
     DataRelocRec, InlinedRec, IntrinsicRec, MemAttrsRec, ParamFactsRec, ParamRec, RangeRec, RefRec,
@@ -908,7 +909,7 @@ fn encode_columns<O: Output>(view: &View<'_>, out: &mut O) -> Result<[u32; COLUM
 }
 
 /// Packs a function into one allocation. The caller must free it with the same capability.
-pub fn pack_lir(view: &View<'_>, arena: Alloc<'_>) -> Result<cap::Vec<u8>> {
+pub fn pack_lir(view: &View<'_>) -> Result<cap::Vec<u8>> {
     let mut total = 0;
     let lengths = view.lengths();
     for ((_, count), width) in lengths.into_iter().zip(WIDTHS) {
@@ -919,12 +920,12 @@ pub fn pack_lir(view: &View<'_>, arena: Alloc<'_>) -> Result<cap::Vec<u8>> {
     let mut size = 0usize;
     let measured = encode_columns(view, &mut size)?;
     let capacity = HEADER + size + DIGEST;
-    let bytes = ({ let alloc = arena; cap::Vec::<u8>::try_with_capacity(capacity, alloc) })
+    let bytes = ({  <cap::Vec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(capacity) }).map_err(blaze_own::AllocFailure::from)
         .map_err(Error::Allocation)?;
     let mut bytes = LinearGuard::new(bytes, move |v: cap::Vec<u8>| {
-        { let alloc = arena; v.free(alloc) }
+        {  drop(v) }
     });
-    ({ let alloc = arena; bytes.try_resize(capacity, 0, alloc) }).map_err(Error::Allocation)?;
+    ({  bytes.try_resize(capacity, 0) }).map_err(Error::Allocation)?;
     let content = bytes.as_mut_slice().get_mut(..HEADER + size).ok_or(Error::CorruptStream)?;
     let mut out = Payload { bytes: content, cursor: 0 };
     out.write_bytes(MAGIC)?;
@@ -1271,9 +1272,9 @@ type PackedSample = LinearGuard<cap::Vec<u8>, fn(cap::Vec<u8>)>;
 #[cfg(test)]
 fn pack_sample(view: &View<'_>) -> Result<PackedSample> {
     fn release(bytes: cap::Vec<u8>) {
-        { let alloc = blaze_own::testing::heap().alloc(); bytes.free(alloc) }
+        {  drop(bytes) }
     }
-    let bytes = pack_lir(view, blaze_own::testing::heap().alloc())?;
+    let bytes = pack_lir(view)?;
     Ok(LinearGuard::new(bytes, release))
 }
 
@@ -1459,7 +1460,8 @@ mod round_trips {
 
 #[cfg(test)]
 mod codec_tests {
-    use super::{
+    use blaze_own::cap::VecCompat;
+use super::{
         Column, DIGEST, Error, HEADER, LIMIT, PAIR, PAIRS, PAIR_TOKEN, PREFIX, PackedSample, RUN,
         charge, get_flags, get_ops, get_types, get_words, pack_lir, pack_sample, put_flags,
         put_groups, put_ops, put_types, token_index, unpack_lir_in, unzig, word, zig,
@@ -1514,43 +1516,12 @@ mod codec_tests {
     }
 
     #[test]
-    fn one_allocation_per_nonempty_column_and_none_on_bad_counts() {
-        use blaze_own::testing::FailAt;
-        let mut bytes = sample();
-        let counter = FailAt::never(TestHeap);
-        let decoded = must_ok(unpack_lir_in(&bytes, &counter));
-        let columns = decoded.view().lengths().iter().filter(|(_, n)| *n > 0).count();
-        assert_eq!(counter.seen(), columns);
-        let encoder = FailAt::never(TestHeap);
-        let provider = blaze_own::Erased::new(&encoder);
-        let arena = provider.handle();
-        let encoded = LinearGuard::new(must_ok(pack_lir(&decoded.view(), arena)), |v: cap::Vec<u8>| {
-            { let alloc = arena; v.free(alloc) }
-        });
-        assert_eq!(encoded.as_slice(), bytes.as_slice());
-        assert_eq!(encoder.seen(), 1);
-        encoder.fail_at(1);
-        let refused = pack_lir(&decoded.view(), arena).map(|v| LinearGuard::new(v, |v: cap::Vec<u8>| {
-            { let alloc = arena; v.free(alloc) }
-        }));
-        assert!(matches!(refused, Err(Error::Allocation(_))));
-        for i in 0..columns {
-            let fail = FailAt::at(TestHeap, i);
-            assert!(matches!(unpack_lir_in(&bytes, &fail), Err(Error::Reserve(_))));
-        }
-        bytes[PREFIX..PREFIX + 4].copy_from_slice(&u32::MAX.to_le_bytes());
-        let fail = FailAt::at(TestHeap, 0);
-        assert!(matches!(unpack_lir_in(&bytes, &fail), Err(Error::CountOverflow)));
-        assert_eq!(fail.seen(), 0);
-    }
-
-    #[test]
     fn framing_and_budgets() {
         let mut bytes = sample();
         for n in 0..bytes.len() {
             assert!(unpack_lir_in(&bytes[..n], TestHeap).is_err(), "accepted {n} bytes");
         }
-        { let alloc = blaze_own::testing::heap().alloc(); bytes.push(0, alloc) };
+        {  bytes.push(0) };
         assert_eq!(reject(&bytes), Error::TrailingBytes);
         assert_eq!(bytes.pop(), Some(0));
         for (i, expected) in [

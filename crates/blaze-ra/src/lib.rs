@@ -10,6 +10,7 @@
 #![deny(blaze::implicit_allocator)]
 #![deny(blaze::process_static)]
 
+use blaze_own::cap::VecCompat;
 #[cfg(test)]
 extern crate alloc;
 
@@ -49,7 +50,7 @@ impl<'a, T> ScratchVecGuard<'a, T> {
 
 impl<T> Drop for ScratchVecGuard<'_, T> {
     fn drop(&mut self) {
-        { let alloc = self.1; self.0.clear_and_free(alloc); }
+        {  self.0.clear(); self.0.shrink_to_fit(); }
     }
 }
 

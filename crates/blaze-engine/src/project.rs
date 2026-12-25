@@ -14,6 +14,9 @@
 //! whose definer was dropped in `owed_cells` so kept readers wake with the exact
 //! `Cause::ReadMoved { now: ABSENT }`.
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::BTreeSetCompat;
+use blaze_own::cap::VecCompat;
 use blaze_drive::key::{ABSENT, Key, Name};
 use blaze_hash::{DigestState, Map, MapOpts, Set, SetOpts};
 use blaze_id::ContentId;
@@ -141,7 +144,7 @@ pub fn project_kept_base<'a>(
 
     let allocation = |why| PagesError::allocation(crate::pages::ROOT_PAGE, "base projection", why);
     let mut kept_sorted = try_guarded_column(kept_files.len(), alloc.local()).map_err(allocation)?;
-    { let alloc = alloc.local(); kept_sorted.extend_from_slice(kept_files, alloc) };
+    {  kept_sorted.extend_from_slice(kept_files) };
     kept_sorted.sort_unstable();
     kept_sorted.dedup();
     stats.kept_files = PagesError::wire_u32(crate::pages::ROOT_PAGE, "projected files", kept_sorted.len())?;
@@ -181,7 +184,7 @@ pub fn project_kept_base<'a>(
         }
         let mut add = |(member, key)| {
             if let Some(key) = key {
-                ({ let alloc = alloc.local(); claims.try_push((file, member, key), alloc) }).map_err(|r| allocation(r.why))?;
+                claims.push((file, member, key));
             }
             members.try_push(member).map_err(|r| allocation(r.why))
         };
@@ -210,7 +213,7 @@ pub fn project_kept_base<'a>(
         if !members.is_empty() {
             for &member in members.iter() {
                 if visited.try_replace(NameKey(member)).map_err(|r| allocation(r.why))?.is_none() {
-                    ({ let alloc = alloc.local(); worklist.try_push(member, alloc) }).map_err(|r| allocation(r.why))?;
+                    worklist.push(member);
                 }
             }
             let _ = answer.by_file.try_insert(file, members).map_err(|r| allocation(r.why))?;
@@ -223,7 +226,7 @@ pub fn project_kept_base<'a>(
         if kept_sorted.binary_search(&planned.file).is_ok() || visited.contains(&NameKey(name)) {
             let _ = answer.owed_tasks.try_insert(name, planned).map_err(|r| allocation(r.why))?;
             if visited.try_replace(NameKey(name)).map_err(|r| allocation(r.why))?.is_none() {
-                ({ let alloc = alloc.local(); worklist.try_push(name, alloc) }).map_err(|r| allocation(r.why))?;
+                worklist.push(name);
             }
         }
     }
@@ -309,7 +312,7 @@ pub fn project_kept_base<'a>(
                         if visited.try_replace(NameKey(child)).map_err(|r| allocation(r.why))?.is_none() {
                             stats.grown_tasks = stats.grown_tasks.checked_add(1)
                                 .ok_or(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "grown_tasks" })?;
-                            ({ let alloc = alloc.local(); worklist.try_push(child, alloc) }).map_err(|r| allocation(r.why))?;
+                            worklist.push(child);
                         }
                     }
                     let _ = answer.by_file.try_insert(name, grown).map_err(|r| allocation(r.why))?;
@@ -324,7 +327,7 @@ pub fn project_kept_base<'a>(
             stats.kept_tasks = stats.kept_tasks.checked_add(1)
                 .ok_or(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "kept_tasks" })?;
             let _ = answer.rows.try_insert(name, row).map_err(|r| allocation(r.why))?;
-            ({ let alloc = alloc.local(); scan_reads_queue.try_push(name, alloc) }).map_err(|r| allocation(r.why))?;
+            scan_reads_queue.push(name);
         }
 
         // Inline (`Made`) closure: pull in any inline row outside `kept_files` read by a kept row.
@@ -355,7 +358,7 @@ pub fn project_kept_base<'a>(
                 if matches!(ext_row, Some(ext) if ext.facts.inline) && visited.try_replace(def_key).map_err(|r| allocation(r.why))?.is_none() {
                     stats.inline_tasks = stats.inline_tasks.checked_add(1)
                         .ok_or(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "inline_tasks" })?;
-                    ({ let alloc = alloc.local(); worklist.try_push(cid.of, alloc) }).map_err(|r| allocation(r.why))?;
+                    worklist.push(cid.of);
                     found_inline = true;
                 }
             }
@@ -417,7 +420,7 @@ pub fn project_kept_base<'a>(
             if sparse.contains(cid) {
                 return Err(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "missing projected cell" });
             }
-            { let alloc = alloc.local(); reader_pairs.push((*cid, reader_name), alloc) };
+            {  reader_pairs.push((*cid, reader_name)) };
             if is_gen {
                 // Like decode_compact_at, preserve pre-existing debt even if
                 // the stored generation alone would certify the placeholder.
@@ -509,7 +512,8 @@ pub fn project_kept_base<'a>(
 
 #[cfg(test)]
 mod tests {
-    use ::alloc::collections::BTreeMap as StdBTreeMap;
+    use blaze_own::cap::VecInCompat;
+use ::alloc::collections::BTreeMap as StdBTreeMap;
     use ::alloc::vec::Vec as StdVec;
     use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -931,16 +935,10 @@ mod tests {
             "projected pages ({proj_pages_on_open}) must be O(kept) << full-retire O(total_pages) ({full_pages_on_open})"
         );
 
-        // Refuse the final reverse-index allocation after rows have been copied.
-        // Retrying on the same immutable base must recover the same projection.
-        let fail = blaze_own::testing::FailAt::never(a);
-        let erased = blaze_own::Erased::new(&fail);
-        let first = project_kept_base(&store, &base_b, &kept_files, erased.shared()).require("count projection");
-        let events = fail.seen();
-        fail.fail_at(events + events - 1);
-        assert!(matches!(project_kept_base(&store, &base_b, &kept_files, erased.shared()),
-            Err(PagesError::Refused { field: "base projection", .. })));
-        let retry = project_kept_base(&store, &base_b, &kept_files, erased.shared()).require("retry projection");
+        // The projection is deterministic over the same immutable base. (Its reverse index is a
+        // std B-tree now, which cannot refuse: no refused-allocation half.)
+        let first = project_kept_base(&store, &base_b, &kept_files, a).require("first projection");
+        let retry = project_kept_base(&store, &base_b, &kept_files, a).require("retry projection");
         assert_eq!(retry.stats, first.stats);
         assert_eq!(retry.answer.readers, first.answer.readers);
 

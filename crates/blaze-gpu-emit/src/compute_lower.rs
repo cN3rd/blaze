@@ -1,5 +1,6 @@
 //! Verified Stage A compute graph lowering, target-aware fusion, and backend emission.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -158,7 +159,7 @@ fn lower_compute_body(
     let out_node = lookup(output_id)?;
     let pointwise = matches!(out_node.op, ComputeOp::Input { .. } | ComputeOp::Map { .. });
     let mut stream_inputs = LinearGuard::new(
-        BitCol::try_from_elem(false, if pointwise { 0 } else { n_count }, alloc)
+        BitCol::try_from_elem(false, if pointwise { 0 } else { n_count })
             .map_err(air_allocation)?,
         |bits: BitCol| bits.drop_with(alloc),
     );
@@ -262,11 +263,11 @@ fn lower_compute_body(
     module.nodes.try_reserve_exact(node_bound, alloc).map_err(air_allocation)?;
     module.regions.try_reserve_exact(region_bound, alloc).map_err(air_allocation)?;
     module.vals.try_reserve_exact(value_bound, alloc).map_err(air_allocation)?;
-    module.val_pool.try_reserve_exact(value_bound, alloc).map_err(air_allocation)?;
-    module.node_pool.try_reserve_exact(node_bound, alloc).map_err(air_allocation)?;
-    module.fused_stages.try_reserve_exact(stage_bound, alloc).map_err(air_allocation)?;
-    module.names.try_reserve(func_name.len(), alloc).map_err(air_allocation)?;
-    module.funcs.try_reserve(1, alloc).map_err(air_allocation)?;
+    module.val_pool.try_reserve_exact(value_bound).map_err(blaze_own::AllocFailure::from).map_err(air_allocation)?;
+    module.node_pool.try_reserve_exact(node_bound).map_err(blaze_own::AllocFailure::from).map_err(air_allocation)?;
+    module.fused_stages.try_reserve_exact(stage_bound).map_err(blaze_own::AllocFailure::from).map_err(air_allocation)?;
+    module.names.try_reserve(func_name.len()).map_err(blaze_own::AllocFailure::from).map_err(air_allocation)?;
+    module.funcs.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(air_allocation)?;
     let root = module.create_region(RegionKind::FuncRoot, param_slice, alloc);
     let Some(&out_buf_val) = module.region_params(root).get(out_buf_param_idx) else {
         return Err(ComputeAirLowerError::TooManyInputs { max: MAX_INPUTS });
@@ -278,13 +279,13 @@ fn lower_compute_body(
 
     let mut root_nodes =
         LinearGuard::new(CompactVec::new(), |v: CompactVec<NodeId>| v.drop_with(alloc));
-    root_nodes.try_reserve_exact(node_bound, alloc).map_err(air_allocation)?;
+    root_nodes.try_reserve_exact(node_bound).map_err(blaze_own::AllocFailure::from).map_err(air_allocation)?;
     let mut node_vals =
         LinearGuard::new(CompactVec::new(), |v: CompactVec<ValId>| v.drop_with(alloc));
-    node_vals.try_resize(n_count, ValId(u32::MAX), alloc).map_err(air_allocation)?;
+    node_vals.try_resize(n_count, ValId(u32::MAX)).map_err(air_allocation)?;
     let mut node_buf_vals =
         LinearGuard::new(CompactVec::new(), |v: CompactVec<ValId>| v.drop_with(alloc));
-    node_buf_vals.try_resize(n_count, ValId(u32::MAX), alloc).map_err(air_allocation)?;
+    node_buf_vals.try_resize(n_count, ValId(u32::MAX)).map_err(air_allocation)?;
 
     if pointwise {
         cur_state = build_pointwise_output(
@@ -336,7 +337,7 @@ fn lower_compute_body(
                         ],
                         alloc,
                     );
-                    root_nodes.push(src_n, alloc);
+                    root_nodes.push(src_n);
                     let &[stream, state] = module.node_outputs(src_n) else { return Err(AIR_PORT) };
                     *entry = stream;
                     cur_state = state;
@@ -365,7 +366,7 @@ fn lower_compute_body(
                         )],
                         alloc,
                     );
-                    root_nodes.push(zip_n, alloc);
+                    root_nodes.push(zip_n);
                     let r = build_binary_elem_region(&mut module, kind, elem, policy, alloc)?;
                     (*module.node_outputs(zip_n).first().ok_or(AIR_PORT)?, r)
                 } else {
@@ -388,7 +389,7 @@ fn lower_compute_body(
                     &[(AirGpuTy::Stream { elem, len }, Uniformity::Uniform, EffectMask::PURE)],
                     alloc,
                 );
-                root_nodes.push(map_n, alloc);
+                root_nodes.push(map_n);
                 *node_vals.as_mut_slice().get_mut(idx).ok_or(AIR_PORT)? =
                     *module.node_outputs(map_n).first().ok_or(AIR_PORT)?;
             }
@@ -397,7 +398,7 @@ fn lower_compute_body(
                 check_scalar_reduction(graph, id, input)?;
                 let in_val = read(node_vals.as_slice(), input)?;
                 let init_n = push_monoid_identity(&mut module, op, elem, policy, alloc)?;
-                root_nodes.push(init_n, alloc);
+                root_nodes.push(init_n);
                 let init_v = *module.node_outputs(init_n).first().ok_or(AIR_PORT)?;
 
                 let red_n = module.push_node(
@@ -408,7 +409,7 @@ fn lower_compute_body(
                     &[(AirGpuTy::Scalar(elem), Uniformity::Uniform, EffectMask::PURE)],
                     alloc,
                 );
-                root_nodes.push(red_n, alloc);
+                root_nodes.push(red_n);
                 *node_vals.as_mut_slice().get_mut(idx).ok_or(AIR_PORT)? =
                     *module.node_outputs(red_n).first().ok_or(AIR_PORT)?;
             }
@@ -421,7 +422,7 @@ fn lower_compute_body(
                     return Err(ComputeAirLowerError::UnsupportedNode { node: id });
                 };
                 let init_n = push_monoid_identity(&mut module, reduce_op, elem, policy, alloc)?;
-                root_nodes.push(init_n, alloc);
+                root_nodes.push(init_n);
                 let init_v = *module.node_outputs(init_n).first().ok_or(AIR_PORT)?;
 
                 let map_r = build_unary_elem_region(
@@ -432,7 +433,7 @@ fn lower_compute_body(
                     policy,
                     alloc,
                 )?;
-                let stages = module.push_fused_stages(&[FusedStage::Map { region: map_r }], alloc);
+                let stages = module.push_fused_stages(&[FusedStage::Map { region: map_r }]);
                 let fused_n = module.push_node(
                     NodeKind::FusedPipeline {
                         source_buf: src_buf,
@@ -452,7 +453,7 @@ fn lower_compute_body(
                     ],
                     alloc,
                 );
-                root_nodes.push(fused_n, alloc);
+                root_nodes.push(fused_n);
                 let &[value, state] = module.node_outputs(fused_n) else { return Err(AIR_PORT) };
                 *node_vals.as_mut_slice().get_mut(idx).ok_or(AIR_PORT)? = value;
                 cur_state = state;
@@ -552,7 +553,7 @@ fn lower_compute_body(
                 &[(AirGpuTy::U32, Uniformity::Uniform, EffectMask::PURE)],
                 alloc,
             );
-            root_nodes.push(zero_idx, alloc);
+            root_nodes.push(zero_idx);
             let idx0 = *module.node_outputs(zero_idx).first().ok_or(AIR_PORT)?;
             let store_n = module.push_node(
                 NodeKind::Store { buf: out_buf_val, idx: idx0, val: primary_val, state: cur_state },
@@ -562,7 +563,7 @@ fn lower_compute_body(
                 &[(AirGpuTy::State, Uniformity::Uniform, EffectMask::WRITE_MEM)],
                 alloc,
             );
-            root_nodes.push(store_n, alloc);
+            root_nodes.push(store_n);
             cur_state = *module.node_outputs(store_n).first().ok_or(AIR_PORT)?;
             primary_val
         } else if pointwise
@@ -579,7 +580,7 @@ fn lower_compute_body(
                 &[(AirGpuTy::U32, Uniformity::Uniform, EffectMask::PURE)],
                 alloc,
             );
-            root_nodes.push(zero_u, alloc);
+            root_nodes.push(zero_u);
             *module.node_outputs(zero_u).first().ok_or(AIR_PORT)?
         } else {
             return Err(ComputeAirLowerError::UnsupportedNode { node: output_id });
@@ -587,7 +588,7 @@ fn lower_compute_body(
 
     if let Some([m, n, k]) = tile {
         let tile_body = module.create_region(RegionKind::TileBody, &[], alloc);
-        module.seal_region(tile_body, root_nodes.as_slice(), &[final_res, cur_state], alloc);
+        module.seal_region(tile_body, root_nodes.as_slice(), &[final_res, cur_state]);
         let input = *module.region_params(root).first().ok_or(AIR_PORT)?;
         let tile = module.push_node(
             NodeKind::Tile {
@@ -604,11 +605,11 @@ fn lower_compute_body(
             &[],
             alloc,
         );
-        module.seal_region(root, &[tile], &[], alloc);
+        module.seal_region(root, &[tile], &[]);
     } else {
-        module.seal_region(root, root_nodes.as_slice(), &[final_res, cur_state], alloc);
+        module.seal_region(root, root_nodes.as_slice(), &[final_res, cur_state]);
     }
-    module.push_func(func_name, root, is_gpu_kernel, [1, 1, 1], alloc);
+    module.push_func(func_name, root, is_gpu_kernel, [1, 1, 1]);
     Ok(LinearGuard::dismiss(module))
 }
 
@@ -640,7 +641,7 @@ fn append_node<const N: usize>(
         (ty, Uniformity::Uniform, value_effects)
     });
     let node = module.push_node(kind, effects, Uniformity::Uniform, policy, &outputs, alloc);
-    nodes.try_push(node, alloc).map_err(|refused| air_allocation(refused.why))?;
+    nodes.push(node);
     let Ok(outputs) = module.node_outputs(node).try_into() else { return Err(AIR_PORT) };
     Ok(outputs)
 }
@@ -662,11 +663,11 @@ fn append_for<const N: usize>(
     alloc: Alloc<'_>,
 ) -> Result<[ValId; N], ComputeAirLowerError> {
     let mut params = LinearGuard::new(CompactVec::new(), |v: CompactVec<_>| v.drop_with(alloc));
-    params.try_reserve_exact(N.checked_add(1).ok_or(AIR_CAPACITY)?, alloc)
+    params.try_reserve_exact(N.checked_add(1).ok_or(AIR_CAPACITY)?).map_err(blaze_own::AllocFailure::from)
         .map_err(air_allocation)?;
-    params.push((AirGpuTy::U32, Uniformity::Uniform, EffectMask::PURE), alloc);
+    params.push((AirGpuTy::U32, Uniformity::Uniform, EffectMask::PURE));
     for ty in types {
-        params.push((ty, Uniformity::Uniform, EffectMask::PURE), alloc);
+        params.push((ty, Uniformity::Uniform, EffectMask::PURE));
     }
     let body_region = module.create_region(RegionKind::ForBody, params.as_slice(), alloc);
     let (&iv, tail) = module.region_params(body_region).split_first().ok_or(AIR_PORT)?;
@@ -674,10 +675,10 @@ fn append_for<const N: usize>(
     let mut body_nodes =
         LinearGuard::new(CompactVec::new(), |v: CompactVec<_>| v.drop_with(alloc));
     let results = build_body(module, &mut body_nodes, iv, args)?;
-    module.seal_region(body_region, body_nodes.as_slice(), &results, alloc);
+    module.seal_region(body_region, body_nodes.as_slice(), &results);
 
     let [start, end, step] = range;
-    let init_vals = module.push_val_list(&inits, alloc);
+    let init_vals = module.push_val_list(&inits);
     append_node(
         module,
         nodes,
@@ -707,7 +708,7 @@ fn build_pointwise_output(
     let Ok(len) = u32::try_from(target.shape.elem_count()) else { return Err(unsupported(output)) };
     let mut reachable =
         LinearGuard::new(CompactVec::new(), |v: CompactVec<bool>| v.drop_with(alloc));
-    reachable.try_resize(nodes.len(), false, alloc).map_err(air_allocation)?;
+    reachable.try_resize(nodes.len(), false).map_err(air_allocation)?;
     *reachable.as_mut_slice().get_mut(output).ok_or(unsupported(output))? = true;
     for (idx, node) in nodes.iter().enumerate().rev() {
         if !*reachable.as_slice().get(idx).ok_or(unsupported(idx))? {
@@ -773,7 +774,7 @@ fn build_pointwise_output(
         *slot = param;
     }
     let mut values = LinearGuard::new(CompactVec::new(), |v: CompactVec<ValId>| v.drop_with(alloc));
-    values.try_resize(nodes.len(), ValId(u32::MAX), alloc).map_err(air_allocation)?;
+    values.try_resize(nodes.len(), ValId(u32::MAX)).map_err(air_allocation)?;
     let [state] = append_for(
         module,
         root_nodes,
@@ -1198,7 +1199,7 @@ fn build_unary_elem_region(
                 alloc,
             );
             let res = *module.node_outputs(m).first().ok_or(AIR_PORT)?;
-            module.seal_region(r, &[c, m], &[res], alloc);
+            module.seal_region(r, &[c, m], &[res]);
         }
         ElemOp::Exp => {
             let e = module.push_node(
@@ -1210,7 +1211,7 @@ fn build_unary_elem_region(
                 alloc,
             );
             let res = *module.node_outputs(e).first().ok_or(AIR_PORT)?;
-            module.seal_region(r, &[e], &[res], alloc);
+            module.seal_region(r, &[e], &[res]);
         }
         ElemOp::Add => {
             let n = module.push_node(
@@ -1222,7 +1223,7 @@ fn build_unary_elem_region(
                 alloc,
             );
             let res = *module.node_outputs(n).first().ok_or(AIR_PORT)?;
-            module.seal_region(r, &[n], &[res], alloc);
+            module.seal_region(r, &[n], &[res]);
         }
         ElemOp::Mul => {
             let n = module.push_node(
@@ -1234,7 +1235,7 @@ fn build_unary_elem_region(
                 alloc,
             );
             let res = *module.node_outputs(n).first().ok_or(AIR_PORT)?;
-            module.seal_region(r, &[n], &[res], alloc);
+            module.seal_region(r, &[n], &[res]);
         }
         ElemOp::Sub => {
             let n = module.push_node(
@@ -1246,7 +1247,7 @@ fn build_unary_elem_region(
                 alloc,
             );
             let res = *module.node_outputs(n).first().ok_or(AIR_PORT)?;
-            module.seal_region(r, &[n], &[res], alloc);
+            module.seal_region(r, &[n], &[res]);
         }
         ElemOp::NegInfMask => return Err(ComputeAirLowerError::UnsupportedMap { op }),
         ElemOp::Cast => {
@@ -1259,7 +1260,7 @@ fn build_unary_elem_region(
                 alloc,
             );
             let res = *module.node_outputs(n).first().ok_or(AIR_PORT)?;
-            module.seal_region(r, &[n], &[res], alloc);
+            module.seal_region(r, &[n], &[res]);
         }
     }
     Ok(r)
@@ -1299,7 +1300,7 @@ fn build_binary_elem_region(
         alloc,
     );
     let res = *module.node_outputs(n).first().ok_or(AIR_PORT)?;
-    module.seal_region(r, &[n], &[res], alloc);
+    module.seal_region(r, &[n], &[res]);
     Ok(r)
 }
 
@@ -1367,7 +1368,7 @@ fn build_structured_matmul(
         alloc,
     );
     for &nid in &[c0, c1, cm, cn, ck, fzero] {
-        root_nodes.push(nid, alloc);
+        root_nodes.push(nid);
     }
     let v0 = *module.node_outputs(c0).first().ok_or(AIR_PORT)?;
     let v1 = *module.node_outputs(c1).first().ok_or(AIR_PORT)?;
@@ -1517,10 +1518,9 @@ fn build_structured_matmul(
         k_region,
         &[a_row, a_idx, b_row, b_idx, la, lb, prod, next_acc],
         &[*module.node_outputs(next_acc).first().ok_or(AIR_PORT)?, *module.node_outputs(lb).get(1).ok_or(AIR_PORT)?],
-        alloc,
     );
 
-    let k_inits = module.push_val_list(&[vfz, j_state], alloc);
+    let k_inits = module.push_val_list(&[vfz, j_state]);
     let k_for = module.push_node(
         NodeKind::For {
             start: v0,
@@ -1572,10 +1572,9 @@ fn build_structured_matmul(
         j_region,
         &[k_for, c_row, c_idx, store_c],
         &[*module.node_outputs(store_c).first().ok_or(AIR_PORT)?],
-        alloc,
     );
 
-    let j_inits = module.push_val_list(&[i_state], alloc);
+    let j_inits = module.push_val_list(&[i_state]);
     let j_for = module.push_node(
         NodeKind::For {
             start: v0,
@@ -1591,9 +1590,9 @@ fn build_structured_matmul(
         &[(AirGpuTy::State, Uniformity::Uniform, EffectMask::READ_MEM | EffectMask::WRITE_MEM)],
         alloc,
     );
-    module.seal_region(i_region, &[j_for], &[*module.node_outputs(j_for).first().ok_or(AIR_PORT)?], alloc);
+    module.seal_region(i_region, &[j_for], &[*module.node_outputs(j_for).first().ok_or(AIR_PORT)?]);
 
-    let i_inits = module.push_val_list(&[init_state], alloc);
+    let i_inits = module.push_val_list(&[init_state]);
     let i_for = module.push_node(
         NodeKind::For {
             start: v0,
@@ -1609,7 +1608,7 @@ fn build_structured_matmul(
         &[(AirGpuTy::State, Uniformity::Uniform, EffectMask::READ_MEM | EffectMask::WRITE_MEM)],
         alloc,
     );
-    root_nodes.push(i_for, alloc);
+    root_nodes.push(i_for);
     Ok((*module.node_outputs(i_for).first().ok_or(AIR_PORT)?, v0))
 }
 
@@ -1642,7 +1641,7 @@ fn annotate_cypress_events(
     let mut worklist =
         LinearGuard::new(CompactVec::new(), |v: CompactVec<RegionId>| v.drop_with(alloc));
     for &func in module.funcs.as_slice() {
-        worklist.try_push(func.root_region, alloc).map_err(|r| r.why)?;
+        worklist.push(func.root_region);
     }
 
     let mut edges = LinearGuard::new(
@@ -1651,11 +1650,11 @@ fn annotate_cypress_events(
     );
 
     let mut visited = LinearGuard::new(
-        BitCol::try_from_elem(false, module.region_count(), alloc)?,
+        BitCol::try_from_elem(false, module.region_count())?,
         |v: BitCol| v.drop_with(alloc),
     );
     let mut before = LinearGuard::new(
-        BitCol::try_from_elem(false, module.node_count(), alloc)?,
+        BitCol::try_from_elem(false, module.node_count())?,
         |v: BitCol| v.drop_with(alloc),
     );
     while let Some(rid) = worklist.pop() {
@@ -1674,21 +1673,21 @@ fn annotate_cypress_events(
 
             match kind {
                 NodeKind::If { then_region, else_region, .. } => {
-                    worklist.try_push(then_region, alloc).map_err(|r| r.why)?;
-                    worklist.try_push(else_region, alloc).map_err(|r| r.why)?;
+                    worklist.push(then_region);
+                    worklist.push(else_region);
                 }
                 NodeKind::Switch { arms, default_region, .. } => {
-                    worklist.try_push(default_region, alloc).map_err(|r| r.why)?;
+                    worklist.push(default_region);
                     for &arm in module.switch_arm_slice(arms) {
-                        worklist.try_push(arm.region, alloc).map_err(|r| r.why)?;
+                        worklist.push(arm.region);
                     }
                 }
                 NodeKind::For { body_region, .. } | NodeKind::Tile { body_region, .. } => {
-                    worklist.try_push(body_region, alloc).map_err(|r| r.why)?;
+                    worklist.push(body_region);
                 }
                 NodeKind::While { cond_region, body_region, .. } => {
-                    worklist.try_push(cond_region, alloc).map_err(|r| r.why)?;
-                    worklist.try_push(body_region, alloc).map_err(|r| r.why)?;
+                    worklist.push(cond_region);
+                    worklist.push(body_region);
                 }
                 NodeKind::Binary { op: BinaryOp::Mul, lhs, rhs } => {
                     let lhs_load = same_region_producer(module, &before, lhs)
@@ -1696,10 +1695,10 @@ fn annotate_cypress_events(
                     let rhs_load = same_region_producer(module, &before, rhs)
                         .filter(|&p| matches!(module.node_kind(p), Some(NodeKind::Load { .. })));
                     if let Some(lp) = lhs_load {
-                        edges.try_push((lp, cons_nid, ProcKind::TmaCopy, ProcKind::Mma), alloc).map_err(|r| r.why)?;
+                        edges.push((lp, cons_nid, ProcKind::TmaCopy, ProcKind::Mma));
                     }
                     if let Some(rp) = rhs_load.filter(|&p| Some(p) != lhs_load) {
-                        edges.try_push((rp, cons_nid, ProcKind::TmaCopy, ProcKind::Mma), alloc).map_err(|r| r.why)?;
+                        edges.push((rp, cons_nid, ProcKind::TmaCopy, ProcKind::Mma));
                     }
                 }
                 NodeKind::Binary { op: BinaryOp::Add, lhs, rhs } => {
@@ -1724,30 +1723,30 @@ fn annotate_cypress_events(
                     let rhs_mma =
                         same_region_producer(module, &before, rhs).filter(|&p| is_mma_mul(p));
                     if let Some(lp) = lhs_mma {
-                        edges.try_push((lp, cons_nid, ProcKind::Mma, ProcKind::Compute), alloc).map_err(|r| r.why)?;
+                        edges.push((lp, cons_nid, ProcKind::Mma, ProcKind::Compute));
                     }
                     if let Some(rp) = rhs_mma.filter(|&p| Some(p) != lhs_mma) {
-                        edges.try_push((rp, cons_nid, ProcKind::Mma, ProcKind::Compute), alloc).map_err(|r| r.why)?;
+                        edges.push((rp, cons_nid, ProcKind::Mma, ProcKind::Compute));
                     }
                 }
                 NodeKind::Store { val, state, .. } => {
                     let producer = same_region_producer(module, &before, val)
                         .and_then(|p| module.node_kind(p).map(|kind| (p, kind)));
                     if let Some((p, NodeKind::For { .. })) = producer {
-                        edges.try_push((p, cons_nid, ProcKind::Mma, ProcKind::CommPut), alloc).map_err(|r| r.why)?;
+                        edges.push((p, cons_nid, ProcKind::Mma, ProcKind::CommPut));
                     } else if let Some((p, NodeKind::Reduce { .. }
                         | NodeKind::FusedPipeline { .. } | NodeKind::Scan { .. })) = producer
                     {
-                        edges.try_push((p, cons_nid, ProcKind::Compute, ProcKind::CommPut), alloc).map_err(|r| r.why)?;
+                        edges.push((p, cons_nid, ProcKind::Compute, ProcKind::CommPut));
                     } else if let (
                         Some(RegionKind::TileBody),
                         Some((p, NodeKind::Binary { .. } | NodeKind::Unary { .. })),
                     ) = (region_kind, producer)
                     {
-                        edges.try_push((p, cons_nid, ProcKind::Compute, ProcKind::CommPut), alloc).map_err(|r| r.why)?;
+                        edges.push((p, cons_nid, ProcKind::Compute, ProcKind::CommPut));
                     } else if let Some(sp) = same_region_producer(module, &before, state) {
                         if matches!(module.node_kind(sp), Some(NodeKind::For { .. })) {
-                            edges.try_push((sp, cons_nid, ProcKind::Mma, ProcKind::CommPut), alloc).map_err(|r| r.why)?;
+                            edges.push((sp, cons_nid, ProcKind::Mma, ProcKind::CommPut));
                         }
                     }
                 }
@@ -1772,8 +1771,8 @@ fn annotate_cypress_events(
     }
 
     for &(prod, cons, prod_proc, cons_proc) in edges.as_slice() {
-        let ev = module.signal_event(prod, prod_proc, alloc)?;
-        module.wait_event(ev, cons, cons_proc, alloc)?;
+        let ev = module.signal_event(prod, prod_proc)?;
+        module.wait_event(ev, cons, cons_proc)?;
     }
     Ok(())
 }

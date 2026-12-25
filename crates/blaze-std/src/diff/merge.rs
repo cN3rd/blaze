@@ -4,6 +4,7 @@
 //!
 //! Zero recursion, zero integer `as` casts, zero `.clone()`, zero panicking slice indexes.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -165,14 +166,12 @@ fn extract_spans(ops_list: &[Op], alloc: Alloc<'_>) -> Result<cap::Vec<SideSpan>
                         Op::Equal { .. } => break,
                     }
                 }
-                out.try_push(SideSpan {
+                out.push(SideSpan {
                     base_start: bs,
                     base_end: base_pos,
                     side_start: ss,
                     side_end: side_pos,
-                },
-                alloc)
-                .map_err(|r| DiffError::Alloc(r.why))?;
+                });
             }
         }
     }

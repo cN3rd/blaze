@@ -1,6 +1,7 @@
 //! The crate's tests: the `.solve` cases, the prefilter's equality property, fulfillment's
 //! strategies tested equal, and the planted-bug controls.
 
+use blaze_own::cap::VecCompat;
 pub(crate) mod plant;
 
 mod auto_copy_pub;
@@ -269,14 +270,14 @@ fn params_reached_case(t: &Tape, plant: Plant) -> Result<(), Broke> {
         let alloc = blaze_own::testing::heap().alloc();
         let mut scratch = Scratch::new_in(alloc);
         let (scratch_alloc, _, work) = scratch.params_buffers();
-        let new = { let alloc = scratch_alloc; crate::builtin::params_reached(p, &roots, which, &mut actual, work, alloc) };
+        let new = {  crate::builtin::params_reached(p, &roots, which, &mut actual, work) };
         if format!("{old:?}") != format!("{new:?}") || old.is_ok() && expected != actual {
             return Err(Broke::Oracle(format!("portable reachability differs: old {old:?} {expected:?}, new {new:?} {actual:?}")));
         }
 
         let bad = [Ty(len.truncate_to::<u32>())];
         let old_bad = old_params_reached(p, &bad, which, &mut expected);
-        let new_bad = { let alloc = scratch_alloc; crate::builtin::params_reached(p, &bad, which, &mut actual, work, alloc) };
+        let new_bad = {  crate::builtin::params_reached(p, &bad, which, &mut actual, work) };
         if format!("{old_bad:?}") != format!("{new_bad:?}") {
             return Err(Broke::Oracle(format!("malformed portable index differs: old {old_bad:?}, new {new_bad:?}")));
         }
@@ -456,12 +457,12 @@ fn record_union_tuple_distinct_unification_and_shapes() -> Result<(), crate::Sol
     let mut canon = Canon::new_in(alloc);
     let mut words = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
     let mut dec = Decode::new_in(alloc);
-    ({ canon.term_into(&tys, &mut words.0, rec_a, alloc) })?;
+    ({ canon.term_into(&tys, &mut words.0, rec_a) })?;
     assert_eq!(dec.run(&mut tys, &words.0)?, None);
     assert_eq!(tys.kind(rec_a), TyKind::Record(0x1111_2222_3333_4444, 0, elems));
     words.0.clear();
     canon.clear();
-    ({ canon.term_into(&tys, &mut words.0, uni, alloc) })?;
+    ({ canon.term_into(&tys, &mut words.0, uni) })?;
     let mut dec2 = Decode::new_in(alloc);
     assert_eq!(dec2.run(&mut tys, &words.0)?, None);
     Ok(())

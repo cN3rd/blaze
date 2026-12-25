@@ -85,10 +85,10 @@ pub(super) fn append<'a, V>(
 where
     V: core::ops::Deref<Target = [Variant<&'a str>]>,
 {
-    let mut rows = guard(Vec::with_capacity(total_variants, alloc), alloc);
+    let mut rows = guard(Vec::with_capacity(total_variants), alloc);
     for (owner, variants) in enums.iter() {
         for (index, v) in variants.iter().enumerate() {
-            rows.0.push((v.key, *owner, u32_of(index, "an enum's variants")?), alloc);
+            rows.0.push((v.key, *owner, u32_of(index, "an enum's variants")?));
         }
     }
     let rows = rows.0.as_mut_slice();
@@ -106,7 +106,7 @@ where
             buf.0.push((owner.0.0, u64::from(*index)), alloc);
         }
         let (owners, indices) = buf.0.columns();
-        let mut scratch = guard(Vec::with_capacity(id_col_bound(rows.len()), alloc), alloc);
+        let mut scratch = guard(Vec::with_capacity(id_col_bound(rows.len())), alloc);
         let enum_len = encode_opt_id(owners, "the variant table's enum keys", &mut scratch.0, out, alloc)?;
         let idx_len = encode_opt_u64(indices, 0, "the variant table's indices", &mut scratch.0, out, alloc)?;
         patch_dir(out, dir_at, [enum_len, idx_len])?;
@@ -182,7 +182,7 @@ mod tests {
         for i in 0..COUNT {
             distinct_ids.push(ContentId::of("distinct enum owner", &i.to_le_bytes()).0);
         }
-        let mut scratch = { guard(Vec::with_capacity(id_col_bound(COUNT), alloc), alloc) };
+        let mut scratch = { guard(Vec::with_capacity(id_col_bound(COUNT)), alloc) };
         let scratch_ptr = scratch.0.as_ptr();
         let scratch_cap = scratch.0.capacity();
         let mut col_out: RecordBytes<'_> = RecordBytes::with_capacity_in(id_col_bound(COUNT), alloc);

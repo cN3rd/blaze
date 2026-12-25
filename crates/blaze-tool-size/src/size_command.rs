@@ -1,5 +1,7 @@
 //! Binary section and symbol accounting. Only the command driver touches files or the terminal.
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 mod demangle;
 mod formats;
 
@@ -163,7 +165,7 @@ fn diff_rows<'r, 'a>(
 ) -> Option<Scratch<'a, Delta<'r>>> {
     fn by_key<'r, 'a>(rows: &'r [Row], alloc: Alloc<'a>) -> Scratch<'a, ((&'r str, &'r str), u64)> {
         let mut out = Scratch::with_capacity(rows.len(), alloc);
-        out.extend_from_iter(rows.iter().map(|row| (row.key(), row.bytes)), alloc);
+        out.extend(rows.iter().map(|row| (row.key(), row.bytes)));
         out.sort_unstable_by_key(|row| row.0);
         out
     }
@@ -186,7 +188,7 @@ fn diff_rows<'r, 'a>(
         let before = take_key(&mut old, (section, name))?;
         let after = take_key(&mut new, (section, name))?;
         if include_unchanged || before != after {
-            deltas.push(Delta { section, name, before, after }, alloc);
+            deltas.push(Delta { section, name, before, after });
         }
     }
     deltas.sort_unstable_by_key(|row| (Reverse(row.bytes().unsigned_abs()), row.section, row.name));
@@ -238,13 +240,13 @@ fn encode_json<'a>(value: &Value<Alloc<'a>>, alloc: Alloc<'a>) -> Result<Guarded
             let mut code = FixedString::<6>::new();
             write!(code, "\\u{:04x}", u32::from(ch))
                 .map_err(|err| CliError::context("blaze size: could not format JSON escape", err))?;
-            escaped.0.try_push_str(code.as_str(), alloc).map_err(escape_error)?;
+            Ok::<_, blaze_own::AllocFailure>(escaped.0.push_str(code.as_str())).map_err(escape_error)?;
         } else {
-            escaped.0.try_push(ch, alloc).map_err(escape_error)?;
+            escaped.0.push(ch);
         }
     }
     json.0.truncate(start);
-    json.0.try_push_str(escaped.as_str(), alloc).map_err(escape_error)?;
+    Ok::<_, blaze_own::AllocFailure>(json.0.push_str(escaped.as_str())).map_err(escape_error)?;
     Ok(json)
 }
 
@@ -269,12 +271,12 @@ fn render_size_json<'a>(report: &SizeReport, alloc: Alloc<'a>) -> Result<Guarded
     ], alloc), alloc)
 }
 
-fn parse_report_rows(value: &Value<Alloc<'_>>, symbols: bool, rows: &mut Vec<Row>, alloc: Alloc<'_>) -> Option<()> {
+fn parse_report_rows(value: &Value<Alloc<'_>>, symbols: bool, rows: &mut Vec<Row>) -> Option<()> {
     let list = value.as_list()?;
     if list.len() > MAX_REPORT_ROWS {
         return None;
     }
-    rows.reserve(list.len(), alloc);
+    rows.reserve(list.len());
     for item in list {
         let row = item.as_map()?;
         if row.len() != 3 {
@@ -286,7 +288,7 @@ fn parse_report_rows(value: &Value<Alloc<'_>>, symbols: bool, rows: &mut Vec<Row
             return None;
         }
         let bytes = row.get("bytes")?.as_u64()?;
-        rows.push(Row { name: String::from_str(name, alloc), section: String::from_str(section, alloc), bytes }, alloc);
+        rows.push(Row { name: String::from(name), section: String::from(section), bytes });
     }
     Some(())
 }
@@ -347,10 +349,10 @@ fn baseline_report<'a>(value: &Value<Alloc<'_>>, alloc: Alloc<'a>) -> Option<Gua
     let format = Format::parse(root.get("format")?.as_str()?)?;
     let mut report = SizeReport::new(total, format, alloc);
     {
-        parse_report_rows(root.get("sections")?, false, &mut report.0.sections, alloc)?;
-        parse_report_rows(root.get("top_symbols")?, true, &mut report.0.symbols, alloc)?;
+        parse_report_rows(root.get("sections")?, false, &mut report.0.sections)?;
+        parse_report_rows(root.get("top_symbols")?, true, &mut report.0.symbols)?;
         let mut names = Scratch::with_capacity(report.0.sections.len(), alloc);
-        names.extend_from_iter(report.0.sections.iter().map(|row| row.name.as_str()), alloc);
+        names.extend(report.0.sections.iter().map(|row| row.name.as_str()));
         names.sort_unstable_by(|a, b| a.cmp(b));
         for symbol in report.0.symbols.iter() {
             if names.as_slice().binary_search(&symbol.section.as_str()).is_err() {
@@ -441,7 +443,7 @@ fn delta_column(row: &Delta<'_>, theme: &Theme, out: &mut Guarded<'_, String>) {
     };
     let alloc = out.1;
     let field = format_scratch(alloc, format_args!("{delta:>+22}"));
-    out.0.push_str(&theme.paint(token, field.as_str()), alloc);
+    out.0.push_str(&theme.paint(token, field.as_str()));
 }
 
 fn render_diff_human<'a>(diff: &SizeDiff<'_, '_>, caps: Caps, alloc: Alloc<'a>) -> Result<Guarded<'a, String>, core::fmt::Error> {
@@ -460,7 +462,7 @@ fn render_diff_human<'a>(diff: &SizeDiff<'_, '_>, caps: Caps, alloc: Alloc<'a>) 
     if let Some(percent) = diff.percent() {
         write!(out, "  ({percent:+.2}%)")?;
     }
-    { out.0.push('\n', alloc); }
+    { out.0.push('\n'); }
     for (title, rows) in [("Sections", diff.sections.as_slice()), ("Changed symbols", diff.symbols.as_slice())] {
         writeln!(out, "\n{title}\n{:>22}  {:<9}  Name", "Delta (B)", "Status")?;
         for row in rows {
@@ -613,13 +615,12 @@ mod tests {
     fn fixture<'a>(total: u64, symbols: &[(&str, u64)], alloc: Alloc<'a>) -> Guarded<'a, SizeReport> {
         let mut report = SizeReport::new(total, Format::Elf, alloc);
         report.0.sections.push(Row {
-            name: String::from_str(".text", alloc),
+            name: String::from(".text"),
             section: String::new(),
             bytes: total / 2,
-        },
-        alloc);
+        });
         for &(name, bytes) in symbols {
-            report.0.symbols.push(Row { name: String::from_str(name, alloc), section: String::from_str(".text", alloc), bytes }, alloc);
+            report.0.symbols.push(Row { name: String::from(name), section: String::from(".text"), bytes });
         }
         report.0.sort();
         report
@@ -702,9 +703,9 @@ mod tests {
         assert!(matches!(locate(long_path), Err(CliError::Usage(_))));
         let mut deep = guard(String::new(), alloc);
         for _ in 0..128 {
-            deep.0.push_str("a/", alloc);
+            deep.0.push_str("a/");
         }
-        deep.0.push('b', alloc);
+        deep.0.push('b');
         assert!(matches!(locate(deep.as_str()), Err(CliError::Usage(_))));
         let Some(shorter) = deep.as_str().strip_prefix("a/") else { panic!("first directory") };
         assert!(locate(shorter).is_ok());

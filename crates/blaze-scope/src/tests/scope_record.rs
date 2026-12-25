@@ -20,6 +20,7 @@
 //! and 10,000 lookups take no allocator at all; the control decode allocates per table. The
 //! floor (rule 67) is printed, one line: `SCOPE RECORD IN PLACE: ...`.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx;
 use std::format;
 use std::string::String;
@@ -161,9 +162,9 @@ fn binding(def: ItemKey, i: usize) -> Binding {
 fn scope_bytes(module: ItemKey, entries: &[(Namespace, &str, Binding)], globs: &[GlobEdge], g: Alloc<'static>) -> blaze_surface::RecordBytes<'static> {
     let mut storage = crate::guarded::guard(ScopeBuilder::new(module), g);
     let s = &mut storage.0;
-    { let alloc = g;
-        s.bindings.extend_from_iter(entries.iter().map(|&(ns, name, binding)| ScopeEntry { ns, name, binding }), alloc);
-        s.globs.extend_from_slice(globs, alloc);
+    { 
+        s.bindings.extend(entries.iter().map(|&(ns, name, binding)| ScopeEntry { ns, name, binding }));
+        s.globs.extend_from_slice(globs);
     }
     s.bindings.sort_unstable_by(|a, b| (a.ns, a.name).cmp(&(b.ns, b.name)));
     s.globs.sort_unstable();
@@ -663,6 +664,8 @@ fn an_in_place_record_opens_and_answers_with_no_allocation() {
             unsafe { self.0.deallocate(ptr, layout) }
         }
     }
+
+    impl core::alloc::AllocatorNightly for CountingBump<'_> {}
     // SAFETY: Counting tracks the blocks without recycling them on its own.
     // Its shared Frame borrow excludes reset and drop for the entire bump
     // lifetime. Only an owner's explicit allocator calls retire live blocks.

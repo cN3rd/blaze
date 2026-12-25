@@ -535,7 +535,7 @@ fn reserve_scan<A: Allocator>(
     }
     // block_len is bounded by the input slice's isize::MAX bytes.
     literals.try_reserve(block_len + 48)?;
-    seqs.try_reserve(block_len / 3 + 32)
+    seqs.try_reserve(block_len / 3 + 32).map_err(crate::AllocFailure::from)
 }
 
 /// Fast 10-bit-tagged 7-byte-hash LZ77 block scanner (64 KiB `16K` table, 1 MiB window, 7-byte
@@ -1259,7 +1259,7 @@ fn reserve_huff_stream<A: Allocator>(
         .checked_add(len >> 1)
         .and_then(|bytes| bytes.checked_add(24))
         .ok_or(AllocFailure::CapacityOverflow { what: "u8", len: dst.len(), additional: len })?;
-    dst.try_reserve(max_bytes)
+    dst.try_reserve(max_bytes).map_err(crate::AllocFailure::from)
 }
 
 /// Zero-bounds-check reverse Huffman literal stream encoder using balanced 2-pair parallel shift

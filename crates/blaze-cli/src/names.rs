@@ -28,6 +28,10 @@
 //! one outside the workspace root is refused by name); the world and the records are held in
 //! the global allocator for the command.
 
+use blaze_own::BoxCompat;
+use blaze_own::BoxSliceCompat;
+use blaze_own::cap::VecInCompat;
+use blaze_own::cap::VecCompat;
 use std::alloc::Global;
 use std::string::String;
 
@@ -1183,15 +1187,15 @@ fn encode_expansions_in(
         let mut first_err: Option<Unwritten> = None;
         {
             let chunks = unique.chunks(chunk_size);
-            let mut jobs = blaze_own::cap::Vec::with_capacity(chunks.len(), alloc);
+            let mut jobs = blaze_own::cap::Vec::with_capacity(chunks.len());
             // drop_with_fn drains in reverse, so spawn in reverse to merge in input order.
             for chunk in chunks.rev() {
                 let job = scope.may_overlap("names: compress expansion chunk", 256 << 10, move |_| {
                     Ok::<_, core::convert::Infallible>(compress_chunk(chunk))
                 });
-                jobs.push(job, alloc);
+                jobs.push(job);
             }
-            jobs.drop_with_fn(alloc, |job| {
+            jobs.into_iter().rev().for_each(|job| {
                 match job.join(cx) {
                     Ok(Ok(part)) => flat.extend(part),
                     Ok(Err(err)) => { first_err.get_or_insert(err); }
@@ -1209,7 +1213,7 @@ fn encode_expansions_in(
         flat = compress_chunk(unique)?;
     }
     let mut stored_keys = crate::guarded::Scratch::with_capacity(n_rec, alloc);
-    stored_keys.extend_from_iter(flat.iter().map(|(key, _)| *key), alloc);
+    stored_keys.extend(flat.iter().map(|(key, _)| *key));
     let (dir_bytes, order) = prepared
         .finish_directory(&stored_keys, alloc)
         .map_err(|error| unwritten(blaze_own::text::format(alloc, core::format_args!("{error}")).as_str()))?;
@@ -2448,7 +2452,7 @@ impl Names<'_> {
     pub(crate) fn script_runs<'s>(&self, alloc: Alloc<'s>) -> crate::guarded::Scratch<'s, (ContentId, blaze_unit_graph::UnitId, blaze_world::Side)> {
         {
             let mut runs = crate::guarded::Scratch::new(alloc);
-            runs.extend_from_iter(self.list.runs().map(|run| (ContentId(run.subject), blaze_unit_graph::UnitId(run.unit), run.side)), alloc);
+            runs.extend(self.list.runs().map(|run| (ContentId(run.subject), blaze_unit_graph::UnitId(run.unit), run.side)));
             runs
         }
     }
@@ -2634,7 +2638,7 @@ impl Names<'_> {
         blaze_world::crate_list::ListFacts::runs(made, &mut each);
         let mut macros = { crate::guarded::Scratch::new(made.heap) };
         blaze_world::crate_list::ListFacts::macros(made, &mut |subject| {
-            macros.push(subject, made.heap);
+            macros.push(subject);
         });
         if !self.list.macros().eq(macros.iter().copied()) {
             tally.note(None, ListedFact::MacroSubjects, FactValue::Count(self.list.macros().count()), FactValue::Count(macros.len()));
@@ -2671,7 +2675,7 @@ impl blaze_world::crate_list::ListFacts for NamesWorld<'_> {
             // `links` closure reads, by the subject its side names.
             for (input, _, _) in blaze_proc_macro::script_unit::links_closure(self.graph, *script).iter() {
                 if let Some(producer) = crate::scripts::name_of(self.graph, *input, *side, self.heap) {
-                    producers.push(producer.subject.0, self.heap);
+                    producers.push(producer.subject.0);
                 }
             }
             let unit = &self.graph.units[script.index()];
@@ -2682,7 +2686,7 @@ impl blaze_world::crate_list::ListFacts for NamesWorld<'_> {
     fn macros(&self, each: &mut dyn FnMut([u8; 32])) {
         let mut subjects = { let alloc = self.heap;
             let mut subjects = crate::guarded::Scratch::new(alloc);
-            subjects.extend_from_iter(crate::macros::macro_subjects(self.graph).map(|subject| subject.0), alloc);
+            subjects.extend(crate::macros::macro_subjects(self.graph).map(|subject| subject.0));
             subjects
         };
         subjects.sort_unstable();
@@ -2739,7 +2743,7 @@ pub(crate) fn world_with_mapped<'f>(
     let heap: Alloc<'static> = env.heap.alloc();
     let dirs = {
         let mut dirs = crate::guarded::Scratch::with_capacity(members.len(), heap);
-        dirs.extend_from_iter(members.iter().map(|entry| blaze_world::CheckoutPath { id: entry.id, dir: entry.dir.as_str(), kind: entry.kind }), heap);
+        dirs.extend(members.iter().map(|entry| blaze_world::CheckoutPath { id: entry.id, dir: entry.dir.as_str(), kind: entry.kind }));
         dirs
     };
     let made = make_world(cx, root, graph_record, lock, &dirs, pre_mapped, pre_dirs, env, None)?;
@@ -2948,7 +2952,7 @@ fn make_world<'f>(
                         && matches!(package.checksum, blaze_manifest::lock::Checksum::Sha256(_))
                 }
             };
-            flags.push(public, heap);
+            flags.push(public);
         }
         flags
     };
@@ -3120,10 +3124,10 @@ fn collect_script_runs_with_links<'s>(
     {
         let mut runs = crate::guarded::Scratch::new(alloc);
         for (subject, script, side) in initial {
-            runs.push((subject, script, side), alloc);
+            runs.push((subject, script, side));
             for (input, _, _) in blaze_proc_macro::script_unit::links_closure(graph, script).iter() {
                 if let Some(producer) = crate::scripts::name_of(graph, *input, side, heap) {
-                    runs.push((producer.subject, *input, side), alloc);
+                    runs.push((producer.subject, *input, side));
                 }
             }
         }

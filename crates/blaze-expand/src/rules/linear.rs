@@ -28,6 +28,7 @@
 //! refuses the definition: "duplicate matcher binding"), and a step where a fixed token and a
 //! separator of another length take the same token ([`Outcome::Exact`]).
 
+use blaze_own::cap::VecCompat;
 use crate::atoms::wide;
 use crate::error::{StreamError, Table};
 use crate::frame::Frame;
@@ -132,8 +133,8 @@ impl<'a> Nests<'a> {
 /// Fills `program.nests` from its arms' locations. A definition with an error has none: no
 /// call of it is matched.
 pub(crate) fn nest(program: &mut Program<'_>) {
-    { let alloc = program.nests.tables.1;
-        if nest_in(program, alloc).is_none() {
+    { 
+        if nest_in(program).is_none() {
             program.error = Some(super::DefError::Message("invalid macro repetition table"));
         }
     }
@@ -146,7 +147,7 @@ pub(super) fn force_exact(program: &mut Program<'_>) {
     }
 }
 
-fn nest_in(program: &mut Program<'_>, alloc: Alloc<'_>) -> Option<()> {
+fn nest_in(program: &mut Program<'_>) -> Option<()> {
     const UNSEEN: u32 = NONE - 1;
     if program.error.is_some() {
         return Some(());
@@ -154,10 +155,10 @@ fn nest_in(program: &mut Program<'_>, alloc: Alloc<'_>) -> Option<()> {
     let Program { columns, binder_count, nests, .. } = program;
     let super::ProgramColumns { arms, locs, reps, ops, concat, .. } = &columns.0;
     let nests = &mut nests.tables.0;
-    nests.var_rep.resize(wide(*binder_count), UNSEEN, alloc);
-    nests.direct.resize(wide(*binder_count), true, alloc);
-    nests.rep_parent.resize(reps.len(), NONE, alloc);
-    nests.rep_depth.resize(reps.len(), 0, alloc);
+    nests.var_rep.resize(wide(*binder_count), UNSEEN);
+    nests.direct.resize(wide(*binder_count), true);
+    nests.rep_parent.resize(reps.len(), NONE);
+    nests.rep_depth.resize(reps.len(), 0);
     for arm in arms.iter() {
         // Only skip references in top-level, separator-free `$($x)*` runs. A single
         // other use (including a count or concat) requires ordinary bindings.
@@ -221,7 +222,7 @@ fn nest_in(program: &mut Program<'_>, alloc: Alloc<'_>) -> Option<()> {
             at += 1;
         }
         let rep_lo = if lo == NONE { 0 } else { lo };
-        nests.arms.push(ArmNest { rep_lo, reps: hi.saturating_sub(rep_lo), dup }, alloc);
+        nests.arms.push(ArmNest { rep_lo, reps: hi.saturating_sub(rep_lo), dup });
     }
     Some(())
 }
@@ -272,19 +273,19 @@ pub(crate) struct FlatNode {
 }
 
 impl<'p> Flat<'p> {
-    fn begin(&mut self, arm: &Arm, nest: ArmNest, alloc: Alloc<'_>) -> Result<(), Refused> {
+    fn begin(&mut self, arm: &Arm, nest: ArmNest) -> Result<(), Refused> {
         (self.names, self.binders, self.rep_lo) = (arm.names, arm.binders, nest.rep_lo);
         let (binders, reps) = (wide(arm.binders), wide(nest.reps));
         let full = Refused::Stream(StreamError::TooLarge { table: Table::Tokens });
         crate::limit::check_table::<ValuesOfBinder>(0, binders, Table::Tokens).map_err(Refused::Stream)?;
         crate::limit::check_table::<CapVec<u32>>(0, reps, Table::Tokens).map_err(Refused::Stream)?;
-        self.vals.try_reserve(binders.saturating_sub(self.vals.len()), alloc).map_err(|_| full)?;
-        self.offs.try_reserve(reps.saturating_sub(self.offs.len()), alloc).map_err(|_| full)?;
+        self.vals.try_reserve(binders.saturating_sub(self.vals.len())).map_err(|_| full)?;
+        self.offs.try_reserve(reps.saturating_sub(self.offs.len())).map_err(|_| full)?;
         while self.vals.len() < binders {
-            self.vals.push(ValuesOfBinder { fragments: CapVec::new(), run: None }, alloc);
+            self.vals.push(ValuesOfBinder { fragments: CapVec::new(), run: None });
         }
         while self.offs.len() < reps {
-            self.offs.push(CapVec::new(), alloc);
+            self.offs.push(CapVec::new());
         }
         for vals in self.vals.iter_mut().take(binders) {
             vals.fragments.clear();
@@ -294,19 +295,18 @@ impl<'p> Flat<'p> {
             offs.clear();
         }
         self.total.clear();
-        self.total.try_resize(reps, 0, alloc).map_err(|_| full)
+        self.total.try_resize(reps, 0).map_err(|_| full)
     }
 
     #[inline]
-    fn apply(&mut self, event: Event, alloc: Alloc<'_>) -> Result<(), Refused> {
+    fn apply(&mut self, event: Event) -> Result<(), Refused> {
         match event {
             Event::Bind(binder, fragment) => push_match(
-                &mut self.vals.get_mut(wide(binder)).ok_or(Refused::Invalid)?.fragments, fragment,
-                alloc)?,
+                &mut self.vals.get_mut(wide(binder)).ok_or(Refused::Invalid)?.fragments, fragment)?,
             Event::Enter(rep) => {
                 let rep = wide(rep.checked_sub(self.rep_lo).ok_or(Refused::Invalid)?);
                 let total = *self.total.get(rep).ok_or(Refused::Invalid)?;
-                push_match(self.offs.get_mut(rep).ok_or(Refused::Invalid)?, total, alloc)?;
+                push_match(self.offs.get_mut(rep).ok_or(Refused::Invalid)?, total)?;
             }
             Event::Iter(rep) => {
                 let rep = wide(rep.checked_sub(self.rep_lo).ok_or(Refused::Invalid)?);
@@ -418,7 +418,7 @@ fn same_in<A: Values>(
                         return false;
                     }
                 } else {
-                    work.push((x, y), alloc);
+                    work.push((x, y));
                 }
             }
             (None, None) => {}
@@ -432,7 +432,7 @@ fn same_in<A: Values>(
         }
         if let NodeKind::Nested(len) = kx {
             for idx in 0..len {
-                work.push((a.child(x, idx), b.child(y, idx)), alloc);
+                work.push((a.child(x, idx), b.child(y, idx)));
             }
         }
     }
@@ -623,13 +623,13 @@ impl<'p> Linear<'p> {
 
     /// Writes the events ending at `pend`, oldest first: the position that made them is the
     /// only one left, so every other event is of a position that ended.
-    fn flush(&mut self, mut pend: u32, alloc: Alloc<'_>) -> Result<(), Refused> {
+    fn flush(&mut self, mut pend: u32) -> Result<(), Refused> {
         while pend != NONE {
-            push_match(&mut self.order, pend, alloc)?;
+            push_match(&mut self.order, pend)?;
             pend = self.events.get(wide(pend)).ok_or(Refused::Invalid)?.1;
         }
         while let Some(at) = self.order.pop() {
-            self.flat.apply(self.events.get(wide(at)).ok_or(Refused::Invalid)?.0, alloc)?;
+            self.flat.apply(self.events.get(wide(at)).ok_or(Refused::Invalid)?.0)?;
         }
         self.events.clear();
         Ok(())
@@ -637,11 +637,11 @@ impl<'p> Linear<'p> {
 
     /// An event of `thread`: written now when it is `alone`, else kept with the position.
     #[inline]
-    fn emit(&mut self, thread: &mut Thread, event: Event, alone: bool, alloc: Alloc<'_>) -> Result<(), Refused> {
+    fn emit(&mut self, thread: &mut Thread, event: Event, alone: bool) -> Result<(), Refused> {
         match alone {
-            true => self.flat.apply(event, alloc)?,
+            true => self.flat.apply(event)?,
             false => {
-                push_match(&mut self.events, (event, thread.pend), alloc)?;
+                push_match(&mut self.events, (event, thread.pend))?;
                 thread.pend = crate::tokens::index(self.events.len() - 1);
             }
         }
@@ -656,8 +656,8 @@ pub(crate) fn match_<'f>(
     view: &mut View<'_, 'f>,
     m: &mut Guarded<'f, Linear<'_>>,
 ) -> Result<Outcome, Refused> {
-    { let alloc = m.1;
-        match_in(engine, arm_idx, view, &mut m.0, alloc)
+    { 
+        match_in(engine, arm_idx, view, &mut m.0)
     }
 }
 
@@ -665,8 +665,7 @@ fn match_in<'f>(
     engine: &mut Engine<'_, '_, 'f>,
     arm_idx: usize,
     view: &mut View<'_, 'f>,
-    m: &mut Linear<'_>,
-    alloc: Alloc<'_>,
+    m: &mut Linear<'_>
 ) -> Result<Outcome, Refused> {
     let program = engine.program;
     let def = engine.def;
@@ -675,13 +674,13 @@ fn match_in<'f>(
     if nest.dup {
         return Ok(Outcome::Exact);
     }
-    m.flat.begin(&arm, nest, alloc)?;
+    m.flat.begin(&arm, nest)?;
     m.work.clear();
     m.next.clear();
     m.events.clear();
     m.stack.clear();
     let mut src = view.top();
-    push_match(&mut m.work, Thread { dot: arm.locs, pend: NONE, after: NONE, sep: false }, alloc)?;
+    push_match(&mut m.work, Thread { dot: arm.locs, pend: NONE, after: NONE, sep: false })?;
     'step: loop {
         let mut failed_starts = 0;
         let mut next_has_after = false;
@@ -699,14 +698,14 @@ fn match_in<'f>(
             let solo = failed_starts == 0
                 && m.work.is_empty() && m.next.is_empty() && m.bb.is_empty() && m.eof.is_empty();
             if solo && t.pend != NONE {
-                m.flush(t.pend, alloc)?;
+                m.flush(t.pend)?;
                 t.pend = NONE;
             }
             let loc = *program.locs.get(wide(t.dot)).ok_or(Refused::Invalid)?;
             match loc {
                 Loc::RepStart(r) => {
                     let rep = *program.reps.get(wide(r)).ok_or(Refused::Invalid)?;
-                    m.emit(&mut t, Event::Enter(r), solo, alloc)?;
+                    m.emit(&mut t, Event::Enter(r), solo)?;
                     let after = *program.locs.get(wide(rep.after)).ok_or(Refused::Invalid)?;
                     let first = *program.locs.get(wide(rep.body)).ok_or(Refused::Invalid)?;
                     // One `tt` a time up to the group's close: every tree of the level, in
@@ -740,7 +739,7 @@ fn match_in<'f>(
                             if !expect_tt(view, &mut src) {
                                 return Ok(Outcome::Failed);
                             }
-                            m.flat.apply(Event::Iter(r), alloc)?;
+                            m.flat.apply(Event::Iter(r))?;
                             if direct && (*m.flat.total.get(local).ok_or(Refused::Invalid)? == REP_LIMIT
                                 || (!src.is_empty() && needs_boundary(view, src.at)))
                             {
@@ -752,12 +751,12 @@ fn match_in<'f>(
                                     if !expect_tt(view, &mut prefix) {
                                         return Err(Refused::Invalid);
                                     }
-                                    m.flat.apply(Event::Bind(binder, tt_fragment(view, from, prefix.at)), alloc)?;
+                                    m.flat.apply(Event::Bind(binder, tt_fragment(view, from, prefix.at)))?;
                                 }
                                 direct = false;
                             }
                             if !direct {
-                                m.flat.apply(Event::Bind(binder, tt_fragment(view, start, src.at)), alloc)?;
+                                m.flat.apply(Event::Bind(binder, tt_fragment(view, start, src.at)))?;
                             }
                         }
                         if direct {
@@ -765,19 +764,19 @@ fn match_in<'f>(
                         }
                         // The level is at its end, and nothing of it is taken yet: the one
                         // position goes on after the repetition, with the end under it.
-                        push_match(&mut m.work, Thread { dot: rep.after, pend: NONE, after: NONE, sep: false }, alloc)?;
+                        push_match(&mut m.work, Thread { dot: rep.after, pend: NONE, after: NONE, sep: false })?;
                         continue 'step;
                     }
                     let skip = matches!(rep.kind, RepKind::ZeroOrMore | RepKind::ZeroOrOne)
                         && fit(view, def, after, under, &mut glued) != Fit::No;
                     let body = fit(view, def, first, under, &mut glued) != Fit::No;
                     if skip {
-                        push_match(&mut m.work, Thread { dot: rep.after, ..t }, alloc)?;
+                        push_match(&mut m.work, Thread { dot: rep.after, ..t })?;
                     }
                     if body {
                         let mut inner = Thread { dot: rep.body, sep: false, ..t };
-                        m.emit(&mut inner, Event::Iter(r), solo && !skip, alloc)?;
-                        push_match(&mut m.work, inner, alloc)?;
+                        m.emit(&mut inner, Event::Iter(r), solo && !skip)?;
+                        push_match(&mut m.work, inner)?;
                     }
                 }
                 Loc::RepEnd(r) => {
@@ -786,7 +785,7 @@ fn match_in<'f>(
                     let after = *program.locs.get(wide(rep.after)).ok_or(Refused::Invalid)?;
                     if !t.sep && fit(view, def, after, under, &mut glued) != Fit::No {
                         left = true;
-                        push_match(&mut m.work, Thread { dot: rep.after, sep: false, ..t }, alloc)?;
+                        push_match(&mut m.work, Thread { dot: rep.after, sep: false, ..t })?;
                     }
                     if rep.sep != NONE && !t.sep {
                         let sep = *program.seps.get(wide(rep.sep)).ok_or(Refused::Invalid)?;
@@ -794,15 +793,15 @@ fn match_in<'f>(
                             t.after = after;
                             t.sep = true;
                             next_has_after |= after != NONE;
-                            push_match(&mut m.next, t, alloc)?;
+                            push_match(&mut m.next, t)?;
                         }
                     } else if rep.kind != RepKind::ZeroOrOne
                         && fit(view, def, *program.locs.get(wide(rep.body)).ok_or(Refused::Invalid)?, under, &mut glued) != Fit::No
                     {
                         t.dot = rep.body;
                         t.sep = false;
-                        m.emit(&mut t, Event::Iter(r), solo && !left, alloc)?;
-                        push_match(&mut m.work, t, alloc)?;
+                        m.emit(&mut t, Event::Iter(r), solo && !left)?;
+                        push_match(&mut m.work, t)?;
                     }
                 }
                 Loc::Var { binder, kind, .. } => {
@@ -816,29 +815,29 @@ fn match_in<'f>(
                     }
                     match value.is_empty() {
                         true if super::matcher::pending_vis(kind, view, src) => {
-                            push_match(&mut m.bb, (t, Fragment::Empty, src.at), alloc)?;
+                            push_match(&mut m.bb, (t, Fragment::Empty, src.at))?;
                         }
                         true => {
-                            m.emit(&mut t, Event::Bind(binder, Fragment::Empty), solo, alloc)?;
+                            m.emit(&mut t, Event::Bind(binder, Fragment::Empty), solo)?;
                             t.dot += 1;
-                            push_match(&mut m.work, t, alloc)?;
+                            push_match(&mut m.work, t)?;
                         }
-                        false => push_match(&mut m.bb, (t, value, fork.at), alloc)?,
+                        false => push_match(&mut m.bb, (t, value, fork.at))?,
                     }
                 }
                 Loc::Literal(_) | Loc::Ident(_) | Loc::Crate(_) | Loc::Punct { .. }
                 | Loc::Subtree(_) | Loc::Open(_) | Loc::Close(_) | Loc::Eof => match fit(view, def, loc, under, &mut glued) {
                     Fit::No | Fit::Later => {}
-                    Fit::End => push_match(&mut m.eof, t, alloc)?,
+                    Fit::End => push_match(&mut m.eof, t)?,
                     Fit::Inside => {
                         t.dot += 1;
-                        push_match(&mut m.work, t, alloc)?;
+                        push_match(&mut m.work, t)?;
                     }
                     Fit::Token(after) => {
                         t.dot += 1;
                         t.after = after;
                         next_has_after |= after != NONE;
-                        push_match(&mut m.next, t, alloc)?;
+                        push_match(&mut m.next, t)?;
                     }
                 },
             }
@@ -848,7 +847,7 @@ fn match_in<'f>(
             // matcher's end when the input ends.
             return Ok(match m.eof.as_slice() {
                 [t] => {
-                    m.flush(t.pend, alloc)?;
+                    m.flush(t.pend)?;
                     Outcome::Matched
                 }
                 [] => Outcome::Failed,
@@ -872,7 +871,7 @@ fn match_in<'f>(
                 match (!src.is_empty()).then_some(src.at) {
                     Some(at) => match view.kind(at) {
                         TokenKind::Open(_) => {
-                            push_match(&mut m.stack, Level { at: view.close_of(at) + 1, end: src.end }, alloc)?;
+                            push_match(&mut m.stack, Level { at: view.close_of(at) + 1, end: src.end })?;
                             if m.stack.len() > DEPTH_BOUND {
                                 return Err(Refused::Limit(crate::error::RulesLimit::Depth));
                             }
@@ -897,12 +896,12 @@ fn match_in<'f>(
             let Loc::Var { binder, .. } = *program.locs.get(wide(t.dot)).ok_or(Refused::Invalid)? else {
                 return Err(Refused::Invalid);
             };
-            m.flush(t.pend, alloc)?;
+            m.flush(t.pend)?;
             t.pend = NONE;
-            m.flat.apply(Event::Bind(binder, value), alloc)?;
+            m.flat.apply(Event::Bind(binder, value))?;
             src.at = after;
             t.dot += 1;
-            push_match(&mut m.work, t, alloc)?;
+            push_match(&mut m.work, t)?;
         }
     }
 }

@@ -92,8 +92,8 @@ impl ParserWords<'_> {
 pub fn parser_words<'a>(stream: &TokenStream<'_>, alloc: Alloc<'a>) -> ParserWords<'a> {
     {
         let count = stream.len().min(crate::limit::OUTPUT_BYTES / core::mem::size_of::<u32>());
-        let mut words = GuardedVec::new(guard(Vec::with_capacity(count + parser::Tokens::PAD, alloc), alloc));
-        let mut word_at = GuardedVec::new(guard(Vec::with_capacity(count + 1, alloc), alloc));
+        let mut words = GuardedVec::new(guard(Vec::with_capacity(count + parser::Tokens::PAD), alloc));
+        let mut word_at = GuardedVec::new(guard(Vec::with_capacity(count + 1), alloc));
         emit_words(stream, |word| words.push(word), |at| word_at.push(at));
         ParserWords { words, word_at }
     }
@@ -213,7 +213,7 @@ pub fn body_words<'a>(stream: &TokenStream<'_>, this: ContentId, alloc: Alloc<'a
     let tokens = stream.tokens();
     {
         let count = tokens.len().min(crate::limit::OUTPUT_BYTES / core::mem::size_of::<BodyWord>());
-        let mut words: GuardedVec<'a, BodyWord> = GuardedVec::new(guard(Vec::with_capacity(count, alloc), alloc));
+        let mut words: GuardedVec<'a, BodyWord> = GuardedVec::new(guard(Vec::with_capacity(count), alloc));
         let mut text = crate::GuardedString::new_in(alloc);
         let mut glued = false;
         for range in parser.source_tokens(stream) {
@@ -277,17 +277,17 @@ fn is_invisible(kind: TokenKind) -> bool {
 
 /// Writes `stream` as source text to `out`: what lexes back to its tokens, a space between
 /// two tokens unless the first is a joint punctuation.
-pub fn write_tokens(stream: &TokenStream<'_>, out: &mut String, alloc: Alloc<'_>) {
+pub fn write_tokens(stream: &TokenStream<'_>, out: &mut String) {
     let mut glued = true;
     for token in stream.tokens() {
         if is_invisible(token.kind) {
             continue;
         }
         if !glued {
-            out.push(' ', alloc);
+            out.push(' ');
         }
         glued = glues(token.kind);
-        write_token(stream, token, out, alloc);
+        write_token(stream, token, out);
     }
 }
 
@@ -315,8 +315,8 @@ pub fn raw_str_fits(hashes: u8, body: &str) -> bool {
 
 /// Writes the source text of `token`, one of `stream`'s, to `out`: what lexes back to it
 /// ([`spell_token`]'s pieces, in order).
-pub fn write_token(stream: &TokenStream<'_>, token: &Token, out: &mut String, alloc: Alloc<'_>) {
-    spell_token(stream, token, &mut |piece| out.push_str(piece, alloc));
+pub fn write_token(stream: &TokenStream<'_>, token: &Token, out: &mut String) {
+    spell_token(stream, token, &mut |piece| out.push_str(piece));
 }
 
 /// The source text of `token`, one of `stream`'s, handed to `put` piece by piece: what lexes

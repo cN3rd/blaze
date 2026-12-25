@@ -56,6 +56,7 @@
 //! Names given to resolve and layout live as long as the allocator (`alloc` is the task's frame:
 //! they are given up into it, never freed one by one).
 
+use blaze_own::cap::VecCompat;
 use blaze_build_script::instr::{LinkTo, SearchKind};
 use blaze_build_script::outputs::OutputsRef;
 use blaze_export::native_dylib::{self, DylibError};
@@ -193,7 +194,7 @@ pub(crate) fn asked<'a>(inputs: &NativeInputs<'_, 'a>, alloc: Alloc<'a>) -> Resu
 fn bind<'a>(asked: &[Asked<'a>], installs: &[Linked<'a>], alloc: Alloc<'a>) -> Result<Covariant<'a, Vec<Linked<'a>>>, NativeError<'a>>
 {
     let mut linked = Covariant::new(Vec::<Linked<'a>>::new(), alloc);
-    linked.try_reserve_exact(asked.len(), alloc).map_err(|_| NativeError::Alloc)?;
+    linked.try_reserve_exact(asked.len()).map_err(|_| NativeError::Alloc)?;
     for one in asked {
         let library = match one.source {
             Source::Linked(library) => library,
@@ -203,7 +204,7 @@ fn bind<'a>(asked: &[Asked<'a>], installs: &[Linked<'a>], alloc: Alloc<'a>) -> R
             },
         };
         if !linked.iter().any(|l| l.install() == library.install()) {
-            push(&mut linked, library, alloc)?;
+            push(&mut linked, library)?;
         }
     }
     Ok(linked)
@@ -237,9 +238,9 @@ fn native_layout_parts<'a>(
     let libraries: &'a [Linked<'a>] = bump.alloc_slice_copy(&linked);
 
     let mut objects = guard(Vec::new(), alloc);
-    objects.0.try_reserve_exact(line.inputs.len(), alloc).map_err(|_| NativeError::Alloc)?;
+    objects.0.try_reserve_exact(line.inputs.len()).map_err(|_| NativeError::Alloc)?;
     for entry in line.inputs.iter() {
-        push(&mut objects.0, Input { from: entry.from, bytes: entry.bytes, kind: entry.kind() }, alloc)?;
+        push(&mut objects.0, Input { from: entry.from, bytes: entry.bytes, kind: entry.kind() })?;
     }
 
     let plan = resolve::plan(platform, &objects.0, Wanted { roots, rust, libraries }, seed, alloc).map_err(NativeError::Resolve)?;
@@ -307,8 +308,8 @@ struct LinkLine<'a> {
     libraries: Covariant<'a, Vec<Asked<'a>>>,
 }
 
-fn push<'e, T>(v: &mut Vec<T>, value: T, alloc: Alloc<'_>) -> Result<(), NativeError<'e>> {
-    v.try_push(value, alloc).map_err(|_| NativeError::Alloc)
+fn push<'e, T>(v: &mut Vec<T>, value: T) -> Result<(), NativeError<'e>> {
+    Ok(v.push(value))
 }
 
 fn narrow<'a>(what: &'static str, len: usize) -> Result<u32, NativeError<'a>> {
@@ -347,7 +348,7 @@ fn link_line<'a>(inputs: &NativeInputs<'_, 'a>, alloc: Alloc<'a>) -> Result<Link
                 return Err(NativeError::DeferredC { package, requests: outputs.c_requests().count(), first });
             }
             {
-                search_dirs(package, outputs, &mut dirs.0, alloc)?;
+                search_dirs(package, outputs, &mut dirs.0)?;
             }
             if at == 0 {
                 link_args(package, outputs)?;
@@ -419,7 +420,7 @@ fn parse_link_lib<'a>(package: &'a str, line: &'a str) -> Result<Request<'a>, Na
 
 /// The crate's archive search directories, relative to its OUT_DIR, in print order; every
 /// search path of any kind must be under OUT_DIR.
-fn search_dirs<'a>(package: &'a str, outputs: &OutputsRef<'a>, dirs: &mut Vec<&'a str>, alloc: Alloc<'_>) -> Result<(), NativeError<'a>>
+fn search_dirs<'a>(package: &'a str, outputs: &OutputsRef<'a>, dirs: &mut Vec<&'a str>) -> Result<(), NativeError<'a>>
 {
     let out_dir = outputs.out_dir();
     for (kind, path) in outputs.link_search() {
@@ -437,7 +438,7 @@ fn search_dirs<'a>(package: &'a str, outputs: &OutputsRef<'a>, dirs: &mut Vec<&'
             path.get(out_dir.len() + 1..).ok_or(outside)?
         };
         match kind {
-            SearchKind::Native | SearchKind::All | SearchKind::Unspecified => push(dirs, relative.trim_end_matches('/'), alloc)?,
+            SearchKind::Native | SearchKind::All | SearchKind::Unspecified => push(dirs, relative.trim_end_matches('/'))?,
             SearchKind::Dependency | SearchKind::Crate | SearchKind::Framework => {}
         }
     }
@@ -520,8 +521,7 @@ fn add_input<'a>(line: &mut LinkLine<'a>, input: LineInput<'a>) -> Result<(), Na
         first.whole |= input.whole;
         return Ok(());
     }
-    let alloc = line.inputs.get().1;
-    line.inputs.try_push(input, alloc).map_err(|_| NativeError::Alloc)
+    Ok(line.inputs.push(input))
 }
 
 /// A library `package` asks for, once per name and kind (the first asker kept); refused when
@@ -532,8 +532,7 @@ fn add_library<'a>(line: &mut LinkLine<'a>, platform: Platform, package: &'a str
         return Ok(());
     }
     let source = libraries::source(platform, library).map_err(|why| NativeError::Library { package, why })?;
-    let alloc = line.libraries.get().1;
-    line.libraries.try_push(Asked { source, package }, alloc).map_err(|_| NativeError::Alloc)
+    Ok(line.libraries.push(Asked { source, package }))
 }
 
 /// Every crate's names `pick` gives, sorted and unique.
@@ -545,7 +544,7 @@ fn sorted_names<'a>(
     let mut names = Covariant::new(Vec::new(), alloc);
     for krate in crates {
         for &name in pick(krate.links) {
-            push(&mut names, name, alloc)?;
+            push(&mut names, name)?;
         }
     }
     names.sort_unstable();
@@ -561,7 +560,7 @@ fn export_names<'a>(crates: &[CrateNative<'a>], alloc: Alloc<'a>) -> Result<Cova
     let mut names = Covariant::new(Vec::new(), alloc);
     for krate in crates {
         for export in krate.links.exports.iter() {
-            push(&mut names, export.name, alloc)?;
+            push(&mut names, export.name)?;
         }
     }
     names.sort_unstable();
@@ -580,18 +579,18 @@ fn mangled<'a>(platform: Platform, names: &[&'a str], bump: Bump<'a>) -> Result<
     let mut ends = guard(Vec::new(), alloc);
     let mut out = guard(Vec::new(), alloc);
     {
-        ends.0.try_reserve_exact(names.len(), alloc).map_err(|_| NativeError::Alloc)?;
+        ends.0.try_reserve_exact(names.len()).map_err(|_| NativeError::Alloc)?;
         for &name in names {
             let one = resolve::mangle(platform, name, alloc).map_err(NativeError::Resolve)?;
-            text.0.try_extend_from_slice(&one, alloc).map_err(|_| NativeError::Alloc)?;
-            push(&mut ends.0, text.0.len(), alloc)?;
+            text.0.try_extend_from_slice(&one).map_err(|_| NativeError::Alloc)?;
+            push(&mut ends.0, text.0.len())?;
         }
         let text: &'a [u8] = arena.try_put_slice(&text.0).map_err(|_| NativeError::Alloc)?;
-        out.0.try_reserve_exact(ends.0.len(), alloc).map_err(|_| NativeError::Alloc)?;
+        out.0.try_reserve_exact(ends.0.len()).map_err(|_| NativeError::Alloc)?;
         let mut start = 0;
         for &end in ends.0.iter() {
             let name = text.get(start..end).ok_or(NativeError::Alloc)?;
-            push(&mut out.0, name, alloc)?;
+            push(&mut out.0, name)?;
             start = end;
         }
     }
@@ -682,7 +681,7 @@ mod tests {
             let Ok(Source::Stub(at)) = libraries::source(Platform::MacosArm64, Library { kind: LibraryKind::Dylib, name }) else {
                 panic!("`{name}` is named by its stub on macOS")
             };
-            out.push(at.linked(bytes).unwrap_or_else(|e| panic!("the stub of `{name}`: {e}")), alloc);
+            out.push(at.linked(bytes).unwrap_or_else(|e| panic!("the stub of `{name}`: {e}")));
         }
         out
     }

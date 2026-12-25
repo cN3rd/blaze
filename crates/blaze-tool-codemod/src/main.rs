@@ -5,6 +5,7 @@
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 mod codemod_command;
 
 use core::fmt;
@@ -113,7 +114,7 @@ fn run(cx: &Cx, io: Io, heap: bstd::mem::Heap) -> Result<Status, Error> {
     let erased = blaze_own::Erased::new(frame);
     let raw = { let alloc = erased.handle();
         let mut raw = Scratch::with_capacity(args.len().min(64), alloc);
-        raw.extend_from_iter(args.each(), alloc);
+        raw.extend(args.each());
         raw
     };
     let norm = normalize_tool_argv("codemod", &["codemod"], raw.as_slice(), erased.handle());

@@ -128,11 +128,11 @@ fn kernel_release<'a>(alloc: Alloc<'a>) -> Result<Guarded<'a, CapString>, Comman
         if byte == 0 {
             break;
         }
-        bytes.push(byte, alloc);
+        bytes.push(byte);
     }
     let text = core::str::from_utf8(&bytes)
         .map_err(|error| CommandPinsError::KernelRelease { error: std::io::Error::new(std::io::ErrorKind::InvalidData, error) })?;
-    Ok(guard(CapString::from_str(text, alloc), alloc))
+    Ok(guard(CapString::from(text), alloc))
 }
 
 /// The kernel's release: `uname` is Unix-only (used only for Apple userland pins).
@@ -148,7 +148,7 @@ fn kernel_release<'a>(alloc: Alloc<'a>) -> Result<Guarded<'a, CapString>, Comman
 pub(crate) fn read_apple_userland<'a>(alloc: Alloc<'a>) -> Result<UserlandText<'a>, CommandPinsError<'a>> {
     let read = std::fs::read_to_string(SYSTEM_VERSION_PLIST).map_err(|error| CommandPinsError::ReadUserland { path: SYSTEM_VERSION_PLIST, error })?;
     let darwin_release = { kernel_release(alloc)? };
-    let plist = { guard(CapString::from_str(&read, alloc), alloc) };
+    let plist = { guard(CapString::from(&read), alloc) };
     Ok(UserlandText { plist, darwin_release })
 }
 
@@ -253,7 +253,7 @@ fn fact_now_pinned(subject: &str, pins: Option<&FactPins>, alloc: Alloc<'_>) -> 
         if args.len() >= crate::wide(crate::spawn_route::MAX_ARGUMENTS) {
             return FactNow::Answer(None);
         }
-        args.push(line, alloc);
+        args.push(line);
     }
     let compiler_arg: [&str; 1];
     let question = match (head, args.as_slice()) {

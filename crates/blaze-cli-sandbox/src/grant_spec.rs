@@ -18,6 +18,8 @@
 //!   header shared verbatim with `library/std` via [`wire`].
 //! - [`load_grants_spec_with`]: sans-IO loader over caller-supplied readers.
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use core::fmt::{self, Write as _};
 
 use blaze_hash::cap::OrderSet;
@@ -507,7 +509,7 @@ impl<'a> GrantSpec<'a> {
         };
 
         if self.all {
-            let all = { String::try_from_str("1:all", alloc).map_err(|_| GrantSpecError::Alloc)? };
+            let all = { blaze_own::cap::try_to_owned("1:all").map_err(|_| GrantSpecError::Alloc)? };
             return Ok(guard(all, alloc));
         }
 
@@ -516,93 +518,65 @@ impl<'a> GrantSpec<'a> {
 
             // Filesystem tokens
             if self.fs_all_rw {
-                tokens
-                    .try_push(GrantToken::FsAll, alloc)
-                    .map_err(|_| GrantSpecError::Alloc)?;
+                tokens.push(GrantToken::FsAll);
             } else {
                 if self.fs_all_ro {
-                    tokens
-                        .try_push(GrantToken::FsReadAll, alloc)
-                        .map_err(|_| GrantSpecError::Alloc)?;
+                    tokens.push(GrantToken::FsReadAll);
                 } else {
                     for path in self.fs_ro.iter() {
-                        tokens
-                            .try_push(GrantToken::FsRead(path.as_str()), alloc)
-                            .map_err(|_| GrantSpecError::Alloc)?;
+                        tokens.push(GrantToken::FsRead(path.as_str()));
                     }
                 }
                 for path in self.fs_rw.iter() {
-                    tokens
-                        .try_push(GrantToken::Fs(path.as_str()), alloc)
-                        .map_err(|_| GrantSpecError::Alloc)?;
+                    tokens.push(GrantToken::Fs(path.as_str()));
                 }
                 if self.fs_all_wo {
-                    tokens
-                        .try_push(GrantToken::FsWriteAll, alloc)
-                        .map_err(|_| GrantSpecError::Alloc)?;
+                    tokens.push(GrantToken::FsWriteAll);
                 } else {
                     for path in self.fs_wo.iter() {
-                        tokens
-                            .try_push(GrantToken::FsWrite(path.as_str()), alloc)
-                            .map_err(|_| GrantSpecError::Alloc)?;
+                        tokens.push(GrantToken::FsWrite(path.as_str()));
                     }
                 }
             }
 
             // Network tokens
             if self.net_all {
-                tokens
-                    .try_push(GrantToken::NetAll, alloc)
-                    .map_err(|_| GrantSpecError::Alloc)?;
+                tokens.push(GrantToken::NetAll);
             } else {
                 for target in self.net.iter() {
                     let (host, port) = parse_net_target_strict(target.as_str())?;
-                    tokens
-                        .try_push(GrantToken::NetHost { host, port }, alloc)
-                        .map_err(|_| GrantSpecError::Alloc)?;
+                    tokens.push(GrantToken::NetHost { host, port });
                 }
             }
 
             // Environment tokens
             if self.env_all {
-                tokens
-                    .try_push(GrantToken::EnvAll, alloc)
-                    .map_err(|_| GrantSpecError::Alloc)?;
+                tokens.push(GrantToken::EnvAll);
             } else {
                 for entry in self.env.iter() {
                     let token = match entry.as_str().strip_suffix('*') {
                         Some(prefix) => GrantToken::EnvPrefix(prefix),
                         None => GrantToken::EnvKey(entry.as_str()),
                     };
-                    tokens
-                        .try_push(token, alloc)
-                        .map_err(|_| GrantSpecError::Alloc)?;
+                    tokens.push(token);
                 }
             }
             if self.env_write {
-                tokens
-                    .try_push(GrantToken::EnvWrite, alloc)
-                    .map_err(|_| GrantSpecError::Alloc)?;
+                tokens.push(GrantToken::EnvWrite);
             }
 
             // Subprocess tokens
             if self.proc_all {
-                tokens
-                    .try_push(GrantToken::ProcAll, alloc)
-                    .map_err(|_| GrantSpecError::Alloc)?;
+                tokens.push(GrantToken::ProcAll);
             } else {
                 for prog in self.proc.iter() {
-                    tokens
-                        .try_push(GrantToken::Proc(prog.as_str()), alloc)
-                        .map_err(|_| GrantSpecError::Alloc)?;
+                    tokens.push(GrantToken::Proc(prog.as_str()));
                 }
             }
 
             // Time token
             if let Some(token) = encoded_time {
-                tokens
-                    .try_push(token, alloc)
-                    .map_err(|_| GrantSpecError::Alloc)?;
+                tokens.push(token);
             }
             tokens
         };
@@ -922,7 +896,7 @@ impl<'a> GrantList<'a> {
                 limit,
             });
         }
-        let owned = { let alloc = self.0.1; String::try_from_str(value, alloc).map_err(|_| GrantSpecError::Alloc)? };
+        let owned = {  blaze_own::cap::try_to_owned(value).map_err(|_| GrantSpecError::Alloc)? };
         self.insert_new(owned)
     }
 
@@ -1390,8 +1364,8 @@ impl<'src, 'a> JsonParser<'src, 'a> {
                             limit: MAX_STRING_BYTES,
                         });
                     }
-                    { let alloc = self.alloc;
-                        out.0.try_push_str(tail, alloc).map_err(|_| GrantSpecError::Alloc)?;
+                    { 
+                        Ok::<_, blaze_own::AllocFailure>(out.0.push_str(tail)).map_err(|_| GrantSpecError::Alloc)?;
                     }
                     self.pos += 1;
                     return Ok(out);
@@ -1404,8 +1378,8 @@ impl<'src, 'a> JsonParser<'src, 'a> {
                             limit: MAX_STRING_BYTES,
                         });
                     }
-                    { let alloc = self.alloc;
-                        out.0.try_push_str(prefix, alloc).map_err(|_| GrantSpecError::Alloc)?;
+                    { 
+                        Ok::<_, blaze_own::AllocFailure>(out.0.push_str(prefix)).map_err(|_| GrantSpecError::Alloc)?;
                     }
                     self.pos += 1;
                     let ch = self.parse_escape()?;
@@ -1415,8 +1389,8 @@ impl<'src, 'a> JsonParser<'src, 'a> {
                             limit: MAX_STRING_BYTES,
                         });
                     }
-                    { let alloc = self.alloc;
-                        out.0.try_push(ch, alloc).map_err(|_| GrantSpecError::Alloc)?;
+                    { 
+                        out.0.push(ch);
                     }
                     chunk_start = self.pos;
                 }
@@ -1717,7 +1691,7 @@ impl<'w, 'a> TryStringWriter<'w, 'a> {
 
 impl fmt::Write for TryStringWriter<'_, '_> {
     fn write_str(&mut self, s: &str) -> fmt::Result {
-        let pushed = { let alloc = self.out.1; self.out.0.try_push_str(s, alloc) };
+        let pushed = {  Ok::<_, blaze_own::AllocFailure>(self.out.0.push_str(s)) };
         if pushed.is_err() {
             self.oom = true;
             return Err(fmt::Error);
@@ -2214,7 +2188,7 @@ mod tests {
             alloc(),
             |path, a| {
                 assert_eq!(path, "policy.json");
-                let text = { let alloc = a; String::from_str(r#"{"proc": ["git"]}"#, alloc) };
+                let text = {  String::from(r#"{"proc": ["git"]}"#) };
                 Ok::<_, &'static str>(guard(text, a))
             },
             |_| Err("stdin should not be read"),
@@ -2229,7 +2203,7 @@ mod tests {
             alloc(),
             |_, _| Err::<Guarded<'static, String>, &'static str>("file should not be read"),
             |a| {
-                let text = { let alloc = a; String::from_str(r#"{"time": true}"#, alloc) };
+                let text = {  String::from(r#"{"time": true}"#) };
                 Ok(guard(text, a))
             },
         )?;

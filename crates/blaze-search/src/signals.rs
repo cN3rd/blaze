@@ -193,14 +193,14 @@ fn navboost_event_weight(kind: EventKind) -> f32 {
 
 /// Append-only behavioral signal ledger with exponential-decay frecency, Navboost voting,
 /// and BLAKE3-verified `BSG1` binary serialization.
-pub struct SignalLedger<A: Allocator + Clone> {
+pub struct SignalLedger<A: core::alloc::AllocatorClone> {
     events: cap::Vec<SignalEvent>,
     // Sparse IDs, with positions in append order to preserve floating-point summation order.
     by_doc: Map<DocId, cap::Vec<usize>>,
     alloc: A,
 }
 
-impl<A: Allocator + Clone> Drop for SignalLedger<A> {
+impl<A: core::alloc::AllocatorClone> Drop for SignalLedger<A> {
     fn drop(&mut self) {
         let owner = Erased::new(&self.alloc);
         let alloc = owner.handle();
@@ -212,7 +212,7 @@ impl<A: Allocator + Clone> Drop for SignalLedger<A> {
     }
 }
 
-impl<A: Allocator + Clone> SignalLedger<A> {
+impl<A: core::alloc::AllocatorClone> SignalLedger<A> {
     /// Creates an empty signal ledger in `alloc`.
     pub fn new_in(alloc: A) -> Self {
         Self {
@@ -245,9 +245,9 @@ impl<A: Allocator + Clone> SignalLedger<A> {
     pub fn record_event(&mut self, event: SignalEvent) {
         let owner = Erased::new(&self.alloc);
         { let alloc = owner.handle();
-            self.events.reserve(1, alloc);
-            self.by_doc.entry(event.doc_id, alloc).or_insert_with(cap::Vec::new).push(self.events.len(), alloc);
-            self.events.push(event, alloc);
+            self.events.reserve(1);
+            self.by_doc.entry(event.doc_id, alloc).or_insert_with(cap::Vec::new).push(self.events.len());
+            self.events.push(event);
         }
     }
 
@@ -410,9 +410,8 @@ impl<A: Allocator + Clone> SignalLedger<A> {
             return Err(LedgerError::Truncated);
         }
         {
-            let owner = Erased::new(&ledger.alloc);
-            { let alloc = owner.handle();
-                ledger.events.reserve_exact(count.min(4096), alloc);
+            { 
+                ledger.events.reserve_exact(count.min(4096));
             }
         }
         let records = body.get(BSG1_HEADER_LEN..).ok_or(LedgerError::Truncated)?;

@@ -32,6 +32,9 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::BTreeSetCompat;
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, AllocFailure, BTreeMap, BTreeSet, Box, DropWith, FixedString, Int as _, LinearGuard, String};
 use blaze_own::cap::{Vec as CapVec, VecDeque};
 use blaze_text::{Put, PutDisplay as _, Show, Writes as _};
@@ -335,13 +338,13 @@ pub struct Index<'a> {
 impl Drop for Index<'_> {
     fn drop(&mut self) {
         { let alloc = self.alloc;
-            self.files.clear_and_free(alloc);
-            self.asks.clear_and_free(alloc);
-            self.ask_files.clear_and_free(alloc);
+            self.files.clear(); self.files.shrink_to_fit();
+            self.asks.clear(); self.asks.shrink_to_fit();
+            self.ask_files.clear(); self.ask_files.shrink_to_fit();
             blaze_own::replace_linear(&mut self.reads, VecDeque::new()).free(alloc);
             blaze_own::replace_linear(&mut self.ready, VecDeque::new()).free(alloc);
             while let Some((_, record)) = self.writes.pop_front() {
-                record.free(alloc);
+                drop(record);
             }
             blaze_own::replace_linear(&mut self.writes, VecDeque::new()).free(alloc);
         }
@@ -387,7 +390,7 @@ impl<'a> Index<'a> {
             index_url: String::try_from_str_in(index_url, alloc).map_err(Refused::Alloc)?,
             base: String::try_from_str_in(base, alloc).map_err(Refused::Alloc)?,
             registry: RegistryKey::of(index_url),
-            auth: Box::try_new_in(auth, alloc).map_err(|error| Refused::Alloc(error.why))?,
+            auth: blaze_own::try_box_in(auth, alloc).map_err(|error| Refused::Alloc(error.why))?,
             update,
             limits,
             file_limits,
@@ -406,8 +409,8 @@ impl<'a> Index<'a> {
             rebuilt: 0,
             alloc,
         };
-        index.asks.try_reserve_exact(asks.len(), alloc).map_err(Refused::Alloc)?;
-        index.ask_files.try_reserve_exact(asks.len(), alloc).map_err(Refused::Alloc)?;
+        index.asks.try_reserve_exact(asks.len()).map_err(blaze_own::AllocFailure::from).map_err(Refused::Alloc)?;
+        index.ask_files.try_reserve_exact(asks.len()).map_err(blaze_own::AllocFailure::from).map_err(Refused::Alloc)?;
         // The lower-case spelling is the final path component and determines the prefix.
         let mut by_spelling: BTreeMap<String<Alloc<'a>>, u32, Alloc<'a>> = BTreeMap::new_in(alloc);
         let mut spelling = String::new_in(alloc);
@@ -454,9 +457,9 @@ impl<'a> Index<'a> {
                     }
                 };
                 // Different combos differ at a separator, so a single ask never repeats a file.
-                ({ index.ask_files.try_push(file, alloc) }).map_err(|error| Refused::Alloc(error.why))?;
+                index.ask_files.push(file);
             }
-            { index.asks.push((first, spellings), alloc); }
+            { index.asks.push((first, spellings)); }
         }
         Ok(index)
     }
@@ -470,7 +473,7 @@ impl<'a> Index<'a> {
             return Err(Refused::Url);
         }
         { let alloc = self.alloc;
-            self.files.try_push(File {
+            self.files.push(File {
                 spelling: String::try_from_str_in(spelling, self.alloc).map_err(Refused::Alloc)?,
                 path,
                 held: Held::None,
@@ -478,8 +481,7 @@ impl<'a> Index<'a> {
                 phase: Phase::ReadQueued,
                 seq: 0,
                 end: FileEnd::Pending,
-            },
-            alloc).map_err(|error| Refused::Alloc(error.why))?;
+            });
             self.reads.try_push_back(at, alloc).map_err(|error| Refused::Alloc(error.why))?;
         }
         self.reads_left += 1;
@@ -588,7 +590,7 @@ impl<'a> Index<'a> {
         );
         let authorization = if !index_planted(IndexPlant::DropAuth) && authenticate {
             match self.auth.credential.as_ref() {
-                Some(cred) => Some(Box::try_new_in(cred.token.clone_in(alloc), alloc).map_err(|error| error.why)?),
+                Some(cred) => Some(blaze_own::try_box_in(cred.token.clone_in(alloc), alloc).map_err(|error| error.why)?),
                 None => None,
             }
         } else {

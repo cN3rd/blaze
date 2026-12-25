@@ -41,6 +41,7 @@
 //! [`ObservePlant`] takes each safeguard out, and the simulation's oracle (`tests::observe`)
 //! catches each.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{Erased, cap::Vec};
@@ -176,9 +177,9 @@ pub struct Observe<A: Allocator + Copy, P: Planted<ObservePlant> = NoPlant> {
 
 impl<A: Allocator + Copy, P: Planted<ObservePlant>> Drop for Observe<A, P> {
     fn drop(&mut self) {
-        { let alloc = self.alloc.handle();
-            self.funcs.clear_and_free(alloc);
-            self.inlined.clear_and_free(alloc);
+        { 
+            self.funcs.clear(); self.funcs.shrink_to_fit();
+            self.inlined.clear(); self.inlined.shrink_to_fit();
         }
     }
 }
@@ -208,7 +209,7 @@ impl<A: Allocator + Copy, P: Planted<ObservePlant>> Observe<A, P> {
     pub fn ensure_slots(&mut self, slots: u32) {
         let want = crate::index(slots);
         if self.funcs.len() < want {
-            { let alloc = self.alloc.handle(); self.funcs.resize(want, Func::EMPTY, alloc); }
+            {  self.funcs.resize(want, Func::EMPTY); }
         }
     }
 
@@ -334,7 +335,7 @@ impl<A: Allocator + Copy, P: Planted<ObservePlant>> Observe<A, P> {
             if added.contains(&callee) {
                 continue;
             }
-            { let alloc = self.alloc.handle(); self.inlined.push(callee, alloc); }
+            {  self.inlined.push(callee); }
             count += 1;
             if self.func(callee).is_observed() {
                 deopt_refs += 1;

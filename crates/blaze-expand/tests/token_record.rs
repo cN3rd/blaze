@@ -112,16 +112,16 @@ fn expanded(def: &MacroDefinition<'static>, input: &str) -> (Expansion<'static>,
 /// The old item text of `stream` (blaze-scope resolve.rs `render_with`, `$crate` aside): each
 /// token as `write_token` writes it, invisible delimiters not at all, a space between two
 /// unless `glued_in_text`.
-fn render(stream: &TokenStream<'_>, out: &mut CapString, alloc: Alloc<'_>) {
+fn render(stream: &TokenStream<'_>, out: &mut CapString) {
     let mut prev: Option<TokenKind> = None;
     for token in stream.tokens() {
         if matches!(token.kind, TokenKind::Open(blaze_expand::Delim::Invisible) | TokenKind::Close(blaze_expand::Delim::Invisible)) {
             continue;
         }
         if prev.is_some_and(|prev| !glued_in_text(prev, token.kind)) {
-            out.push(' ', alloc);
+            out.push(' ');
         }
-        spell_token(stream, token, &mut |part| out.push_str(part, alloc));
+        spell_token(stream, token, &mut |part| out.push_str(part));
         prev = Some(token.kind);
     }
 }
@@ -135,7 +135,7 @@ fn same_as_rendered(def: &MacroDefinition<'static>, input: &str) -> usize {
     let record = ok(Tokens::open(&bytes), "the record opens");
     let alloc = blaze_own::testing::heap().alloc();
     let mut rendered = ScratchText::new(alloc);
-    render(&expansion.tokens, &mut rendered.0, alloc);
+    render(&expansion.tokens, &mut rendered.0);
     let stream = ok(lex(rendered.0.as_str(), Edition::E2021, alloc), "the rendered expansion lexes");
     let origins = vec![TokenOrigin::Made(Transparency::Transparent); stream.len()];
     let encoded = ok(token_record(blaze_own::testing::arena(), &stream, &origins, &OriginMaps::NONE), "a lexed text makes a token record");

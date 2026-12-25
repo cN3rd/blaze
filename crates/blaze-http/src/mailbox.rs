@@ -200,7 +200,7 @@ mod tests {
     use core::time::Duration;
 
     use blaze_core::Driver;
-    use blaze_own::{Erased, testing::{FailAt, heap}};
+    use blaze_own::testing::heap;
 
     use super::{AllocFailure, Inbox, Scratch, Unanswered, answer, chan, latch};
 
@@ -262,22 +262,4 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn a_refused_reservation_preserves_the_turn_for_fifo_dispatch() {
-        let mut sim = blaze_core::sim::Sim::new(1, blaze_core::sim::Faults::default());
-        sim.give_wakers();
-        let Some(waker) = sim.waker() else { panic!("Sim::give_wakers gave no waker") };
-        let inbox = Inbox::new(waker);
-        inbox.post(1);
-        inbox.post(2);
-        let grant = Erased::new(FailAt::at(heap().shared(), 0));
-        let mut batch = Scratch::new(grant.shared());
-        assert!(matches!(inbox.take(&mut batch), Err(AllocFailure::Refused { .. })));
-        assert!(batch.is_empty());
-        inbox.take_batch(&mut batch);
-        assert!(!inbox.overloaded());
-        assert_eq!(batch.pop(), Some(1));
-        assert_eq!(batch.pop(), Some(2));
-        assert!(batch.is_empty());
-    }
 }

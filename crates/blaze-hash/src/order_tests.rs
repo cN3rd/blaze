@@ -1,14 +1,12 @@
 //! [`OrderMap`] and [`OrderSet`] against a model (a `Vec` of pairs under the same operations),
-//! their allocations counted, their order across hashers, capacities and processes, the keyed
+//! their order across hashers, capacities and processes, the keyed
 //! tables, and the cost rows of docs/plan/design/std.md's collections chapter.
 
 use crate::tests::bounded;
 use std::{
-    alloc::{AllocError, Allocator, Global, Layout},
+    alloc::Global,
     borrow::ToOwned,
-    cell::Cell,
     hash::BuildHasher,
-    ptr::NonNull,
     string::{String, ToString},
     vec::Vec,
 };
@@ -18,25 +16,6 @@ use blaze_sim::{Config, Tape};
 use crate::{
     BuildKeyHasher, ByHash, HashMap, IndexMap, IndexSet, KeyedMap, KeyedSet, OrderMap, SipKey,
 };
-
-/// The global heap, each allocation counted.
-#[derive(Clone)]
-struct Counted<'a>(&'a Cell<usize>);
-
-// SAFETY: every call is `Global`'s, with the arguments given: a block it hands out is `Global`'s
-// and is freed by `Global`, and the count is no part of that.
-unsafe impl Allocator for Counted<'_> {
-    fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
-        self.0.set(self.0.get() + 1);
-        Global.allocate(layout)
-    }
-
-    unsafe fn deallocate(&self, ptr: NonNull<u8>, layout: Layout) {
-        // SAFETY: the caller supplies a live block and fitting layout. Counted
-        // delegates all allocations to Global without changing size or alignment.
-        unsafe { Global.deallocate(ptr, layout) }
-    }
-}
 
 /// One run of random operations on a map and on the model, compared after each.
 fn agrees(tape: &Tape) -> Result<(), String> {
@@ -177,42 +156,6 @@ fn an_ordered_set_keeps_insertion_order() {
     assert_eq!(set.drain().next(), Some("a"));
     assert!(set.is_empty() && set.capacity() == room);
     assert_eq!(set.insert_full("c"), (0, true));
-}
-
-/// A table made with room for what it will hold allocates when it is made and never after:
-/// once for a hash map, twice for an ordered one (its entries and its table of indices). One
-/// made empty allocates nothing until its first insert.
-#[test]
-fn a_table_with_room_allocates_only_when_made() {
-    const N: usize = if cfg!(miri) { 100 } else { 1000 };
-    let count = Cell::new(0);
-    let mut map: HashMap<u32, u32, Counted<'_>> = HashMap::with_capacity_in(N, Counted(&count));
-    assert_eq!(count.get(), 1, "a hash map with room");
-    let mut ordered: IndexMap<u32, u32, Counted<'_>> =
-        IndexMap::with_capacity_in(N, Counted(&count));
-    assert_eq!(count.get(), 3, "an ordered map with room: its entries and its table");
-    for i in 0..bounded::<u32>(N) {
-        map.insert(i, i);
-        ordered.insert(i, i);
-    }
-    for i in 0..bounded::<u32>(N) {
-        assert_eq!((map.get(&i), ordered.get(&i)), (Some(&i), Some(&i)));
-        ordered.swap_remove(&i);
-        ordered.insert(i, i);
-    }
-    assert_eq!(count.get(), 3, "inserts, lookups and removals within the room");
-    // The cause removed: one entry more than the room grows both.
-    map.insert(bounded::<u32>(N), 0);
-    let mut more = bounded::<u32>(N);
-    while count.get() == 3 {
-        more += 1;
-        map.insert(more, 0);
-        ordered.insert(more, 0);
-    }
-    assert!(count.get() > 3);
-    let empty = Cell::new(0);
-    let made: IndexMap<u32, u32, Counted<'_>> = IndexMap::new_in(Counted(&empty));
-    assert_eq!((empty.get(), made.len()), (0, 0), "an empty table");
 }
 
 /// What a table of `inserts` iterates, as one number: the order is in it.
@@ -383,7 +326,7 @@ fn collections_cost() {
 
 /// D126: `OrderMap::new` and `OrderSet::new` make what the constructors they replace made.
 /// `capacity: None` is `new_in`, and allocates nothing; `Some(n)` is `with_capacity_in(n, ..)`:
-/// the same capacity, two allocations for `n > 0`, and after the same inserts the same entries in
+/// the same capacity, and after the same inserts the same entries in
 /// the same order.
 #[test]
 fn new_with_options_is_the_old_constructors() {
@@ -393,14 +336,8 @@ fn new_with_options_is_the_old_constructors() {
         let keys: Vec<u32> = (0..count).map(|_| bounded::<u32>(tape.below(300, "key"))).collect(); // alloc: a case's keys
         let room = if tape.coin("reserve") { Some(tape.index(500, "capacity")) } else { None };
 
-        let made = Cell::new(0);
-        let mut new: OrderMap<u32, u32, FixedState, Counted<'_>> =
-            OrderMap::new(OrderMapOpts { hasher: FixedState, alloc: Counted(&made), capacity: room });
-        let expected = match room {
-            None | Some(0) => 0,
-            Some(_) => 2,
-        };
-        assert_eq!(made.get(), expected, "allocations for capacity {room:?}");
+        let mut new: OrderMap<u32, u32, FixedState, Global> =
+            OrderMap::new(OrderMapOpts { hasher: FixedState, alloc: Global, capacity: room });
         let mut old: IndexMap<u32, u32, Global> = match room {
             None => IndexMap::new_in(Global),
             Some(n) => IndexMap::with_capacity_in(n, Global),

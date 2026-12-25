@@ -71,6 +71,9 @@
 //! probe socket's bind ([`Handle::spawn_with_peer`]) is waited for on the thread to
 //! [`BIND_WAIT`], and the spawn to [`START_WAIT`].
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::BTreeSetCompat;
+use blaze_own::cap::VecCompat;
 use core::{
     fmt,
     mem,

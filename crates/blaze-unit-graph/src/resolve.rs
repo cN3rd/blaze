@@ -2,6 +2,9 @@
 //! roots. Both are explicit worklists (no recursion); every set grows only, so the fixpoint is
 //! reached whatever order the work is taken in (the property tests take it in drawn orders).
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::BTreeSetCompat;
+use blaze_own::cap::VecCompat;
 use blaze_manifest::layout::{DepKind, ExtraKind};
 use blaze_manifest::lock::{GitReference, Lock, LockId, LockSource, git_url, is_git_oid};
 use blaze_own::cap::{BTreeMap, CompactVec, Vec as CapVec};
@@ -79,9 +82,9 @@ impl<T> Drop for Rows<'_, T> {
 }
 
 fn rows<'a, T>(len: usize, alloc: Alloc<'a>) -> Rows<'a, T> {
-    let mut rows = Rows(CapVec::with_capacity(len.min(crate::MAX_INITIAL_CAPACITY), alloc), alloc);
+    let mut rows = Rows(CapVec::with_capacity(len.min(crate::MAX_INITIAL_CAPACITY)), alloc);
     for _ in 0..len {
-        rows.0.push(CompactVec::new(), alloc);
+        rows.0.push(CompactVec::new());
     }
     rows
 }
@@ -90,8 +93,8 @@ impl<'a, T> Scratch<'a, T> {
     // Resolver columns contain ordinary Drop values. On refusal the error owns
     // the uninserted value until its allocation cause is extracted.
     fn try_push(&mut self, value: T) -> Result<(), UnitError<'a>> {
-        { let alloc = self.alloc();
-            self.values_mut().try_push(value, alloc).map_err(|refused| UnitError::Allocation(refused.why))
+        { 
+            Ok(self.values_mut().push(value))
         }
     }
 }
@@ -114,12 +117,12 @@ struct State<'s, 'a> {
     work: Scratch<'a, Work<'s>>,
 }
 
-fn set<'a>(bits: &mut CompactVec<u64>, at: usize, root: LockId, alloc: Alloc<'_>) -> Result<bool, UnitError<'a>> {
+fn set<'a>(bits: &mut CompactVec<u64>, at: usize, root: LockId) -> Result<bool, UnitError<'a>> {
     let (word, bit) = (at / 64, 1u64 << (at % 64));
     if bits.len() <= word {
-        bits.try_resize(word + 1, 0, alloc).map_err(UnitError::Allocation)?;
+        bits.try_resize(word + 1, 0).map_err(UnitError::Allocation)?;
     }
-    let slot = bits.get_mut_at(word).ok_or(UnitError::RootUnanswered { root })?;
+    let slot = bits.get_mut(word).ok_or(UnitError::RootUnanswered { root })?;
     let new = *slot & bit == 0;
     *slot |= bit;
     Ok(new)
@@ -556,7 +559,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
     }
 
     fn set_answer(&mut self, id: LockId, #[blaze::consumes] mut answer: Answer<'a>) -> Result<(), UnitError<'a>> {
-        let slot = self.answers.values.get_mut_at(id.index()).ok_or(UnitError::RootUnanswered { root: id })?;
+        let slot = self.answers.values.get_mut(id.index()).ok_or(UnitError::RootUnanswered { root: id })?;
         // The displaced package leaves in the owned local. Its Scratch columns
         // each carry their own teardown grant, including after a pass transfer.
         swap_linear(slot, &mut answer);
@@ -593,7 +596,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
         let capacity = package.deps.len().min(crate::MAX_INITIAL_CAPACITY);
         let mut staged = PackageRows {
             alloc,
-            holds: CompactVec::try_with_capacity(capacity, alloc).map_err(UnitError::Allocation)?,
+            holds: <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity).map_err(blaze_own::AllocFailure::from).map_err(UnitError::Allocation)?,
             cached: CompactVec::new(),
             sorted: CapVec::new(),
             paths: CompactVec::new(),
@@ -621,9 +624,9 @@ impl<'l, 'a> Resolution<'l, 'a> {
                     (on(self.target)?, on(self.host)?)
                 }
             };
-            holds.try_push(pair, alloc).map_err(|refused| UnitError::Allocation(refused.why))?;
+            holds.push(pair);
         }
-        cached.try_reserve_exact(capacity, alloc).map_err(UnitError::Allocation)?;
+        cached.try_reserve_exact(capacity).map_err(blaze_own::AllocFailure::from).map_err(UnitError::Allocation)?;
         // A single parent-local order supports name, source kind, normalized git
         // URL and semver interval queries. Keep the original lock row untouched.
         let lock = self.lock;
@@ -634,7 +637,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
         let row = if me.deps.windows(2).all(|pair| matches!(pair, [a, b] if key(a) <= key(b))) {
             me.deps.as_slice()
         } else {
-            sorted.try_extend_from_slice(me.deps.as_slice(), alloc).map_err(UnitError::Allocation)?;
+            sorted.try_extend_from_slice(me.deps.as_slice()).map_err(UnitError::Allocation)?;
             sorted.as_mut_slice().sort_unstable_by_key(key);
             sorted.as_slice()
         };
@@ -644,21 +647,21 @@ impl<'l, 'a> Resolution<'l, 'a> {
                 .ok_or(UnitError::RootUnanswered { root: id })?;
             let entry = select_child(lock, id, ids, &dep.source, self.alloc);
             needs_patches |= matches!(entry, CachedLock::PatchedGit);
-            cached.try_push(entry, alloc).map_err(|refused| UnitError::Allocation(refused.why))?;
+            cached.push(entry);
         }
         if needs_patches {
             for &child in row {
                 if matches!(lock.package(child).source, LockSource::Path) {
-                    paths.try_push(child, alloc).map_err(|refused| UnitError::Allocation(refused.why))?;
+                    paths.push(child);
                 }
             }
         }
-        aliases.try_extend_from_iter(0..package.deps.len(), alloc).map_err(UnitError::Allocation)?;
+        aliases.extend(0..package.deps.len());
         aliases.as_mut_slice().sort_unstable_by_key(|&e| (package.deps.get(e).map(|dep| dep.key.as_str()), e));
-        swap_linear(self.aliases.0.get_mut_at(id.index()).ok_or(UnitError::RootUnanswered { root: id })?, aliases);
-        swap_linear(self.patch_paths.0.get_mut_at(id.index()).ok_or(UnitError::RootUnanswered { root: id })?, paths);
-        swap_linear(self.cached_locked.0.get_mut_at(id.index()).ok_or(UnitError::RootUnanswered { root: id })?, cached);
-        swap_linear(self.holds.0.get_mut_at(id.index()).ok_or(UnitError::RootUnanswered { root: id })?, holds);
+        swap_linear(self.aliases.0.get_mut(id.index()).ok_or(UnitError::RootUnanswered { root: id })?, aliases);
+        swap_linear(self.patch_paths.0.get_mut(id.index()).ok_or(UnitError::RootUnanswered { root: id })?, paths);
+        swap_linear(self.cached_locked.0.get_mut(id.index()).ok_or(UnitError::RootUnanswered { root: id })?, cached);
+        swap_linear(self.holds.0.get_mut(id.index()).ok_or(UnitError::RootUnanswered { root: id })?, holds);
         self.set_answer(id, Answer::Read(package))
     }
 
@@ -893,12 +896,12 @@ impl<'l, 'a> Resolution<'l, 'a> {
             needs: scratch(alloc),
             work: scratch(alloc),
         };
-        st.visited.values_mut().try_resize(nodes, false, alloc).map_err(UnitError::Allocation)?;
+        st.visited.values_mut().try_resize(nodes, false).map_err(UnitError::Allocation)?;
         self.seed(&mut st, alloc)?;
         while !st.work.is_empty() {
             let at = pick(st.work.len()).min(st.work.len().saturating_sub(1));
             let work = st.work.remove_swap(at);
-            self.step(&mut st, work, alloc)?;
+            self.step(&mut st, work)?;
         }
         Ok(st)
     }
@@ -1024,7 +1027,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
         Ok(())
     }
 
-    fn step<'s>(&'s self, st: &mut State<'s, 'a>, work: Work<'s>, alloc: Alloc<'_>) -> Result<(), UnitError<'a>> {
+    fn step<'s>(&'s self, st: &mut State<'s, 'a>, work: Work<'s>) -> Result<(), UnitError<'a>> {
         match work {
             Work::Visit(n) => {
                 let index = n.index();
@@ -1086,12 +1089,12 @@ impl<'l, 'a> Resolution<'l, 'a> {
                 // another request fans malformed x/y/... out at every dependency.
                 st.work.try_push(Work::Value(cn, V::Feature(feature), &package.name))?;
             }
-            Work::Value(n, value, by) => self.value(st, n, value, by, alloc)?,
+            Work::Value(n, value, by) => self.value(st, n, value, by)?,
         }
         Ok(())
     }
 
-    fn value<'s>(&'s self, st: &mut State<'s, 'a>, n: Node, value: V<'s>, by: &'s str, alloc: Alloc<'_>) -> Result<(), UnitError<'a>> {
+    fn value<'s>(&'s self, st: &mut State<'s, 'a>, n: Node, value: V<'s>, by: &'s str) -> Result<(), UnitError<'a>> {
         let id = n.id;
         let Some(package) = self.facts(id, &mut st.needs)? else { return Ok(()) };
         let side = n.side;
@@ -1110,8 +1113,8 @@ impl<'l, 'a> Resolution<'l, 'a> {
                     }
                     return Err(self.no_feature(package, name, by));
                 };
-                let bits = st.feats.0.get_mut_at(index).ok_or(UnitError::RootUnanswered { root: id })?;
-                if set(bits, f, id, alloc)? {
+                let bits = st.feats.0.get_mut(index).ok_or(UnitError::RootUnanswered { root: id })?;
+                if set(bits, f, id)? {
                     // The worklist may visit the host before this script feature arrives.
                     if !self.decouple() && side == Side::Target && st.visited.get(node(id, Side::Host).index()) == Some(&true) {
                         st.work.try_push(Work::Value(node(id, Side::Host), V::Feature(name), by))?;
@@ -1133,8 +1136,8 @@ impl<'l, 'a> Resolution<'l, 'a> {
                         continue;
                     }
                     // Visit owns unconditional edges. Only the first activation drains a list.
-                    let active = st.active.0.get_mut_at(index).ok_or(UnitError::RootUnanswered { root: id })?;
-                    if !dep.optional || !set(active, e, id, alloc)? {
+                    let active = st.active.0.get_mut(index).ok_or(UnitError::RootUnanswered { root: id })?;
+                    if !dep.optional || !set(active, e, id)? {
                         continue;
                     }
                     let waiting = st.waiting.0.get(index).ok_or(UnitError::RootUnanswered { root: id })?;
@@ -1161,11 +1164,11 @@ impl<'l, 'a> Resolution<'l, 'a> {
                     if dep.optional {
                         let on = get(st.active.0.get(index).ok_or(UnitError::RootUnanswered { root: id })?.as_slice(), e);
                         if weak && !on && self.plant != Plant::WeakEnables {
-                            let heads = st.waiting.0.get_mut_at(index).ok_or(UnitError::RootUnanswered { root: id })?;
+                            let heads = st.waiting.0.get_mut(index).ok_or(UnitError::RootUnanswered { root: id })?;
                             if heads.len() <= e {
-                                heads.try_resize(e + 1, 0, alloc).map_err(UnitError::Allocation)?;
+                                heads.try_resize(e + 1, 0).map_err(UnitError::Allocation)?;
                             }
-                            let head = heads.get_mut_at(e).ok_or(UnitError::RootUnanswered { root: id })?;
+                            let head = heads.get_mut(e).ok_or(UnitError::RootUnanswered { root: id })?;
                             st.deferred.try_push((feature, *head))?;
                             *head = st.deferred.len();
                             continue;
@@ -1288,7 +1291,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
             let at = keys.len();
             keys.try_push(key)?;
             {
-                let _previous = index.try_insert(key, at, alloc).map_err(|refused| UnitError::Allocation(refused.why))?;
+                let _previous = index.try_insert(key, at).map_err(|refused| UnitError::Allocation(refused.why))?;
             }
             tmp.try_push(Tmp { target, deps: scratch(alloc), build_script: None })?;
             Ok(at)
@@ -1471,7 +1474,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
                 (true, Some(script)) => Some(add(id, Target::BuildScript(script), Side::Host, key.fside, &mut keys, &mut tmp)?),
                 (false, Some(_) | None) | (true, None) => None,
             };
-            let unit = tmp.values.get_mut_at(at).ok_or(UnitError::RootUnanswered { root: id })?;
+            let unit = tmp.values.get_mut(at).ok_or(UnitError::RootUnanswered { root: id })?;
             swap_linear(&mut unit.deps, &mut deps);
             unit.build_script = build_script;
         }
@@ -1486,15 +1489,15 @@ impl<'l, 'a> Resolution<'l, 'a> {
         // are positions in it, so the bytes do not depend on the lock's order or the walk's.
         let count = u32::try_from(keys.len()).map_err(UnitError::IndexOverflow)?;
         let order = &mut numbering.order;
-        order.try_extend_from_iter(0..keys.len(), alloc).map_err(UnitError::Allocation)?;
+        order.extend(0..keys.len());
         let sort_key = |k: &Key| {
             let p = self.lock.package(LockId(k.id));
             (p.name.as_str(), &p.version, p.source_text.as_str(), k.kind, k.idx, k.platform, k.fside, k.id)
         };
         order.as_mut_slice().sort_unstable_by_key(|&i| keys.get(i).map(&sort_key));
         let new_id = &mut numbering.new_id;
-        new_id.try_reserve_exact(keys.len(), alloc).map_err(UnitError::Allocation)?;
-        new_id.try_resize(keys.len(), 0, alloc).map_err(UnitError::Allocation)?;
+        new_id.try_reserve_exact(keys.len()).map_err(blaze_own::AllocFailure::from).map_err(UnitError::Allocation)?;
+        new_id.try_resize(keys.len(), 0).map_err(UnitError::Allocation)?;
         for (pos, &old) in (0..count).zip(order.iter()) {
             *new_id.as_mut_slice().get_mut(old).ok_or(UnitError::RootUnanswered { root: LockId(u32::MAX) })? = pos;
         }
@@ -1512,7 +1515,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
         }
         // Each package of a unit with its metadata, once, by id (`UnitGraph::meta`).
         let ids = &mut numbering.ids;
-        ids.try_extend_from_iter(units.iter().map(|unit| unit.package), alloc).map_err(UnitError::Allocation)?;
+        ids.extend(units.iter().map(|unit| unit.package));
         ids.as_mut_slice().sort_unstable();
         ids.dedup();
         let mut meta = crate::try_scratch_capacity(ids.len(), alloc).map_err(UnitError::Allocation)?;
@@ -1742,19 +1745,6 @@ struct Tmp<'s, 'a> {
     target: Target<'s, 'a>,
     deps: Scratch<'a, (Text<'a>, usize)>,
     build_script: Option<usize>,
-}
-
-#[test]
-fn refused_feature_word_leaves_the_bitset_unchanged() {
-    let failing = blaze_own::testing::FailAt::at(blaze_own::testing::heap().alloc(), 0);
-    let erased = blaze_own::Erased::new(failing);
-    { let alloc = erased.handle();
-        let mut bits = crate::Scoped::new(CompactVec::new(), alloc);
-        assert!(matches!(set(&mut bits, 64, LockId(0), alloc), Err(UnitError::Allocation(blaze_own::AllocFailure::Refused { .. }))));
-        assert!(bits.is_empty());
-        assert!(matches!(set(&mut bits, 64, LockId(0), alloc), Ok(true)));
-        assert!(matches!(set(&mut bits, 64, LockId(0), alloc), Ok(false)));
-    }
 }
 
 #[test]

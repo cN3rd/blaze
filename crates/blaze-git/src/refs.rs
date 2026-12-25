@@ -3,6 +3,7 @@
 
 #![blaze::sans_io]
 
+use core::str::FromStr;
 use blaze_git_fetch::Oid;
 use memchr::{memchr, memchr_iter};
 use blaze_own::{Alloc, cap::String};
@@ -188,10 +189,10 @@ impl<'a> RepoConfig<'a> {
         let short_branch = merge.strip_prefix("refs/heads/").unwrap_or(merge);
         {
             let ref_path = if remote != "." && merge.starts_with("refs/heads/") {
-                let mut s = guard(String::from_str("refs/remotes/", alloc), alloc);
-                s.0.push_str(remote, alloc);
-                s.0.push('/', alloc);
-                s.0.push_str(short_branch, alloc);
+                let mut s = guard(String::from("refs/remotes/"), alloc);
+                s.0.push_str(remote);
+                s.0.push('/');
+                s.0.push_str(short_branch);
                 s
             } else {
                 config_string(merge, alloc)
@@ -216,7 +217,7 @@ pub struct UpstreamRef<'a> {
 }
 
 fn config_string<'a>(value: &str, alloc: Alloc<'a>) -> Guarded<'a, String> {
-    guard(String::from_str(value, alloc), alloc)
+    guard(String::from(value), alloc)
 }
 
 /// Parse `.git/config` in a single pass, extracting `[core]` settings and `[branch "<branch>"]`.

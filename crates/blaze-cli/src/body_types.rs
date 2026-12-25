@@ -9,6 +9,8 @@
 //! Keys (rule 21): the body's part source is its item's text alone ([`body_source`]); what else
 //! its check reads is in its read list.
 
+use blaze_own::BoxCompat;
+use blaze_own::cap::VecInCompat;
 use blaze_drive::{Input, Name};
 use blaze_fetch::PackView;
 use blaze_ids::ContentId;
@@ -1107,7 +1109,8 @@ pub(crate) fn names_world<'f>(
 
 #[cfg(test)]
 mod shared_pack_tests {
-    use super::{
+    use blaze_own::BoxCompat;
+use super::{
         CachedPack, CheckoutCache, ContentId, Frame, PackHome, PackOrigin, PackView, Path,
         SyncPackDirs, TreeRow, body_source, open_row_shared, scope, seal_body_source,
     };

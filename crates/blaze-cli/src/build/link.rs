@@ -1298,7 +1298,7 @@ fn scan_delta_changed_functions<'p>(
 ) -> Result<crate::guarded::Scratch<'static, (CodeSymbol, RecordView<'p>)>, DeltaSkipNote>
 {
     let mut seen_slots = crate::guarded::Scratch::with_capacity(prev_slots.slots().len(), alloc);
-    seen_slots.resize(prev_slots.slots().len(), false, alloc);
+    seen_slots.resize(prev_slots.slots().len(), false);
     let mut changed = crate::guarded::Scratch::new(alloc);
     for f in functions {
         let Some(slot_idx) = prev_slots.slot_index(f.symbol) else {
@@ -1318,7 +1318,7 @@ fn scan_delta_changed_functions<'p>(
         }
         *seen = true;
         if blaze_export::raw_record_digest(f.record.bytes()) != meta.record_digest {
-            changed.push((f.symbol, f.record), alloc);
+            changed.push((f.symbol, f.record));
         }
     }
     Ok(changed)
@@ -1470,7 +1470,7 @@ pub(super) fn try_incremental_patch_link<R: ExportRunner>(
         let edits = {
             let mut edits = Scratch::with_capacity(changed_len, alloc);
             for &(symbol, record) in changed.as_slice() {
-                edits.push(PatchEdit::from_record(symbol, record), alloc);
+                edits.push(PatchEdit::from_record(symbol, record));
             }
             edits
         };
@@ -1529,7 +1529,7 @@ pub(super) fn try_incremental_patch_link<R: ExportRunner>(
     if simulated {
         let mut image = {
             let mut image = Scratch::with_capacity(mapped.bytes().len(), alloc);
-            image.extend_from_slice(mapped.bytes(), alloc);
+            image.extend_from_slice(mapped.bytes());
             image
         };
         drop(mapped);
@@ -1952,10 +1952,9 @@ pub(super) fn emit_bzov01_overlay_for_program(
                 symbol,
                 expected_abi_hash: abi_hash,
                 record,
-            },
-            alloc);
+            });
             if slot.at == slot.home_at {
-                need_activation.push(blaze_export::PatchEdit { symbol, record, abi_hash }, alloc);
+                need_activation.push(blaze_export::PatchEdit { symbol, record, abi_hash });
             }
         }
     }
@@ -2027,7 +2026,7 @@ pub(super) fn emit_bzov01_overlay_for_program(
         if cx.is_simulated() {
             let mut image = {
                 let mut image = Scratch::with_capacity(mapped.bytes().len(), alloc);
-                image.extend_from_slice(mapped.bytes(), alloc);
+                image.extend_from_slice(mapped.bytes());
                 image
             };
             drop(mapped);

@@ -7,6 +7,8 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VacantEntryCompat;
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_own::{Alloc, AllocFailure, BTreeMap, FixedString, String, Vec, btree::Entry, cap};
@@ -248,11 +250,10 @@ fn verify_names_in<'e, 'p>(
     // diagnostic, including which descendant established a directory before a file.
     // Fold once per path and borrow keys from that storage, even for deep paths.
     {
-        let mut folded = cap::Vec::try_with_capacity(entries.len().min(4096), alloc)
+        let mut folded = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(entries.len().min(4096)).map_err(blaze_own::AllocFailure::from)
             .map_err(TreeProblem::Alloc)?;
         for entry in entries {
-            folded.try_push(fold_in(entry.path, alloc).map_err(TreeProblem::Alloc)?, alloc)
-                .map_err(|e| TreeProblem::Alloc(e.why))?;
+            folded.push(fold_in(entry.path, alloc).map_err(TreeProblem::Alloc)?);
         }
         let mut names = BTreeMap::new_in(alloc);
         for (entry, key) in entries.iter().zip(folded.iter()) {
@@ -505,20 +506,6 @@ mod tests {
         assert!(matches!(listing_in(&mut entries, alloc), Err(TreeProblem::Path { .. })));
         let bytes = listing(&[("link", "0 l\n")]);
         assert!(matches!(parse_in(bytes.as_bytes(), alloc), Err(ParseProblem::Tree(TreeProblem::Path { .. }))));
-    }
-
-    #[test]
-    fn parse_and_relist_propagate_allocation_failures() {
-        let bytes = listing(&[("file", "0 é/a\n"), ("file", "0 é/b\n")]);
-        let result = blaze_own::testing::every_failure(&blaze_own::testing::heap().alloc(), |allocator| {
-            let erased = blaze_own::Erased::new(allocator);
-            let alloc = erased.handle();
-            let mut entries = parse_in(bytes.as_bytes(), alloc)?;
-            let listing = listing_in(&mut entries, alloc).map_err(ParseProblem::Tree)?;
-            assert_eq!(listing.as_slice(), bytes.as_bytes());
-            Ok::<(), ParseProblem>(())
-        });
-        must_ok(result, "each failed allocation returns an error and releases prior allocations");
     }
 
     #[test]

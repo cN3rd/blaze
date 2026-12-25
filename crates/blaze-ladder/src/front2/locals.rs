@@ -832,7 +832,7 @@ impl<'n> Locals<'n> {
         // The blocks whose module is known to exist: one that binds a kept item's name, and
         // the blocks around it.
         let mut known = Covariant::new(Vec::new(), alloc);
-        known.resize(nested.blocks.len(), false, alloc);
+        known.resize(nested.blocks.len(), false);
         let maps = self.bodies.get().1;
         let parents = self.storage::<Option<u32>>(scopes).put_iter((0..scopes).map(|_| None::<u32>));
         let mut rows: Covariant<'_, Vec<Row<'n>>> = Covariant::new(Vec::new(), alloc);
@@ -927,7 +927,7 @@ impl<'n> Locals<'n> {
                             (None, _) | (Some(_), None) => None,
                         };
                         let path: &'n [&'n str] = self.copy_slice(&leaf.segments);
-                        rows.push(Row { scope: s, kind, name: bound, key: parent, range, path, abs: leaf.abs, first_mark, module: None }, alloc);
+                        rows.push(Row { scope: s, kind, name: bound, key: parent, range, path, abs: leaf.abs, first_mark, module: None });
                     }
                     continue;
                 }
@@ -971,7 +971,7 @@ impl<'n> Locals<'n> {
                         let ordinal = u32::try_from(rows.iter().filter(|r| r.kind == kind && r.name == d.name).count())
                             .map_err(|_| bad(Why::Unsupported("too many local items with the same name and kind", range)))?;
                         let key = super::nested_exports::local_key(crate_key, parent, kind.tag(), d.name, ordinal);
-                        rows.push(Row { scope: s, kind, name: d.name, key, range, path: &[], abs: false, first_mark: None, module: None }, alloc);
+                        rows.push(Row { scope: s, kind, name: d.name, key, range, path: &[], abs: false, first_mark: None, module: None });
                         let ck = keys.local(key, kind).map_err(HeadError::key)?;
                         { let alloc = maps;
                             self.heads.insert(ck, LocalHead { lib: key, kind, text: d.text, module: at.module, names_at, enclosing: at.owner, scope: s, range, copied: from.is_none(), marks }, alloc);
@@ -1026,7 +1026,7 @@ impl<'n> Locals<'n> {
                 let ordinal = u32::try_from(rows.iter().filter(|r| r.kind == kind && r.name == name).count())
                     .map_err(|_| bad(Why::Unsupported("too many local items with the same name and kind", range)))?;
                 let key = super::nested_exports::local_key(crate_key, parent, kind.tag(), name, ordinal);
-                rows.push(Row { scope: s, kind, name, key, range, path: &[], abs: false, first_mark: None, module: in_module }, alloc);
+                rows.push(Row { scope: s, kind, name, key, range, path: &[], abs: false, first_mark: None, module: in_module });
                 let ck = keys.local(key, kind).map_err(HeadError::key)?;
                 { let alloc = maps;
                     self.heads.insert(ck, LocalHead { lib: key, kind, text, module: at.module, names_at, enclosing: at.owner, scope: s, range, copied, marks }, alloc);
@@ -1038,7 +1038,7 @@ impl<'n> Locals<'n> {
         if let Some(ms) = modules.as_ref() {
             for (b, block) in nested.blocks.iter().enumerate() {
                 if let (Some(true), Some(module)) = (known.get().0.get(b).copied(), ms.as_ref().modules.get(b).copied().flatten()) {
-                    blocks.push(BlockModule { open: block.open, close: block.close, module }, alloc);
+                    blocks.push(BlockModule { open: block.open, close: block.close, module });
                 }
             }
         }
@@ -1111,7 +1111,7 @@ impl<'n> Locals<'n> {
             };
             let block_count = exp_blocks.nested.blocks.len();
             let mut exp_modules = Covariant::new(Vec::new(), alloc);
-            exp_modules.resize(block_count, None, alloc);
+            exp_modules.resize(block_count, None);
             for (b, block) in exp_blocks.nested.blocks.iter().enumerate() {
                 let Some(ordinal) = exp_blocks.ordinals.get(b).copied().flatten() else { continue };
                 let outer = match block.parent {
@@ -1134,7 +1134,7 @@ impl<'n> Locals<'n> {
                 .rev()
                 .find(|(_, b)| b.open < wrapped_offset && wrapped_end < b.close)
                 .and_then(|(idx, _)| exp_modules.get().0.get(idx).copied().flatten());
-            let mut mapped: Covariant<'a, Vec<Option<LibKey>>> = Covariant::new({ Vec::with_capacity(nested.blocks.len().min(4096), alloc) }, alloc);
+            let mut mapped: Covariant<'a, Vec<Option<LibKey>>> = Covariant::new({ Vec::with_capacity(nested.blocks.len().min(4096)) }, alloc);
             let mut any = false;
             for blk in nested.blocks.iter() {
                 let module = if blk.open >= ha.prefix {
@@ -1146,7 +1146,7 @@ impl<'n> Locals<'n> {
                     enclosing_module
                 };
                 any |= module.is_some();
-                mapped.push(module, alloc);
+                mapped.push(module);
             }
             let mut call_keys: Covariant<'a, Vec<(u32, LibKey)>> = Covariant::new(Vec::new(), alloc);
             let lookup_exp_call = |start: u32| -> Option<LibKey> {
@@ -1162,9 +1162,9 @@ impl<'n> Locals<'n> {
             };
             for c in nested.calls.iter().chain(nested.head_calls.iter()) {
                 if let Some(ck) = lookup_exp_call(c.range.start).or_else(|| lookup_exp_call(c.path.start)) {
-                    call_keys.push((c.range.start, ck), alloc);
+                    call_keys.push((c.range.start, ck));
                     if c.path.start != c.range.start {
-                        call_keys.push((c.path.start, ck), alloc);
+                        call_keys.push((c.path.start, ck));
                     }
                 }
             }
@@ -1197,7 +1197,7 @@ impl<'n> Locals<'n> {
             .rev()
             .find(|(_, b)| b.open < ha.expr_offset && expr_end < b.close)
             .and_then(|(idx, _)| owner_modules.get(idx).copied().flatten());
-        let mut mapped: Covariant<'a, Vec<Option<LibKey>>> = Covariant::new({ Vec::with_capacity(nested.blocks.len().min(4096), alloc) }, alloc);
+        let mut mapped: Covariant<'a, Vec<Option<LibKey>>> = Covariant::new({ Vec::with_capacity(nested.blocks.len().min(4096)) }, alloc);
         let mut any = false;
         for blk in nested.blocks.iter() {
             let module = if blk.open >= ha.prefix {
@@ -1209,7 +1209,7 @@ impl<'n> Locals<'n> {
                 enclosing_module
             };
             any |= module.is_some();
-            mapped.push(module, alloc);
+            mapped.push(module);
         }
         // Map direct macro calls inside the synthetic head constant back to their `blaze-scope`
         // `MacroCall` keys in `owner_nested` (covering both braced calls in `owner_nested.calls`
@@ -1228,9 +1228,9 @@ impl<'n> Locals<'n> {
         };
         for c in nested.calls.iter().chain(nested.head_calls.iter()) {
             if let Some(ck) = lookup_owner_call(c.range.start).or_else(|| lookup_owner_call(c.path.start)) {
-                call_keys.push((c.range.start, ck), alloc);
+                call_keys.push((c.range.start, ck));
                 if c.path.start != c.range.start {
-                    call_keys.push((c.path.start, ck), alloc);
+                    call_keys.push((c.path.start, ck));
                 }
             }
         }

@@ -37,6 +37,7 @@
 //! body.rs), which is not built. A consumer must take [`BodyReads::not_listed`] as part of the
 //! body's inputs until that list is empty.
 
+use blaze_own::cap::VecCompat;
 use blaze_ids::ContentId;
 use blaze_hash::cap::Set;
 use blaze_own::{Alloc, cap::Vec};
@@ -293,17 +294,16 @@ impl<'a> BodyReads<'a> {
         // One allocation: the reach byte, then per row its fact (25), the answer flag (1) and
         // the answer (a `u64`, 8): 34. Capacity changes no byte hashed.
         {
-            let mut bytes = guard(Vec::with_capacity(1 + self.rows.len() * 34, alloc), alloc);
+            let mut bytes = guard(Vec::with_capacity(1 + self.rows.len() * 34), alloc);
             bytes.0.push(match self.reach {
                 Reach::Whole => 1,
                 Reach::Asked => 2,
                 Reach::NotChecked => 3,
-            },
-            alloc);
+            });
             for row in self.rows.iter() {
-                bytes.0.extend_from_slice(&row.fact.bytes(), alloc);
-                bytes.0.push(u8::from(row.answer.is_some()), alloc);
-                bytes.0.extend_from_slice(&row.answer.unwrap_or(0).to_le_bytes(), alloc);
+                bytes.0.extend_from_slice(&row.fact.bytes());
+                bytes.0.push(u8::from(row.answer.is_some()));
+                bytes.0.extend_from_slice(&row.answer.unwrap_or(0).to_le_bytes());
             }
             ContentId::of(READS_DOMAIN, bytes.0.as_slice())
         }
@@ -465,7 +465,7 @@ pub fn facts_with_buckets<'a>(
     buckets: Option<(&super::buckets::Buckets, super::buckets::Seen)>,
     alloc: Alloc<'a>,
 ) -> Result<Covariant<'a, Vec<Read>>, ReadsError> {
-    let mut rows = { Covariant::new(Vec::with_capacity(questions.len(), alloc), alloc) };
+    let mut rows = { Covariant::new(Vec::with_capacity(questions.len()), alloc) };
     let mut bucket_facts = super::buckets::BucketReadUnion::new(alloc);
     let mut cached_sight: Option<super::buckets::Sight<'_>> = None;
     let mut unread_added = false;
@@ -473,7 +473,7 @@ pub fn facts_with_buckets<'a>(
     for (i, &q) in questions.iter().enumerate() {
         let answer = answers.and_then(|all| all.get(i).copied());
         let fact = fact_of(q, module, paths, segments)?;
-        rows.push(Read { fact, answer }, alloc);
+        rows.push(Read { fact, answer });
         let Some((b, seen)) = buckets else { continue };
         let bucket_row = |bucket: &super::buckets::BucketRead| Read { fact: Fact { kind: FactKind::CrateBucket, key: bucket.krate, detail: bucket.bucket }, answer: Some(bucket.answer) };
         match q {
@@ -498,14 +498,14 @@ pub fn facts_with_buckets<'a>(
                         },
                     };
                     {
-                        rows.extend_from_iter(own.iter().filter(|bucket| sight.sees_read(bucket) && bucket_facts.keep_fact(bucket)).map(bucket_row), alloc);
+                        rows.extend(own.iter().filter(|bucket| sight.sees_read(bucket) && bucket_facts.keep_fact(bucket)).map(bucket_row));
                         if let Some((unread, trait_filter)) = shared {
                             if !unread_added {
                                 unread_added = true;
-                                rows.extend_from_iter(unread.iter().filter(|bucket| sight.sees_read(bucket) && bucket_facts.keep_fact(bucket)).map(bucket_row), alloc);
+                                rows.extend(unread.iter().filter(|bucket| sight.sees_read(bucket) && bucket_facts.keep_fact(bucket)).map(bucket_row));
                             }
                             if traits_added.0.insert(trait_, alloc) {
-                                rows.extend_from_iter(trait_filter.iter().filter(|bucket| sight.sees_read(bucket) && bucket_facts.keep_fact(bucket)).map(bucket_row), alloc);
+                                rows.extend(trait_filter.iter().filter(|bucket| sight.sees_read(bucket) && bucket_facts.keep_fact(bucket)).map(bucket_row));
                             }
                         }
                     }
@@ -515,7 +515,7 @@ pub fn facts_with_buckets<'a>(
                 }
             }
             Question::Inherent(shape, _) => {
-                rows.extend_from_iter(b.inherent_reads(shape).iter().filter(|bucket| bucket_facts.keep_fact(bucket)).map(bucket_row), alloc);
+                rows.extend(b.inherent_reads(shape).iter().filter(|bucket| bucket_facts.keep_fact(bucket)).map(bucket_row));
             },
             Question::FnSig(_) | Question::Predicates(_) | Question::Adt(_) | Question::ImplHeader(_)
             | Question::AssocItem(..) | Question::TraitsInScope(_) | Question::Path(..) | Question::Lang(_)

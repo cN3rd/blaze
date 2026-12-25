@@ -2,6 +2,7 @@
 //! A missing cell denotes the whole task. A separate terminal cause lets
 //! different paths to a failed head share one group.
 
+use blaze_own::BoxCompat;
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::{Alloc, String, Vec};
 use bstd::int::{Int, idx};

@@ -3,6 +3,8 @@
 //! commas, typed `FromValue`/`ToValue` API, adversarial error and depth tests, and a 50-item
 //! CI diagnostic byte-size comparison against compact JSON (`blaze-json`).
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_data::{Cursor, FromValue, Int, Map, ShapeError, ToValue, Value};
@@ -50,10 +52,10 @@ fn round_trip(v: &V) -> String<Alloc<'static>> {
     let text = ok(write(v, heap()));
     { let alloc = heap();
         let mut appended = cap::String::new();
-        appended.push_str("prefix:", alloc);
+        appended.push_str("prefix:");
         ok(crate::write_into(v, &mut appended, WriteOptions::COMPACT, alloc));
         assert_eq!(appended.as_str().strip_prefix("prefix:"), Some(text.as_str()));
-        appended.free(alloc);
+        drop(appended);
     };
     let back = ok(read(text.as_bytes(), Limits::SHIPPED, heap()));
     assert_eq!(&back, v, "compact round-trip mismatch; text:\n{}", text.as_str());
@@ -370,7 +372,7 @@ struct Diagnostic<A: Allocator> {
     suggestion: Option<String<A>>,
 }
 
-impl<A: Allocator + Clone> FromValue<A> for Diagnostic<A> {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for Diagnostic<A> {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
         c.fields(|f| {
             Ok(Self {
@@ -386,7 +388,7 @@ impl<A: Allocator + Clone> FromValue<A> for Diagnostic<A> {
     }
 }
 
-impl<A: Allocator + Clone> ToValue<A> for Diagnostic<A> {
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> ToValue<A> for Diagnostic<A> {
     fn to_value(&self, alloc: A) -> Value<A> {
         Value::record(alloc)
             .field("kind", &self.kind)
@@ -424,8 +426,7 @@ fn typed_api_round_trip_and_strict_errors() {
             message: String::from_str_in("mismatched types", a),
             code: Some(String::from_str_in("E0308", a)),
             suggestion: None,
-        },
-        alloc);
+        });
         list.push(Diagnostic {
             kind: String::from_str_in("warning", a),
             file: String::from_str_in("src/read.rs", a),
@@ -434,14 +435,13 @@ fn typed_api_round_trip_and_strict_errors() {
             message: String::from_str_in("unused variable", a),
             code: None,
             suggestion: Some(String::from_str_in("prefix with `_`", a)),
-        },
-        alloc);
+        });
 
         let compact = ok(write_typed(list.as_slice(), a));
         let pretty = ok(write_typed_pretty(list.as_slice(), alloc));
         assert!(compact.as_str().starts_with("[["));
         assert!(pretty.as_str().contains('\n'));
-        pretty.free(alloc);
+        drop(pretty);
         let shallow = WriteOptions { most_depth: 1, ..WriteOptions::COMPACT };
         match crate::write_typed_with(list.as_slice(), shallow, alloc) {
             Err(err) => assert_eq!(err.what, WriteWhat::TooDeep { most: 1 }),
@@ -451,7 +451,7 @@ fn typed_api_round_trip_and_strict_errors() {
             }
         }
 
-        list.free(alloc);
+        drop(list);
         let Diagnostics([error, warning]) = ok(read_typed(compact.as_bytes(), Limits::SHIPPED, a));
         assert_eq!(error.code.as_ref().map(String::as_str), Some("E0308"));
         assert!(error.suggestion.is_none());

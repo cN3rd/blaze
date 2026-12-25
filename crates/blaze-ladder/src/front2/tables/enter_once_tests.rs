@@ -28,6 +28,7 @@
 //!   the restart path stays under its cap, else that path's stop at the cap is said and checked.
 //!   Every head the one ask's store holds after the check is in its read list.
 
+use blaze_own::BoxCompat;
 use core::fmt::Write as _;
 
 use blaze_drive::key::{ABSENT, Key, Kind, Name};

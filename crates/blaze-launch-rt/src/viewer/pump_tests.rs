@@ -4,6 +4,7 @@
 //! directory event: the runs list read once), then the timer's rule as a property over random
 //! histories.
 
+use blaze_own::cap::VecCompat;
 use core::time::Duration;
 
 use blaze_own::{Alloc, cap::Vec};
@@ -18,12 +19,12 @@ struct Queue {
 }
 
 impl Ring for Queue {
-    fn drain_into(&mut self, most: usize, into: &mut Vec<u8>, alloc: Alloc<'_>) -> usize {
+    fn drain_into(&mut self, most: usize, into: &mut Vec<u8>) -> usize {
         let took = usize::try_from(self.waiting).unwrap_or(usize::MAX).min(most);
         for at in 0..took {
             let number = self.pushed - self.waiting + u64::try_from(at).unwrap_or(0);
-            into.extend_from_slice(&number.to_le_bytes(), alloc);
-            into.resize(into.len() + EVENT_BYTES - 8, 0, alloc);
+            into.extend_from_slice(&number.to_le_bytes());
+            into.resize(into.len() + EVENT_BYTES - 8, 0);
         }
         self.waiting -= u64::try_from(took).unwrap_or(0);
         took
@@ -98,7 +99,7 @@ fn a_viewer_arms_the_timer_and_is_sent_the_snapshots() {
         let mut texts = crate::guarded::guard(Vec::new(), alloc);
         for action in asked.as_slice().iter() {
             if let Action::SendText { to: ConnId(1), text } = action {
-                texts.get_mut().0.push(text.as_str(), alloc);
+                texts.get_mut().0.push(text.as_str());
             }
         }
         assert_eq!(
@@ -311,13 +312,13 @@ fn history(tape: &Tape) {
                 0 => {
                     next_conn += 1;
                     pump.viewer_joined(ConnId(next_conn));
-                    conns.get_mut().0.push(ConnId(next_conn), alloc);
+                    conns.get_mut().0.push(ConnId(next_conn));
                 }
                 1 => {
                     if !conns.as_slice().is_empty() {
                         let len = conns.as_slice().len();
                         let at = usize::try_from(tape.below(u64::try_from(len).unwrap_or(1), "who")).unwrap_or(0);
-                        let conn = conns.get_mut().0.remove_swap(at.min(len - 1));
+                        let conn = conns.get_mut().0.swap_remove(at.min(len - 1));
                         pump.viewer_left(conn);
                     }
                 }

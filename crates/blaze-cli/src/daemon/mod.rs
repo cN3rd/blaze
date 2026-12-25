@@ -160,7 +160,7 @@ fn verify_peer(stream: &UnixStream) -> io::Result<()> {
 }
 
 fn invalid(error: ProtocolError) -> io::Error {
-    let kind = if matches!(error, ProtocolError::Allocation(_)) {
+    let kind = if matches!(error, ProtocolError::Allocation) {
         io::ErrorKind::OutOfMemory
     } else {
         io::ErrorKind::InvalidData
@@ -226,7 +226,7 @@ fn receive(stream: &UnixStream, timeout: Duration) -> io::Result<Frame> {
     let socket = Fd::new(stream.as_raw_fd());
     let mut ready = [PollFd::new(socket, PollEvents::IN)];
     let start = Instant::now();
-    let mut decoder = Decoder::new_in(std::alloc::Global);
+    let mut decoder = Decoder::new();
     let mut buffer = [0; 8192];
     loop {
         let budget = timeout.saturating_sub(start.elapsed());

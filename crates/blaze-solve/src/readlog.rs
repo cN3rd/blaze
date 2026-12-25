@@ -16,6 +16,7 @@
 //! sort this replaces). The order of a segment is the order of first reads, a function of the
 //! evaluation alone (rule 25); a writer that wants another order sorts once where it writes.
 
+use blaze_own::cap::VecCompat;
 use blaze_hash::{FixedState, Map, MapOpts};
 use blaze_own::cap::{CompactVec, Vec as CapVec};
 use blaze_own::{Alloc, DropWith};
@@ -43,7 +44,7 @@ struct SegmentColumns {
 }
 
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
-const _: () = assert!(core::mem::size_of::<SegmentColumns>() == 48);
+const _: () = assert!(core::mem::size_of::<SegmentColumns>() == 72);
 
 impl<'a> DropWith<Alloc<'a>> for SegmentColumns {
     #[blaze::consumes]
@@ -75,12 +76,11 @@ impl<'a> SegLog<'a> {
 
     /// Appends `id` to the segment that starts at `lo`, unless it holds it already.
     pub fn push(&mut self, lo: u32, id: u32) -> Result<(), SolveError> {
-        let alloc = self.columns.1;
         let columns = &mut self.columns.0;
         let i = crate::index(id);
         crate::error::row(i)?;
         if i >= columns.last.len() {
-            columns.last.try_resize(i + 1, NONE, alloc).map_err(SolveError::Allocation)?;
+            columns.last.try_resize(i + 1, NONE).map_err(SolveError::Allocation)?;
         }
         let last = columns.last.get_mut(i).ok_or(SolveError::Limit(crate::error::Limit::Table))?;
         let p = *last;
@@ -88,9 +88,9 @@ impl<'a> SegLog<'a> {
             return Ok(());
         }
         let at = crate::error::row(columns.log.len())?;
-        columns.prev.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
-        columns.log.try_push(id, alloc).map_err(|e| SolveError::Allocation(e.why))?;
-        columns.prev.push(p, alloc);
+        columns.prev.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
+        columns.log.push(id);
+        columns.prev.push(p);
         *last = at;
         Ok(())
     }
@@ -170,8 +170,8 @@ impl<'a> ReadLog<'a> {
         }
         let id = crate::error::row(self.rows.0.len())?;
         self.ids.try_reserve(1).map_err(SolveError::Allocation)?;
-        { let alloc = self.rows.1;
-            self.rows.0.try_push(r, alloc).map_err(|e| SolveError::Allocation(e.why))?;
+        { 
+            self.rows.0.push(r);
         }
         self.ids.insert(r, id);
         Ok(id)

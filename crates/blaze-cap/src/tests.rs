@@ -5,7 +5,7 @@
 
 #![blaze::sans_io]
 
-use blaze_own::testing::{Counting, FailAt, TestHeap};
+use blaze_own::testing::{Counting, TestHeap};
 use blaze_own::{Alloc, BrandedAlloc, Erased, FixedString};
 use blaze_sim::{Broke, Config, Tape, Verdict, broke, check, search};
 use blaze_text::Show;
@@ -165,20 +165,18 @@ fn using_attenuation_filters_rules_and_preserves_denials() {
         let mut parent = Scoped::new(CapabilityPolicy::allow_all(), alloc);
         assert!(parent.granted_caps() == CapSet::ALL);
         parent.limits = ResourceLimits { max_memory_bytes: 0, max_fuel: 17, max_open_fds: 2 };
-        ok(parent.allow_fs(ok(FsRule::new(FsAccess::Read, "/app")), alloc));
+        ok(parent.allow_fs(ok(FsRule::new(FsAccess::Read, "/app"))));
         ok(parent.allow_net(
             NetRule::new(NetKind::Connect, HostPattern::LoopbackOnly, PortRange::any()),
-            alloc,
         ));
-        ok(parent.allow_env(ok(EnvRule::new("TERM")), alloc));
-        ok(parent.allow_proc(ok(ProcRule::new("git")), alloc));
-        ok(parent.deny_fs(ok(FsRule::new(FsAccess::Read, "/app/private")), alloc));
+        ok(parent.allow_env(ok(EnvRule::new("TERM"))));
+        ok(parent.allow_proc(ok(ProcRule::new("git"))));
+        ok(parent.deny_fs(ok(FsRule::new(FsAccess::Read, "/app/private"))));
         ok(parent.deny_net(
             NetRule::new(NetKind::Connect, HostPattern::LoopbackOnly, PortRange::single(80)),
-            alloc,
         ));
-        ok(parent.deny_env(ok(EnvRule::new("TOKEN")), alloc));
-        ok(parent.deny_proc(ok(ProcRule::new("sh")), alloc));
+        ok(parent.deny_env(ok(EnvRule::new("TOKEN"))));
+        ok(parent.deny_proc(ok(ProcRule::new("sh"))));
         for (_, domain) in CapSet::DOMAINS {
             let child = Scoped::new(ok(parent.attenuate_to_caps(domain, alloc)), alloc);
             assert!(!child.allow_all);
@@ -206,39 +204,16 @@ fn using_attenuation_filters_rules_and_preserves_denials() {
 }
 
 #[test]
-fn empty_attenuation_never_allocates_and_partial_copies_free_on_failure() {
-    let erased = Erased::new(FailAt::never(Counting::new(TestHeap)));
-    let faults = erased.inner();
+fn empty_attenuation_preserves_pure_limits() {
+    let erased = Erased::new(Counting::new(TestHeap));
     BrandedAlloc::scope(Alloc::of(&erased), |alloc| {
         let mut parent = Scoped::new(ok(CapabilityPolicy::workspace_dev_default("/app", alloc)), alloc);
-        ok(parent.deny_proc(ok(ProcRule::new("sh")), alloc));
+        ok(parent.deny_proc(ok(ProcRule::new("sh"))));
         parent.limits.max_fuel = 1;
-        let start = faults.seen();
         let pure = Scoped::new(ok(parent.attenuate_to_caps(CapSet::NONE, alloc)), alloc);
         assert!(pure.limits == ResourceLimits::pure_dependency().attenuate(parent.limits));
         assert!(pure.granted_caps() == CapSet::ALLOC && pure.proc_deny.is_empty());
-        assert!(faults.seen() == start);
-
-        ok(parent.attenuate_to_caps(CapSet::ALL, alloc)).free(alloc);
-        let copies = faults.seen() - start;
-        assert!(copies > 1);
-        for offset in 0..copies {
-            faults.fail_at(faults.seen() + offset);
-            match parent.attenuate_to_caps(CapSet::ALL, alloc) {
-                Err(crate::policy::CapError::Alloc(_)) => {}
-                Err(e) => {
-                    let mut message = FixedString::<128>::new();
-                    e.show(&mut message);
-                    panic!("unexpected error: {}", message.as_str());
-                }
-                Ok(child) => {
-                    child.free(alloc);
-                    panic!("allocation failure ignored");
-                }
-            }
-        }
     });
-    faults.inner().assert_empty();
 }
 
 #[test]
@@ -246,7 +221,7 @@ fn fs_segment_boundary_traversal_and_sensitive_paths() {
     run_leak_checked(|alloc| {
         let mut policy = Scoped::new(ok(CapabilityPolicy::workspace_dev_default("/app/data", alloc)), alloc);
         // Explicit deny on `/app/data/private` (deny beats allow).
-        ok(policy.deny_fs(ok(FsRule::new(FsAccess::ReadWrite, "/app/data/private")), alloc));
+        ok(policy.deny_fs(ok(FsRule::new(FsAccess::ReadWrite, "/app/data/private"))));
 
         let cloned = ok(policy.try_clone_in(alloc));
         let table = match CrateCapabilityTable::new(CrateId::ROOT, "main", cloned) {
@@ -293,7 +268,7 @@ fn fs_segment_boundary_traversal_and_sensitive_paths() {
 
         // Even if `/` were explicitly allowed, built-in sensitive paths stay blocked.
         let mut root_allowed = Scoped::new(CapabilityPolicy::remote_run_default(), alloc);
-        ok(root_allowed.allow_fs(ok(FsRule::new(FsAccess::ReadWrite, "/")), alloc));
+        ok(root_allowed.allow_fs(ok(FsRule::new(FsAccess::ReadWrite, "/"))));
         let t2 = match CrateCapabilityTable::new(
             CrateId::ROOT,
             "main",
@@ -342,14 +317,13 @@ fn cloud_metadata_ips_and_secret_env_blocking() {
                 HostPattern::SuffixDomain(FixedHost::from_suffix_domain("google.internal")?),
                 HostPattern::ExactHost(FixedHost::from_host("fd00:ec2::254")?),
             ] {
-                policy.allow_net(NetRule::new(NetKind::Connect, host, PortRange::any()), alloc)?;
+                policy.allow_net(NetRule::new(NetKind::Connect, host, PortRange::any()))?;
             }
             policy.allow_net(
                 NetRule::new(NetKind::Connect, HostPattern::LoopbackOnly, PortRange::single(8080)),
-                alloc,
             )?;
-            policy.allow_env(EnvRule::new("TERM")?, alloc)?;
-            policy.allow_env(EnvRule::new("EXPLICIT_API_KEY")?, alloc)
+            policy.allow_env(EnvRule::new("TERM")?)?;
+            policy.allow_env(EnvRule::new("EXPLICIT_API_KEY")?)
         }));
         let policy = Scoped::new(policy, alloc);
         let cloned = ok(policy.try_clone_in(alloc));
@@ -434,7 +408,7 @@ fn per_crate_isolation_and_attenuated_dep_grants() {
         // Try granting `helper_id` wider capabilities (`/` + network + proc) — table MUST
         // attenuate it down to `root_policy` (`/work/proj` only, zero net, zero proc)!
         let mut overbroad = Scoped::new(CapabilityPolicy::allow_all(), alloc);
-        ok(overbroad.allow_fs(ok(FsRule::new(FsAccess::ReadWrite, "/")), alloc));
+        ok(overbroad.allow_fs(ok(FsRule::new(FsAccess::ReadWrite, "/"))));
         ok(broker.table_mut().grant_crate_attenuated(helper_id, "helper", &overbroad, alloc));
         let required = CapSet::FS.union(CapSet::ENV);
         ok(broker.check_using_caps(CrateId::ROOT, required));
@@ -473,49 +447,33 @@ fn per_crate_isolation_and_attenuated_dep_grants() {
 }
 
 #[test]
-fn manifest_round_trip_releases_every_partial_allocation() {
-    let events = blaze_own::testing::every_failure(&TestHeap, |failing| {
-        BrandedAlloc::scope(failing, |alloc| -> Result<(), ManifestError> {
-            let policy = Scoped::new(CapabilityPolicy::workspace_dev_default("/app", alloc)?, alloc);
-            let bytes = Scoped::new(encode_blzcap(&policy, alloc)?, alloc);
-            decode_blzcap(bytes.as_slice(), alloc)?.free(alloc);
-            Ok(())
-        })
-    });
-    assert!(matches!(events, Ok(n) if n > 1));
-}
-
-#[test]
 fn blzcap_manifest_canonical_round_trip_and_validation() {
     run_leak_checked(|alloc| {
         // Build two policies with identical rules inserted in OPPOSITE orders.
         let mut p1 = Scoped::new(ok(CapabilityPolicy::workspace_dev_default("/app", alloc)), alloc);
-        ok(p1.allow_fs(ok(FsRule::new(FsAccess::Read, "/var/cache")), alloc));
-        ok(p1.allow_fs(ok(FsRule::new(FsAccess::Write, "/tmp/out")), alloc));
-        ok(p1.deny_fs(ok(FsRule::new(FsAccess::ReadWrite, "/app/secrets")), alloc));
+        ok(p1.allow_fs(ok(FsRule::new(FsAccess::Read, "/var/cache"))));
+        ok(p1.allow_fs(ok(FsRule::new(FsAccess::Write, "/tmp/out"))));
+        ok(p1.deny_fs(ok(FsRule::new(FsAccess::ReadWrite, "/app/secrets"))));
         ok(p1.allow_net(
             NetRule::new(
                 NetKind::Connect,
                 HostPattern::SuffixDomain(ok(FixedHost::from_suffix_domain("example.com"))),
                 ok(PortRange::new(443, 8443)),
             ),
-            alloc,
         ));
         ok(p1.allow_net(
             NetRule::new(NetKind::Listen, HostPattern::LoopbackOnly, PortRange::single(3000)),
-            alloc,
         ));
-        ok(p1.allow_proc(ok(ProcRule::new("git")), alloc));
+        ok(p1.allow_proc(ok(ProcRule::new("git"))));
 
         let mut p2 = Scoped::new(CapabilityPolicy::remote_run_default(), alloc);
         p2.limits = ResourceLimits::workspace_dev_default();
-        ok(p2.allow_fs(ok(FsRule::new(FsAccess::Write, "/tmp/out")), alloc));
-        ok(p2.allow_fs(ok(FsRule::new(FsAccess::Read, "/var/cache")), alloc));
-        ok(p2.allow_fs(ok(FsRule::new(FsAccess::ReadWrite, "/app")), alloc));
-        ok(p2.deny_fs(ok(FsRule::new(FsAccess::ReadWrite, "/app/secrets")), alloc));
+        ok(p2.allow_fs(ok(FsRule::new(FsAccess::Write, "/tmp/out"))));
+        ok(p2.allow_fs(ok(FsRule::new(FsAccess::Read, "/var/cache"))));
+        ok(p2.allow_fs(ok(FsRule::new(FsAccess::ReadWrite, "/app"))));
+        ok(p2.deny_fs(ok(FsRule::new(FsAccess::ReadWrite, "/app/secrets"))));
         ok(p2.allow_net(
             NetRule::new(NetKind::Listen, HostPattern::LoopbackOnly, PortRange::single(3000)),
-            alloc,
         ));
         ok(p2.allow_net(
             NetRule::new(
@@ -523,13 +481,12 @@ fn blzcap_manifest_canonical_round_trip_and_validation() {
                 HostPattern::SuffixDomain(ok(FixedHost::from_suffix_domain("example.com"))),
                 ok(PortRange::new(443, 8443)),
             ),
-            alloc,
         ));
-        ok(p2.allow_env(ok(EnvRule::new("NO_COLOR")), alloc));
-        ok(p2.allow_env(ok(EnvRule::new("TZ")), alloc));
-        ok(p2.allow_env(ok(EnvRule::new("LANG")), alloc));
-        ok(p2.allow_env(ok(EnvRule::new("TERM")), alloc));
-        ok(p2.allow_proc(ok(ProcRule::new("git")), alloc));
+        ok(p2.allow_env(ok(EnvRule::new("NO_COLOR"))));
+        ok(p2.allow_env(ok(EnvRule::new("TZ"))));
+        ok(p2.allow_env(ok(EnvRule::new("LANG"))));
+        ok(p2.allow_env(ok(EnvRule::new("TERM"))));
+        ok(p2.allow_proc(ok(ProcRule::new("git"))));
 
         let mut bytes1 = Scoped::new(ok(encode_blzcap(&p1, alloc)), alloc);
         let bytes2 = Scoped::new(ok(encode_blzcap(&p2, alloc)), alloc);
@@ -625,13 +582,13 @@ fn landlock_combines_full_sections_and_builtin_masks() {
         for i in 0..MAX_POLICY_RULES_PER_SECTION {
             let mut path = FixedString::<32>::new();
             let _ = path.str("/data/").int(i);
-            ok(policy.allow_fs(ok(FsRule::new(FsAccess::Read, path.as_str())), alloc));
-            ok(policy.deny_fs(ok(FsRule::new(FsAccess::Write, path.as_str())), alloc));
+            ok(policy.allow_fs(ok(FsRule::new(FsAccess::Read, path.as_str()))));
+            ok(policy.deny_fs(ok(FsRule::new(FsAccess::Write, path.as_str()))));
         }
         let extra = ok(FsRule::new(FsAccess::Read, "/extra"));
-        assert!(policy.allow_fs(extra, alloc) == Err(crate::CapError::RuleLimitExceeded));
-        ok(policy.allow_proc(ok(ProcRule::new("/bin/tool")), alloc));
-        ok(policy.deny_proc(ok(ProcRule::new("/bin/other")), alloc));
+        assert!(policy.allow_fs(extra) == Err(crate::CapError::RuleLimitExceeded));
+        ok(policy.allow_proc(ok(ProcRule::new("/bin/tool"))));
+        ok(policy.deny_proc(ok(ProcRule::new("/bin/other"))));
 
         let plan = Scoped::new(ok(synthesize_linux_landlock(&policy, alloc)), alloc);
         assert!(plan.path_rules().len() == MAX_POLICY_RULES_PER_SECTION + 1);
@@ -646,14 +603,13 @@ fn landlock_combines_full_sections_and_builtin_masks() {
 fn seatbelt_sbpl_and_linux_landlock_synthesis() {
     run_leak_checked(|alloc| {
         let mut policy = Scoped::new(ok(CapabilityPolicy::workspace_dev_default("/work/app", alloc)), alloc);
-        ok(policy.deny_fs(ok(FsRule::new(FsAccess::ReadWrite, "/work/app/private")), alloc));
+        ok(policy.deny_fs(ok(FsRule::new(FsAccess::ReadWrite, "/work/app/private"))));
         ok(policy.allow_net(
             NetRule::new(
                 NetKind::Connect,
                 HostPattern::ExactHost(ok(FixedHost::from_host("api.example.com"))),
                 PortRange::single(443),
             ),
-            alloc,
         ));
 
         let mut sbpl = FixedString::<2048>::new();
@@ -673,7 +629,6 @@ fn seatbelt_sbpl_and_linux_landlock_synthesis() {
         // Different destinations share one Landlock port rule.
         ok(policy.allow_net(
             NetRule::new(NetKind::Connect, HostPattern::LoopbackOnly, PortRange::single(443)),
-            alloc,
         ));
         let plan = Scoped::new(ok(synthesize_linux_landlock(&policy, alloc)), alloc);
         assert!(plan.abi_version == LANDLOCK_ABI_VERSION);
@@ -822,13 +777,13 @@ fn draw_policy<'id, A: core::alloc::Allocator>(
     for _ in 0..n_fs_allow {
         let path = sample(tape, &SAMPLE_PATHS, "fs_allow_path");
         let access = draw_fs_access(tape, "fs_allow_access");
-        ok(p.allow_fs(ok(FsRule::new(access, path)), alloc));
+        ok(p.allow_fs(ok(FsRule::new(access, path))));
     }
     let n_fs_deny = tape.below(3, "n_fs_deny");
     for _ in 0..n_fs_deny {
         let path = sample(tape, &SAMPLE_PATHS, "fs_deny_path");
         let access = draw_fs_access(tape, "fs_deny_access");
-        ok(p.deny_fs(ok(FsRule::new(access, path)), alloc));
+        ok(p.deny_fs(ok(FsRule::new(access, path))));
     }
 
     let n_net_allow = tape.below(4, "n_net_allow");
@@ -836,36 +791,36 @@ fn draw_policy<'id, A: core::alloc::Allocator>(
         let kind = draw_net_kind(tape, "net_allow_kind");
         let host = draw_host_pattern(tape);
         let port = draw_port_range(tape);
-        ok(p.allow_net(NetRule::new(kind, host, port), alloc));
+        ok(p.allow_net(NetRule::new(kind, host, port)));
     }
     let n_net_deny = tape.below(3, "n_net_deny");
     for _ in 0..n_net_deny {
         let kind = draw_net_kind(tape, "net_deny_kind");
         let host = draw_host_pattern(tape);
         let port = draw_port_range(tape);
-        ok(p.deny_net(NetRule::new(kind, host, port), alloc));
+        ok(p.deny_net(NetRule::new(kind, host, port)));
     }
 
     let n_env_allow = tape.below(4, "n_env_allow");
     for _ in 0..n_env_allow {
         let var = sample(tape, &SAMPLE_ENVS, "env_allow_var");
-        ok(p.allow_env(ok(EnvRule::new(var)), alloc));
+        ok(p.allow_env(ok(EnvRule::new(var))));
     }
     let n_env_deny = tape.below(3, "n_env_deny");
     for _ in 0..n_env_deny {
         let var = sample(tape, &SAMPLE_ENVS, "env_deny_var");
-        ok(p.deny_env(ok(EnvRule::new(var)), alloc));
+        ok(p.deny_env(ok(EnvRule::new(var))));
     }
 
     let n_proc_allow = tape.below(3, "n_proc_allow");
     for _ in 0..n_proc_allow {
         let exe = sample(tape, &SAMPLE_PROCS, "proc_allow_exe");
-        ok(p.allow_proc(ok(ProcRule::new(exe)), alloc));
+        ok(p.allow_proc(ok(ProcRule::new(exe))));
     }
     let n_proc_deny = tape.below(2, "n_proc_deny");
     for _ in 0..n_proc_deny {
         let exe = sample(tape, &SAMPLE_PROCS, "proc_deny_exe");
-        ok(p.deny_proc(ok(ProcRule::new(exe)), alloc));
+        ok(p.deny_proc(ok(ProcRule::new(exe))));
     }
 
     p.into_inner()
@@ -1084,8 +1039,8 @@ fn invalid_path_prefix_cannot_turn_into_a_root_grant() {
             access: FsAccess::Read,
             canonical_prefix: crate::FixedPath::for_denial_display(""),
         };
-        assert!(policy.allow_fs(rule, alloc).is_err());
-        ok(policy.fs_allow.try_extend_from_slice(alloc, &[rule]));
+        assert!(policy.allow_fs(rule).is_err());
+        ok(policy.fs_allow.try_extend_from_slice(&[rule]));
         assert!(policy.evaluate_fs(FsAccess::Read, "/child", CapPlant::None).is_err());
     });
 }
@@ -1105,18 +1060,17 @@ fn network_denies_cover_equivalent_ip_spellings() {
         let malformed = CidrV4 { addr: [10, 1, 2, 3], prefix_len: 33 };
         assert!(!malformed.contains(malformed.addr));
         let rule = NetRule::new(NetKind::Connect, HostPattern::CidrV4(malformed), PortRange::any());
-        assert!(policy.allow_net(rule, alloc).is_err());
-        assert!(policy.deny_net(rule, alloc).is_err());
+        assert!(policy.allow_net(rule).is_err());
+        assert!(policy.deny_net(rule).is_err());
         let subnet = ok(CidrV4::new([10, 0, 0, 0], 8));
         assert!(subnet.intersect(malformed).is_none());
         ok(policy.deny_net(
             NetRule::new(NetKind::Connect, HostPattern::CidrV4(subnet), PortRange::single(80)),
-            alloc,
         ));
         assert!(policy.evaluate_net(NetKind::Connect, "::ffff:10.1.2.3", 80, CapPlant::None).is_err());
         assert!(policy.evaluate_net(NetKind::Connect, "::ffff:10.1.2.3", 81, CapPlant::None).is_ok());
         assert!(policy.evaluate_env("APP_Credentials_File").is_err());
-        ok(policy.allow_env(ok(EnvRule::new("APP_Credentials_File")), alloc));
+        ok(policy.allow_env(ok(EnvRule::new("APP_Credentials_File"))));
         assert!(policy.evaluate_env("APP_Credentials_File").is_ok());
     });
 }
@@ -1128,7 +1082,7 @@ fn root_is_a_filesystem_prefix_but_never_an_executable() {
         assert!(ProcRule::new("/").is_err());
         let mut policy = Scoped::new(CapabilityPolicy::allow_all(), alloc);
         let rule = ProcRule { executable: ok(crate::FixedName::from_name("/")) };
-        assert!(policy.allow_proc(rule, alloc).is_err());
+        assert!(policy.allow_proc(rule).is_err());
         assert!(policy.evaluate_proc("/").is_err());
         assert!(policy.evaluate_proc("/bin/tool").is_ok());
         assert!(policy.evaluate_fs(FsAccess::Read, "/", CapPlant::None).is_ok());

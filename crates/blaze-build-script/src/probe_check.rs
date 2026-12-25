@@ -894,8 +894,8 @@ pub mod fake {
             let alloc = self.rows.allocator();
             {
                 let mut held = Scratch::with_capacity(bytes.len(), alloc);
-                held.extend_from_slice(bytes, alloc);
-                self.rows.0.push((*key, held), alloc);
+                held.extend_from_slice(bytes);
+                self.rows.0.push((*key, held));
             }
             self.writes += 1;
             Ok(())

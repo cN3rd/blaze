@@ -13,6 +13,7 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::BTreeSetCompat;
 use blaze_cas::plain::Namespace;
 use blaze_ids::ContentId;
 use blaze_own::{Alloc, BTreeSet, FixedString, Vec};
@@ -88,11 +89,11 @@ pub(crate) fn checked_segments<'a>(segments: Vec<SegmentRef, Alloc<'a>>, alloc: 
 }
 
 #[cfg(feature = "sign")]
-fn padded(out: &mut cap::Vec<u8>, text: &str, alloc: Alloc<'_>) {
+fn padded(out: &mut cap::Vec<u8>, text: &str) {
     // All three names are held in FixedString<PART_MOST>.
     let end = out.len() + PART_MOST;
-    out.extend_from_slice(text.as_bytes(), alloc);
-    out.resize(end, 0, alloc);
+    out.extend_from_slice(text.as_bytes());
+    out.resize(end, 0);
 }
 
 fn unpadded(field: &[u8]) -> Option<&str> {
@@ -119,24 +120,24 @@ impl<'a> Bundle<'a> {
     fn encode_manifest(&self, signer: &Signer, sketch: bool, alloc: Alloc<'_>) -> Result<cap::Vec<u8>, Why> {
         let mut out = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
         {
-            out.try_reserve_exact(HEADER + self.segments.len() * ROW + 96, alloc).map_err(Why::Allocation)?;
-            out.extend_from_slice(b"BLRB", alloc);
-            out.extend_from_slice(&1u32.to_le_bytes(), alloc);
-            out.extend_from_slice(&self.namespace.0.to_le_bytes(), alloc);
-            out.extend_from_slice(&self.issued.to_le_bytes(), alloc);
-            out.extend_from_slice(&self.keys_serial.to_le_bytes(), alloc);
+            out.try_reserve_exact(HEADER + self.segments.len() * ROW + 96).map_err(blaze_own::AllocFailure::from).map_err(Why::Allocation)?;
+            out.extend_from_slice(b"BLRB");
+            out.extend_from_slice(&1u32.to_le_bytes());
+            out.extend_from_slice(&self.namespace.0.to_le_bytes());
+            out.extend_from_slice(&self.issued.to_le_bytes());
+            out.extend_from_slice(&self.keys_serial.to_le_bytes());
             // Bounded limits the count to SEGMENTS_MOST. An overflow marker is invalid on decode.
-            out.extend_from_slice(&u32::try_from(self.segments.len()).unwrap_or(SEGMENTS_MOST_WIRE + 1).to_le_bytes(), alloc);
-            out.extend_from_slice(&(if sketch { SKETCH_FORMAT } else { 0 }).to_le_bytes(), alloc);
-            padded(&mut out, self.id.toolchain.as_str(), alloc);
-            padded(&mut out, self.id.target.as_str(), alloc);
-            padded(&mut out, self.id.cfg.as_str(), alloc);
+            out.extend_from_slice(&u32::try_from(self.segments.len()).unwrap_or(SEGMENTS_MOST_WIRE + 1).to_le_bytes());
+            out.extend_from_slice(&(if sketch { SKETCH_FORMAT } else { 0 }).to_le_bytes());
+            padded(&mut out, self.id.toolchain.as_str());
+            padded(&mut out, self.id.target.as_str());
+            padded(&mut out, self.id.cfg.as_str());
             for segment in &self.segments {
-                out.extend_from_slice(&segment.encode(), alloc);
+                out.extend_from_slice(&segment.encode());
             }
-            out.extend_from_slice(&signer.public().0, alloc);
+            out.extend_from_slice(&signer.public().0);
             let signature = signer.sign(DOMAIN, &out, alloc);
-            out.extend_from_slice(&signature, alloc);
+            out.extend_from_slice(&signature);
         }
         Ok(LinearGuard::dismiss(out))
     }
@@ -175,7 +176,7 @@ impl<'a> Bundle<'a> {
         if names != (Some(id.toolchain.as_str()), Some(id.target.as_str()), Some(id.cfg.as_str())) {
             return Err(refuse(Why::Malformed("a bundle manifest for other coordinates than where it lies")));
         }
-        let mut segments = Vec::try_with_capacity_in(count, alloc).map_err(|error| refuse(Why::Allocation(error)))?;
+        let mut segments = Vec::try_with_capacity_in(count, alloc).map_err(|error| refuse(Why::Allocation(blaze_own::AllocFailure::from(error))))?;
         let rows = signed.get(HEADER..body - 32).ok_or_else(|| refuse(Why::Malformed("truncated bundle segment list")))?;
         for row in rows.chunks_exact(ROW) {
             segments.push(SegmentRef::decode(row).map_err(|why| refuse(Why::Wire(why)))?);

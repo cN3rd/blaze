@@ -1519,13 +1519,13 @@ mod tests {
             let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |v: VerifyIr<'_>| {
                 v.free(alloc);
             });
-            let i = ir.add_var("i", IntSort::U64, alloc)?;
-            let n = ir.add_var("n", IntSort::U64, alloc)?;
-            let idx = ir.var(i, alloc)?;
-            let len = ir.var(n, alloc)?;
-            let one = ir.const_int(1, alloc)?;
-            let plus = ir.add(len, one, alloc)?;
-            let minus = ir.sub(len, one, alloc)?;
+            let i = ir.add_var("i", IntSort::U64)?;
+            let n = ir.add_var("n", IntSort::U64)?;
+            let idx = ir.var(i)?;
+            let len = ir.var(n)?;
+            let one = ir.const_int(1)?;
+            let plus = ir.add(len, one)?;
+            let minus = ir.sub(len, one)?;
             for rhs in [plus, minus] {
                 assert_eq!(
                     lower_atomic_cmp(&ir, AssumeScope::EntryRequires, CmpOp::Lt, idx, rhs),
@@ -1534,11 +1534,11 @@ mod tests {
             }
 
             // The mathematical postcondition holds, but -1 <u 1 is false.
-            let negative = ir.const_int(-1, alloc)?;
-            let body = ir.assign(i, negative, alloc)?;
-            let req = ir.lt(idx, len, alloc)?;
-            let ens = ir.lt(idx, one, alloc)?;
-            let contract = ir.make_contract("set_negative", req, ens, body, alloc)?;
+            let negative = ir.const_int(-1)?;
+            let body = ir.assign(i, negative)?;
+            let req = ir.lt(idx, len)?;
+            let ens = ir.lt(idx, one)?;
+            let contract = ir.make_contract("set_negative", req, ens, body)?;
             let mut hints = [None; 2];
             let Ok((verdict, Some(report))) = verify_contract_and_lower_assumes(
                 &mut ir, &contract, alloc, &mut hints,
@@ -1548,8 +1548,8 @@ mod tests {
             assert!(hints[1].is_none());
             verdict.free(alloc);
 
-            let both = ir.and(req, req, alloc)?;
-            let contract = ir.make_contract("two_requires", both, ens, body, alloc)?;
+            let both = ir.and(req, req)?;
+            let contract = ir.make_contract("two_requires", both, ens, body)?;
             assert!(matches!(
                 verify_contract_and_lower_assumes(&mut ir, &contract, alloc, &mut hints[..1]),
                 Err(TvCertError::HintBufferTooSmall { limit: 1 })
@@ -1569,14 +1569,14 @@ mod tests {
             let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |v: VerifyIr<'_>| {
                 v.free(alloc);
             });
-            let i = ir.add_var("i", IntSort::Nat, alloc)?;
-            let arr = ir.add_var("arr", IntSort::Nat, alloc)?;
-            let e_i = ir.var(i, alloc)?;
-            let e_len = ir.len(arr, alloc)?;
-            let req = ir.cmp(CmpOp::Lt, e_i, e_len, alloc)?;
-            let ens = ir.pred_true(alloc)?;
-            let check = ir.index_check(e_i, e_len, 1, alloc)?;
-            let contract = ir.make_contract("safe_get", req, ens, check, alloc)?;
+            let i = ir.add_var("i", IntSort::Nat)?;
+            let arr = ir.add_var("arr", IntSort::Nat)?;
+            let e_i = ir.var(i)?;
+            let e_len = ir.len(arr)?;
+            let req = ir.cmp(CmpOp::Lt, e_i, e_len)?;
+            let ens = ir.pred_true()?;
+            let check = ir.index_check(e_i, e_len, 1)?;
+            let contract = ir.make_contract("safe_get", req, ens, check)?;
 
             let mut hints: [Option<AssumeHint>; 8] = [None; 8];
 

@@ -1,6 +1,7 @@
 //! Live `bstd::data`-backed ECS component reflection (`#![forbid(unsafe_code)]`, `#![no_std]`,
 //! zero `<A: Allocator>`).
 
+use blaze_own::cap::VecCompat;
 use core::fmt::{self, Write as _};
 
 use blaze_data::{Cursor, FromValue, Kind, Map, Shape, ShapeError, ToValue, Value};

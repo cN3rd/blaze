@@ -832,7 +832,7 @@ pub fn verify_optimizer_rewrite_suite_for_width<'a>(
     alloc: Alloc<'a>,
 ) -> Vec<RewriteRuleReport<'a>> {
     let opts = BvOpts::default_fast();
-    let mut reports = crate::guard_vec(Vec::with_capacity(27, alloc), alloc);
+    let mut reports = crate::guard_vec(Vec::with_capacity(27), alloc);
     push_width_rewrite_rules(ty, width_tag, opts, alloc, |r| {
         reports.push(r);
     });
@@ -847,7 +847,7 @@ pub fn verify_optimizer_rewrite_suite_for_width<'a>(
 /// width (`16` total planted controls that MUST be refuted with concrete counterexamples).
 pub fn verify_optimizer_rewrite_suite<'a>(alloc: Alloc<'a>) -> Vec<RewriteRuleReport<'a>> {
     let opts = BvOpts::default_fast();
-    let mut reports = crate::guard_vec(Vec::with_capacity(109, alloc), alloc);
+    let mut reports = crate::guard_vec(Vec::with_capacity(109), alloc);
 
     for ty in SCALAR_INT_TYS {
         push_width_rewrite_rules(ty, scalar_int_width_tag(ty), opts, alloc, |r| {

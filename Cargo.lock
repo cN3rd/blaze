@@ -101,7 +101,6 @@ name = "blaze-ar"
 version = "0.0.0"
 dependencies = [
  "blaze-coff",
- "blaze-own",
 ]
 
 [[package]]
@@ -650,9 +649,6 @@ dependencies = [
 [[package]]
 name = "blaze-cli-daemon-wire"
 version = "0.0.0"
-dependencies = [
- "blaze-own",
-]
 
 [[package]]
 name = "blaze-cli-fault"
@@ -941,7 +937,6 @@ name = "blaze-codemod"
 version = "0.0.0"
 dependencies = [
  "blaze-lex",
- "blaze-own",
 ]
 
 [[package]]
@@ -1213,7 +1208,7 @@ dependencies = [
 name = "blaze-enc-a64"
 version = "0.0.0"
 dependencies = [
- "blaze-own",
+ "blaze-code",
 ]
 
 [[package]]
@@ -1302,9 +1297,6 @@ dependencies = [
 [[package]]
 name = "blaze-exttsp"
 version = "0.0.0"
-dependencies = [
- "blaze-own",
-]
 
 [[package]]
 name = "blaze-fact-shim"
@@ -1480,6 +1472,7 @@ dependencies = [
  "blaze-sim",
  "blaze-swiss",
  "foldhash",
+ "hashbrown",
 ]
 
 [[package]]
@@ -1495,7 +1488,6 @@ dependencies = [
 name = "blaze-hex"
 version = "0.0.0"
 dependencies = [
- "blaze-own",
  "blaze-sim",
 ]
 
@@ -1521,9 +1513,6 @@ dependencies = [
 [[package]]
 name = "blaze-hw-probe"
 version = "0.0.0"
-dependencies = [
- "blaze-own",
-]
 
 [[package]]
 name = "blaze-icf"
@@ -1788,7 +1777,7 @@ name = "blaze-leb128"
 version = "0.0.0"
 dependencies = [
  "blaze-alloc-count",
- "blaze-own",
+ "blaze-int",
  "blaze-sim",
 ]
 
@@ -2146,7 +2135,6 @@ dependencies = [
 name = "blaze-quic"
 version = "0.0.0"
 dependencies = [
- "blaze-own",
  "blaze-pqc",
  "blaze-sha256",
  "blaze-tls",
@@ -3167,6 +3155,15 @@ name = "foldhash"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
+
+[[package]]
+name = "hashbrown"
+version = "0.17.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
+dependencies = [
+ "foldhash",
+]
 
 [[package]]
 name = "libc"

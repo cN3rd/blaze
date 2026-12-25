@@ -1,3 +1,5 @@
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use core::cell::Cell;
 
 use blaze_own::cap::{self, FlatMap as CapFlatMap};
@@ -58,8 +60,8 @@ struct Pos {
 
 impl SnapshotCodec for Pos {
     fn encode_snapshot(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), EcsError> {
-        out.try_extend_from_slice(&self.x.to_le_bytes(), alloc)?;
-        out.try_extend_from_slice(&self.y.to_le_bytes(), alloc)?;
+        out.try_extend_from_slice(&self.x.to_le_bytes())?;
+        out.try_extend_from_slice(&self.y.to_le_bytes())?;
         Ok(())
     }
 
@@ -84,8 +86,8 @@ struct Vel {
 
 impl SnapshotCodec for Vel {
     fn encode_snapshot(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), EcsError> {
-        out.try_extend_from_slice(&self.dx.to_le_bytes(), alloc)?;
-        out.try_extend_from_slice(&self.dy.to_le_bytes(), alloc)?;
+        out.try_extend_from_slice(&self.dx.to_le_bytes())?;
+        out.try_extend_from_slice(&self.dy.to_le_bytes())?;
         Ok(())
     }
 
@@ -107,7 +109,7 @@ struct Health(i32);
 
 impl SnapshotCodec for Health {
     fn encode_snapshot(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), EcsError> {
-        out.try_extend_from_slice(&self.0.to_le_bytes(), alloc)?;
+        out.try_extend_from_slice(&self.0.to_le_bytes())?;
         Ok(())
     }
 
@@ -167,9 +169,9 @@ fn archetype_transitions_edges_swap_remove_and_stale_entities() -> Result<(), Ec
             Err(EcsError::ComponentAlreadyRegistered(pos_id))
         );
 
-        let e1 = w.spawn(a)?;
-        let e2 = w.spawn(a)?;
-        let e3 = w.spawn(a)?;
+        let e1 = w.spawn()?;
+        let e2 = w.spawn()?;
+        let e3 = w.spawn()?;
 
         w.set(e1, Pos { x: 1, y: 2 }, a)?;
         w.set(e1, Vel { dx: 10, dy: 20 }, a)?;
@@ -223,7 +225,7 @@ fn archetype_transitions_edges_swap_remove_and_stale_entities() -> Result<(), Ec
         assert_eq!(w.set(e1, Pos { x: 0, y: 0 }, a), Err(EcsError::DeadEntity(e1)));
         assert_eq!(w.despawn(e1, a), Err(EcsError::DeadEntity(e1)));
 
-        let e4 = w.spawn(a)?;
+        let e4 = w.spawn()?;
         assert_eq!(e4.slot(), old_e1_slot);
         assert_eq!(e4.generation(), old_e1_gen + 1);
         assert!(w.is_alive(e4));
@@ -269,17 +271,17 @@ fn prefab_inheritance_chain_override_instantiate_and_query_exclusion() -> Result
             Err(EcsError::HierarchyCycle { entity: base, relation: is_a, target: boss })
         );
 
-        let spec_default_guard = guard_in(QuerySpec::new().with_component(hp_id, a)?, a);
+        let spec_default_guard = guard_in(QuerySpec::new().with_component(hp_id)?, a);
         let spec_default = &spec_default_guard.0;
         let q0 = w.query_entities(spec_default, a)?;
         assert_eq!(q0.len(), 0);
-        q0.free(a);
+        drop(q0);
 
-        let spec_with_prefabs_guard = guard_in(QuerySpec::new().with_component(hp_id, a)?.include_prefabs(true), a);
+        let spec_with_prefabs_guard = guard_in(QuerySpec::new().with_component(hp_id)?.include_prefabs(true), a);
         let spec_with_prefabs = &spec_with_prefabs_guard.0;
         let q_pf = w.query_entities(spec_with_prefabs, a)?;
         assert_eq!(q_pf.len(), 2);
-        q_pf.free(a);
+        drop(q_pf);
 
         let raid_boss = w.instantiate(boss, a)?;
         assert!(w.has_pair(raid_boss, is_a, boss)?);
@@ -294,7 +296,7 @@ fn prefab_inheritance_chain_override_instantiate_and_query_exclusion() -> Result
 
         let matched = w.query_entities(spec_default, a)?;
         assert_eq!(matched.as_slice(), &[raid_boss]);
-        matched.free(a);
+        drop(matched);
         w.verify_invariants()?;
     }
     Ok(())
@@ -340,7 +342,7 @@ fn hierarchy_exclusive_reparent_cycle_cascade_transforms_and_delete_cascade() ->
         assert!(!w.has_pair(sun, child_of, galaxy)?);
         w.add_pair(sun, child_of, galaxy, a)?;
 
-        let cascade_spec_guard = guard_in(QuerySpec::new().with_component(local_id, a)?.cascade(child_of), a);
+        let cascade_spec_guard = guard_in(QuerySpec::new().with_component(local_id)?.cascade(child_of), a);
         let cascade_spec = &cascade_spec_guard.0;
         let ordered_guard = guard_in(w.query_cascade(cascade_spec, a)?, a);
         let ordered = &ordered_guard.0;
@@ -369,7 +371,7 @@ fn hierarchy_exclusive_reparent_cycle_cascade_transforms_and_delete_cascade() ->
         assert!(!w.is_alive(moon));
         let kids = w.children_of(galaxy, a)?;
         assert_eq!(kids.len(), 0);
-        kids.free(a);
+        drop(kids);
         w.verify_invariants()?;
     }
     Ok(())
@@ -400,19 +402,19 @@ fn symmetric_transitive_relations_and_wildcard_queries() -> Result<(), EcsError>
         assert!(w.has_pair(carol, ally, alice)?);
 
         let wc = w.wildcard();
-        let q_any_ally_guard = guard_in(QuerySpec::new().with_pair(ally, wc, a)?, a);
+        let q_any_ally_guard = guard_in(QuerySpec::new().with_pair(ally, wc)?, a);
         let q_any_ally = &q_any_ally_guard.0;
         let ally_entities = w.query_entities(q_any_ally, a)?;
         assert_eq!(ally_entities.len(), 3);
-        ally_entities.free(a);
+        drop(ally_entities);
 
-        let q_to_alice_guard = guard_in(QuerySpec::new().with_pair(wc, alice, a)?, a);
+        let q_to_alice_guard = guard_in(QuerySpec::new().with_pair(wc, alice)?, a);
         let q_to_alice = &q_to_alice_guard.0;
         let to_alice = w.query_entities(q_to_alice, a)?;
         assert_eq!(to_alice.len(), 2);
         assert!(to_alice.as_slice().contains(&bob));
         assert!(to_alice.as_slice().contains(&carol));
-        to_alice.free(a);
+        drop(to_alice);
 
         assert!(w.remove_pair(alice, ally, bob, a)?);
         assert!(!w.has_pair(alice, ally, bob)?);
@@ -459,27 +461,27 @@ fn cached_queries_incremental_sync_and_reactive_observers() -> Result<(), TestEr
         let obs_capped = w.observe_with_cap(EventKind::OnSet, Id::Component(pos_id), 2, a)?;
 
         let spec = QuerySpec::new()
-            .with_component(pos_id, a)?
-            .with_component(vel_id, a)?;
+            .with_component(pos_id)?
+            .with_component(vel_id)?;
         let mut cached_guard = guard_in(CachedQuery::new(spec), a);
         let cached = &mut cached_guard.0;
 
-        let scanned_initial = w.sync_query(cached, a)?;
+        let scanned_initial = w.sync_query(cached)?;
         assert!(scanned_initial > 0);
-        assert_eq!(w.query_tables(cached, a)?.len(), 0);
-        assert_eq!(w.sync_query(cached, a)?, 0);
+        assert_eq!(w.query_tables(cached)?.len(), 0);
+        assert_eq!(w.sync_query(cached)?, 0);
 
-        let p = w.spawn(a)?;
-        let e1 = w.spawn(a)?;
+        let p = w.spawn()?;
+        let e1 = w.spawn()?;
         w.set(e1, Pos { x: 1, y: 1 }, a)?;
         w.set(e1, Pos { x: 2, y: 2 }, a)?;
         w.set(e1, Pos { x: 3, y: 3 }, a)?;
         w.set(e1, Vel { dx: 1, dy: 0 }, a)?;
         w.add_pair(e1, child_of, p, a)?;
 
-        let scanned_after_e1 = w.sync_query(cached, a)?;
+        let scanned_after_e1 = w.sync_query(cached)?;
         assert!(scanned_after_e1 > 0);
-        let tids1 = w.query_tables(cached, a)?;
+        let tids1 = w.query_tables(cached)?;
         assert_eq!(tids1.len(), 2);
         let mut non_empty_1 = 0;
         for &tid in tids1 {
@@ -488,13 +490,13 @@ fn cached_queries_incremental_sync_and_reactive_observers() -> Result<(), TestEr
             }
         }
         assert_eq!(non_empty_1, 1);
-        assert_eq!(w.sync_query(cached, a)?, 0);
+        assert_eq!(w.sync_query(cached)?, 0);
 
-        let e2 = w.spawn(a)?;
+        let e2 = w.spawn()?;
         w.set(e2, Pos { x: 10, y: 20 }, a)?;
         w.set(e2, Vel { dx: -1, dy: 1 }, a)?;
         w.add_tag(e2, tag_a, a)?;
-        let tids2 = w.query_tables(cached, a)?;
+        let tids2 = w.query_tables(cached)?;
         assert_eq!(tids2.len(), 3);
         let mut non_empty_2 = 0;
         for &tid in tids2 {
@@ -539,7 +541,7 @@ fn observer_callback_invoked_synchronously() -> Result<(), TestErr> {
         };
         let obs_id = w
             .observe_with_callback(EventKind::OnAdd, Id::Component(pos_id), cb, a)?;
-        let e = w.spawn(a)?;
+        let e = w.spawn()?;
         w.set(e, Pos { x: 7, y: 8 }, a)?;
         w.set(e, Pos { x: 9, y: 10 }, a)?;
         assert_eq!(hit.get(), 1);
@@ -563,10 +565,10 @@ fn sys_integrate_pos<'w>(world: &mut World<'w>, alloc: Alloc<'w>) -> Result<(), 
             world.component_id::<Pos>().ok_or(EcsError::UnknownComponent(super::ComponentId(0)))?;
         let vel_id =
             world.component_id::<Vel>().ok_or(EcsError::UnknownComponent(super::ComponentId(1)))?;
-        let spec = QuerySpec::new().with_component(pos_id, alloc)?.with_component(vel_id, alloc)?;
+        let spec = QuerySpec::new().with_component(pos_id)?.with_component(vel_id)?;
         let mut cached = CachedQuery::new(spec);
         let result = (|| -> Result<(), EcsError> {
-            let tids = world.query_tables(&mut cached, alloc)?;
+            let tids = world.query_tables(&mut cached)?;
             for &tid in tids {
                 let tbl = world.table_mut(tid)?;
                 let (positions, velocities) = tbl.columns_1_mut_1_ref::<Pos, Vel>(pos_id, vel_id)?;
@@ -593,10 +595,10 @@ fn sys_regen_health<'w>(world: &mut World<'w>, alloc: Alloc<'w>) -> Result<(), E
         let hp_id = world
             .component_id::<Health>()
             .ok_or(EcsError::UnknownComponent(super::ComponentId(2)))?;
-        let spec = QuerySpec::new().with_component(hp_id, alloc)?;
+        let spec = QuerySpec::new().with_component(hp_id)?;
         let mut cached = CachedQuery::new(spec);
         let result = (|| -> Result<(), EcsError> {
-            let tids = world.query_tables(&mut cached, alloc)?;
+            let tids = world.query_tables(&mut cached)?;
             for &tid in tids {
                 let tbl = world.table_mut(tid)?;
                 let hps = tbl.column_mut::<Health>(hp_id)?;
@@ -640,7 +642,7 @@ fn phased_pipeline_scheduling_batches_and_conflict_detection() -> Result<(), Tes
         let log_ent = w.spawn_named("Log", a)?;
         w.set(log_ent, StepLog { order: [0; 8], len: 0 }, a)?;
 
-        let e = w.spawn(a)?;
+        let e = w.spawn()?;
         w.set(e, Pos { x: 10, y: 20 }, a)?;
         w.set(e, Vel { dx: 3, dy: -2 }, a)?;
         w.set(e, Health(50), a)?;
@@ -649,8 +651,8 @@ fn phased_pipeline_scheduling_batches_and_conflict_detection() -> Result<(), Tes
         let pipe = &mut pipe_guard.0;
 
         let bad = SystemDesc::new("bad", Phase::OnUpdate, sys_load)
-            .read(Id::Component(pos_id), a)?
-            .write(Id::Component(pos_id), a)?;
+            .read(Id::Component(pos_id))?
+            .write(Id::Component(pos_id))?;
         assert_eq!(
             pipe.add_system(bad, a),
             Err(EcsError::SystemAccessConflict { system: "bad", id: Id::Component(pos_id) })
@@ -658,26 +660,26 @@ fn phased_pipeline_scheduling_batches_and_conflict_detection() -> Result<(), Tes
 
         let _ = pipe.add_system(
             SystemDesc::new("store", Phase::OnStore, sys_store)
-                .read(Id::Component(pos_id), a)?,
+                .read(Id::Component(pos_id))?,
                 a,
         )?;
 
         let _ = pipe.add_system(
             SystemDesc::new("integrate", Phase::OnUpdate, sys_integrate_pos)
-                .write(Id::Component(pos_id), a)?
-                .read(Id::Component(vel_id), a)?,
+                .write(Id::Component(pos_id))?
+                .read(Id::Component(vel_id))?,
                 a,
         )?;
 
         let _ = pipe.add_system(
             SystemDesc::new("regen", Phase::OnUpdate, sys_regen_health)
-                .write(Id::Component(hp_id), a)?,
+                .write(Id::Component(hp_id))?,
                 a,
         )?;
 
         let _ = pipe.add_system(
             SystemDesc::new("post_pos_reader", Phase::OnUpdate, sys_load)
-                .read(Id::Component(pos_id), a)?,
+                .read(Id::Component(pos_id))?,
                 a,
         )?;
 
@@ -728,7 +730,7 @@ fn snapshot_tab_is_deterministic_and_complete() -> Result<(), EcsError> {
         assert!(snap1.as_str().contains("1\tVel\t-\ttrue\n"));
         assert!(snap1.as_str().contains("[Pos, #Prefab]\n"));
         assert!(snap1.as_str().contains("[Pos, Vel, (IsA, Ship)]\n"));
-        snap2.free(a);
+        drop(snap2);
     }
     Ok(())
 }
@@ -755,8 +757,8 @@ impl RefWorld {
         Self { entities: CapFlatMap::new() }
     }
 
-    fn free(self, alloc: Alloc<'_>) {
-        self.entities.free(alloc);
+    fn free(self) {
+        self.entities.free();
     }
 
     fn get_inherited_hp(&self, start: Entity) -> Option<Health> {
@@ -820,9 +822,9 @@ impl RefWorld {
         false
     }
 
-    fn despawn_cascade(&mut self, root: Entity, alloc: Alloc<'_>) {
+    fn despawn_cascade(&mut self, root: Entity) {
         let mut queue = cap::Vec::<Entity>::new();
-        queue.push(root, alloc);
+        queue.push(root);
         let mut head = 0usize;
         while let Some(&cur) = queue.as_slice().get(head) {
             head += 1;
@@ -839,22 +841,22 @@ impl RefWorld {
             let mut kids = cap::Vec::<Entity>::new();
             for (&e, rec) in self.entities.iter() {
                 if rec.alive && rec.parent == Some(cur) {
-                    kids.push(e, alloc);
+                    kids.push(e);
                 }
             }
             for &k in kids.as_slice() {
-                queue.push(k, alloc);
+                queue.push(k);
             }
-            kids.free(alloc);
+            drop(kids);
         }
-        queue.free(alloc);
+        drop(queue);
 
         let mut dead_isa_holders = cap::Vec::<Entity>::new();
         for (&e, rec) in self.entities.iter() {
             if rec.alive {
                 if let Some(target) = rec.isa {
                     if !self.entities.get(&target).is_some_and(|t| t.alive) {
-                        dead_isa_holders.push(e, alloc);
+                        dead_isa_holders.push(e);
                     }
                 }
             }
@@ -864,7 +866,7 @@ impl RefWorld {
                 rec.isa = None;
             }
         }
-        dead_isa_holders.free(alloc);
+        drop(dead_isa_holders);
     }
 }
 
@@ -920,7 +922,7 @@ fn run_ecs_model_body(
         let op = tape.below(8, "op");
         match op {
             0 => {
-                let e = match world.spawn(alloc) {
+                let e = match world.spawn() {
                     Ok(e) => e,
                     Err(er) => {
                         outcome = Err(Broke::Oracle(
@@ -931,11 +933,10 @@ fn run_ecs_model_body(
                         break 'outer;
                     }
                 };
-                history.push(e, alloc);
+                history.push(e);
                 assert!(matches!(ref_world.entities.try_insert(
                     e,
                     RefEntity { alive: true, pos: None, hp: None, parent: None, isa: None },
-                    alloc,
                 ), Ok(None)));
             }
             1 => {
@@ -1175,7 +1176,7 @@ fn run_ecs_model_body(
                             ));
                         break 'outer;
                     }
-                    ref_world.despawn_cascade(e, alloc);
+                    ref_world.despawn_cascade(e);
                 } else if res != Err(EcsError::DeadEntity(e)) {
                     outcome = Err(Broke::Oracle(
                         "dead entity despawn did not return DeadEntity".into(),
@@ -1302,7 +1303,7 @@ fn run_ecs_model_body(
                 }
             };
             let too_many = parents.len() > 1;
-            parents.free(alloc);
+            drop(parents);
             if too_many {
                 outcome = Err(Broke::Oracle("ChildOf exclusivity violated".into()));
                 break 'outer;
@@ -1310,8 +1311,8 @@ fn run_ecs_model_body(
         }
     }
 
-    history.free(alloc);
-    ref_world.free(alloc);
+    drop(history);
+    ref_world.free();
     outcome
 }
 
@@ -1391,13 +1392,13 @@ fn short_type_name_and_lazy_auto_registration() -> Result<(), TestErr> {
         let mut world = guard_in(World::new(a)?, a);
         let w = &mut world.0;
 
-        let e = w.spawn(a)?;
+        let e = w.spawn()?;
         w.set(e, Pos { x: 4, y: 9 }, a)?;
         let pos_id = w.component_id::<Pos>().ok_or(TestErr::Missing("Pos registered"))?;
         assert_eq!(w.component_meta(pos_id).ok_or(TestErr::Missing("meta"))?.name(), "Pos");
         assert_eq!(w.component::<Pos>(a)?, pos_id);
 
-        let dead = w.spawn(a)?;
+        let dead = w.spawn()?;
         w.despawn(dead, a)?;
         assert_eq!(w.set(dead, Damage(7), a), Err(EcsError::DeadEntity(dead)));
         assert_eq!(w.component_id::<Damage>(), None);
@@ -1427,8 +1428,8 @@ fn typed_prefab_hierarchy_fluent_entity_tags_and_relations() -> Result<(), EcsEr
         let mut world = guard_in(World::new(a)?, a);
         let w = &mut world.0;
 
-        let root = w.spawn_ent(a)?.named("Root", a)?.id();
-        let other = w.spawn_ent(a)?.named("Companion", a)?.id();
+        let root = w.spawn_ent()?.named("Root", a)?.id();
+        let other = w.spawn_ent()?.named("Companion", a)?.id();
 
         let dragon = w
             .spawn_of::<DragonBoss>(a)?
@@ -1462,9 +1463,9 @@ fn typed_prefab_hierarchy_fluent_entity_tags_and_relations() -> Result<(), EcsEr
         assert!(w.unrelate::<AllyRel>(dragon, other, a)?);
         assert!(!w.has_relation::<AllyRel>(other, dragon)?);
 
-        let room = w.spawn(a)?;
-        let tower = w.spawn(a)?;
-        let city = w.spawn(a)?;
+        let room = w.spawn()?;
+        let tower = w.spawn()?;
+        let city = w.spawn()?;
         w.relate::<LocatedInRel>(room, tower, a)?;
         w.relate::<LocatedInRel>(tower, city, a)?;
         assert!(w.has_transitive_relation::<LocatedInRel>(room, city, a)?);
@@ -1491,7 +1492,7 @@ fn typed_queries_chunks_3_and_4_components_filters_and_aliasing_rejection() -> R
         let mut world = guard_in(World::new(a)?, a);
         let w = &mut world.0;
 
-        let ally_target = w.spawn(a)?;
+        let ally_target = w.spawn()?;
 
         let ship_prefab = w.spawn_prefab("ShipPrefab", a)?;
         w.set_copy(ship_prefab, Pos { x: 999, y: 999 }, a)?;
@@ -1537,7 +1538,7 @@ fn typed_queries_chunks_3_and_4_components_filters_and_aliasing_rejection() -> R
         let mut visited_guard = guard_in(cap::Vec::new(), a);
         let visited = &mut visited_guard.0;
         w.each_with_entity::<(&Pos, &Vel)>(|ent, _| {
-            visited.push(ent, a);
+            visited.push(ent);
         })?;
         assert_eq!(visited.len(), 3);
         assert!(visited.as_slice().contains(&e1));
@@ -1566,7 +1567,7 @@ fn typed_queries_chunks_3_and_4_components_filters_and_aliasing_rejection() -> R
         let non_stunned_alive = w
             .query::<(&Pos, &Vel)>()
             .with_tag::<Alive>(a)?
-            .without::<Stunned>(a)?
+            .without::<Stunned>()?
             .count(a)?;
         assert_eq!(non_stunned_alive, 2);
 
@@ -1712,7 +1713,7 @@ fn change_ticks_set_if_changed_and_reverse_relation_indices() -> Result<(), EcsE
         let mut changed_guard = guard_in(cap::Vec::new(), a);
         let changed = &mut changed_guard.0;
         w.each_changed::<Pos>(t0, |e, _| {
-            changed.push(e, a);
+            changed.push(e);
         })?;
         assert_eq!(changed.as_slice(), &[e2], "only e2 changed after t0 (t1={t1})");
 
@@ -1753,20 +1754,20 @@ fn glitch_free_push_pull_signals_memos_diamonds_and_incremental_aggregates() -> 
         assert_eq!(g.get_memo(parity_memo, a)?.copied(), Some(true));
 
         let evals_before = g.memo_evals;
-        assert!(!g.set(sig_a, 2, a)?);
+        assert!(!g.set(sig_a, 2)?);
         assert_eq!(g.memo_evals, evals_before);
 
         let evals_before_even = g.memo_evals;
-        assert!(g.set(sig_a, 4, a)?);
+        assert!(g.set(sig_a, 4)?);
         assert_eq!(g.get_memo(parity_memo, a)?.copied(), Some(true));
         assert_eq!(g.memo_evals - evals_before_even, 1);
 
         assert_eq!(g.get_memo(d, a)?.copied(), Some(8));
 
-        assert!(g.set(flag, false, a)?);
+        assert!(g.set(flag, false)?);
         assert_eq!(g.get_memo(d, a)?.copied(), Some(100));
         let evals_before_a = g.memo_evals;
-        assert!(g.set(sig_a, 99, a)?);
+        assert!(g.set(sig_a, 99)?);
         assert_eq!(g.get_memo(d, a)?.copied(), Some(100));
         assert_eq!(g.memo_evals, evals_before_a, "unsubscribed branch must not recompute d");
 
@@ -1841,7 +1842,7 @@ fn flecs_4_2_dont_fragment_ordered_children_and_traversable_traits() -> Result<(
         assert!(w.relate::<DependsRel>(e3, e1, a).is_err(), "Traversable/Acyclic rejects cycle");
         let chain = w.traverse_up::<DependsRel>(e1, a)?;
         assert_eq!(chain.as_slice(), &[e2, e3]);
-        chain.free(a);
+        drop(chain);
 
         w.relate::<crate::ChildOf>(e1, parent, a)?;
         w.relate::<crate::ChildOf>(e2, parent, a)?;
@@ -1867,10 +1868,10 @@ fn flecs_4_2_parent_component_storage_1000_nodes_zero_fragmentation() -> Result<
 
         // Pre-warm the single `[Pos, Parent, ParentDepth]` archetype on the first node so we can
         // prove that nesting 999 more distinct parents creates ZERO additional archetype tables!
-        let root = w.spawn(a)?;
+        let root = w.spawn()?;
         w.set_copy(root, Pos { x: 0, y: 0 }, a)?;
 
-        let first_child = w.spawn(a)?;
+        let first_child = w.spawn()?;
         w.set_copy(first_child, Pos { x: 1, y: 0 }, a)?;
         w.set_parent(first_child, root, a)?;
 
@@ -1880,15 +1881,15 @@ fn flecs_4_2_parent_component_storage_1000_nodes_zero_fragmentation() -> Result<
         // Build 998 more nested nodes (1,000 total entities across deep chains + wide branches).
         let mut nodes_guard = guard_in(cap::Vec::<Entity>::new(), a);
         let nodes = &mut nodes_guard.0;
-        nodes.try_push(root, a).map_err(|r| EcsError::Alloc(r.why))?;
-        nodes.try_push(first_child, a).map_err(|r| EcsError::Alloc(r.why))?;
+        nodes.push(root);
+        nodes.push(first_child);
         for i in 2usize..1000 {
-            let e = w.spawn(a)?;
+            let e = w.spawn()?;
             let x = i32::try_from(i)?;
             w.set_copy(e, Pos { x, y: 0 }, a)?;
             let parent = nodes.as_slice()[i / 2];
             w.set_parent(e, parent, a)?;
-            nodes.try_push(e, a).map_err(|r| EcsError::Alloc(r.why))?;
+            nodes.push(e);
         }
 
         // Rule-23 causal assertion: ALL 999 parented entities share ONE archetype table!
@@ -1913,7 +1914,7 @@ fn flecs_4_2_parent_component_storage_1000_nodes_zero_fragmentation() -> Result<
             Err(EcsError::HierarchyCycle { .. })
         ));
 
-        let spec_guard = guard_in(QuerySpec::new().with_component(pos_cid, a)?.cascade_parent(), a);
+        let spec_guard = guard_in(QuerySpec::new().with_component(pos_cid)?.cascade_parent(), a);
         let spec = &spec_guard.0;
         let ordered_guard = guard_in(w.query_parent_cascade(spec, a)?, a);
         let ordered = &ordered_guard.0;
@@ -1924,7 +1925,7 @@ fn flecs_4_2_parent_component_storage_1000_nodes_zero_fragmentation() -> Result<
         let mut pos_in_order_guard = guard_in(CapFlatMap::<Entity, usize>::new(), a);
         let pos_in_order = &mut pos_in_order_guard.0;
         for (idx, &e) in ordered.as_slice().iter().enumerate() {
-            assert!(matches!(pos_in_order.try_insert(e, idx, a), Ok(None)));
+            assert!(matches!(pos_in_order.try_insert(e, idx), Ok(None)));
         }
         for &e in &nodes.as_slice()[1..] {
             let p = w.get::<Parent>(e)?.ok_or(TestErr::Missing("parent"))?.0;
@@ -1963,10 +1964,10 @@ fn resolved_slot_iteration_borrows_names_and_preserves_generations() -> Result<(
         );
         let inst = &mut inst_guard.0;
         assert_eq!(inst.slots().len(), 0);
-        inst.entities.push(root, a);
+        inst.entities.push(root);
         for (key, child) in [("title", title), ("body", body)] {
-            inst.entities.push(child, a);
-            let name = blaze_own::cap::String::try_from_str(key, a)?;
+            inst.entities.push(child);
+            let name = blaze_own::cap::try_to_owned(key)?;
             assert_eq!(super::guarded::insert_linear_key(&mut inst.slots, name, child, a)?, None);
         }
         assert_eq!(inst.slots().len(), 2);
@@ -2225,17 +2226,17 @@ fn with_rules_do_not_expand_through_despawned_pair_targets() -> Result<(), EcsEr
     {
         let mut world = guard_in(World::new(a)?, a);
         let w = &mut world.0;
-        let trigger = w.spawn(a)?;
-        let rel = w.spawn(a)?;
-        let target = w.spawn(a)?;
-        let implied = w.spawn(a)?;
-        let sibling = w.spawn(a)?;
+        let trigger = w.spawn()?;
+        let rel = w.spawn()?;
+        let target = w.spawn()?;
+        let implied = w.spawn()?;
+        let sibling = w.spawn()?;
         let pair = Id::Pair(rel, target);
         w.add_with_trait(Id::Tag(trigger), pair, a)?;
         w.add_with_trait(pair, Id::Tag(implied), a)?;
         w.add_with_trait(Id::Tag(trigger), Id::Tag(sibling), a)?;
         w.despawn(target, a)?;
-        let holder = w.spawn(a)?;
+        let holder = w.spawn()?;
         assert!(matches!(
             w.add_with_trait(Id::Tag(trigger), pair, a),
             Err(EcsError::DeadEntity(dead)) if dead == target
@@ -2262,11 +2263,11 @@ fn flecs_4_2_monitor_data_bearing_pairs_and_relationship_traits() -> Result<(), 
 
         // 1. Multi-term `Monitor` observer: fires ONCE on Enter and ONCE on Leave!
         let mon_spec = QuerySpec::new()
-            .with_component(pos_cid, a)?
-            .with_component(vel_cid, a)?;
+            .with_component(pos_cid)?
+            .with_component(vel_cid)?;
         let mon = w.monitor(mon_spec, a)?;
 
-        let e = w.spawn(a)?;
+        let e = w.spawn()?;
         w.set_copy(e, Pos { x: 1, y: 1 }, a)?;
         assert_eq!(w.monitor_events(mon).ok_or(TestErr::Missing("monitor events"))?.len(), 0);
         w.set_copy(e, Vel { dx: 2, dy: 2 }, a)?;
@@ -2333,7 +2334,7 @@ fn flecs_4_2_monitor_data_bearing_pairs_and_relationship_traits() -> Result<(), 
         // 6. `OnDeleteTarget::{Remove, Delete, Panic}`!
         let owns_rem = w.spawn_named("LikesRem", a)?;
         w.set_on_delete_target(owns_rem, OnDeletePolicy::Remove, a)?;
-        let t_rem = w.spawn(a)?;
+        let t_rem = w.spawn()?;
         w.add_pair(e, owns_rem, t_rem, a)?;
         w.despawn(t_rem, a)?;
         assert!(w.is_alive(e));
@@ -2341,15 +2342,15 @@ fn flecs_4_2_monitor_data_bearing_pairs_and_relationship_traits() -> Result<(), 
 
         let owns_del = w.spawn_named("BoundDel", a)?;
         w.set_on_delete_target(owns_del, OnDeletePolicy::Delete, a)?;
-        let victim = w.spawn(a)?;
-        let t_del = w.spawn(a)?;
+        let victim = w.spawn()?;
+        let t_del = w.spawn()?;
         w.add_pair(victim, owns_del, t_del, a)?;
         w.despawn(t_del, a)?;
         assert!(!w.is_alive(victim));
 
         let owns_panic = w.spawn_named("Protected", a)?;
         w.set_on_delete_target(owns_panic, OnDeletePolicy::Panic, a)?;
-        let t_panic = w.spawn(a)?;
+        let t_panic = w.spawn()?;
         w.add_pair(e, owns_panic, t_panic, a)?;
         assert!(matches!(
             w.despawn(t_panic, a),
@@ -2359,11 +2360,11 @@ fn flecs_4_2_monitor_data_bearing_pairs_and_relationship_traits() -> Result<(), 
         assert!(w.is_alive(e), "Panic policy must leave holder alive");
 
         // 7. `Any` (`_`) builtin matches any target in a query!
-        let any_spec_guard = guard_in(QuerySpec::new().with_pair(eats, w.any(), a)?, a);
+        let any_spec_guard = guard_in(QuerySpec::new().with_pair(eats, w.any())?, a);
         let any_spec = &any_spec_guard.0;
         let any_hits = w.query_entities(any_spec, a)?;
         assert_eq!(any_hits.as_slice(), &[e]);
-        any_hits.free(a);
+        drop(any_hits);
 
         w.verify_invariants()?;
     }
@@ -2380,7 +2381,7 @@ fn flecs_4_2_group_by_order_by_scene_builder_and_binary_snapshot_roundtrip() -> 
     impl SnapshotCodec for GameConfig {
         fn encode_snapshot(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), EcsError>
 {
-            out.try_extend_from_slice(&self.gravity.to_le_bytes(), alloc)?;
+            out.try_extend_from_slice(&self.gravity.to_le_bytes())?;
             Ok(())
         }
         fn decode_snapshot(bytes: &[u8]) -> Result<Self, EcsError> {
@@ -2398,7 +2399,7 @@ fn flecs_4_2_group_by_order_by_scene_builder_and_binary_snapshot_roundtrip() -> 
     impl SnapshotCodec for SparseMana {
         fn encode_snapshot(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), EcsError>
 {
-            out.try_extend_from_slice(&self.0.to_le_bytes(), alloc)?;
+            out.try_extend_from_slice(&self.0.to_le_bytes())?;
             Ok(())
         }
         fn decode_snapshot(bytes: &[u8]) -> Result<Self, EcsError> {
@@ -2465,7 +2466,7 @@ fn flecs_4_2_group_by_order_by_scene_builder_and_binary_snapshot_roundtrip() -> 
         w.set_pair::<Health>(e1, red, Health(555), a)?;
 
         // `group_by` partitions matching entities into contiguous group slices!
-        let g_spec_guard = guard_in(QuerySpec::new().with_component(pos_cid, a)?.group_by(faction), a);
+        let g_spec_guard = guard_in(QuerySpec::new().with_component(pos_cid)?.group_by(faction), a);
         let g_spec = &g_spec_guard.0;
         let grouped = w.query_grouped(g_spec, a)?;
         assert_eq!(grouped.groups.len(), 2);
@@ -2475,7 +2476,7 @@ fn flecs_4_2_group_by_order_by_scene_builder_and_binary_snapshot_roundtrip() -> 
         grouped.free(a);
 
         // `order_by` sorts deterministically by Pos.x ascending: e2(10), e3(20), e1(30)!
-        let o_spec_guard = guard_in(QuerySpec::new().with_component(pos_cid, a)?, a);
+        let o_spec_guard = guard_in(QuerySpec::new().with_component(pos_cid)?, a);
         let o_spec = &o_spec_guard.0;
         let ordered = w
             .query_ordered_by(o_spec, |world, ent| {
@@ -2483,7 +2484,7 @@ fn flecs_4_2_group_by_order_by_scene_builder_and_binary_snapshot_roundtrip() -> 
             },
             a)?;
         assert_eq!(ordered.as_slice(), &[e2, e3, e1]);
-        ordered.free(a);
+        drop(ordered);
 
         // Full deterministic binary snapshot SAVE -> RESTORE into a brand-new World!
         let bytes1_guard = guard_in(w.save_snapshot(a)?, a);
@@ -2503,11 +2504,11 @@ fn flecs_4_2_group_by_order_by_scene_builder_and_binary_snapshot_roundtrip() -> 
         // The missing sparse codec fails after the dense rows have replayed.
         let original = w2.spawn_named("Original", a)?;
         w2.set(original, Pos { x: 7, y: 9 }, a)?;
-        let spec = QuerySpec::new().with_component(restored_pos, a)?;
+        let spec = QuerySpec::new().with_component(restored_pos)?;
         let mut cached_guard = guard_in(CachedQuery::new(spec), a);
         let cached = &mut cached_guard.0;
         let prefix = w2.table_count();
-        assert_eq!(w2.sync_query(cached, a)?, prefix);
+        assert_eq!(w2.sync_query(cached)?, prefix);
         let mut dsl_guard = guard_in(w2.compile_cached_dsl_query("changed(Pos)", a)?, a);
         let dsl = &mut dsl_guard.0;
         let mut explicit_guard = guard_in(w2.compile_cached_dsl_query("changed(Pos)", a)?, a);
@@ -2515,8 +2516,8 @@ fn flecs_4_2_group_by_order_by_scene_builder_and_binary_snapshot_roundtrip() -> 
         assert_eq!(w2.exec_cached_dsl_query(dsl, |_| Ok(()), a)?, 1);
         let prior_tick = w2.tick();
         assert!(w2.restore_snapshot(bytes1.as_slice(), a).is_err());
-        assert_eq!(w2.sync_query(cached, a)?, 0);
-        dsl.sync(w2, a)?;
+        assert_eq!(w2.sync_query(cached)?, 0);
+        dsl.sync(w2)?;
         assert_eq!(dsl.last_exec_tick(), prior_tick);
         assert_eq!(w2.entity_by_name("Original"), Some(original));
         assert_eq!(w2.get::<Pos>(original)?, Some(&Pos { x: 7, y: 9 }));
@@ -2531,9 +2532,9 @@ fn flecs_4_2_group_by_order_by_scene_builder_and_binary_snapshot_roundtrip() -> 
         ));
 
         w2.restore_snapshot(bytes1.as_slice(), a)?;
-        assert_eq!(w2.sync_query(cached, a)?, w2.table_count() - prefix);
-        assert_eq!(w2.sync_query(cached, a)?, 0);
-        dsl.sync(w2, a)?;
+        assert_eq!(w2.sync_query(cached)?, w2.table_count() - prefix);
+        assert_eq!(w2.sync_query(cached)?, 0);
+        dsl.sync(w2)?;
         assert_eq!(dsl.last_exec_tick(), 0);
         assert!(w2.exec_cached_dsl_query(dsl, |_| Ok(()), a)? > 0);
         explicit.set_changed_since(w2.tick());
@@ -2607,13 +2608,13 @@ fn blaze_sim_flecs_4_2_sparse_toggle_parent_defer_dst() {
                 let op = tape.below(7, "op");
                 match op {
                     0 => {
-                        let spawned = w.spawn(a).and_then(|e| {
+                        let spawned = w.spawn().and_then(|e| {
                             w.set_copy(e, Pos { x: 1, y: 2 }, a)?;
                             w.set_copy(e, Vel { dx: 3, dy: 4 }, a)?;
                             Ok(e)
                         });
                         match spawned {
-                            Ok(e) => ents.push(e, a),
+                            Ok(e) => ents.push(e),
                             Err(err) => {
                                 res = Err(Broke::Oracle(
                                     blaze_own::text::format(a, format_args!("spawn with Pos and Vel: {err}"))
@@ -2755,7 +2756,7 @@ fn blaze_sim_flecs_4_2_sparse_toggle_parent_defer_dst() {
                     ));
                 }
             }
-            ents.free(a);
+            drop(ents);
             w.free(a);
             res
         }

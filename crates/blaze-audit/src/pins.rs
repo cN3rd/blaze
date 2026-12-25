@@ -23,6 +23,7 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::VecCompat;
 use alloc::{borrow::ToOwned, format, string::{String, ToString}};
 use alloc::alloc::Global;
 
@@ -105,21 +106,21 @@ impl SourcePins {
     }
 
     /// `pin` recorded, replacing the one of its url and commit.
-    pub fn set_git(&mut self, pin: GitPin, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
+    pub fn set_git(&mut self, pin: GitPin) -> Result<(), AllocFailure> {
         match self.git.binary_search_by(|it| (it.url.as_str(), it.commit.as_str()).cmp(&(&pin.url, &pin.commit))) {
             Ok(at) => {
                 if let Some(existing) = self.git.get_mut(at) {
                     *existing = pin;
                 }
             }
-            Err(at) => self.git.try_insert_shift(at, pin, alloc).map_err(|failure| failure.why)?,
+            Err(at) => self.git.insert(at, pin),
         }
         Ok(())
     }
 
     /// The `[git]` table of `blaze.lock` at `path` (for errors): every value a strong digest
     /// under a whole commit. `bad` makes an error of what is wrong, naming the file and fix.
-    pub fn parse_git(&mut self, value: Item<'_, '_, '_>, bad: &impl Fn(String) -> String, alloc: Alloc<'_>) -> Result<(), String>
+    pub fn parse_git(&mut self, value: Item<'_, '_, '_>, bad: &impl Fn(String) -> String) -> Result<(), String>
 {
         if !value.is_table() {
             return Err(bad(format!("has `git`, which is not a table{}", place(&value))));
@@ -143,7 +144,7 @@ impl SourcePins {
                 }
                 let text = tree.as_str().ok_or_else(|| bad(format!("has `{at}`, which is not a string{}", place(&tree))))?;
                 let tree = digest_of(text, &at, bad)?;
-                self.set_git(GitPin { url: url.to_owned(), commit: commit.to_owned(), tree }, alloc)
+                self.set_git(GitPin { url: url.to_owned(), commit: commit.to_owned(), tree })
                     .map_err(|why| bad(format!("cannot record `{at}`: {why}")))?;
             }
         }
@@ -223,17 +224,16 @@ impl SourcePins {
         let mut said = crate::scratch(alloc);
         for pin in self.git.iter() {
             match old.git(&pin.url, &pin.commit) {
-                None => said.try_push(format!("+ git {}#{:.12} {}", pin.url, pin.commit, pin.tree), alloc).map_err(|e| e.why)?,
+                None => said.push(format!("+ git {}#{:.12} {}", pin.url, pin.commit, pin.tree)),
                 Some(was) if was.tree != pin.tree => {
-                    said.try_push(format!("~ git {}#{:.12} {} → {}", pin.url, pin.commit, was.tree, pin.tree), alloc)
-                        .map_err(|e| e.why)?;
+                    said.push(format!("~ git {}#{:.12} {} → {}", pin.url, pin.commit, was.tree, pin.tree));
                 }
                 Some(_) => {}
             }
         }
         for pin in old.git.iter() {
             if self.git(&pin.url, &pin.commit).is_none() {
-                said.try_push(format!("- git {}#{:.12}", pin.url, pin.commit), alloc).map_err(|e| e.why)?;
+                said.push(format!("- git {}#{:.12}", pin.url, pin.commit));
             }
         }
         let change = match (&old.advisories, &self.advisories) {
@@ -243,7 +243,7 @@ impl SourcePins {
             (None, None) | (Some(_), Some(_)) => None,
         };
         if let Some(line) = change {
-            said.try_push(line, alloc).map_err(|e| e.why)?;
+            said.push(line);
         }
         Ok(LinearGuard::dismiss(said))
     }

@@ -529,12 +529,11 @@ impl<'io, K, V> HandleTable<'io, K, V, NoPlant> {
     ) -> (Self, Handle<'io, K>) {
         let brand = opts.brand;
         let mut table = Self::new(opts);
-        { let alloc = table.alloc;
+        { 
             table.slots.push(Slot {
                 generation: NonZeroU32::MIN,
                 state: SlotState::Live { owner, value },
-            },
-            alloc);
+            });
         }
         table.live_count = 1;
         (table, Handle::new(0, NonZeroU32::MIN, brand))
@@ -614,23 +613,22 @@ impl<'io, K, V, P: Planted<HandleTablePlant>> HandleTable<'io, K, V, P> {
             entry.state = SlotState::Live { owner, value };
             self.live_count += 1;
             if self.plant.has(HandleTablePlant::ReclaimStaleSlotWithoutOwnerCheck) {
-                { let alloc = self.alloc; self.planted_task_slots.push((owner, slot_idx), alloc); }
+                {  self.planted_task_slots.push((owner, slot_idx)); }
             }
             return Ok(Handle::new(slot_idx, entry.generation, self.brand));
         }
 
         let slot_idx = u32::try_from(self.slots.len())
             .map_err(|_| HandleError::TableFull { max_slots: self.max_slots })?;
-        { let alloc = self.alloc;
+        { 
             self.slots.push(Slot {
                 generation: initial_gen,
                 state: SlotState::Live { owner, value },
-            },
-            alloc);
+            });
         }
         self.live_count += 1;
         if self.plant.has(HandleTablePlant::ReclaimStaleSlotWithoutOwnerCheck) {
-            { let alloc = self.alloc; self.planted_task_slots.push((owner, slot_idx), alloc); }
+            {  self.planted_task_slots.push((owner, slot_idx)); }
         }
         Ok(Handle::new(slot_idx, initial_gen, self.brand))
     }
@@ -724,7 +722,7 @@ impl<'io, K, V, P: Planted<HandleTablePlant>> HandleTable<'io, K, V, P> {
         let prev = core::mem::replace(&mut entry.state, next_state);
         self.live_count -= 1;
         if push_free {
-            { let alloc = self.alloc; self.free_list.push(slot_idx, alloc); }
+            {  self.free_list.push(slot_idx); }
         }
         match prev {
             SlotState::Live { value, .. } => Some(value),
@@ -796,7 +794,8 @@ impl<'io, K, V, P: Planted<HandleTablePlant>> HandleTable<'io, K, V, P> {
 
 #[cfg(test)]
 mod tests {
-    use core::num::NonZeroU32;
+    use blaze_own::cap::VecCompat;
+use core::num::NonZeroU32;
 
     use blaze_own::testing::heap;
     use blaze_own::{DropWith, LinearGuard, cap::Vec, with_brand};
@@ -844,7 +843,7 @@ mod tests {
                                         ));
                                         return;
                                     }
-                                    { live.push((task, hdl, val), alloc); }
+                                    { live.push((task, hdl, val)); }
                                 }
                                 Err(HandleError::TableFull { .. }) => {}
                                 Err(e) => {
@@ -857,9 +856,9 @@ mod tests {
                             // Close one live handle properly by its owner.
                             if !live.is_empty() {
                                 let idx = tape.index(live.len(), "close_idx");
-                                let (owner, hdl, val) = live.remove_swap(idx);
+                                let (owner, hdl, val) = live.swap_remove(idx);
                                 match table.remove(hdl, owner) {
-                                    Ok(got) if got == val => { dead.push(hdl, alloc) },
+                                    Ok(got) if got == val => { dead.push(hdl) },
                                     Ok(got) => {
                                         result = Err(Broke::Oracle(format!(
                                             "close returned {got}, expected {val}"
@@ -883,7 +882,7 @@ mod tests {
                                     return true;
                                 }
                                 expected_reclaimed += 1;
-                                dead.push(*hdl, alloc);
+                                dead.push(*hdl);
                                 false
                             });
                             let mut actual = 0u32;
@@ -905,7 +904,7 @@ mod tests {
                                     return true;
                                 }
                                 task_owned += 1;
-                                dead.push(*hdl, alloc);
+                                dead.push(*hdl);
                                 false
                             });
                             let res = table.reclaim_task(task, ExitKind::Normal, |_| {});

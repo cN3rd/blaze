@@ -19,6 +19,7 @@
 //!    - Passing `#[blaze::linear]` to `mem::forget` -> `LinearKind::Forgotten`.
 //!    - Capturing `#[blaze::linear]` by value in an `Fn` / `FnMut` closure -> `LinearKind::HeldByFnClosure`.
 
+use blaze_own::cap::VecCompat;
 use std::string::String;
 use std::vec;
 
@@ -35,7 +36,7 @@ use super::region_fixture::{Decls, FnHead, P0, P1, WithRegions, checked, finding
 /// Own the patched column until the fixture's borrowed view is finished.
 fn fixture_copy<T: Clone>(values: &[T]) -> LinearGuard<cap::Vec<T>, fn(cap::Vec<T>)> {
     let copy = crate::must_ok(
-        { let alloc = blaze_own::testing::heap().alloc(); cap::Vec::try_from_slice(values, alloc) },
+        {  blaze_own::cap::try_to_vec(values) },
         "fixture column",
     );
     LinearGuard::new(copy, |rows: cap::Vec<T>| rows.drop_with(blaze_own::testing::heap().alloc()))
@@ -940,7 +941,7 @@ fn check_scalar_residual(case: ScalarArms<'_>, exhausted: bool) -> Result<(), cr
         {
             let mut push_literal = |b: &mut Bb, point| {
                 let pat = b.bind_typed_sub("n", ty, Some(point));
-                crate::must_ok({ let alloc = heap; arms.try_push((pat, b.tuple(&[])), alloc) }, "literal arm");
+                arms.push((pat, b.tuple(&[])));
             };
             match case {
                 ScalarArms::TypedByteAlias(value) => {
@@ -962,7 +963,7 @@ fn check_scalar_residual(case: ScalarArms<'_>, exhausted: bool) -> Result<(), cr
                         // Bb's general pattern builder is private to typeck.
                         let slot = b.wild();
                         let range = Pat::Range { lo, hi, inclusive: hi.is_some() };
-                        crate::must_ok({ let alloc = heap; ranges.try_push((slot, range), alloc) }, "range pattern");
+                        ranges.push((slot, range));
                         push_literal(&mut b, slot);
                     }
                 }
@@ -982,10 +983,10 @@ fn check_scalar_residual(case: ScalarArms<'_>, exhausted: bool) -> Result<(), cr
         if !exhausted || extra {
             let other = b.ty(if consume_wide { PNode::Uint(UintTy::U64) } else { PNode::Char });
             let pat = b.bind_typed("other", other);
-            crate::must_ok({ let alloc = heap; arms.try_push((pat, b.tuple(&[])), alloc) }, "consumed member");
+            arms.push((pat, b.tuple(&[])));
         }
         let rest = b.bind("rest");
-        crate::must_ok({ let alloc = heap; arms.try_push((rest, b.tuple(&[])), alloc) }, "residual arm");
+        arms.push((rest, b.tuple(&[])));
         let root = b.match_(input, &arms);
         let mut view = b.view(owner, root);
         let mut pats = fixture_copy(view.pats);
@@ -2065,7 +2066,7 @@ fn linear_drop_with_requires_the_capability_at_exit_and_generic_calls() {
         let mut view = b.view(owner, root);
         let mut ranges = fixture_copy(&[]);
         if let Some((init, call)) = shared_span {
-            { let alloc = heap; ranges.extend_from_slice(view.expr_ranges, alloc); }
+            {  ranges.extend_from_slice(view.expr_ranges); }
             ranges[init.ix()] = view.expr_ranges[call.ix()];
             view.expr_ranges = ranges.as_slice();
         }
@@ -2176,7 +2177,7 @@ fn linear_drop_with_requires_the_capability_at_exit_and_generic_calls() {
         for &handle in handles {
             let local = b.local(handle);
             let reference = b.borrow(Mutbl::Not, local);
-            { let alloc = heap; statements.push(b.semi(reference), alloc); }
+            {  statements.push(b.semi(reference)); }
         }
         let f = b.path(&[maker]);
         let value = b.call(f, &[]);
@@ -2186,7 +2187,7 @@ fn linear_drop_with_requires_the_capability_at_exit_and_generic_calls() {
         } else {
             value
         };
-        { let alloc = heap; statements.push(b.semi(end), alloc); }
+        {  statements.push(b.semi(end)); }
         let body = b.block(statements.as_slice(), None);
         let closure = b.closure(&[], body);
         let stmt = b.semi(closure);

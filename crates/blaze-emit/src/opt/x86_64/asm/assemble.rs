@@ -344,7 +344,7 @@ impl<S: ByteSink> State<'_, S> {
     fn define_label(&mut self, num: u32, alloc: Alloc<'_>) -> Result<(), &'static str> {
         let here = self.code.bytes_mut().len();
         let last = here.checked_add(1).and_then(NonZeroUsize::new).ok_or("x86-64 label offset overflow")?;
-        let old = self.labels.insert(num, LocalLabel { last: Some(last), pending: None }, alloc);
+        let old = self.labels.insert(num, LocalLabel { last: Some(last), pending: None });
         let mut pending = old.and_then(|label| label.pending);
         while let Some(i) = pending {
             let &(disp_at, previous) = self.forward.get(i.get() - 1).ok_or("invalid x86-64 forward label index")?;
@@ -361,10 +361,10 @@ impl<S: ByteSink> State<'_, S> {
             let previous = if let Some(label) = self.labels.get_mut(&num) {
                 label.pending.replace(index)
             } else {
-                self.labels.insert(num, LocalLabel { last: None, pending: Some(index) }, alloc);
+                self.labels.insert(num, LocalLabel { last: None, pending: Some(index) });
                 None
             };
-            self.forward.push((disp_at, previous), alloc);
+            self.forward.push((disp_at, previous));
             Ok(())
         } else {
             let target = self
@@ -376,11 +376,11 @@ impl<S: ByteSink> State<'_, S> {
         }
     }
 
-    fn record_sym(&mut self, disp_at: usize, sym: u32, alloc: Alloc<'_>) -> Result<(), &'static str> {
+    fn record_sym(&mut self, disp_at: usize, sym: u32) -> Result<(), &'static str> {
         let Ok(disp_at) = u32::try_from(disp_at) else {
             return Err("an x86-64 `asm!` symbol displacement offset past u32");
         };
-        self.sym_sites.push(SymSite { disp_at, sym }, alloc);
+        self.sym_sites.push(SymSite { disp_at, sym });
         Ok(())
     }
 }
@@ -620,7 +620,7 @@ fn statement(stmt: &[u8], st: &mut State<'_, impl ByteSink>, alloc: Alloc<'_>) -
                 (false, true) => x64::jmp_rip_got(st.code),
                 (false, false) => x64::jmp_rel32(st.code),
             };
-            st.record_sym(disp_at, sym, alloc)?;
+            st.record_sym(disp_at, sym)?;
             return Ok(());
         }
         if !is_call {
@@ -841,18 +841,18 @@ mod tests {
 
     use super::{SymSite, assemble, scratch_vec};
 
-    fn bytes(text: &str) -> Result<ScratchVecGuard<'static, u8>, &'static str> {
+    fn bytes(text: &str) -> Result<alloc::vec::Vec<u8>, &'static str> {
         let (code, _syms) = bytes_with_syms(text, false)?;
         Ok(code)
     }
 
     fn bytes_with_syms(
         text: &str, got_mode: bool,
-    ) -> Result<(ScratchVecGuard<'static, u8>, ScratchVecGuard<'static, SymSite>), &'static str> {
+    ) -> Result<(alloc::vec::Vec<u8>, ScratchVecGuard<'static, SymSite>), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut code = { scratch_vec(cap::Vec::new(), alloc) };
+        let mut code = alloc::vec::Vec::new();
         let mut syms = { scratch_vec(cap::Vec::new(), alloc) };
-        ({ assemble(text.as_bytes(), got_mode, &mut (&mut code.0, alloc), &mut syms.0, alloc) })?;
+        ({ assemble(text.as_bytes(), got_mode, &mut code, &mut syms.0, alloc) })?;
         Ok((code, syms))
     }
 

@@ -415,7 +415,7 @@ fn exercise(source: &str, domain: Domain, plant: Plant) -> Result<(), Failure> {
         observed.exprs = observed.exprs.split_last().ok_or(Failure::Structure("plant expression"))?.1;
     }
     if plant.has(Plant::SwapBinding) && domain == Domain::Pattern {
-        pats = guarded({ blaze_own::cap::Vec::from_slice(observed.pats, alloc) }, alloc);
+        pats = guarded({ <[_]>::to_vec(observed.pats) }, alloc);
         let mut binds = pats.iter_mut().filter_map(|pat| match pat {
             Pat::Bind { name, .. } => Some(name),
             Pat::Missing | Pat::Wild | Pat::Tuple { .. } | Pat::Ref { .. } | Pat::Lit(_)
@@ -432,7 +432,7 @@ fn exercise(source: &str, domain: Domain, plant: Plant) -> Result<(), Failure> {
         observed.params = observed.params.split_last().ok_or(Failure::Structure("plant using parameter"))?.1;
     }
     if plant.has(Plant::MoveSpan) {
-        ranges = guarded({ blaze_own::cap::Vec::from_slice(observed.expr_ranges, alloc) }, alloc);
+        ranges = guarded({ <[_]>::to_vec(observed.expr_ranges) }, alloc);
         ranges[observed.root.ix()].start += 1;
         observed.expr_ranges = &ranges;
     }

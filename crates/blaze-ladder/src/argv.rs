@@ -133,8 +133,8 @@ impl<'a> Argv<'a> {
         }
         // Reserve both buffers up front so sequential invocations never grow them.
         {
-            let text = Covariant::new(Vec::try_with_capacity(bytes, alloc).map_err(ArgvError::Alloc)?, alloc);
-            let pointers = Covariant::new(Vec::try_with_capacity(count + 1, alloc).map_err(ArgvError::Alloc)?, alloc);
+            let text = Covariant::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(bytes).map_err(blaze_own::AllocFailure::from).map_err(ArgvError::Alloc)?, alloc);
+            let pointers = Covariant::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(count + 1).map_err(blaze_own::AllocFailure::from).map_err(ArgvError::Alloc)?, alloc);
             Ok(Argv { name, rest, argc, alloc, buffers: RefCell::new(Buffers { text, pointers }) })
         }
     }
@@ -190,20 +190,20 @@ impl<'a> Argv<'a> {
 
     fn refill(&self, buffers: &mut Buffers<'_>) {
         let Buffers { text, pointers } = buffers;
-        { let alloc = self.alloc;
+        { 
             text.clear();
             pointers.clear();
             for arg in self.strings() {
-                text.extend_from_slice(arg.as_bytes(), alloc);
-                text.push(0u8, alloc);
+                text.extend_from_slice(arg.as_bytes());
+                text.push(0u8);
             }
             let base = text.as_mut_ptr();
             let mut start = 0;
             for arg in self.strings() {
-                pointers.push(base.wrapping_add(start).cast_const(), alloc);
+                pointers.push(base.wrapping_add(start).cast_const());
                 start += arg.len() + 1;
             }
-            pointers.push(core::ptr::null(), alloc);
+            pointers.push(core::ptr::null());
         }
     }
 }

@@ -33,7 +33,7 @@ pub fn authority_boost(pagerank: f32) -> f32 {
 }
 
 /// Sparse directed weighted relationship graph over [`DocId`]s.
-pub struct EntityGraph<A: Allocator + Clone> {
+pub struct EntityGraph<A: core::alloc::AllocatorClone> {
     edges: cap::Vec<Edge>,
     // Keep the cache with the public, replaceable graph. The same edges can
     // yield different ranks for different document counts.
@@ -43,7 +43,7 @@ pub struct EntityGraph<A: Allocator + Clone> {
     alloc: A,
 }
 
-impl<A: Allocator + Clone> Drop for EntityGraph<A> {
+impl<A: core::alloc::AllocatorClone> Drop for EntityGraph<A> {
     fn drop(&mut self) {
         let storage = Erased::new(&self.alloc);
         replace_linear(&mut self.authority, cap::Vec::new()).drop_with(storage.handle());
@@ -51,7 +51,7 @@ impl<A: Allocator + Clone> Drop for EntityGraph<A> {
     }
 }
 
-impl<A: Allocator + Clone> EntityGraph<A> {
+impl<A: core::alloc::AllocatorClone> EntityGraph<A> {
     /// Creates an empty graph in `alloc`.
     pub fn new_in(alloc: A) -> Self {
         Self {
@@ -94,8 +94,7 @@ impl<A: Allocator + Clone> EntityGraph<A> {
             return;
         }
         self.authority_doc_count = None;
-        let storage = Erased::new(&self.alloc);
-        { let alloc = storage.handle(); self.edges.push(edge, alloc); }
+        {  self.edges.push(edge); }
     }
 
     /// Links every distinct pair in `docs` with bidirectional [`EdgeKind::CoChange`] edges.
@@ -107,9 +106,8 @@ impl<A: Allocator + Clone> EntityGraph<A> {
             return;
         }
         let capped = docs.get(..docs.len().min(self.max_cochange_group)).unwrap_or(&[]);
-        let storage = Erased::new(&self.alloc);
-        { let alloc = storage.handle();
-            let mut peers_in_group = cap::Vec::from_slice(capped, alloc);
+        { 
+            let mut peers_in_group = <[_]>::to_vec(capped);
             peers_in_group.as_mut_slice().sort_unstable();
             peers_in_group.dedup();
             let n = peers_in_group.len();
@@ -126,7 +124,7 @@ impl<A: Allocator + Clone> EntityGraph<A> {
             for (i, &src) in peers_in_group.iter().enumerate() {
                 for &dst in peers_in_group.iter().skip(i + 1) {
                     let edge = Edge { src, dst, kind: EdgeKind::CoChange, weight: pair_weight };
-                    self.edges.extend_from_slice(&[edge, Edge { src: dst, dst: src, ..edge }], alloc);
+                    self.edges.extend_from_slice(&[edge, Edge { src: dst, dst: src, ..edge }]);
                 }
             }
         }
@@ -140,16 +138,15 @@ impl<A: Allocator + Clone> EntityGraph<A> {
         doc_count: usize,
         damping: f32,
         max_iters: usize,
-        eps: f32,
-        alloc: Alloc<'_>,
+        eps: f32
     ) -> cap::Vec<f32> {
-        self.personalized_pagerank(doc_count, &[], damping, max_iters, eps, alloc)
+        self.personalized_pagerank(doc_count, &[], damping, max_iters, eps)
     }
 
     pub(crate) fn refresh_authority(&mut self, count: usize, damping: f32, iters: usize, eps: f32) {
         let storage = Erased::new(&self.alloc);
-        { let alloc = storage.handle();
-            let ranks = self.compute_pagerank(count, damping, iters, eps, alloc);
+        { 
+            let ranks = self.compute_pagerank(count, damping, iters, eps);
             replace_linear(&mut self.authority, ranks).drop_with(storage.handle());
         }
         self.authority_doc_count = Some(count);
@@ -167,13 +164,12 @@ impl<A: Allocator + Clone> EntityGraph<A> {
         seeds: &[(DocId, f32)],
         damping: f32,
         max_iters: usize,
-        eps: f32,
-        alloc: Alloc<'_>,
+        eps: f32
     ) -> cap::Vec<f32> {
         if doc_count == 0 || doc_count > MAX_RANK_DOCS {
             return cap::Vec::new();
         }
-        let mut result = cap::Vec::from_elem(0.0, doc_count, alloc);
+        let mut result = cap::Vec::from_iter(core::iter::repeat_n(0.0, doc_count));
         BrandedAlloc::scope(&self.alloc, |cx| {
             self.rank(result.as_mut_slice(), seeds, damping, max_iters, eps, cx);
         });

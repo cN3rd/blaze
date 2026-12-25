@@ -6,6 +6,7 @@
 //! entries in name-byte order (as [`super::Layout::listing`] keeps them). No walk of the
 //! checkout: a target directory's subdirectories are listed once each, for their `main.rs`.
 
+use blaze_own::cap::VecInCompat;
 use core::fmt;
 
 use blaze_own::cap::BrandedVec;

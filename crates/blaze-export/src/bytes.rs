@@ -2,45 +2,46 @@
 //! their value is known. The file formats' fields are little-endian except the code signature's,
 //! which `<kern/cs_blobs.h>` defines big-endian.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, cap::Vec};
 
-pub(crate) fn u8(out: &mut Vec<u8>, value: u8, alloc: Alloc<'_>) {
-    out.push(value, alloc);
+pub(crate) fn u8(out: &mut Vec<u8>, value: u8) {
+    out.push(value);
 }
 
-pub(crate) fn u16(out: &mut Vec<u8>, value: u16, alloc: Alloc<'_>) {
-    out.extend_from_slice(&value.to_le_bytes(), alloc);
+pub(crate) fn u16(out: &mut Vec<u8>, value: u16) {
+    out.extend_from_slice(&value.to_le_bytes());
 }
 
-pub(crate) fn u32(out: &mut Vec<u8>, value: u32, alloc: Alloc<'_>) {
-    out.extend_from_slice(&value.to_le_bytes(), alloc);
+pub(crate) fn u32(out: &mut Vec<u8>, value: u32) {
+    out.extend_from_slice(&value.to_le_bytes());
 }
 
-pub(crate) fn u64(out: &mut Vec<u8>, value: u64, alloc: Alloc<'_>) {
-    out.extend_from_slice(&value.to_le_bytes(), alloc);
+pub(crate) fn u64(out: &mut Vec<u8>, value: u64) {
+    out.extend_from_slice(&value.to_le_bytes());
 }
 
-pub(crate) fn uleb(out: &mut Vec<u8>, value: u64, alloc: Alloc<'_>) {
+pub(crate) fn uleb(out: &mut Vec<u8>, value: u64) {
     if let Ok(byte) = u8::try_from(value) {
         if byte < 0x80 {
-            out.push(byte, alloc);
+            out.push(byte);
             return;
         }
     }
     let (bytes, len) = blaze_leb128::encode_u64(value);
-    out.extend_from_iter(bytes.iter().copied().take(len), alloc);
+    out.extend(bytes.iter().copied().take(len));
 }
 
-pub(crate) fn sleb(out: &mut Vec<u8>, value: i64, alloc: Alloc<'_>) {
+pub(crate) fn sleb(out: &mut Vec<u8>, value: i64) {
     if let Ok(byte) = i8::try_from(value) {
         if (-64..64).contains(&byte) {
             let [bits] = byte.to_le_bytes();
-            out.push(bits & 0x7f, alloc);
+            out.push(bits & 0x7f);
             return;
         }
     }
     let (bytes, len) = blaze_leb128::encode_i64(value);
-    out.extend_from_iter(bytes.iter().copied().take(len), alloc);
+    out.extend(bytes.iter().copied().take(len));
 }
 
 /// Refuse invalid alignment and unrepresentable buffer lengths before resizing.
@@ -48,15 +49,14 @@ pub(crate) fn pad<E>(
     out: &mut Vec<u8>,
     align: usize,
     invalid: E,
-    allocation: impl FnOnce(blaze_own::AllocFailure) -> E,
-    alloc: Alloc<'_>,
+    allocation: impl FnOnce(blaze_own::AllocFailure) -> E
 ) -> Result<(), E> {
     if !align.is_power_of_two() {
         return Err(invalid);
     }
     let mask = align - 1;
     let len = out.len().checked_add(mask).ok_or(invalid)? & !mask;
-    out.try_resize(len, 0, alloc).map_err(allocation)
+    out.try_resize(len, 0).map_err(allocation)
 }
 
 /// Stage-0 needs an explicit guard for disjoint mutable ranges.
@@ -160,7 +160,8 @@ pub fn get_be64(bytes: &[u8], at: usize) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{Vec, pad, rd_u16, rd_u32, rd_u64};
+    use blaze_own::cap::VecCompat;
+use super::{Vec, pad, rd_u16, rd_u32, rd_u64};
 
     #[test]
     fn rejects_truncated_and_overflowing_fields() {
@@ -175,22 +176,21 @@ mod tests {
 
     #[test]
     fn rejects_invalid_padding_before_growing() {
-        let alloc = blaze_own::testing::heap().alloc();
         {
             let mut bytes = Vec::new();
-            bytes.push(1, alloc);
+            bytes.push(1);
             for align in [0, 3] {
-                assert_eq!(pad(&mut bytes, align, None, Some, alloc), Err(None));
+                assert_eq!(pad(&mut bytes, align, None, Some), Err(None));
                 assert_eq!(bytes.as_slice(), &[1]);
             }
             assert!(matches!(
-                pad(&mut bytes, 1usize << (usize::BITS - 1), None, Some, alloc),
+                pad(&mut bytes, 1usize << (usize::BITS - 1), None, Some),
                 Err(Some(blaze_own::AllocFailure::CapacityOverflow { .. }))
             ));
             assert_eq!(bytes.as_slice(), &[1]);
-            assert_eq!(pad(&mut bytes, 4, None, Some, alloc), Ok(()));
+            assert_eq!(pad(&mut bytes, 4, None, Some), Ok(()));
             assert_eq!(bytes.as_slice(), &[1, 0, 0, 0]);
-            bytes.free(alloc);
+            drop(bytes);
         }
     }
 }

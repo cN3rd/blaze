@@ -10,6 +10,7 @@
 //! What a freed range gives back is memory, not addresses: [`Area::free`] names each whole page
 //! that no live range overlaps any more and that the end has passed, once.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{Erased, cap::Vec};
@@ -32,7 +33,7 @@ pub struct Area<A: Allocator> {
 
 impl<A: Allocator> Drop for Area<A> {
     fn drop(&mut self) {
-        { let alloc = self.alloc.handle(); self.live.clear_and_free(alloc); }
+        {  self.live.clear(); self.live.shrink_to_fit(); }
     }
 }
 
@@ -93,11 +94,8 @@ impl<A: Allocator> Area<A> {
         let additional = count.checked_sub(self.live.len()).ok_or(Error::Config {
             what: "page count would shrink", value: pages,
         })?;
-        ({ let alloc = self.alloc.handle(); self.live.try_reserve(additional, alloc) }).map_err(|cause| Error::Config {
-            what: match cause {
-                blaze_own::AllocFailure::CapacityOverflow { .. } => "page count capacity overflow",
-                blaze_own::AllocFailure::Refused { .. } => "allocator refused the page counts",
-            },
+        self.live.try_reserve(additional).map_err(|_| Error::Config {
+            what: "the page counts could not be reserved",
             value: pages,
         })?;
         Ok(count)
@@ -110,8 +108,8 @@ impl<A: Allocator> Area<A> {
             return Err(Error::Full { need: len, room: self.room() });
         };
         let pages = self.reserve_counts(after)?;
-        { let alloc = self.alloc.handle();
-            self.live.resize(pages, 0, alloc);
+        { 
+            self.live.resize(pages, 0);
         }
         let Ok(first) = usize::try_from(at / self.page) else {
             return Err(Error::Config { what: "page index exceeds address space", value: at });

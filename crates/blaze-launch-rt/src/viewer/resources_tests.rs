@@ -11,8 +11,7 @@ fn push_old_lsof_record<'t>(
     name: &'t str,
     state: &'t str,
     sockets: &mut Vec<OldLsofRow<'t>>,
-    files: &mut Vec<&'t str>,
-    alloc: Alloc<'_>,
+    files: &mut Vec<&'t str>
 ) {
     if ty == "IPv4" || ty == "IPv6" {
         let (local, remote) = name.split_once("->").unwrap_or((name, ""));
@@ -23,10 +22,10 @@ fn push_old_lsof_record<'t>(
             state
         };
         if sockets.len() < 48 {
-            sockets.push((if proto.is_empty() { "TCP" } else { proto }, local, remote, st, port), alloc);
+            sockets.push((if proto.is_empty() { "TCP" } else { proto }, local, remote, st, port));
         }
     } else if (ty == "REG" || ty == "VREG") && !name.is_empty() && files.len() < 24 {
-        files.push(name, alloc);
+        files.push(name);
     }
 }
 
@@ -48,7 +47,7 @@ fn old_lsof_json<'a>(pid: u32, text: &str, alloc: Alloc<'a>) -> Guarded<'a, Stri
             match tag {
                 'f' => {
                     if !ty.is_empty() {
-                        push_old_lsof_record(ty, proto, name, state, &mut sockets.get_mut().0, &mut files.get_mut().0, alloc);
+                        push_old_lsof_record(ty, proto, name, state, &mut sockets.get_mut().0, &mut files.get_mut().0);
                     }
                     (ty, proto, name, state) = ("", "", "", "");
                     if rest.bytes().all(|b| b.is_ascii_digit()) {
@@ -67,34 +66,34 @@ fn old_lsof_json<'a>(pid: u32, text: &str, alloc: Alloc<'a>) -> Guarded<'a, Stri
             }
         }
         if !ty.is_empty() {
-            push_old_lsof_record(ty, proto, name, state, &mut sockets.get_mut().0, &mut files.get_mut().0, alloc);
+            push_old_lsof_record(ty, proto, name, state, &mut sockets.get_mut().0, &mut files.get_mut().0);
         }
         let mut out = guard(String::new(), alloc);
         write_fmt(&mut out.get_mut().0, format_args!(r#"{{"pid":{pid},"fd_count":{fd_count},"sockets":["#), alloc);
         for (i, (proto, local, remote, state, port)) in sockets.as_slice().iter().enumerate() {
             if i > 0 {
-                out.get_mut().0.push(',', alloc);
+                out.get_mut().0.push(',');
             }
-            out.get_mut().0.push_str(r#"{"proto":""#, alloc);
+            out.get_mut().0.push_str(r#"{"proto":""#);
             push_json_text(&mut out.get_mut().0, proto, alloc);
-            out.get_mut().0.push_str(r#"","local":""#, alloc);
+            out.get_mut().0.push_str(r#"","local":""#);
             push_json_text(&mut out.get_mut().0, local, alloc);
-            out.get_mut().0.push_str(r#"","remote":""#, alloc);
+            out.get_mut().0.push_str(r#"","remote":""#);
             push_json_text(&mut out.get_mut().0, remote, alloc);
-            out.get_mut().0.push_str(r#"","state":""#, alloc);
+            out.get_mut().0.push_str(r#"","state":""#);
             push_json_text(&mut out.get_mut().0, state, alloc);
             write_fmt(&mut out.get_mut().0, format_args!(r#"","port":{port}}}"#), alloc);
         }
-        out.get_mut().0.push_str(r#"],"files":["#, alloc);
+        out.get_mut().0.push_str(r#"],"files":["#);
         for (i, f) in files.as_slice().iter().enumerate() {
             if i > 0 {
-                out.get_mut().0.push(',', alloc);
+                out.get_mut().0.push(',');
             }
-            out.get_mut().0.push('"', alloc);
+            out.get_mut().0.push('"');
             push_json_text(&mut out.get_mut().0, f, alloc);
-            out.get_mut().0.push('"', alloc);
+            out.get_mut().0.push('"');
         }
-        out.get_mut().0.push_str("]}", alloc);
+        out.get_mut().0.push_str("]}");
         out
     }
 }
@@ -253,14 +252,14 @@ fn the_linux_tables_are_read_by_inode_in_descriptor_order() {
         let mut wanted = guard(Vec::<u64>::new(), alloc);
         for link in links {
             if let FdLink::Socket(inode) = fd_link(link) {
-                wanted.get_mut().0.push(inode, alloc);
+                wanted.get_mut().0.push(inode);
             }
         }
         wanted.as_mut_slice().sort_unstable();
         let mut sockets = guard(Vec::new(), alloc);
-        proc_net_sockets(TCP, Proto::Tcp, false, wanted.as_slice(), &mut sockets.get_mut().0, alloc).unwrap();
-        proc_net_sockets(TCP6, Proto::Tcp, true, wanted.as_slice(), &mut sockets.get_mut().0, alloc).unwrap();
-        proc_net_sockets(UDP, Proto::Udp, false, wanted.as_slice(), &mut sockets.get_mut().0, alloc).unwrap();
+        proc_net_sockets(TCP, Proto::Tcp, false, wanted.as_slice(), &mut sockets.get_mut().0).unwrap();
+        proc_net_sockets(TCP6, Proto::Tcp, true, wanted.as_slice(), &mut sockets.get_mut().0).unwrap();
+        proc_net_sockets(UDP, Proto::Udp, false, wanted.as_slice(), &mut sockets.get_mut().0).unwrap();
         assert_eq!(sockets.as_slice().len(), 4, "inode 555 is not the process's, 999 is no IP socket");
         sockets.as_mut_slice().sort_unstable_by_key(|&(inode, _)| inode);
         let mut facts = Resources::new_in(7, alloc);
@@ -289,12 +288,12 @@ fn a_malformed_table_line_is_refused_by_line_and_column() {
     let mut sockets = guard(Vec::new(), alloc);
     let table = b"header\n   0: 0100007F:A3D1 00000000:0000 0A 0:0 0:0 0 1000 0 111\n   1: 0100007G:A3D1 00000000:0000 0A 0:0 0:0 0 1000 0 222\n";
     assert_eq!(
-        { proc_net_sockets(table, Proto::Tcp, false, &[111, 222], &mut sockets.get_mut().0, alloc) },
+        { proc_net_sockets(table, Proto::Tcp, false, &[111, 222], &mut sockets.get_mut().0) },
         Err(ProcNetError { line: 3, column: "local_address" })
     );
     let table = b"header\n   0: 0100007F:A3D1 00000000:0000 0A 0:0 0:0 0 1000 0\n";
     assert_eq!(
-        { proc_net_sockets(table, Proto::Tcp, false, &[111], &mut sockets.get_mut().0, alloc) },
+        { proc_net_sockets(table, Proto::Tcp, false, &[111], &mut sockets.get_mut().0) },
         Err(ProcNetError { line: 2, column: "inode" })
     );
 }

@@ -7,6 +7,8 @@
 //! key's and its own byte range, and one word of payload (an integer's or a float's bits, a
 //! bool, a decoded string's range in the arena, a datetime's index, a section's body end).
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use core::{alloc::Allocator, fmt, ops::Range};
 
 use blaze_own::cap::{CompactString, CompactVec, Soa};
@@ -338,9 +340,9 @@ impl<'t, 'id> Document<'t, 'id> {
             let Document { text: _text, nodes, arena, datetimes, index } = self;
             let Nodes { rows, _brand } = nodes;
             rows.free(alloc);
-            arena.free(alloc);
-            datetimes.free(alloc);
-            index.free(alloc);
+            drop(arena);
+            drop(datetimes);
+            drop(index);
         }
     }
 

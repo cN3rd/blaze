@@ -570,18 +570,18 @@ fn credential(value: String) -> Credential {
     Secret::new(wiped_text(value))
 }
 
-fn encode_basic_auth(user: &str, pass: &str, alloc: Alloc<'_>) -> Credential {
+fn encode_basic_auth(user: &str, pass: &str) -> Credential {
     let raw = credential(format!("{user}:{pass}"));
-    let encoded = raw.expose_with(|value| BASE64_STD.encode_in(value.as_bytes(), alloc));
+    let encoded = raw.expose_with(|value| BASE64_STD.encode(value.as_bytes()));
     let header = credential(format!("Basic {}", encoded.as_str()));
     zeroize_slice_volatile(encoded.into_bytes().as_mut_slice());
     header
 }
 
-fn encode_user_info(info: &Credential, alloc: Alloc<'_>) -> Credential {
+fn encode_user_info(info: &Credential) -> Credential {
     info.expose_with(|text| {
         let (user, pass) = text.split_once(':').unwrap_or((text.as_str(), ""));
-        encode_basic_auth(user, pass, alloc)
+        encode_basic_auth(user, pass)
     })
 }
 
@@ -602,14 +602,14 @@ fn read_credential_file(path: &Path) -> io::Result<Option<WipedText>> {
 
 fn resolve_initial_auth(target: &HttpTarget, alloc: Alloc<'_>) -> io::Result<Option<Credential>> {
     if let Some(info) = &target.creds {
-        return Ok(Some(encode_user_info(info, alloc)));
+        return Ok(Some(encode_user_info(info)));
     }
     let is_github = target.tls && target.port == 443 && target.host.eq_ignore_ascii_case("github.com");
     if is_github {
         if let Ok(tok) = std::env::var("GITHUB_TOKEN").or_else(|_| std::env::var("GH_TOKEN")) {
             let tok = wiped_text(tok);
             if !tok.trim().is_empty() {
-                return Ok(Some(encode_basic_auth("x-access-token", tok.trim(), alloc)));
+                return Ok(Some(encode_basic_auth("x-access-token", tok.trim())));
             }
         }
     }
@@ -627,7 +627,7 @@ fn resolve_initial_auth(target: &HttpTarget, alloc: Alloc<'_>) -> io::Result<Opt
                         && cred_t.host.eq_ignore_ascii_case(&target.host)
                     {
                         if let Some(info) = cred_t.creds {
-                            return Ok(Some(encode_user_info(&info, alloc)));
+                            return Ok(Some(encode_user_info(&info)));
                         }
                     }
                 }
@@ -647,7 +647,7 @@ fn resolve_initial_auth(target: &HttpTarget, alloc: Alloc<'_>) -> io::Result<Opt
                         if let Some(rest) = trimmed.strip_prefix("oauth_token:") {
                             let tok = rest.trim().trim_matches('"').trim_matches('\'');
                             if !tok.is_empty() {
-                                return Ok(Some(encode_basic_auth("x-access-token", tok, alloc)));
+                                return Ok(Some(encode_basic_auth("x-access-token", tok)));
                             }
                         }
                     }
@@ -683,7 +683,7 @@ fn resolve_gh_cli_auth(target: &HttpTarget, alloc: Alloc<'_>) -> io::Result<Opti
     Ok(if tok.is_empty() {
         None
     } else {
-        Some(encode_basic_auth("x-access-token", tok, alloc))
+        Some(encode_basic_auth("x-access-token", tok))
     })
 }
 

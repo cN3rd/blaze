@@ -279,7 +279,7 @@ impl<'a> UniformityTracker<'a> {
         if table.len() <= ix {
             let len = ix + 1;
             let additional = len - table.len();
-            table.try_reserve(additional).map_err(crate::error::table_alloc)?;
+            table.try_reserve(additional).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
             table.resize(len, Uniformity::Uniform);
         }
         table.get_mut(ix).ok_or(CheckError::Limit(Limit::Table))

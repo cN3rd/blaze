@@ -20,8 +20,10 @@
 #![deny(blaze::sans_io_core)]
 #![deny(blaze::std_use)]
 #![forbid(unsafe_code)]
+#![feature(allocator_ext)]
 
 // The simulation oracles exchange alloc collections with blaze_sim.
+use blaze_own::cap::VecCompat;
 #[cfg(test)]
 extern crate alloc;
 // Test-only fault injection uses thread-local state. Benchmarks print and write timed reports.
@@ -333,7 +335,7 @@ impl<A: Allocator> Texts<A> {
             .ok_or(ColumnError::TextTooLarge { bytes: usize::MAX })?;
         let Ok(end) = u32::try_from(bytes) else { return Err(ColumnError::TextTooLarge { bytes }) };
         // Reserve the offset first so a failed append leaves both lengths intact.
-        self.offsets.try_reserve(1).map_err(offset_failure)?;
+        self.offsets.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(offset_failure)?;
         self.text.try_push_str(value).map_err(|error| ColumnError::Offsets {
             why: match error {
                 AllocFailure::CapacityOverflow { .. } => "require a text buffer larger than the allocation limit",

@@ -16,6 +16,7 @@
 //! checks in a [`Ledger`] of its own, in the same arena. `std` is named only for the thread and
 //! its stack, and for `println!`.
 
+use blaze_own::cap::VecCompat;
 use blaze_cas::plain::Namespace;
 use blaze_ids::ContentId;
 use blaze_keyed::kind::Tag;
@@ -217,7 +218,7 @@ fn batch(tape: &Tape, reader: &mut Reader<'_>, origin: &Origin<'_>, keys: &[Cont
     let mut replies: Vec<(u32, Result<usize, OriginError>), Alloc<'_>> = Vec::new_in(alloc);
     for _ in 0..10_000 {
         asks.clear();
-        if let Poll::Done = reader.poll(*now, |ask| { asks.try_push(ask, alloc).map_err(|error| error.why) }) {
+        if let Poll::Done = reader.poll(*now, |ask| { Ok(asks.push(ask)) }) {
             return Ok(reader.report().waves - before);
         }
         replies.clear();

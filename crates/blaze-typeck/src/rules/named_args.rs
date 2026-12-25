@@ -1,5 +1,6 @@
 //! Permute expected types, never the argument expressions or their evaluation order.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, cap::Vec};
 use crate::diag::{About, At, DiagCode};
 use crate::error::Stop;
@@ -91,7 +92,7 @@ fn bind_explicit_args(
     if args.iter().any(|arg| arg.label.is_some()) {
         for (slot, &name) in params.iter().enumerate() {
             if let Some(name) = param_label(name) {
-                let previous = by_name.value_mut().try_insert(name, slot, alloc).map_err(|r| ArgBindingError::Alloc(r.why))?;
+                let previous = by_name.value_mut().try_put(name, slot, alloc).map_err(|r| ArgBindingError::Alloc(r.why))?;
                 if previous.is_some() {
                     return Err(DuplicateLabel(name));
                 }
@@ -99,7 +100,7 @@ fn bind_explicit_args(
         }
     }
     let mut inverse = crate::scratch_vec(alloc);
-    inverse.try_resize(arity, usize::MAX, alloc).map_err(ArgBindingError::Alloc)?;
+    inverse.try_resize(arity, usize::MAX).map_err(ArgBindingError::Alloc)?;
     let mut slots = crate::scratch_vec(alloc);
     let mut named = false;
     for (source_index, arg) in args.iter().enumerate() {
@@ -117,8 +118,7 @@ fn bind_explicit_args(
             return Err(DuplicateLabel(arg.label.ok_or(ArityMismatch)?));
         }
         *previous = source_index;
-        slots.try_push(ArgSlotMapping { source_index, param_index, expr: arg.expr, labeled: arg.label.is_some() }, alloc)
-            .map_err(|r| ArgBindingError::Alloc(r.why))?;
+        slots.push(ArgSlotMapping { source_index, param_index, expr: arg.expr, labeled: arg.label.is_some() });
     }
     let missing = match defaults {
         Defaults::Replay => {
@@ -270,7 +270,7 @@ fn positional_edits<'s>(
     });
     if let Some(first) = current {
         let mut post_fix_specs = crate::scratch_vec(alloc);
-        post_fix_specs.try_extend_from_slice(args, alloc)?;
+        post_fix_specs.try_extend_from_slice(args)?;
         for (index, spec) in post_fix_specs.iter_mut().enumerate().skip(first.start_param) {
             if spec.label.is_none() {
                 spec.label = params.get(index).copied().and_then(param_label);

@@ -4,6 +4,7 @@
 //! the principal and its supertraits sets the solver's `DYN_COMPATIBLE`, and a `dyn` written in
 //! a body reports [`DynRule`] once per trait per body.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx;
 use blaze_own::planted::{NoPlant, Planted, Plants};
 use blaze_own::Alloc;
@@ -441,11 +442,11 @@ pub fn item_dyn_findings<W: World>(world: &W, item: ItemKey, out: &mut blaze_own
         return Err(Stop::Need(q));
     }
     let types = if let Some(adt) = adt {
-        roots.try_extend_from_iter(adt.fields.iter().map(|f| f.ty), alloc).map_err(table_alloc)?;
+        roots.extend(adt.fields.iter().map(|f| f.ty));
         adt.types
     } else if let Some(sig) = reads.fn_sig(item)? {
-        roots.try_extend_from_slice(sig.inputs, alloc).map_err(table_alloc)?;
-        roots.try_push(sig.output, alloc).map_err(|r| table_alloc(r.why))?;
+        roots.try_extend_from_slice(sig.inputs).map_err(table_alloc)?;
+        roots.push(sig.output);
         sig.types
     } else {
         if let Some(q) = reads.first_hole() {
@@ -485,19 +486,19 @@ pub fn item_dyn_findings<W: World>(world: &W, item: ItemKey, out: &mut blaze_own
                 match result? {
                     Verdict::Compatible => {}
                     Verdict::Not { trait_, by, member, rule } => {
-                        out.try_push(crate::diag::Diag::dyn_incompatible(crate::diag::Because::Dyn { trait_, by, member, rule }, member), alloc).map_err(|r| table_alloc(r.why))?;
+                        out.push(crate::diag::Diag::dyn_incompatible(crate::diag::Because::Dyn { trait_, by, member, rule }, member));
                     }
                     Verdict::Gap { trait_, by, why } => return Err(CheckError::DynUndecided { trait_, by, why }.into()),
                 }
             }
         }
         kids.clear();
-        types.collect_children(n, &mut kids, alloc)?;
+        types.collect_children(n, &mut kids)?;
         for &child in kids.iter().rev() {
             if child.0 >= p.0 {
                 return Err(CheckError::Malformed(Malformed::TypeOrder { node: p.0, child: child.0 }).into());
             }
-            roots.try_push(child, alloc).map_err(|r| table_alloc(r.why))?;
+            roots.push(child);
         }
     }
     Ok(())
@@ -524,12 +525,12 @@ pub(crate) fn names_self(t: PTys<'_>, l: &[PTy], alloc: Alloc<'_>) -> Result<boo
             return Ok(true);
         }
         kids.clear();
-        t.collect_children(n, &mut kids, alloc)?;
+        t.collect_children(n, &mut kids)?;
         for &child in kids.iter() {
             if child.0 >= p.0 {
                 return Err(CheckError::Malformed(Malformed::TypeOrder { node: p.0, child: child.0 }).into());
             }
-            { todo.try_push(child, alloc).map_err(|r| table_alloc(r.why))?; }
+            { todo.push(child); }
         }
     }
     Ok(false)

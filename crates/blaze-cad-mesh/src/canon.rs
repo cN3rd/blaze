@@ -86,14 +86,14 @@ pub fn canonical<'a>(view: &MeshView<'_>, opts: CanonOpts<'a, '_>) -> Result<Mes
     }
     tris.as_mut_slice().sort_unstable();
     for &(tri, part, role) in tris.as_slice().iter() {
-        crate::vecs::append(out.alloc, &mut out.data.triangles, tri)?;
-        crate::vecs::append(out.alloc, &mut out.data.parts, crate::ids::PartId(part))?;
-        crate::vecs::append(out.alloc, &mut out.data.roles, crate::ids::MaterialRole(role))?;
+        crate::vecs::append(&mut out.data.triangles, tri)?;
+        crate::vecs::append(&mut out.data.parts, crate::ids::PartId(part))?;
+        crate::vecs::append(&mut out.data.roles, crate::ids::MaterialRole(role))?;
     }
     for edge in view.creases() {
         let (a, b) = (item(new_index.as_slice(), edge.lo().index())?, item(new_index.as_slice(), edge.hi().index())?);
         if a != b {
-            crate::vecs::append(out.alloc, &mut out.data.creases, VertexPair::new(VertexId(a), VertexId(b)))?;
+            crate::vecs::append(&mut out.data.creases, VertexPair::new(VertexId(a), VertexId(b)))?;
         }
     }
     out.data.creases.sort_unstable();

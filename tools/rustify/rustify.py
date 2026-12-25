@@ -1745,7 +1745,1007 @@ def retire_edition_strings(source):
     return apply_edits(source, edits), []
 
 
-RULES = {"retire-edition-strings": retire_edition_strings, "drop-edition-tests": drop_edition_tests, "retired-calls": None, "fold-false": fold_false, "using-params": using_params, "with-scopes": with_scopes, "alloc-args": alloc_args, "rustc-args": None, "register-tool": register_tool, "inline-alloc": inline_alloc, "unwrap-blocks": unwrap_blocks, "parse-semis": parse_semis, "strip-pure": strip_pure, "with-restore": None}
+
+# ---------------------------------------------------------------- own-diags
+
+# Phase 5: `cap::Vec`/`cap::String` are std's. Associated functions std lacks, rewritten to
+# std's equivalents: name -> (fallible, template over the arguments but the trailing allocator).
+OWN_ASSOC = {
+    "from_elem": (False, "{ty}::from_iter(core::iter::repeat_n({0}, {1}))"),
+    "try_from_elem": (True, "{ty}::from_iter(core::iter::repeat_n({0}, {1}))"),
+    "from_slice": (False, "<[_]>::to_vec({0})"),
+    "try_from_slice": (True, "<[_]>::to_vec({0})"),
+    "from_str": (False, "core::convert::identity::<&str>({0}).into()"),
+    "try_from_str": (True, "str::to_owned({0})"),
+}
+
+
+def span_fresh(span):
+    """Whether the file still holds, at `span`'s first line, the line rustc saw: a diagnostic
+    read twice, or after an earlier edit moved the bytes, is skipped instead of misapplied."""
+    lines = span.get("text") or []
+    if not lines:
+        return False
+    path = Path(os.path.normpath(span["file_name"]))
+    try:
+        source = path.read_bytes()
+    except OSError:
+        return False
+    start = span["byte_start"]
+    if start > len(source):
+        return False
+    head = source.rfind(b"\n", 0, start) + 1
+    tail = source.find(b"\n", start)
+    tail = len(source) if tail < 0 else tail
+    if source[head:tail].decode(errors="replace") != lines[0]["text"]:
+        return False
+    # Same line text is not enough: an earlier edit on that line, or a shift that stays
+    # within it, moves the offset. The highlight must start at the same column.
+    column = lines[0].get("highlight_start")
+    return column is None or len(lines[0]["text"][:column - 1].encode()) == start - head
+
+
+def innermost_call(source, start, end, args=False):
+    """The innermost call whose function (or, with `args`, argument list) covers start..end."""
+    best = None
+    for node in walk(PARSER.parse(source).root_node):
+        if node.type != "call_expression":
+            continue
+        part = node.child_by_field_name("arguments" if args else "function")
+        if part is not None and part.start_byte <= start and end <= part.end_byte:
+            if best is None or node.start_byte >= best.start_byte:
+                best = node
+    return best
+
+
+def from_str_call(msg):
+    """Whether an E0061's primary span names a `::from_str` callee (std's is `FromStr`'s)."""
+    span = next((s for s in msg.get("spans", []) if s.get("is_primary")), None)
+    if span is None:
+        return False
+    source = Path(os.path.normpath(span["file_name"])).read_bytes()
+    return source[max(0, span["byte_end"] - 10):span["byte_end"]].endswith(b"from_str") or b"::from_str(" in source[span["byte_start"]:span["byte_end"]]
+
+
+def own_failure(path):
+    """`AllocFailure` as `path` names it: blaze-own's own sources say `crate::`."""
+    return "crate::AllocFailure" if str(path).startswith("crates/blaze-own/src") else "blaze_own::AllocFailure"
+
+
+ALLOC_TYPE = re.compile(r"\b(?:Alloc|SharedAlloc|Bump|Arena|Global|Erased|Scratch|Frame|Heap|Stretch|Region|Branded\w+|TestHeap|\w*Allocator)\b")
+ALLOC_WORD = re.compile(r"(?i)alloc|arena|bump|heap|scratch|frame|handle|stretch|region|global|shared|storage|owner|^a$|^cx$")
+PLACE_CHAIN = re.compile(r"[&*]*\s*(?:[A-Za-z_]\w*(?:\(\))?(?:::|\.))*[A-Za-z_]\w*(?:\(\))?")
+
+
+def surplus_allocator(msg, removed):
+    """Whether rustc's 'remove the extra argument' removes an allocator, never a value: the
+    argument rustc calls unexpected is typed as an allocator handle, or (untyped, when it did
+    not typecheck) is a place or empty-call chain naming one. rustc picks the argument whose
+    type is wrong, which mid-migration can be the value rather than the allocator."""
+    typed = [m[1] for s in msg.get("spans", []) for m in [re.match(r"unexpected argument(?: #\d+)?(?: of type `(.*)`)?$", s.get("label") or "")] if m]
+    text = removed.strip().strip(",").strip()
+    if any(t and not ALLOC_TYPE.search(t) for t in typed):
+        return False
+    if typed and all(typed):
+        return True
+    return bool(PLACE_CHAIN.fullmatch(text)) and bool(ALLOC_WORD.search(text.split("::")[-1] if "::" in text and "." not in text else text))
+
+
+def surplus_by_name(msg):
+    """(path, edit) removing the one allocator-named argument of a call with one argument too
+    many, when rustc's own pick is not an allocator: next to a closure or a plant, rustc may
+    call the closure surplus once the allocator parameter is gone. None unless exactly one
+    argument is a place or empty-call chain naming an allocator."""
+    counts = re.match(r"this (?:method|function|enum variant|struct) takes (\d+) arguments? but (\d+) arguments? (?:was|were) supplied", msg.get("message", ""))
+    span = next((s for s in msg.get("spans", []) if s.get("is_primary")), None)
+    if counts is None or int(counts[2]) != int(counts[1]) + 1 or span is None or span.get("expansion"):
+        return None
+    path = Path(os.path.normpath(span["file_name"]))
+    source = path.read_bytes()
+    call = innermost_call(source, span["byte_start"], span["byte_end"])
+    if call is None:
+        return None
+    args = [a for a in call.child_by_field_name("arguments").named_children if a.type not in ("line_comment", "block_comment", "attribute_item")]
+    if len(args) != int(counts[2]):
+        return None
+    hits = [i for i, a in enumerate(args) if surplus_allocator({}, source[a.start_byte:a.end_byte].decode(errors="replace"))]
+    if len(hits) != 1:
+        return None
+    i = hits[0]
+    if i + 1 < len(args):
+        return path, (args[i].start_byte, args[i + 1].start_byte, "")
+    if i > 0:
+        return path, (args[i - 1].end_byte, args[i].end_byte, "")
+    return path, (args[i].start_byte, args[i].end_byte, "")
+
+
+COMPAT_IMPORT = re.compile(r"\b(?:VecCompat|StringCompat|VecInCompat|VecBytesCompat|BoxCompat|BoxSliceCompat|TryAlloc|CloneIn|VecIntoGlobal|DequeCompat|DequeInCompat|BTreeMapCompat|BTreeSetCompat|VacantEntryCompat|SharedSliceIn|SharedStrIn);")
+
+
+def own_edits(diagnostics):
+    """{path: [(start, end, text)]}: rustc's own fixes for the `cap` → std switch.
+
+    E0061 "remove the extra argument" (a surplus allocator), E0599 "perhaps you want to import
+    it" (a compat trait; one import per file), and E0599 on a std `Vec`/`String` associated
+    function `cap` had (`OWN_ASSOC`), the call rewritten.
+    """
+    edits, seen, imports = {}, set(), set()
+
+    def add(path, edit):
+        if (path, edit) not in seen:
+            seen.add((path, edit))
+            edits.setdefault(path, []).append(edit)
+
+    for line in diagnostics.read_text().splitlines():
+        if not line.startswith("{"):
+            continue
+        record = json.loads(line)
+        msg = record.get("message") or record
+        if not isinstance(msg, dict) or msg.get("level") != "error":
+            continue
+        code = (msg.get("code") or {}).get("code")
+        primary = [sp for sp in msg.get("spans", []) if sp.get("is_primary")]
+        if not primary or not all(span_fresh(sp) for sp in primary):
+            continue
+        if code == "E0061" and from_str_call(msg):
+            span = next((s for s in msg.get("spans", []) if s.get("is_primary")), None)
+            if span is None or span.get("expansion"):
+                continue
+            path = Path(os.path.normpath(span["file_name"]))
+            source = path.read_bytes()
+            call = innermost_call(source, span["byte_start"], span["byte_end"])
+            fn = call and call.child_by_field_name("function")
+            if fn is not None and fn.text.endswith(b"::from_str"):
+                args = call.child_by_field_name("arguments")
+                parts = split_top(source, [t for t in leaves(source) if args.start_byte < t.start_byte and t.end_byte < args.end_byte])
+                if len(parts) == 2:
+                    head = source[fn.start_byte:fn.end_byte - len(b"from_str")].decode()
+                    first = source[parts[0][0]:parts[0][1]].decode()
+                    add(path, (call.start_byte, call.end_byte, f"core::convert::identity::<&str>({first}).into()"))
+        elif code in ("E0061", "E0057"):
+            taken = False
+            for child in msg.get("children", []):
+                if child.get("message") != "remove the extra argument":
+                    continue
+                # Only a pure removal: rustc may also rewrite other arguments into
+                # `/* Type */` placeholders in the same suggestion.
+                if any((span.get("suggested_replacement") or "").strip(" ,\n") for span in child.get("spans", [])):
+                    continue
+                for span in child.get("spans", []):
+                    if span.get("expansion") or span.get("suggested_replacement") is None:
+                        continue
+                    path = Path(os.path.normpath(span["file_name"]))
+                    removed = path.read_bytes()[span["byte_start"]:span["byte_end"]].decode(errors="replace")
+                    if not surplus_allocator(msg, removed):
+                        continue
+                    taken = True
+                    add(path, (span["byte_start"], span["byte_end"], span["suggested_replacement"]))
+            if not taken:
+                found = surplus_by_name(msg)
+                if found is not None:
+                    add(*found)
+        elif code == "E0308" and "TryReserveError" in json.dumps(msg.get("spans", [])) and "AllocFailure" in json.dumps(msg.get("spans", [])):
+            span = next((s for s in msg.get("spans", []) if s.get("is_primary")), None)
+            if span is None or span.get("expansion"):
+                continue
+            label = span.get("label") or ""
+            path = Path(os.path.normpath(span["file_name"]))
+            failure = own_failure(path)
+            if re.search(r"expected `Result<[^`]*AllocFailure>`, found `Result<[^`]*TryReserveError>`", label):
+                add(path, (span["byte_end"], span["byte_end"], f".map_err({failure}::from)"))
+            elif re.search(r"expected `(?:\w+::)*AllocFailure`, found `(?:\w+::)*TryReserveError`", label):
+                source = path.read_bytes()
+                node = PARSER.parse(source).root_node.descendant_for_byte_range(span["byte_start"], span["byte_end"])
+                field = ""
+                if node is not None and node.parent is not None and node.parent.type == "shorthand_field_initializer":
+                    field = source[span["byte_start"]:span["byte_end"]].decode() + ": "
+                add(path, (span["byte_start"], span["byte_start"], f"{field}{failure}::from("))
+                add(path, (span["byte_end"], span["byte_end"], ")"))
+        elif code == "E0658" and "map_try_insert" in msg.get("message", ""):
+            # std's unstable inherent `BTreeMap::try_insert` shadows the compat trait's only while
+            # the trait is out of scope: import the trait into the call's module, never the
+            # feature (std's form errs on an occupied key where blaze's replaced the value).
+            span = primary[0]
+            path = Path(os.path.normpath(span["file_name"]))
+            source = path.read_bytes()
+            root = "crate" if str(path).startswith("crates/blaze-own/") else "blaze_own"
+            text = f"use {root}::cap::BTreeMapCompat;\n"
+            scope = PARSER.parse(source).root_node
+            node = scope.descendant_for_byte_range(span["byte_start"], span["byte_end"])
+            while node is not None:
+                if node.type == "declaration_list" and node.parent is not None and node.parent.type == "mod_item":
+                    scope = node
+                    break
+                node = node.parent
+            at = None
+            for item in scope.children:
+                if item.type in ("{", "inner_attribute_item", "line_comment", "block_comment"):
+                    continue
+                at = item.start_byte
+                break
+            if at is not None and (path, at, "BTreeMapCompat") not in imports and b"BTreeMapCompat" not in source[scope.start_byte:scope.end_byte]:
+                imports.add((path, at, "BTreeMapCompat"))
+                indent = source[source.rfind(b"\n", 0, at) + 1:at].decode()
+                add(path, (at, at, text + indent))
+        elif code == "E0658" and (feat := re.search(r"add `#!\[feature\((\w+)\)\]` to the crate attributes", json.dumps(msg))) and record.get("target", {}).get("src_path"):
+            root = Path(os.path.relpath(record["target"]["src_path"]))
+            source = root.read_bytes()
+            attr = f"#![feature({feat[1]})]"
+            if attr.encode() not in source and (root, attr) not in seen:
+                seen.add((root, attr))
+                # After the last complete inner attribute (or inner doc comment) at the top.
+                at = 0
+                for node in PARSER.parse(source).root_node.children:
+                    if node.type == "inner_attribute_item" or (node.type == "line_comment" and source[node.start_byte:node.start_byte + 3] == b"//!"):
+                        at = node.end_byte
+                        continue
+                    if node.type in ("line_comment", "block_comment"):
+                        continue
+                    break
+                if at and source[at:at + 1] == b"\n":
+                    at += 1
+                add(root, (at, at, attr + "\n"))
+        elif (code == "E0609" and re.match(r"no field `(?:why|value)` on type `(?:\w+::)*AllocError`", msg.get("message", ""))) \
+                or (code == "E0277" and msg.get("message", "").startswith("`?` couldn't convert the error") and "AllocError" in json.dumps(msg)):
+            # std's `Box::try_new_in` gives `AllocError`, blaze's gave `Refused`: `try_box_in`.
+            # A `?` error's span sits in the desugaring's expansion but names the real operand.
+            span = next((s for s in msg.get("spans", []) if s.get("is_primary")), None)
+            if span is None or (span.get("expansion") and code != "E0277"):
+                continue
+            path = Path(os.path.normpath(span["file_name"]))
+            source = path.read_bytes()
+            node = PARSER.parse(source).root_node.descendant_for_byte_range(span["byte_start"], span["byte_end"])
+            while node is not None:
+                found = next((sub for sub in walk(node) if sub.type == "call_expression"
+                              and sub.child_by_field_name("function").text.endswith(b"::try_new_in")), None)
+                if found is not None:
+                    fn = found.child_by_field_name("function")
+                    root = "crate" if str(path).startswith("crates/blaze-own/") else "blaze_own"
+                    owner = fn.text.decode().removesuffix("::try_new_in").split("::")[-1].split("<")[0]
+                    helper = "try_arc_in" if owner.endswith("Arc") else "try_rc_in" if owner.endswith("Rc") else "try_box_in"
+                    add(path, (fn.start_byte, fn.end_byte, f"{root}::{helper}"))
+                    break
+                if node.type in ("expression_statement", "let_declaration", "function_item"):
+                    break
+                node = node.parent
+        elif (code == "E0599" or (code == "E0277" and not any(
+                "AllocatorClone" in (sp.get("suggested_replacement") or "") for ch in msg.get("children", []) for sp in ch.get("spans", [])))) \
+                and re.search(r"`\w+: (?:core::alloc::)?AllocatorClone`", json.dumps(msg)):
+            # An unsatisfied `X: AllocatorClone` with no suggestion (a bound one item up, or a
+            # method whose impl needs it): add it where `X` is declared, the innermost generic
+            # item around the span. Not on a trait impl's own method (stricter than the trait).
+            names = set(re.findall(r"`(\w+): (?:core::alloc::)?AllocatorClone`", json.dumps(msg)))
+            span = primary[0] if primary else None
+            if not names or span is None or span.get("expansion"):
+                continue
+            path = Path(os.path.normpath(span["file_name"]))
+            source = path.read_bytes()
+            node = PARSER.parse(source).root_node.descendant_for_byte_range(span["byte_start"], span["byte_end"])
+            pending = set(names)
+            while node is not None and pending:
+                params = node.child_by_field_name("type_parameters") if node.type in ("function_item", "impl_item", "struct_item", "enum_item", "trait_item") else None
+                trait_method = node.type == "function_item" and node.parent is not None and node.parent.parent is not None \
+                    and node.parent.parent.type == "impl_item" and node.parent.parent.child_by_field_name("trait") is not None
+                for param in (params.children if params is not None else []):
+                    name = param.child_by_field_name("name") if param.type == "type_parameter" else None
+                    if name is None or name.text.decode() not in pending:
+                        continue
+                    pending.discard(name.text.decode())
+                    if trait_method:
+                        continue
+                    bounds = param.child_by_field_name("bounds")
+                    if bounds is None:
+                        add(path, (name.end_byte, name.end_byte, ": core::alloc::AllocatorClone"))
+                    elif b"AllocatorClone" not in bounds.text:
+                        add(path, (bounds.end_byte, bounds.end_byte, " + core::alloc::AllocatorClone"))
+                node = node.parent
+        elif code == "E0277" and (marker := next((m for m in ("AllocatorNightly", "AllocatorClone") if m in msg.get("message", "")), None)):
+            # std's allocator-API collections bound their allocator on these marker traits: take
+            # rustc's "further restrict the type parameter" suggestion.
+            for child in msg.get("children", []):
+                for span in child.get("spans", []):
+                    text = span.get("suggested_replacement") or ""
+                    # rustc spells the path `std::alloc::` (or not at all, in a where clause).
+                    text = re.sub(r"(?<![\w:])(?:std::alloc::)?(AllocatorNightly|AllocatorClone)\b", r"core::alloc::\1", text)
+                    if marker in text and not span.get("expansion"):
+                        add(Path(os.path.normpath(span["file_name"])), (span["byte_start"], span["byte_end"], text))
+        elif code in ("E0277", "E0658"):
+            span = next((s for s in msg.get("spans", []) if s.get("is_primary")), None)
+            question = msg.get("message", "").startswith("`?` couldn't convert the error")
+            if span is None or (span.get("expansion") and not question):
+                continue
+            path = Path(os.path.normpath(span["file_name"]))
+            text = msg.get("message", "")
+            convert = f".map_err({own_failure(path)}::from)"
+            if code == "E0277" and text.startswith("`?` couldn't convert the error") and "TryReserveError" in json.dumps(msg):
+                add(path, (span["byte_start"], span["byte_start"], convert))
+            elif code == "E0277" and re.match(r"expected `FnOnce\((?:alloc::collections::)?TryReserveError\)` signature", text):
+                source = path.read_bytes()
+                call = innermost_call(source, span["byte_start"], span["byte_end"], args=True)
+                fn = call and call.child_by_field_name("function")
+                if fn is not None and fn.type == "field_expression" and fn.child_by_field_name("field").text == b"map_err":
+                    dot = fn.child_by_field_name("value").end_byte
+                    add(path, (dot, dot, convert))
+            elif code == "E0658" and "`try_with_capacity`" in text:
+                source = path.read_bytes()
+                call = innermost_call(source, span["byte_start"], span["byte_end"])
+                if call is not None:
+                    body = source[call.start_byte:call.end_byte].decode().replace("try_with_capacity", "with_capacity", 1)
+                    add(path, (call.start_byte, call.end_byte, f"Ok::<_, {own_failure(path)}>({body})"))
+        elif code == "E0308":
+            span = primary[0]
+            path = Path(os.path.normpath(span["file_name"]))
+            label = span.get("label") or ""
+            source = path.read_bytes()
+            convert = f".map_err({own_failure(path)}::from)"
+            if re.match(r"expected `(?:[\w:]+::)?AllocFailure`, found `(?:[\w:]+::)?TryReserveError`", label) and IDENT.fullmatch(source[span["byte_start"]:span["byte_end"]]):
+                name = source[span["byte_start"]:span["byte_end"]].decode()
+                node = PARSER.parse(source).root_node.descendant_for_byte_range(span["byte_start"], span["byte_end"])
+                shorthand = node is not None and "shorthand_field_initializer" in (node.type, node.parent.type if node.parent else "")
+                failure = own_failure(path)
+                if shorthand:
+                    add(path, (span["byte_start"], span["byte_end"], f"{name}: {failure}::from({name})"))
+                else:
+                    add(path, (span["byte_start"], span["byte_end"], f"{failure}::from({name})"))
+            elif re.match(r"expected `(?:[\w:]+::)?AllocFailure`, found `(?:[\w:]+::)?TryReserveError`", label):
+                call = innermost_call(source, span["byte_start"], span["byte_end"], args=True)
+                fn = call and call.child_by_field_name("function")
+                if fn is not None and fn.type == "field_expression" and fn.child_by_field_name("field").text == b"map_err":
+                    dot = fn.child_by_field_name("value").end_byte
+                    add(path, (dot, dot, convert))
+            elif re.match(r"expected `Result<.*AllocFailure>`, found `Result<.*TryReserveError>`", label):
+                add(path, (span["byte_end"], span["byte_end"], convert))
+            elif re.match(r"expected `(?:[\w:]+::)?String`, found `Result<(?:[\w:]+::)?String, (?:!|Infallible)>`", label):
+                call = innermost_call(source, span["byte_start"], span["byte_end"], args=True) or None
+                for node in walk(PARSER.parse(source).root_node):
+                    if node.type == "call_expression" and node.start_byte >= span["byte_start"] and node.end_byte <= span["byte_end"]:
+                        fn = node.child_by_field_name("function")
+                        if fn is not None and fn.text.endswith(b"::from_str"):
+                            add(path, (fn.end_byte - len(b"from_str"), fn.end_byte, "from"))
+                            break
+        elif code == "E0624" and re.match(r"method `try_push_str` is private", msg.get("message", "")):
+            span = primary[0]
+            path = Path(os.path.normpath(span["file_name"]))
+            source = path.read_bytes()
+            for node in walk(PARSER.parse(source).root_node):
+                fn = node.child_by_field_name("function") if node.type == "call_expression" else None
+                if fn is not None and fn.type == "field_expression" and fn.child_by_field_name("field").start_byte <= span["byte_start"] < fn.child_by_field_name("field").end_byte:
+                    args = node.child_by_field_name("arguments")
+                    parts = split_top(source, [t for t in leaves(source) if args.start_byte < t.start_byte and t.end_byte < args.end_byte])
+                    recv = source[fn.child_by_field_name("value").start_byte:fn.child_by_field_name("value").end_byte].decode()
+                    if parts:
+                        text = source[parts[0][0]:parts[0][1]].decode()
+                        add(path, (node.start_byte, node.end_byte, f"Ok::<_, {own_failure(path)}>({recv}.push_str({text}))"))
+                    break
+        elif code == "E0599" and re.match(r"no method named `try_insert` found for [^`]*`[^`]*(?<![\w])(?:blaze_hash::)?(?:cap::)?Map<", msg.get("message", "")) and "BTree" not in msg.get("message", ""):
+            # blaze-hash's capability map named its replacing insert `try_put` before the move to
+            # hashbrown, whose inherent `try_insert` refuses an occupied key: rename by type.
+            span = primary[0]
+            path = Path(os.path.normpath(span["file_name"]))
+            if path.read_bytes()[span["byte_start"]:span["byte_end"]] == b"try_insert":
+                add(path, (span["byte_start"], span["byte_end"], "try_put"))
+        elif code == "E0599" and re.match(r"no method named `(?:free|drop_in_bump)` found for (?:mutable reference `&mut )?struct `(?:(?:(?:alloc|std)::collections::(?:btree::)?(?:map::|set::)?)?BTree(?:Map|Set)|(?:(?:alloc|std)::(?:sync|rc)::)?(?:Arc|Rc))<", msg.get("message", "")):
+            # The capability B-trees freed into the allocator passed; std's free on drop.
+            span = primary[0]
+            path = Path(os.path.normpath(span["file_name"]))
+            source = path.read_bytes()
+            call = innermost_call(source, span["byte_start"], span["byte_end"])
+            fn = call and call.child_by_field_name("function")
+            if fn is not None and fn.type == "field_expression":
+                recv = fn.child_by_field_name("value")
+                add(path, (call.start_byte, call.end_byte, "drop(" + source[recv.start_byte:recv.end_byte].decode() + ")"))
+        elif code == "E0599":
+            done = False
+            receiver = "StringCompat" if re.search(r"found for (?:mutable reference `&mut )?struct `(?:alloc|std)::string::String", msg.get("message", "")) else "VecCompat"
+            for child in msg.get("children", []):
+                if "perhaps you want to import" not in child.get("message", "") and "trait is in scope" not in child.get("message", ""):
+                    continue
+                spans = [s for s in child.get("spans", []) if s.get("suggested_replacement") and not s.get("expansion") and COMPAT_IMPORT.search(s["suggested_replacement"])]
+                span = next((s for s in spans if receiver in s["suggested_replacement"]), spans[0] if spans else None)
+                if span is None:
+                    continue
+                path = Path(os.path.normpath(span["file_name"]))
+                text = span["suggested_replacement"]
+                if str(path).startswith("crates/blaze-own/"):
+                    text = re.sub(r"\bblaze_own::cap::compat::", "crate::cap::", text)
+                    text = re.sub(r"\bblaze_own::", "crate::", text)
+                text = re.sub(r"\bcap::compat::", "cap::", text)
+                name = re.search(r"(\w+);\s*$", text)
+                key = (path, span["byte_start"], name[1] if name else text)
+                held = path.read_bytes()[span["byte_start"]:span["byte_start"] + len(text.encode())]
+                if key not in imports and held != text.encode():
+                    imports.add(key)
+                    add(path, (span["byte_start"], span["byte_end"], text))
+                done = True
+            if done:
+                continue
+            m = re.match(r"no associated function or constant named `(\w+)` found for struct `(?:\w+::)*?\w*(?:alloc|std)::(vec::Vec|string::String)", msg.get("message", ""))
+            if not m or m[1] not in OWN_ASSOC:
+                continue
+            span = next((s for s in msg.get("spans", []) if s.get("is_primary")), None)
+            if span is None or span.get("expansion"):
+                continue
+            path = Path(os.path.normpath(span["file_name"]))
+            source = path.read_bytes()
+            call = None
+            for node in walk(PARSER.parse(source).root_node):
+                if node.type == "call_expression" and node.child_by_field_name("function") is not None:
+                    fn = node.child_by_field_name("function")
+                    if fn.start_byte <= span["byte_start"] and span["byte_end"] <= fn.end_byte:
+                        if call is None or node.start_byte >= call.start_byte:
+                            call = node
+            if call is None:
+                continue
+            fn = call.child_by_field_name("function")
+            ty = source[fn.start_byte:span["byte_start"]].decode().removesuffix("::")
+            args = call.child_by_field_name("arguments")
+            parts = [source[a:b].decode() for a, b in split_top(source, [t for t in leaves(source) if args.start_byte < t.start_byte and t.end_byte < args.end_byte])]
+            fallible, template = OWN_ASSOC[m[1]]
+            if parts and surplus_allocator({}, parts[-1]):
+                parts = parts[:-1]
+            try:
+                text = template.format(*parts, ty=ty)
+            except IndexError:
+                continue
+            if fallible:
+                text = f"Ok::<_, {own_failure(path)}>({text})"
+            add(path, (call.start_byte, call.end_byte, text))
+    return edits
+
+
+
+# ---------------------------------------------------------------- own-refallible
+
+MARKER = re.compile(rb"Ok::<_, ((?:blaze_own|crate)::)AllocFailure>")
+
+
+UNUSED_NAME = re.compile(r"(?i)alloc|arena|scratch|heap|^(?:erased|owner|storage|provider)$")
+# Reads with no side effect: fields, tuple indices, and argument-free calls from a list of
+# accessors (never `take()`, `pop()`, `lock()`, ...), optionally wrapped once in a handle maker.
+_PURE_CALL = r"(?:alloc|handle|allocator|get|clone|shared|local|heap|arena|scratch|global|root|erased|as_ref|copied)\(\)"
+_PLACE = rf"[&*]*\s*(?:{_PURE_CALL}|[A-Za-z_]\w*)(?:(?:::|\.)(?:{_PURE_CALL}|[A-Za-z_]\w*|\d+))*"
+UNUSED_INIT = re.compile(rf"{_PLACE}|(?:\w+::)*(?:Erased::new|Alloc::of|handle)\(\s*{_PLACE}\s*\)")
+
+
+def unparam_site(node, source):
+    """The (start, end) bytes to delete for an unused allocator named by `node`, or None.
+
+    A parameter goes only from a free function or an inherent method (a trait or a trait
+    impl fixes its signature; a closure's is fixed by its caller), and only when it is typed
+    as an allocator. A `let` goes only when it binds a plain name to a place or a chain of
+    argument-free calls, so no side effect is lost. A parameter's callers then fail with
+    E0061, which `own-diags` answers by removing the allocator argument."""
+    name = source[node.start_byte:node.end_byte].decode()
+    if node.type != "identifier" or not UNUSED_NAME.search(name):
+        return None
+    up = node.parent
+    if up is not None and up.type == "mut_pattern":
+        up = up.parent
+    if up is not None and up.type == "parameter" and up.child_by_field_name("pattern") in (node, node.parent):
+        kind = up.child_by_field_name("type")
+        fn = up.parent.parent if up.parent is not None else None
+        if kind is None or fn is None or fn.type != "function_item":
+            return None
+        if not ALLOC_TYPE.search(source[kind.start_byte:kind.end_byte].decode()):
+            return None
+        holder = fn.parent
+        if holder is not None and holder.type == "declaration_list":
+            owner = holder.parent
+            if owner.type == "trait_item" or (owner.type == "impl_item" and owner.child_by_field_name("trait") is not None):
+                return None
+        if fn.prev_named_sibling is not None and fn.prev_named_sibling.type == "attribute_item":
+            text = source[fn.prev_named_sibling.start_byte:fn.prev_named_sibling.end_byte]
+            if b"no_mangle" in text or b"export_name" in text:
+                return None
+        nxt, prev = up.next_sibling, up.prev_sibling
+        after_comma = prev is not None and prev.type == ","
+        if nxt is not None and nxt.type == ",":
+            end = nxt.end_byte
+            while end < len(source) and source[end:end + 1] in b" \t\r\n":
+                end += 1
+            if source[end:end + 1] != b")":
+                return up.start_byte, end
+            # The last parameter, with a trailing comma: keep the line layout.
+            return (prev.start_byte if after_comma else up.start_byte), nxt.end_byte
+        return (prev.start_byte if after_comma else up.start_byte), up.end_byte
+    if up is not None and up.type == "let_declaration" and up.child_by_field_name("pattern") in (node, node.parent):
+        value = up.child_by_field_name("value")
+        if value is None or up.child_by_field_name("alternative") is not None:
+            return None
+        if not UNUSED_INIT.fullmatch(source[value.start_byte:value.end_byte].decode().strip()):
+            return None
+        start, end = up.start_byte, up.end_byte
+        head = source.rfind(b"\n", 0, start) + 1
+        tail = source.find(b"\n", end)
+        if source[head:start].strip() == b"" and (tail < 0 or source[end:tail].strip() == b""):
+            return head, (len(source) if tail < 0 else tail + 1)
+        return start, end
+    return None
+
+
+def own_unparam_edits(diagnostics):
+    """{path: [(start, end, "")]}: unused allocator parameters and bindings from
+    `unused_variables` warnings (see `unparam_site`)."""
+    edits, trees, seen = {}, {}, set()
+    for line in diagnostics.read_text().splitlines():
+        if not line.startswith("{"):
+            continue
+        record = json.loads(line)
+        msg = record.get("message") if record.get("reason") == "compiler-message" else None
+        if not msg or (msg.get("code") or {}).get("code") != "unused_variables":
+            continue
+        span = next((s for s in msg["spans"] if s.get("is_primary")), None)
+        if span is None or span.get("expansion") or not span_fresh(span):
+            continue
+        path = Path(os.path.normpath(span["file_name"]))
+        if (path, span["byte_start"]) in seen:
+            continue
+        seen.add((path, span["byte_start"]))
+        if path not in trees:
+            source = path.read_bytes()
+            trees[path] = (PARSER.parse(source).root_node, source)
+        root, source = trees[path]
+        node = root.descendant_for_byte_range(span["byte_start"], span["byte_end"])
+        site = unparam_site(node, source) if node is not None else None
+        if site is not None:
+            edits.setdefault(path, []).append((site[0], site[1], ""))
+            orphan = orphan_generic(node, source, site)
+            if orphan is not None:
+                edits[path].append((orphan[0], orphan[1], ""))
+    return edits
+
+
+def orphan_generic(node, source, site):
+    """The (start, end) bytes of a function's type parameter that only the removed parameter
+    (at `site`) named, so callers are not left with one they cannot infer (E0283)."""
+    fn = node
+    while fn is not None and fn.type != "function_item":
+        fn = fn.parent
+    if fn is None or not (fn.start_byte <= site[0] < site[1] <= fn.end_byte):
+        return None
+    generics = fn.child_by_field_name("type_parameters")
+    if generics is None:
+        return None
+    removed = source[site[0]:site[1]].decode()
+    rest = (source[fn.start_byte:site[0]] + source[site[1]:fn.end_byte]).decode()
+    params = [c for c in generics.named_children if c.type in ("type_parameter", "constrained_type_parameter", "optional_type_parameter")]
+    for param in params:
+        name_node = param.child_by_field_name("name") or (param.child_by_field_name("left") if param.type == "constrained_type_parameter" else None)
+        if name_node is None and param.named_child_count:
+            name_node = param.named_children[0]
+        if name_node is None:
+            continue
+        name = source[name_node.start_byte:name_node.end_byte].decode()
+        word = re.compile(rf"\b{re.escape(name)}\b")
+        own = source[param.start_byte:param.end_byte].decode()
+        if not word.search(removed) or len(word.findall(rest)) != len(word.findall(own)):
+            continue
+        if len(generics.named_children) == 1:
+            return generics.start_byte, generics.end_byte
+        nxt, prev = param.next_sibling, param.prev_sibling
+        if nxt is not None and nxt.type == ",":
+            end = nxt.end_byte
+            while end < len(source) and source[end:end + 1] in b" \t\r\n":
+                end += 1
+            return param.start_byte, end
+        if prev is not None and prev.type == ",":
+            return prev.start_byte, param.end_byte
+    return None
+
+
+# A place, indexed only by a name or literal, so naming it twice reads the same element.
+INDEXED_PLACE = re.compile(r"[&*]*\s*(?:[A-Za-z_]\w*(?:\(\))?|\d+)(?:(?:::|\.)(?:[A-Za-z_]\w*(?:\(\))?|\d+)|\[\s*(?:[A-Za-z_]\w*|\d+)\s*\])*")
+STD_NAMES = {"get_mut_at": "get_mut", "remove_shift": "remove", "remove_swap": "swap_remove",
+             "insert_shift": "insert", "extend_from_iter": "extend", "clone_in": "clone"}
+
+
+def own_std_edits(diagnostics):
+    """{path: [(start, end, text)]}: calls of compat methods deleted from `VecCompat` /
+    `StringCompat`, as rustc reports them (E0599), rewritten to std: a rename (`STD_NAMES`),
+    `x.free()` → `drop(x)`, `x.drop_with_fn(drop)` → `drop(x)`, `x.drop_with_fn(f)` →
+    `x.into_iter().rev().for_each(f)` (last to first, as the arena vector tore down), and a
+    `x.clear_and_free();` statement → `x.clear(); x.shrink_to_fit();`."""
+    edits, seen = {}, set()
+    for line in diagnostics.read_text().splitlines():
+        if not line.startswith("{"):
+            continue
+        record = json.loads(line)
+        msg = record.get("message") if record.get("reason") == "compiler-message" else None
+        if not msg or msg.get("level") != "error" or (msg.get("code") or {}).get("code") != "E0599":
+            continue
+        named = re.match(r"no method named `(\w+)` found", msg.get("message", ""))
+        span = next((s for s in msg["spans"] if s.get("is_primary")), None)
+        if named is None or span is None or span.get("expansion") or not span_fresh(span):
+            continue
+        name = named[1]
+        path = Path(os.path.normpath(span["file_name"]))
+        if (path, span["byte_start"]) in seen:
+            continue
+        seen.add((path, span["byte_start"]))
+        source = path.read_bytes()
+        if name in STD_NAMES:
+            if source[span["byte_start"]:span["byte_end"]].decode() == name:
+                edits.setdefault(path, []).append((span["byte_start"], span["byte_end"], STD_NAMES[name]))
+            continue
+        call = innermost_call(source, span["byte_start"], span["byte_end"])
+        fn = call and call.child_by_field_name("function")
+        if fn is None or fn.type != "field_expression":
+            continue
+        recv = fn.child_by_field_name("value")
+        recv_text = source[recv.start_byte:recv.end_byte].decode()
+        args = [a for a in call.child_by_field_name("arguments").named_children if a.type not in ("line_comment", "block_comment")]
+        if name in ("free", "drop_in_bump") and not args:
+            edits.setdefault(path, []).append((call.start_byte, call.end_byte, f"drop({recv_text})"))
+        elif name == "drop_with_fn" and len(args) == 1:
+            arg = source[args[0].start_byte:args[0].end_byte].decode()
+            text = f"drop({recv_text})" if arg in ("drop", "core::mem::drop", "std::mem::drop") else f"{recv_text}.into_iter().rev().for_each({arg})"
+            edits.setdefault(path, []).append((call.start_byte, call.end_byte, text))
+        elif name == "clear_and_free" and not args and call.parent is not None and INDEXED_PLACE.fullmatch(recv_text):
+            if call.parent.type == "expression_statement":
+                stmt = call.parent
+                edits.setdefault(path, []).append((stmt.start_byte, stmt.end_byte, f"{recv_text}.clear(); {recv_text}.shrink_to_fit();"))
+            elif call.parent.type == "block" and call.next_named_sibling is None:
+                edits.setdefault(path, []).append((call.start_byte, call.end_byte, f"{recv_text}.clear(); {recv_text}.shrink_to_fit()"))
+    return edits
+
+
+INFALLIBLE = {"try_push": "push", "try_push_str": "push_str", "try_insert_shift": "insert", "try_extend_from_iter": "extend"}
+# Ways of consuming a fallible result that become nothing once the call cannot fail.
+DISCARDING = ("map_err", "expect", "unwrap", "ok", "map")
+
+
+def own_infallible_edits(diagnostics):
+    """{path: [(start, end, text)]}: calls of the fallible one-element compat methods deleted
+    from `VecCompat`/`StringCompat` (E0599), made infallible std calls (`INFALLIBLE`), per
+    docs/plan/design/allocator-model.md: growth by one element aborts on OOM like std. The
+    consumer of the result goes with it — `?`, `.map_err(..)?`, `.expect(..)`, `let _ =`, and an
+    `if let Err(..)` / `.is_err()` guard without `else` — and any other use keeps its type as
+    `Ok(x.push(v))`."""
+    edits, seen = {}, set()
+    for line in diagnostics.read_text().splitlines():
+        if not line.startswith("{"):
+            continue
+        record = json.loads(line)
+        msg = record.get("message") if record.get("reason") == "compiler-message" else None
+        if msg and msg.get("level") == "error" and (msg.get("code") or {}).get("code") == "E0277" \
+                and any("cannot be applied to type `()`" in (sp.get("label") or "") for sp in msg["spans"]):
+            # The span sits in the `?` desugaring's expansion, but names the real source.
+            span = next((sp for sp in msg["spans"] if sp.get("is_primary")), None)
+            if span is None or not span_fresh(span):
+                continue
+            path = Path(os.path.normpath(span["file_name"]))
+            source = path.read_bytes()
+            tried = PARSER.parse(source).root_node.descendant_for_byte_range(span["byte_start"], span["byte_end"])
+            while tried is not None and tried.type != "try_expression":
+                tried = tried.parent
+            if tried is not None and (path, tried.start_byte) not in seen:
+                seen.add((path, tried.start_byte))
+                inner = tried.named_children[0]
+                edits.setdefault(path, []).append((tried.start_byte, tried.end_byte, source[inner.start_byte:inner.end_byte].decode()))
+            continue
+        if not msg or msg.get("level") != "error" or (msg.get("code") or {}).get("code") != "E0599":
+            continue
+        named = re.match(r"no method named `(\w+)` found", msg.get("message", ""))
+        span = next((s for s in msg["spans"] if s.get("is_primary")), None)
+        if named is None or named[1] not in INFALLIBLE or span is None or span.get("expansion") or not span_fresh(span):
+            continue
+        path = Path(os.path.normpath(span["file_name"]))
+        if (path, span["byte_start"]) in seen:
+            continue
+        seen.add((path, span["byte_start"]))
+        source = path.read_bytes()
+        if source[span["byte_start"]:span["byte_end"]] != named[1].encode():
+            continue
+        call = innermost_call(source, span["byte_start"], span["byte_end"])
+        fn = call and call.child_by_field_name("function")
+        if fn is None or fn.type != "field_expression" or fn.child_by_field_name("field").text != named[1].encode():
+            continue
+        recv, args = fn.child_by_field_name("value"), call.child_by_field_name("arguments")
+        plain = f"{source[recv.start_byte:recv.end_byte].decode()}.{INFALLIBLE[named[1]]}{source[args.start_byte:args.end_byte].decode()}"
+        edits.setdefault(path, []).append(infallible_site(call, source, plain))
+    return edits
+
+
+def infallible_site(call, source, plain, fallback=True):
+    """The (start, end, text) replacing `call`, a Result-valued expression that can no longer
+    fail, and the consumer of its result by `plain`; with `fallback`, any other use keeps its
+    type as `Ok(plain)` (else None)."""
+    node = call
+    # ( .. ) and { .. } around it alone
+    while node.parent is not None and (node.parent.type == "parenthesized_expression" or (node.parent.type == "block" and len(node.parent.named_children) == 1 and node.parent.parent is not None and node.parent.parent.type not in ("function_item", "closure_expression"))):
+        node = node.parent
+    base = node
+    # x.try_push(v).map_err(..) / .expect(..) / .unwrap() / .ok()
+    up = node.parent
+    if up is not None and up.type == "field_expression" and up.parent is not None and up.parent.type == "call_expression":
+        method = source[up.child_by_field_name("field").start_byte:up.child_by_field_name("field").end_byte].decode()
+        if method in DISCARDING:
+            node = up.parent
+    tried = node.parent is not None and node.parent.type == "try_expression"
+    outer = node.parent if tried else node
+    holder = outer.parent
+    if holder is not None and holder.type == "expression_statement" and (tried or node is not base):
+        return outer.start_byte, outer.end_byte, plain
+    if holder is not None and holder.type == "match_arm" and tried:
+        return outer.start_byte, outer.end_byte, plain
+    if node is base and holder is not None and holder.type == "let_declaration":
+        pattern = holder.child_by_field_name("pattern")
+        text = source[pattern.start_byte:pattern.end_byte] if pattern is not None else b""
+        if text == b"_" and holder.child_by_field_name("type") is None:
+            return holder.start_byte, holder.end_byte, plain + ";"
+        if text in (b"Ok(())", b"Ok(_)") and holder.child_by_field_name("alternative") is not None:
+            return holder.start_byte, holder.end_byte, plain + ";"
+    guard = None
+    if node is base and holder is not None and holder.type == "let_condition":
+        pattern = holder.child_by_field_name("pattern")
+        if pattern is not None and source[pattern.start_byte:pattern.end_byte].startswith(b"Err("):
+            guard = holder.parent
+    up = base.parent
+    if node is base and up is not None and up.type == "field_expression" and up.parent is not None and up.parent.type == "call_expression":
+        if source[up.child_by_field_name("field").start_byte:up.child_by_field_name("field").end_byte] == b"is_err":
+            test = up.parent
+            if test.parent is not None and test.parent.type == "if_expression" and test.parent.child_by_field_name("condition") == test:
+                guard = test.parent
+    if guard is not None and guard.type == "if_expression" and guard.child_by_field_name("alternative") is None:
+        if guard.parent is not None and guard.parent.type == "else_clause":
+            return guard.start_byte, guard.end_byte, f"{{ {plain}; }}"
+        return guard.start_byte, guard.end_byte, plain + ";"
+    if not fallback:
+        return None
+    return call.start_byte, call.end_byte, f"Ok({plain})"
+
+
+UNIT_GROWTH = {b"push", b"push_str", b"insert", b"extend"}
+
+
+def held_result(node, source, inner):
+    """`let pushed = Ok(x.push(v));` and the one statement after it that only inspects
+    `pushed` (`if pushed.is_err() {..}`, `if let Err(..) = pushed {..}`, `pushed.map_err(..)?;`):
+    edits making them `x.push(v);`, else None."""
+    let = node
+    while let.parent is not None and (let.parent.type == "parenthesized_expression" or (let.parent.type == "block" and len(let.parent.named_children) == 1)):
+        let = let.parent
+    let = let.parent
+    if let is None or let.type != "let_declaration" or let.child_by_field_name("alternative") is not None:
+        return None
+    pattern = let.child_by_field_name("pattern")
+    if pattern is None or pattern.type != "identifier":
+        return None
+    name = source[pattern.start_byte:pattern.end_byte].decode()
+    after = let.next_named_sibling
+    if after is not None and after.type == "expression_statement" and after.named_child_count == 1:
+        after_expr = after.named_children[0]
+    else:
+        after_expr = after
+    if after_expr is None:
+        return None
+    text = source[after_expr.start_byte:after_expr.end_byte].decode()
+    word = re.compile(rf"\b{re.escape(name)}\b")
+    rest = source[after.end_byte:let.parent.end_byte].decode() if let.parent is not None else ""
+    if word.search(rest):
+        return None
+    ok = False
+    if after_expr.type == "if_expression" and after_expr.child_by_field_name("alternative") is None:
+        cond = after_expr.child_by_field_name("condition")
+        cond_text = source[cond.start_byte:cond.end_byte].decode()
+        ok = cond_text == f"{name}.is_err()" or (cond.type == "let_condition" and cond_text.startswith("let Err(") and cond_text.endswith(f"= {name}"))
+    elif after_expr.type == "try_expression":
+        ok = re.fullmatch(rf"{re.escape(name)}\s*\.\s*map_err\(.*\)\?", text, re.S) is not None
+    if not ok:
+        return None
+    start, end = after.start_byte, after.end_byte
+    head = source.rfind(b"\n", 0, start)
+    if source[head + 1:start].strip() == b"" and head < let.end_byte + len(source[let.end_byte:start]) and source[end:end + 1] in (b"\n", b"\r"):
+        start, end = head, end
+    return [(let.start_byte, let.end_byte, inner + ";"), (start, end, "")]
+
+
+def own_okunit(source):
+    """`Ok(x.push(v))` (left by own-infallible) whose consumer discards the result: the same
+    shapes as `infallible_site`, so `Ok(x.push(v)).map_err(..)?;` → `x.push(v);`."""
+    edits = []
+    for node in walk(PARSER.parse(source).root_node):
+        if node.type != "call_expression" or source[node.child_by_field_name("function").start_byte:node.child_by_field_name("function").end_byte] not in (b"Ok", b"Ok::<(), core::convert::Infallible>"):
+            continue
+        args = [a for a in node.child_by_field_name("arguments").named_children if "comment" not in a.type]
+        if len(args) != 1 or args[0].type != "call_expression":
+            continue
+        fn = args[0].child_by_field_name("function")
+        if fn.type != "field_expression" or source[fn.child_by_field_name("field").start_byte:fn.child_by_field_name("field").end_byte] not in UNIT_GROWTH:
+            continue
+        site = infallible_site(node, source, source[args[0].start_byte:args[0].end_byte].decode(), fallback=False)
+        if site is not None:
+            edits.append(site)
+            continue
+        inner = source[args[0].start_byte:args[0].end_byte].decode()
+        if node.parent is not None and node.parent.type == "try_expression":
+            edits.append((node.parent.start_byte, node.parent.end_byte, inner))
+            continue
+        arg = node
+        while arg.parent is not None and (arg.parent.type == "parenthesized_expression" or (arg.parent.type == "block" and len(arg.parent.named_children) == 1)):
+            arg = arg.parent
+        if arg is not node and (arg.parent is None or arg.parent.type != "arguments"):
+            arg = node
+        if arg.parent is not None and arg.parent.type == "arguments":
+            call = arg.parent.parent
+            callee = source[call.child_by_field_name("function").start_byte:call.child_by_field_name("function").end_byte].decode()
+            stmt = call.parent
+            if callee.split("::")[-1] in ("ok", "must_ok", "must") and stmt is not None and stmt.type == "expression_statement":
+                edits.append((stmt.start_byte, stmt.end_byte, inner + ";"))
+            elif arg is node and source[node.child_by_field_name("function").start_byte:node.child_by_field_name("function").end_byte] == b"Ok":
+                edits.append((node.start_byte, node.end_byte, f"Ok::<(), core::convert::Infallible>({inner})"))
+            continue
+        # A `let`-bound closure only (its callers' `?` then goes, via own-infallible); a
+        # closure passed straight to a callee keeps the Result type that callee asks for.
+        body = node.parent
+        closure = body.parent if body is not None and body.type == "block" and len(body.named_children) == 1 else body
+        if closure is not None and closure.type == "closure_expression" and closure.parent is not None and closure.parent.type == "let_declaration" \
+                and closure.child_by_field_name("return_type") is None:
+            target = body if body.type == "block" else node
+            edits.append((target.start_byte, target.end_byte, inner))
+            continue
+        held = held_result(node, source, inner)
+        if held is not None:
+            edits.extend(held)
+            continue
+        wrapped = node
+        while wrapped.parent is not None and (wrapped.parent.type == "parenthesized_expression" or (wrapped.parent.type == "block" and len(wrapped.parent.named_children) == 1 and wrapped.parent.parent is not None and wrapped.parent.parent.type not in ("function_item", "closure_expression"))):
+            wrapped = wrapped.parent
+        up = wrapped.parent
+        if up is None or up.type != "field_expression" or up.parent is None or up.parent.type != "call_expression":
+            continue
+        method = source[up.child_by_field_name("field").start_byte:up.child_by_field_name("field").end_byte]
+        if method == b"map_err":
+            # `Ok(..).map_err(f)` maps nothing: the error type comes from the context instead.
+            edits.append((up.parent.start_byte, up.parent.end_byte, f"Ok({inner})"))
+        elif method == b"is_err":
+            edits.append((up.parent.start_byte, up.parent.end_byte, f"({{ {inner}; false }})"))
+        elif method in (b"expect", b"unwrap"):
+            edits.append((up.parent.start_byte, up.parent.end_byte, inner))
+        elif method == b"is_ok":
+            edits.append((up.parent.start_byte, up.parent.end_byte, f"({{ {inner}; true }})"))
+    kept, cursor = [], -1
+    for edit in sorted(edits):
+        if edit[0] >= cursor:
+            kept.append(edit)
+            cursor = edit[1]
+    return apply_edits(source, kept), []
+
+
+def _param_name(param, source):
+    pattern = param.child_by_field_name("pattern")
+    if pattern is not None and pattern.type == "mut_pattern":
+        pattern = pattern.named_children[0] if pattern.named_child_count else None
+    if pattern is None or pattern.type != "identifier":
+        return None
+    return source[pattern.start_byte:pattern.end_byte].decode()
+
+
+def _param_span(param, source):
+    """Bytes removing `param` and its comma, as `unparam_site` does."""
+    nxt, prev = param.next_sibling, param.prev_sibling
+    after_comma = prev is not None and prev.type == ","
+    if nxt is not None and nxt.type == ",":
+        end = nxt.end_byte
+        while end < len(source) and source[end:end + 1] in b" \t\r\n":
+            end += 1
+        if source[end:end + 1] != b")":
+            return param.start_byte, end
+        return (prev.start_byte if after_comma else param.start_byte), nxt.end_byte
+    return (prev.start_byte if after_comma else param.start_byte), param.end_byte
+
+
+def own_traitparam(files):
+    """{path: [(start, end, "")]}: allocator parameters of trait methods that no implementation
+    in `files` uses. A (trait, method, position) qualifies when the trait is declared exactly
+    once among `files`, the declared parameter is allocator-typed, and the parameter's name
+    appears in no impl's body nor in the default body. Callers then fail with E0061, which
+    own-diags answers."""
+    trees = {}
+    decls, impls = {}, {}
+    for path in files:
+        source = path.read_bytes()
+        if b"fn " not in source:
+            continue
+        root = PARSER.parse(source).root_node
+        trees[path] = source
+        for node in walk(root):
+            if node.type == "trait_item":
+                name = source[node.child_by_field_name("name").start_byte:node.child_by_field_name("name").end_byte].decode()
+                for item in node.child_by_field_name("body").named_children:
+                    if item.type in ("function_signature_item", "function_item"):
+                        method = item.child_by_field_name("name").text.decode()
+                        decls.setdefault((name, method), []).append((path, item))
+            elif node.type == "impl_item" and node.child_by_field_name("trait") is not None:
+                trait = node.child_by_field_name("trait")
+                base = trait
+                while base.type in ("generic_type", "scoped_type_identifier") and base.named_child_count:
+                    base = base.child_by_field_name("type") or base.child_by_field_name("name") or base.named_children[-1]
+                name = source[base.start_byte:base.end_byte].decode().split("::")[-1].split("<")[0]
+                body = node.child_by_field_name("body")
+                if body is None:
+                    continue
+                for item in body.named_children:
+                    if item.type == "function_item":
+                        method = item.child_by_field_name("name").text.decode()
+                        impls.setdefault((name, method), []).append((path, item))
+    edits = {}
+    for key, found in decls.items():
+        if len(found) != 1 or key not in impls:
+            continue
+        decl_path, decl = found[0]
+        decl_source = trees[decl_path]
+        params = [p for p in decl.child_by_field_name("parameters").named_children if p.type in ("parameter", "self_parameter")]
+        for index, param in enumerate(params):
+            if param.type != "parameter":
+                continue
+            kind = param.child_by_field_name("type")
+            if kind is None or not ALLOC_TYPE.search(decl_source[kind.start_byte:kind.end_byte].decode()):
+                continue
+            sites = [(decl_path, decl)] + impls[key]
+            removals, ok = [], True
+            for path, item in sites:
+                source = trees[path]
+                ps = [p for p in item.child_by_field_name("parameters").named_children if p.type in ("parameter", "self_parameter")]
+                if len(ps) != len(params):
+                    ok = False
+                    break
+                name = _param_name(ps[index], source)
+                body = item.child_by_field_name("body")
+                if body is not None:
+                    if name is None or (not name.startswith("_") and re.search(rf"\b{re.escape(name)}\b", source[body.start_byte:body.end_byte].decode())):
+                        ok = False
+                        break
+                removals.append((path, _param_span(ps[index], source)))
+            if not ok:
+                continue
+            for path, (start, end) in removals:
+                edits.setdefault(path, []).append((start, end, ""))
+            break  # one parameter per method per pass: spans of a second would overlap
+    return edits
+
+
+def own_refallible(source):
+    """Restore the refusal own-diags lost: `Ok::<_, AllocFailure>(T::with_capacity(n))` and its
+    `from_iter(repeat_n(..))`, `<[_]>::to_vec(..)` and string forms become the fallible
+    `cap::TryAlloc::try_reserved`, `try_from_elem`, `try_to_vec` and `try_to_owned`."""
+    edits = []
+    for node in walk(PARSER.parse(source).root_node):
+        if node.type != "call_expression":
+            continue
+        fn = node.child_by_field_name("function")
+        marker = fn is not None and MARKER.fullmatch(fn.text)
+        if not marker:
+            continue
+        root = marker[1].decode() + "cap::"
+        args = [c for c in node.child_by_field_name("arguments").named_children if c.type not in COMMENTS]
+        if len(args) != 1 or args[0].type != "call_expression":
+            continue
+        inner = args[0]
+        ifn = inner.child_by_field_name("function").text.decode()
+        iargs = [c for c in inner.child_by_field_name("arguments").named_children if c.type not in COMMENTS]
+        text = lambda n: source[n.start_byte:n.end_byte].decode()
+        new = None
+        if ifn.endswith("::with_capacity") and len(iargs) == 1:
+            ty = ifn[: -len("::with_capacity")]
+            if "<" not in ty and "String" not in ty.rsplit("::", 1)[-1]:
+                ty += "<_>"
+            new = f"<{ty} as {root}TryAlloc>::try_reserved({text(iargs[0])})"
+        elif ifn.endswith("::from_iter") and len(iargs) == 1 and iargs[0].type == "call_expression":
+            rep = iargs[0]
+            rargs = [c for c in rep.child_by_field_name("arguments").named_children if c.type not in COMMENTS]
+            if rep.child_by_field_name("function").text.endswith(b"repeat_n") and len(rargs) == 2:
+                new = f"{root}try_from_elem({text(rargs[0])}, {text(rargs[1])})"
+        elif ifn == "<[_]>::to_vec" and len(iargs) == 1:
+            new = f"{root}try_to_vec({text(iargs[0])})"
+        elif (ifn == "str::to_owned" or re.fullmatch(r"(?:[\w:]+::)?\w*String::from", ifn)) and len(iargs) == 1:
+            new = f"{root}try_to_owned({text(iargs[0])})"
+        if new is not None:
+            edits.append((node.start_byte, node.end_byte, new))
+    return apply_edits(source, edits), []
+
+
+RULES = {"retire-edition-strings": retire_edition_strings, "drop-edition-tests": drop_edition_tests, "retired-calls": None, "fold-false": fold_false, "using-params": using_params, "with-scopes": with_scopes, "alloc-args": alloc_args, "rustc-args": None, "register-tool": register_tool, "inline-alloc": inline_alloc, "unwrap-blocks": unwrap_blocks, "parse-semis": parse_semis, "strip-pure": strip_pure, "with-restore": None, "own-diags": None, "own-refallible": own_refallible, "own-unparam": None, "own-std": None, "own-infallible": None, "own-okunit": own_okunit, "own-traitparam": None}
 
 
 def rust_files(paths):
@@ -1773,10 +2773,10 @@ def main():
         names += [n for n in args.files_from.read_bytes().decode().split("\0") if n]
     if not names:
         ap.error("no paths given")
-    if args.rule in ("rustc-args", "retired-calls"):
+    if args.rule in ("rustc-args", "retired-calls", "own-diags", "own-unparam", "own-std", "own-infallible"):
         total = 0
         for diag in names:
-            found = rustc_edits(Path(diag)) if args.rule == "rustc-args" else retired_edits(Path(diag))
+            found = {"rustc-args": rustc_edits, "retired-calls": retired_edits, "own-diags": own_edits, "own-unparam": own_unparam_edits, "own-std": own_std_edits, "own-infallible": own_infallible_edits}[args.rule](Path(diag))
             for path, path_edits in found.items():
                 source = path.read_bytes()
                 # Two diagnostics may touch one span (two names of one list); the later edit
@@ -1795,9 +2795,23 @@ def main():
                     sys.stdout.buffer.writelines(difflib.diff_bytes(
                         difflib.unified_diff, source.splitlines(keepends=True),
                         rewritten.splitlines(keepends=True), f"a/{path}".encode(), f"b/{path}".encode()))
-        print(f"rustc-args: {total} edits {'applied' if args.apply else 'proposed'}", file=sys.stderr)
+        print(f"{args.rule}: {total} edits {'applied' if args.apply else 'proposed'}", file=sys.stderr)
         return
     files = list(rust_files(names))
+    if args.rule == "own-traitparam":
+        total = 0
+        for path, path_edits in own_traitparam(files).items():
+            source = path.read_bytes()
+            rewritten = apply_edits(source, sorted(set(path_edits)))
+            total += len(path_edits)
+            if args.apply:
+                path.write_bytes(rewritten)
+            else:
+                sys.stdout.buffer.writelines(difflib.diff_bytes(
+                    difflib.unified_diff, source.splitlines(keepends=True),
+                    rewritten.splitlines(keepends=True), f"a/{path}".encode(), f"b/{path}".encode()))
+        print(f"{args.rule}: {total} edits {'applied' if args.apply else 'proposed'}", file=sys.stderr)
+        return
     rule = RULES[args.rule]
     if args.rule == "with-restore":
         rule = None

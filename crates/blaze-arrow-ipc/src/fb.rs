@@ -6,6 +6,7 @@
 //! and [`Builder::try_finish`] turns it around once. [`Tab`] reads a table in place, every offset
 //! and length held to the buffer.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_int::Int;
@@ -30,7 +31,7 @@ pub(crate) struct Builder<A: Allocator> {
 
 impl<A: Allocator> Drop for Builder<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.rev, cap::Vec::new()).drop_with_fn(&self.storage, drop);
+        drop(replace_linear(&mut self.rev, cap::Vec::new()));
     }
 }
 
@@ -41,19 +42,17 @@ impl<A: Allocator> Builder<A> {
 
     /// Zeros until `extra` more bytes leave the position a multiple of `align`.
     fn pad(&mut self, align: usize, extra: usize) {
-        let erased = Erased::new(&self.storage);
-        { let alloc = erased.handle();
+        { 
             while (self.rev.len() + extra) % align != 0 {
-                self.rev.push(0, alloc);
+                self.rev.push(0);
             }
         }
     }
 
     /// `bytes`, in their order, before what is there.
     fn raw(&mut self, bytes: &[u8]) {
-        let erased = Erased::new(&self.storage);
-        { let alloc = erased.handle();
-            self.rev.extend_from_iter(bytes.iter().rev().copied(), alloc);
+        { 
+            self.rev.extend(bytes.iter().rev().copied());
         }
     }
 

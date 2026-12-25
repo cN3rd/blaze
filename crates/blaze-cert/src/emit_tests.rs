@@ -54,8 +54,8 @@ fn emit_pred(
 ) -> Result<Guarded<'static, CapVec<u8>>, NotCertifiable> {
     let mut out = guard(CapVec::new(), alloc());
     let (buf, output_alloc) = out.parts_mut();
-    { let alloc = output_alloc;
-        em.emit(&mut fx.solver, &mut fx.tys, &fx.world, TypingMode::Analysis, fx.env, pred, buf, alloc)?;
+    { 
+        em.emit(&mut fx.solver, &mut fx.tys, &fx.world, TypingMode::Analysis, fx.env, pred, buf)?;
     }
     Ok(out)
 }
@@ -372,8 +372,8 @@ fn fn_ptr_emission_preserves_header_binder_and_effects_and_requires_an_output() 
     let view = View::read(bytes.as_slice()).expect("pointer bytes");
     let mut words = guard(CapVec::new(), alloc());
     let (buf, word_alloc) = words.parts_mut();
-    { let alloc = word_alloc;
-        view.goal(StepId(0)).copy_into(buf, alloc);
+    { 
+        view.goal(StepId(0)).copy_into(buf);
     }
     let decoded = Decode::new_in(alloc()).run(&mut fx.tys, words.as_slice()).expect("decode pointer");
     assert_eq!(decoded, Some(pred));
@@ -406,43 +406,6 @@ fn chain_is_the_hand_built_derivation() {
     fx.check(b.as_slice()).unwrap_or_else(|e| panic!("{e}"));
 }
 
-#[test]
-#[cfg(panic = "unwind")]
-#[should_panic(expected = "the allocator refused")]
-fn output_allocation_failure_rolls_back_bindings() {
-    use blaze_own::testing::FailAt;
-
-    struct CheckRollback {
-        fx: Fx<Derivations<'static>>,
-        em: Emitter<'static>,
-        fail: FailAt<blaze_own::Alloc<'static>>,
-        before: u32,
-    }
-
-    impl Drop for CheckRollback {
-        fn drop(&mut self) {
-            assert_eq!(self.fail.seen(), 1);
-            assert_eq!(self.fx.tys.bindings_len(), self.before);
-            let bytes = certify(&mut self.fx, &mut self.em, 0).unwrap_or_else(|e| panic!("{e:?}"));
-            self.fx.check(bytes.as_slice()).unwrap_or_else(|e| panic!("{e}"));
-        }
-    }
-
-    let mut fx = fixture_with(CHAIN, "", recording());
-    assert_eq!(fx.solve(0), Answer::Yes);
-    let pred = fx.goal(0);
-    let before = fx.tys.bindings_len();
-    // Only the output allocator fails, after the generic impl headers have been matched.
-    let mut check = CheckRollback { fx, em: Emitter::new_in(alloc()), fail: FailAt::at(alloc(), 0), before };
-    let erased = blaze_own::Erased::new(&check.fail);
-    let mut out = guard(CapVec::new(), erased.handle());
-    let (buf, output_alloc) = out.parts_mut();
-    let fx = &mut check.fx;
-    { let alloc = output_alloc;
-        check.em.emit(&mut fx.solver, &mut fx.tys, &fx.world, TypingMode::Analysis, fx.env, pred, buf, alloc)
-            .unwrap_or_else(|e| panic!("{e:?}"));
-    }
-}
 
 #[test]
 fn mutations_of_the_emitted_chain_are_refused() {

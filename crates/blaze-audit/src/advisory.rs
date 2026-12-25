@@ -24,6 +24,7 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::VecCompat;
 use alloc::{borrow::ToOwned, format, string::String, string::ToString};
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
 use alloc::alloc::Global;
@@ -102,7 +103,7 @@ impl DropWith<Alloc<'_>> for Advisory {
         self.keywords.drop_with(alloc);
         self.aliases.drop_with(alloc);
         self.related.drop_with(alloc);
-        self.functions.drop_with_fn(alloc, |(_, ranges)| ranges.drop_with(alloc));
+        self.functions.into_iter().rev().for_each(|(_, ranges)| ranges.drop_with(alloc));
         self.arch.drop_with(alloc);
         self.os.drop_with(alloc);
         self.patched.drop_with(alloc);
@@ -229,14 +230,14 @@ impl<'a, 'd, 't, 'id> Fields<'a, 'd, 't, 'id> {
         }
     }
 
-    fn list(&self, key: &str, out: &mut Vec<String>, alloc: Alloc<'_>) -> Result<(), AdvisoryRefused> {
+    fn list(&self, key: &str, out: &mut Vec<String>) -> Result<(), AdvisoryRefused> {
         if let Some(items) = self.table.get(key) {
-            self.read_list(items, out, alloc)?;
+            self.read_list(items, out)?;
         }
         Ok(())
     }
 
-    fn read_list(&self, items: Item<'d, 't, 'id>, out: &mut Vec<String>, alloc: Alloc<'_>) -> Result<(), AdvisoryRefused> {
+    fn read_list(&self, items: Item<'d, 't, 'id>, out: &mut Vec<String>) -> Result<(), AdvisoryRefused> {
         let key = items.key();
         if !items.is_array() {
             return Err(self.bad(format!("has `{}.{key}`, which is not a list of strings{}", self.part, place(&items))));
@@ -245,13 +246,13 @@ impl<'a, 'd, 't, 'id> Fields<'a, 'd, 't, 'id> {
             let text = item.as_str().ok_or_else(|| {
                 self.bad(format!("has `{}.{key}` with an item that is not a string{}", self.part, place(&item)))
             })?;
-            out.try_push(text.to_owned(), alloc).map_err(|e| AdvisoryRefused::Allocation(e.why))?;
+            out.push(text.to_owned());
         }
         Ok(())
     }
 }
 
-fn reqs(file: &str, part: &str, ranges: &[String], mut out: Option<&mut Vec<VersionReq<Global>>>, alloc: Alloc<'_>)
+fn reqs(file: &str, part: &str, ranges: &[String], mut out: Option<&mut Vec<VersionReq<Global>>>)
     -> Result<(), AdvisoryRefused> {
     for range in ranges {
         let req = VersionReq::parse_in(range, blaze_semver::Limits::CARGO, Global).map_err(|why| AdvisoryRefused::Bad {
@@ -265,7 +266,7 @@ fn reqs(file: &str, part: &str, ranges: &[String], mut out: Option<&mut Vec<Vers
             });
         }
         if let Some(ref mut parsed) = out {
-            parsed.try_push(req, alloc).map_err(|e| AdvisoryRefused::Allocation(e.why))?;
+            parsed.push(req);
         }
     }
     Ok(())
@@ -391,17 +392,17 @@ impl Advisory {
             if let Some(affected) = table_of(doc, "affected", file)? {
                 let affected = Fields { file, table: affected, part: "affected" };
                 affected.only(&["functions", "arch", "os"])?;
-                affected.list("arch", &mut item.arch, grant)?;
-                affected.list("os", &mut item.os, grant)?;
+                affected.list("arch", &mut item.arch)?;
+                affected.list("os", &mut item.os)?;
                 if let Some(found) = table_of(affected.table, "functions", file)? {
                     let found = Fields { file, table: found, part: "affected.functions" };
                     for function in found.table.children() {
                         let path = function.key();
                         let mut ranges = crate::scratch(grant);
-                        found.read_list(function, &mut ranges, grant)?;
-                        reqs(file, &format!("affected.functions.{path}"), &ranges, None, grant)?;
-                        item.functions.try_reserve(1, grant).map_err(AdvisoryRefused::Allocation)?;
-                        item.functions.push((path.to_owned(), LinearGuard::dismiss(ranges)), grant);
+                        found.read_list(function, &mut ranges)?;
+                        reqs(file, &format!("affected.functions.{path}"), &ranges, None)?;
+                        item.functions.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(AdvisoryRefused::Allocation)?;
+                        item.functions.push((path.to_owned(), LinearGuard::dismiss(ranges)));
                     }
                     // Sorted by path, whatever order the file names them in.
                     item.functions.sort_unstable_by(|a, b| a.0.cmp(&b.0));
@@ -410,13 +411,13 @@ impl Advisory {
             if let Some(versions) = table_of(doc, "versions", file)? {
                 let versions = Fields { file, table: versions, part: "versions" };
                 versions.only(&["patched", "unaffected"])?;
-                versions.list("patched", &mut item.patched, grant)?;
-                versions.list("unaffected", &mut item.unaffected, grant)?;
+                versions.list("patched", &mut item.patched)?;
+                versions.list("unaffected", &mut item.unaffected)?;
             } else if item.informational.is_none() {
                 return Err(bad("has no `[versions]`, which an advisory that is not informational needs".to_owned()));
             }
-            reqs(file, "versions.patched", &item.patched, Some(&mut item.patched_reqs), grant)?;
-            reqs(file, "versions.unaffected", &item.unaffected, Some(&mut item.unaffected_reqs), grant)?;
+            reqs(file, "versions.patched", &item.patched, Some(&mut item.patched_reqs))?;
+            reqs(file, "versions.unaffected", &item.unaffected, Some(&mut item.unaffected_reqs))?;
             let body = body.trim_start_matches('\n');
             let (title, description) = match body.strip_prefix("# ") {
                 Some(rest) => {
@@ -431,11 +432,11 @@ impl Advisory {
             item.title = title;
             item.description = description;
             item.url = head.text("url")?;
-            head.list("references", &mut item.references, grant)?;
-            head.list("categories", &mut item.categories, grant)?;
-            head.list("keywords", &mut item.keywords, grant)?;
-            head.list("aliases", &mut item.aliases, grant)?;
-            head.list("related", &mut item.related, grant)?;
+            head.list("references", &mut item.references)?;
+            head.list("categories", &mut item.categories)?;
+            head.list("keywords", &mut item.keywords)?;
+            head.list("aliases", &mut item.aliases)?;
+            head.list("related", &mut item.related)?;
             item.cvss = head.text("cvss")?;
             item.license = head.text("license")?;
             item.source = head.text("source")?;
@@ -557,8 +558,8 @@ impl Database {
             return Err(AdvisoryRefused::TooMany { files: count });
         }
         let mut ours = crate::scratch(alloc);
-        ours.try_reserve_exact(count, alloc).map_err(AdvisoryRefused::Allocation)?;
-        ours.try_extend_from_iter(matching, alloc).map_err(AdvisoryRefused::Allocation)?;
+        ours.try_reserve_exact(count).map_err(blaze_own::AllocFailure::from).map_err(AdvisoryRefused::Allocation)?;
+        ours.extend(matching);
         let bytes = ours
             .iter()
             .try_fold(0usize, |acc, (_, it)| acc.checked_add(it.len()))
@@ -582,29 +583,29 @@ impl Database {
                 why: "appears more than once in the database".to_owned(),
             });
         }
-        let rows = Vec::try_with_capacity(ours.len(), alloc).map_err(AdvisoryRefused::Allocation)?;
+        let rows = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(ours.len()).map_err(blaze_own::AllocFailure::from).map_err(AdvisoryRefused::Allocation)?;
         let mut advisories = LinearGuard::new(rows, |v: Vec<Advisory>| {
             v.drop_with_alloc_elems(alloc);
         });
         let mut withdrawn_entries = crate::scratch(alloc);
         let mut newest = None;
-        for &(path, bytes) in ours.iter().copied() {
+        for (path, bytes) in ours.iter().copied() {
             let mut advisory = LinearGuard::new(Advisory::parse(path, bytes, alloc)?, |it: Advisory| it.drop_with(alloc));
             newest = newest.max(Some(advisory.date));
             if advisory.withdrawn.is_some() {
                 let id = core::mem::take(&mut advisory.id);
                 let package = core::mem::take(&mut advisory.package);
-                withdrawn_entries.try_push((id, package), alloc).map_err(|e| AdvisoryRefused::Allocation(e.why))?;
+                withdrawn_entries.push((id, package));
             } else {
-                advisories.push(LinearGuard::dismiss(advisory), alloc);
+                advisories.push(LinearGuard::dismiss(advisory));
             }
         }
         drop(ours);
         advisories.sort_by(|a, b| package_order(&a.package, &b.package).then_with(|| a.id.cmp(&b.id)));
         let mut ids = crate::scratch(alloc);
-        ids.try_reserve_exact(count, alloc).map_err(AdvisoryRefused::Allocation)?;
-        ids.extend_from_iter(advisories.iter().map(|it| (it.id.as_str(), it.package.as_str())), alloc);
-        ids.extend_from_iter(withdrawn_entries.iter().map(|(id, package)| (id.as_str(), package.as_str())), alloc);
+        ids.try_reserve_exact(count).map_err(blaze_own::AllocFailure::from).map_err(AdvisoryRefused::Allocation)?;
+        ids.extend(advisories.iter().map(|it| (it.id.as_str(), it.package.as_str())));
+        ids.extend(withdrawn_entries.iter().map(|(id, package)| (id.as_str(), package.as_str())));
         ids.sort_unstable();
         if let Some((a, b)) = ids.iter().zip(ids.iter().skip(1)).find(|(a, b)| a.0 == b.0) {
             return Err(AdvisoryRefused::Bad {
@@ -614,9 +615,9 @@ impl Database {
         }
         drop(ids);
         let mut withdrawn = crate::scratch(alloc);
-        withdrawn.try_reserve_exact(withdrawn_entries.len(), alloc).map_err(AdvisoryRefused::Allocation)?;
+        withdrawn.try_reserve_exact(withdrawn_entries.len()).map_err(blaze_own::AllocFailure::from).map_err(AdvisoryRefused::Allocation)?;
         while let Some((id, _)) = withdrawn_entries.pop() {
-            withdrawn.push(id, alloc);
+            withdrawn.push(id);
         }
         withdrawn.sort_unstable();
         Ok(Database {

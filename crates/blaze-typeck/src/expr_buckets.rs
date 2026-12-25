@@ -9,6 +9,7 @@
 #![blaze::sans_io]
 #![deny(blaze::std_use)]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx;
 use blaze_own::{Alloc, DropWith, LinearGuard};
 use blaze_own::cap::Vec;
@@ -204,10 +205,10 @@ impl ExprBuckets {
 
         let n = idx(acc);
         let mut entries = crate::scratch_vec(alloc);
-        ({ entries.try_resize(n, ExprId(0), alloc) }).map_err(table_alloc)?;
+        ({ entries.try_resize(n, ExprId(0)) }).map_err(table_alloc)?;
         let lit_count = counts.get(ExprArchetype::Lit.index()).copied().map(idx).unwrap_or(0);
         let mut lit_payloads = crate::scratch_vec(alloc);
-        ({ lit_payloads.try_reserve_exact(lit_count, alloc) }).map_err(table_alloc)?;
+        ({ lit_payloads.try_reserve_exact(lit_count) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         let mut cursors = offsets;
         for (expr, i) in exprs {
             let tag = ExprArchetype::of(expr).index();
@@ -216,7 +217,7 @@ impl ExprBuckets {
                     *dst = ExprId(i);
                     *cursor += 1;
                     if let Expr::Lit(lit) = *expr {
-                        ({ lit_payloads.try_push(lit, alloc) }).map_err(|r| table_alloc(r.why))?;
+                        lit_payloads.push(lit);
                     }
                 }
             }

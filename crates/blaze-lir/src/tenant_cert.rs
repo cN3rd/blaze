@@ -24,6 +24,7 @@
 //! Every proof type ([`FuelProof`], [`SlhProof`], [`VerifiedTenantCert`]) has private fields
 //! (rule 74 `verify-once`) so downstream loaders take the proof by type and never re-verify.
 
+use blaze_own::cap::VecCompat;
 use core::{alloc::Allocator, fmt};
 
 use blaze_ids::{ContentId, Hasher};
@@ -568,9 +569,9 @@ impl TenantCert {
     }
 
     /// Appends the canonical 204-byte wire representation into `out`.
-    pub fn encode_into(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), AllocFailure>
+    pub fn encode_into(&self, out: &mut cap::Vec<u8>) -> Result<(), AllocFailure>
 {
-        out.try_extend_from_slice(&self.encode_fixed(), alloc)
+        out.try_extend_from_slice(&self.encode_fixed())
     }
 
     /// Decodes canonical wire bytes and verifies magic, version, padding, BLAKE3 integrity digest,
@@ -876,7 +877,7 @@ fn proof_column<'a, T: Clone>(
     initial: T,
     scratch: Alloc<'a>,
 ) -> Result<GuardedVec<'a, T>, TenantViolation> {
-    let column = { let alloc = scratch; cap::Vec::try_from_elem(initial, len, alloc) };
+    let column = {  blaze_own::cap::try_from_elem(initial, len) };
     Ok(guard_vec(column.map_err(TenantViolation::Allocation)?, scratch))
 }
 
@@ -1940,18 +1941,17 @@ mod tests {
             suspend_point_ids: cap::Vec::new(),
         };
         let mut layout = LinearGuard::new(layout, move |layout: StateLayout| layout.drop_with(scratch));
-        { let alloc = scratch;
+        { 
             layout.fields.push(StateField {
                 what: Saved::Value(Value(2)),
                 offset: 16,
                 size: 8,
                 align: 3,
                 ty: Ty::I64,
-            },
-            alloc);
+            });
         }
         must_ok_msg(
-            layout.stamp_suspend_point_ids(clean_attestation().item_id, scratch),
+            layout.stamp_suspend_point_ids(clean_attestation().item_id),
             "stamp test layout",
         );
         layout
@@ -2040,7 +2040,7 @@ mod tests {
         // Deterministic canonical wire encoding round-trips identically.
         let bytes_a = cert.encode_fixed();
         let mut bytes_b = crate::scratch_vec(0, owner.handle());
-        let encoded = { let alloc = owner.handle(); cert.encode_into(&mut bytes_b, alloc) };
+        let encoded = {  cert.encode_into(&mut bytes_b) };
         must_ok_msg(encoded, "append certificate");
         assert_eq!(bytes_a.as_slice(), bytes_b.as_slice());
         let decoded = must_ok_msg(TenantCert::decode_and_verify(&bytes_a), "decode_and_verify");
@@ -2110,8 +2110,8 @@ mod tests {
         let expected = SuspendPointId::derive(att.item_id, 1, layout.layout_digest());
         let actual = SuspendPointId(expected.0 ^ 1);
         assert_eq!(layout.suspend_point_ids.pop(), Some(expected));
-        { let alloc = owner.handle();
-            layout.suspend_point_ids.push(actual, alloc);
+        { 
+            layout.suspend_point_ids.push(actual);
         }
         assert_eq!(
             TenantProofCheck::certify(func.view(), &layout, att, policy, alloc),
@@ -2351,15 +2351,14 @@ mod tests {
 
         // 5. pinned slot in state layout
         let mut pinned = clean_layout(owner.handle());
-        { let alloc = owner.handle();
+        { 
             pinned.fields.push(StateField {
                 what: Saved::Slot(SlotId(0)),
                 offset: 0,
                 size: 8,
                 align: 3,
                 ty: Ty::NONE,
-            },
-            alloc);
+            });
         }
         assert!(matches!(
             TenantProofCheck::certify(func.view(), &pinned, clean_attestation(), policy, alloc),

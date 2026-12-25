@@ -3,6 +3,8 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -128,15 +130,15 @@ mod snapshot_tests {
     impl StateSchema for Reader {
         const SCHEMA_HASH: SchemaHash = Sample::SCHEMA_HASH;
 
-        fn schema_desc<A: Allocator + Copy>(alloc: A) -> Result<SchemaDesc<A>, StateError> {
+        fn schema_desc<A: Allocator + Copy + core::alloc::AllocatorClone>(alloc: A) -> Result<SchemaDesc<A>, StateError> {
             Sample::schema_desc(alloc)
         }
 
-        fn to_state_value<A: Allocator + Copy>(&self, alloc: A) -> Result<Value<A>, StateError> {
+        fn to_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(&self, alloc: A) -> Result<Value<A>, StateError> {
             self.0.to_state_value(alloc)
         }
 
-        fn from_state_value<A: Allocator + Copy>(
+        fn from_state_value<A: Allocator + Copy + core::alloc::AllocatorClone>(
             cursor: &Cursor<'_, '_, A>,
         ) -> Result<Self, StateError> {
             let (ratio, _) = cursor.fields_allowing_extra(|f| -> Result<f32, StateError> {
@@ -247,7 +249,7 @@ fn snapshot_limits(limits: CborLimits) -> CborLimits {
 // Size borrowed entries before copying the archive, sorting keys or allocating
 // the output. Map order affects the digest but never the size. Let the codec
 // choose the canonical width of each integer and float.
-fn snapshot_size<A: Allocator + Copy>(
+fn snapshot_size<A: Allocator + Copy + core::alloc::AllocatorClone>(
     env: &Map<A>,
     archive: &Map<A>,
     limits: CborLimits,
@@ -265,7 +267,7 @@ fn snapshot_size<A: Allocator + Copy>(
     if archived != 0 {
         size += head("unknown".len())? + "unknown".len() + head(archive.len())?;
     }
-    let mut scalar = OwnVec::try_with_capacity_in(9, alloc)?;
+    let mut scalar = OwnVec::try_with_capacity_in(9, alloc).map_err(blaze_own::AllocFailure::from)?;
     for (map, depth) in [(env, 1usize), (archive, 2usize)] {
         if !map.is_empty() && depth > limits.most_depth {
             return Err(StateError::WalkLimitExceeded { limit: limits.most_depth });
@@ -319,7 +321,7 @@ fn snapshot_size<A: Allocator + Copy>(
 
 /// Encode a canonical CBOR snapshot envelope (`schema_hash`, `generation`, `value`, optional
 /// `unknown`, optional `committed`) and compute its [`ContentId`] under [`SNAPSHOT_DOMAIN`].
-pub(crate) fn encode_snapshot_envelope<A: Allocator + Copy>(
+pub(crate) fn encode_snapshot_envelope<A: Allocator + Copy + core::alloc::AllocatorClone>(
     schema_hash: SchemaHash,
     generation: u64,
     committed: Option<CommittedGen>,
@@ -331,7 +333,7 @@ pub(crate) fn encode_snapshot_envelope<A: Allocator + Copy>(
     let limits = snapshot_limits(limits);
     let mut env = Map::new_in(alloc);
 
-    let mut hash_bytes = OwnVec::try_with_capacity_in(32, alloc)?;
+    let mut hash_bytes = OwnVec::try_with_capacity_in(32, alloc).map_err(blaze_own::AllocFailure::from)?;
     hash_bytes.try_extend_from_slice(&schema_hash.0.0)?;
     let _ = env.insert(OwnString::try_from_str_in("schema_hash", alloc)?, Value::Bytes(hash_bytes));
 
@@ -347,15 +349,15 @@ pub(crate) fn encode_snapshot_envelope<A: Allocator + Copy>(
             OwnString::try_from_str_in("generation", alloc)?,
             Value::Int(Int::from_u64(cg.generation)),
         );
-        let mut cb3 = OwnVec::try_with_capacity_in(32, alloc)?;
+        let mut cb3 = OwnVec::try_with_capacity_in(32, alloc).map_err(blaze_own::AllocFailure::from)?;
         cb3.try_extend_from_slice(&cg.commit_b3.0)?;
         let _ = cm.insert(OwnString::try_from_str_in("commit_b3", alloc)?, Value::Bytes(cb3));
 
-        let mut coid = OwnVec::try_with_capacity_in(20, alloc)?;
+        let mut coid = OwnVec::try_with_capacity_in(20, alloc).map_err(blaze_own::AllocFailure::from)?;
         coid.try_extend_from_slice(&cg.commit_oid)?;
         let _ = cm.insert(OwnString::try_from_str_in("commit_oid", alloc)?, Value::Bytes(coid));
 
-        let mut wt = OwnVec::try_with_capacity_in(32, alloc)?;
+        let mut wt = OwnVec::try_with_capacity_in(32, alloc).map_err(blaze_own::AllocFailure::from)?;
         wt.try_extend_from_slice(&cg.work_tree_b3.0)?;
         let _ = cm.insert(OwnString::try_from_str_in("work_tree_b3", alloc)?, Value::Bytes(wt));
 
@@ -372,7 +374,7 @@ pub(crate) fn encode_snapshot_envelope<A: Allocator + Copy>(
     }
 
     let mut root_val = Value::Map(env);
-    let mut cbor = OwnVec::try_with_capacity_in(size, alloc)?;
+    let mut cbor = OwnVec::try_with_capacity_in(size, alloc).map_err(blaze_own::AllocFailure::from)?;
     blaze_cbor::write_into(&root_val, &mut cbor, alloc);
     if cbor.len() != size {
         return Err(StateError::invariant("snapshot size differs from canonical CBOR"));
@@ -394,7 +396,7 @@ pub(crate) fn encode_snapshot_envelope<A: Allocator + Copy>(
         let storage = erased.handle();
         let mut pending = scratch(storage);
         for (_, value) in archive.values_mut() {
-            push_scratch(storage, &mut pending, value)?;
+            push_scratch(&mut pending, value)?;
         }
         while let Some(value) = pending.pop() {
             match value {
@@ -405,12 +407,12 @@ pub(crate) fn encode_snapshot_envelope<A: Allocator + Copy>(
                 }
                 Value::Map(map) => {
                     for (_, child) in map.values_mut() {
-                        push_scratch(storage, &mut pending, child)?;
+                        push_scratch(&mut pending, child)?;
                     }
                 }
                 Value::List(list) => {
                     for child in list.as_mut_slice().iter_mut() {
-                        push_scratch(storage, &mut pending, child)?;
+                        push_scratch(&mut pending, child)?;
                     }
                 }
                 Value::Null | Value::Bool(_) | Value::Int(_) | Value::Text(_) | Value::Bytes(_) => {}
@@ -422,8 +424,7 @@ pub(crate) fn encode_snapshot_envelope<A: Allocator + Copy>(
 
     // The external CBOR writer only accepts an allocator-owning Vec. Transfer
     // validated bytes once, after the last fallible envelope operation.
-    let erased = Erased::new(alloc);
-    let bytes = { let alloc = erased.handle(); cap::Vec::try_from_slice(cbor.as_slice(), alloc) }?;
+    let bytes = {  blaze_own::cap::try_to_vec(cbor.as_slice()) }?;
     Ok(StateSnapshot {
         committed,
         schema_hash,
@@ -437,7 +438,7 @@ pub(crate) fn encode_snapshot_envelope<A: Allocator + Copy>(
 
 /// Strictly decode a canonical CBOR [`StateSnapshot`] envelope, optionally verifying its
 /// expected [`ContentId`] before parsing.
-pub(crate) fn decode_snapshot_envelope<A: Allocator + Copy>(
+pub(crate) fn decode_snapshot_envelope<A: Allocator + Copy + core::alloc::AllocatorClone>(
     bytes: &[u8],
     expected_digest: Option<ContentId>,
     limits: CborLimits,
@@ -502,7 +503,7 @@ pub(crate) fn decode_snapshot_envelope<A: Allocator + Copy>(
     Ok(DecodedEnvelope { committed, schema_hash, generation, value, preserved_unknown })
 }
 
-fn decode_committed_gen<A: Allocator + Copy>(
+fn decode_committed_gen<A: Allocator + Copy + core::alloc::AllocatorClone>(
     cursor: &Cursor<'_, '_, A>,
 ) -> Result<CommittedGen, StateError> {
     cursor.fields(|f| -> Result<CommittedGen, StateError> {
@@ -548,7 +549,7 @@ pub enum StateQuery<'q> {
 /// Explicit queryable state root wrapper holding the live state `S`, generation counter,
 /// optional 1-to-1 [`CommittedGen`] Git provenance, and preserved unknown fields across
 /// rollback/downgrade cycles.
-pub struct StateRoot<S: StateSchema, A: Allocator + Copy> {
+pub struct StateRoot<S: StateSchema, A: Allocator + Copy + core::alloc::AllocatorClone> {
     state: S,
     generation: u64,
     committed: Option<CommittedGen>,
@@ -556,7 +557,7 @@ pub struct StateRoot<S: StateSchema, A: Allocator + Copy> {
     alloc: A,
 }
 
-impl<S: StateSchema, A: Allocator + Copy> StateRoot<S, A> {
+impl<S: StateSchema, A: Allocator + Copy + core::alloc::AllocatorClone> StateRoot<S, A> {
     /// Wrap live state `state` at generation `generation` in allocator `alloc`.
     pub fn new(state: S, generation: u64, alloc: A) -> Self {
         Self {
@@ -639,7 +640,7 @@ impl<S: StateSchema, A: Allocator + Copy> StateRoot<S, A> {
             },
             StateQuery::JsonPath { expr, limits } => {
                 let matches = pointer::query(&root_val, expr, limits, self.alloc)?;
-                let mut out = OwnVec::try_with_capacity_in(matches.len().min(256), self.alloc)?;
+                let mut out = OwnVec::try_with_capacity_in(matches.len().min(256), self.alloc).map_err(blaze_own::AllocFailure::from)?;
                 for item in matches.as_slice() {
                     out.try_push(item.copy_in(self.alloc))
                         .map_err(|r| StateError::Alloc(r.why))?;
@@ -715,7 +716,7 @@ impl<S: StateSchema, A: Allocator + Copy> StateRoot<S, A> {
     }
 }
 
-impl<S: StateSchema + fmt::Debug, A: Allocator + Copy> fmt::Debug for StateRoot<S, A> {
+impl<S: StateSchema + fmt::Debug, A: Allocator + Copy + core::alloc::AllocatorClone> fmt::Debug for StateRoot<S, A> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("StateRoot")
             .field("state", &self.state)
@@ -822,7 +823,7 @@ fn sorted_match<'a, A: Allocator>(
     None
 }
 
-fn diff_pointer<'a, A: Allocator + Copy>(
+fn diff_pointer<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
     parents: &[DiffFrame<'a, A>],
     current: Step<'a>,
     suffix: Step<'a>,
@@ -836,7 +837,7 @@ fn diff_pointer<'a, A: Allocator + Copy>(
 
     impl fmt::Write for Sink<'_, '_> {
         fn write_str(&mut self, text: &str) -> fmt::Result {
-            ({ let alloc = self.storage; self.path.try_push_str(text, alloc) }).map_err(|why| {
+            ({  Ok::<_, blaze_own::AllocFailure>(self.path.push_str(text)) }).map_err(|why| {
                 self.error = Some(why);
                 fmt::Error
             })
@@ -850,7 +851,7 @@ fn diff_pointer<'a, A: Allocator + Copy>(
         let written = match step {
             Step::Root => continue,
             Step::Key(key) => {
-                sink.path.try_push('/', alloc)?;
+                sink.path.push('/');
                 pointer::escape_token_into(key, &mut sink)
             }
             Step::Index(index) => fmt::write(&mut sink, format_args!("/{index}")),
@@ -872,7 +873,7 @@ fn diff_pointer<'a, A: Allocator + Copy>(
 /// Iteratively compute the structural diff between two state snapshot [`Value`]s, bounded by
 /// `max_entries` (zero recursion, deterministic sorted-key order).
 /// Release the returned vector and its paths with `drop_with_alloc_elems(alloc)`.
-pub fn diff_state_values<A: Allocator + Copy>(
+pub fn diff_state_values<A: Allocator + Copy + core::alloc::AllocatorClone>(
     before: &Value<A>,
     after: &Value<A>,
     max_entries: usize,
@@ -897,10 +898,7 @@ pub fn diff_state_values<A: Allocator + Copy>(
                 after: new.map(|value| value.copy_in(data_alloc)),
                 path: { let alloc = storage; diff_pointer(stack.as_slice(), frame.step, suffix, alloc) }?,
             };
-            ({ let alloc = storage; out.try_push(entry, alloc) }).map_err(|refused| {
-                refused.value.drop_with(storage);
-                StateError::Alloc(refused.why)
-            })
+            Ok(out.push(entry))
         };
 
         // Emit removals and additions once, then descend into common children in order.
@@ -969,7 +967,7 @@ pub fn diff_state_values<A: Allocator + Copy>(
             }
         };
         if let Some((step, before, after)) = child {
-            push_scratch(storage, &mut stack, frame)?;
+            push_scratch(&mut stack, frame)?;
             frame = DiffFrame { step, before, after, next: 0, next_after: 0 };
         } else if let Some(parent) = stack.pop() {
             frame = parent;
@@ -980,12 +978,12 @@ pub fn diff_state_values<A: Allocator + Copy>(
 }
 
 /// Render [`diff_state_values`] entries as a compact `blaze-tab` table (`[[after before kind path]; ...]`).
-pub fn diff_state_values_tab<A: Allocator + Copy>(
+pub fn diff_state_values_tab<A: Allocator + Copy + core::alloc::AllocatorClone>(
     entries: &[ValueDiffEntry<A>],
     data_alloc: A,
     alloc: Alloc<'_>,
 ) -> Result<cap::String, StateError> {
-    let mut rows = OwnVec::try_with_capacity_in(entries.len().min(256), data_alloc)?;
+    let mut rows = OwnVec::try_with_capacity_in(entries.len().min(256), data_alloc).map_err(blaze_own::AllocFailure::from)?;
     for entry in entries {
         let mut row = Map::new_in(data_alloc);
         let _ = row.insert(

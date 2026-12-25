@@ -191,9 +191,9 @@ impl<'a> TyProperties<'a> {
             type_heads: Vec::new(),
             edges: Vec::new(),
         };
-        props.summaries.push(Summary::EMPTY, alloc);
-        props.pending.push([0; 4], alloc);
-        props.list_heads.push(END, alloc);
+        props.summaries.push(Summary::EMPTY);
+        props.pending.push([0; 4]);
+        props.list_heads.push(END);
         props
     }
 
@@ -215,7 +215,7 @@ impl<'a> TyProperties<'a> {
             return false;
         }
         let Some(id) = row(self.edges.len()) else { panic!("blaze-ty: property edge overflow") };
-        self.edges.push((parent, *head), self.planes.1);
+        self.edges.push((parent, *head));
         *head = id;
         true
     }
@@ -356,10 +356,10 @@ impl Tys<'_> {
                 }
             }
         }
-        { let alloc = self.allocator();
-            self.props.pending.push(pending, alloc);
-            self.props.summaries.push(summary, alloc);
-            self.props.list_heads.push(END, alloc);
+        { 
+            self.props.pending.push(pending);
+            self.props.summaries.push(summary);
+            self.props.list_heads.push(END);
         }
     }
 
@@ -382,7 +382,7 @@ impl Tys<'_> {
             }
         }
         let alloc = self.allocator();
-        self.props.type_heads.push(END, alloc);
+        self.props.type_heads.push(END);
         let bits = &mut self.props.planes.0.bits;
         debug_assert_eq!(bits[0].len(), ix(ty.index()));
         bits[HAS_PARAMS].push(flags.has(Flags::PARAM), alloc);
@@ -445,7 +445,6 @@ impl Tys<'_> {
         work: &mut Propagation,
     ) -> Result<bool, PropConflict> {
         let Propagation { changes, summaries, queue } = work;
-        let alloc = self.allocator();
         let mut next = Some((ty.node(), facts));
         let mut cursor = 0;
         while let Some((node, delta)) = next {
@@ -454,7 +453,7 @@ impl Tys<'_> {
                 let i = ix(list.index());
                 let old = self.props.summaries[i];
                 let pending = &mut self.props.pending[i];
-                summaries.push((list, old, *pending), alloc);
+                summaries.push((list, old, *pending));
                 let mut new = old;
                 // A decisive child settles the aggregate immediately. Otherwise
                 // the last unknown settles it, without rereading the other fields.
@@ -494,7 +493,7 @@ impl Tys<'_> {
                         return Err(PropConflict { ty: t, prop, existing, incoming });
                     }
                     let plane = prop.plane() + usize::from(incoming == False);
-                    changes.push((t, plane), alloc);
+                    changes.push((t, plane));
                     added[ix8(prop.0)] = incoming;
                     self.props.planes.0.bits[plane].set(i, true);
                 }
@@ -502,7 +501,7 @@ impl Tys<'_> {
             };
             while edge != END {
                 let (parent, rest) = self.props.edges[ix(edge)];
-                queue.push((parent, added), alloc);
+                queue.push((parent, added));
                 edge = rest;
             }
             next = queue.get(cursor).copied();

@@ -1,6 +1,8 @@
 //! Phased Flecs 4.2 system pipeline and deterministic conflict-free parallel batch scheduler
 //! (zero `<A: Allocator>`, 100% `using alloc: Alloc<'_>` + `#[blaze::linear]`).
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::{self, BTreeMap};
 use blaze_own::{Alloc, DropWith};
 
@@ -74,22 +76,16 @@ impl SystemDesc {
     }
 
     /// Declare that this system reads `id`.
-    pub fn read(#[blaze::consumes] mut self, id: Id, alloc: Alloc<'_>) -> Result<Self, EcsError>
+    pub fn read(#[blaze::consumes] mut self, id: Id) -> Result<Self, EcsError>
 {
-        if let Err(r) = self.reads.try_push(id, alloc) {
-            self.free(alloc);
-            return Err(EcsError::Alloc(r.why));
-        }
+        self.reads.push(id);
         Ok(self)
     }
 
     /// Declare that this system writes `id`.
-    pub fn write(#[blaze::consumes] mut self, id: Id, alloc: Alloc<'_>) -> Result<Self, EcsError>
+    pub fn write(#[blaze::consumes] mut self, id: Id) -> Result<Self, EcsError>
 {
-        if let Err(r) = self.writes.try_push(id, alloc) {
-            self.free(alloc);
-            return Err(EcsError::Alloc(r.why));
-        }
+        self.writes.push(id);
         Ok(self)
     }
 
@@ -205,9 +201,9 @@ impl Batches {
     #[blaze::consumes]
     pub fn drop_in_bump(self) {
         let Self { phases, batches, systems } = self;
-        phases.drop_in_bump();
-        batches.drop_in_bump();
-        systems.drop_in_bump();
+        drop(phases);
+        drop(batches);
+        drop(systems);
     }
 }
 
@@ -260,7 +256,7 @@ impl Pipeline {
         let desc = guard(desc, alloc);
         desc.0.validate()?;
         let idx = self.systems.len();
-        push_linear(&mut self.systems, dismiss(desc), alloc)?;
+        push_linear(&mut self.systems, dismiss(desc))?;
         Ok(idx)
     }
 
@@ -334,13 +330,13 @@ impl Pipeline {
                     if let Some((_, after_access)) = barriers.0.get_mut(&id) {
                         *after_access = (*after_access).max(next);
                     } else {
-                        barriers.0.try_insert(id, (0, next), alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                        barriers.0.try_insert(id, (0, next)).map_err(|r| EcsError::Alloc(r.why))?;
                     }
                 }
                 for &id in sys.writes.as_slice() {
-                    barriers.0.try_insert(id, (next, next), alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                    barriers.0.try_insert(id, (next, next)).map_err(|r| EcsError::Alloc(r.why))?;
                 }
-                assigned.try_push((batch, sys_idx), alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                assigned.push((batch, sys_idx));
             }
             if !assigned.is_empty() {
                 assigned.as_mut_slice().sort_unstable();
@@ -349,18 +345,14 @@ impl Pipeline {
                 let mut start = systems.len();
                 for &(batch, sys_idx) in assigned.as_slice() {
                     if batch != current {
-                        batches.try_push(Batch { start, end: systems.len() }, alloc)
-                            .map_err(|r| EcsError::Alloc(r.why))?;
+                        batches.push(Batch { start, end: systems.len() });
                         current = batch;
                         start = systems.len();
                     }
-                    systems.try_push(sys_idx, alloc).map_err(|r| EcsError::Alloc(r.why))?;
+                    systems.push(sys_idx);
                 }
-                batches.try_push(Batch { start, end: systems.len() }, alloc)
-                    .map_err(|r| EcsError::Alloc(r.why))?;
-                phases
-                    .try_push(PhaseSchedule { phase, batch_start, batch_end: batches.len() }, alloc)
-                    .map_err(|r| EcsError::Alloc(r.why))?;
+                batches.push(Batch { start, end: systems.len() });
+                phases.push(PhaseSchedule { phase, batch_start, batch_end: batches.len() });
             }
         }
         Ok(())

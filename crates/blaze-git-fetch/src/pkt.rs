@@ -6,6 +6,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{AllocFailure, Int, Vec};
@@ -43,7 +44,7 @@ pub fn data<B: Allocator>(payload: &[u8], out: &mut Vec<u8, B>) -> Result<(), Pk
     if payload.len() > MOST {
         return Err(PktWhy::Length);
     }
-    out.try_reserve(payload.len() + 4).map_err(PktWhy::Alloc)?;
+    out.try_reserve(payload.len() + 4).map_err(blaze_own::AllocFailure::from).map_err(PktWhy::Alloc)?;
     out.extend_from_slice(&hex4(payload.len() + 4)?);
     out.extend_from_slice(payload);
     Ok(())
@@ -58,7 +59,7 @@ pub fn line<B: Allocator>(parts: &[&[u8]], out: &mut Vec<u8, B>) -> Result<(), P
         }
         len += part.len();
     }
-    out.try_reserve(len + 4).map_err(PktWhy::Alloc)?;
+    out.try_reserve(len + 4).map_err(blaze_own::AllocFailure::from).map_err(PktWhy::Alloc)?;
     out.extend_from_slice(&hex4(len + 4)?);
     for part in parts {
         out.extend_from_slice(part);

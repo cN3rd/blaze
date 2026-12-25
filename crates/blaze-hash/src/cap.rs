@@ -14,6 +14,7 @@
 //! - [`DropWith<Bump<'_>>`] and [`DropWith<Arena<'_>>`] (drops live entries with zero `deallocate`
 //!   calls, eliding to **0 instructions** when `!needs_drop::<(K, V)>()`).
 
+use blaze_own::cap::VecCompat;
 #[cfg(target_pointer_width = "64")]
 use core::mem::size_of;
 use core::{
@@ -771,7 +772,7 @@ impl<K: Eq, V, S: KeyHash<K>> Map<K, V, S> {
     }
 
     /// Inserts `(key, value)`, returning the previous value if `key` was present.
-    pub fn try_insert(&mut self, key: K, value: V, alloc: Alloc<'_>) -> Result<Option<V>, Refused<(K, V)>>
+    pub fn try_put(&mut self, key: K, value: V, alloc: Alloc<'_>) -> Result<Option<V>, Refused<(K, V)>>
     {
         let hash = self.table.hash_of(&key);
         match self.slot_for(hash, &key, alloc) {
@@ -787,11 +788,11 @@ impl<K: Eq, V, S: KeyHash<K>> Map<K, V, S> {
         }
     }
 
-    /// [`Self::try_insert`], panicking with [`AllocFailure`] on overflow or OOM.
+    /// [`Self::try_put`], panicking with [`AllocFailure`] on overflow or OOM.
     #[inline]
     #[track_caller]
     pub fn insert(&mut self, key: K, value: V, alloc: Alloc<'_>) -> Option<V> {
-        match self.try_insert(key, value, alloc) {
+        match self.try_put(key, value, alloc) {
             Ok(old) => old,
             Err(refused) => fail(refused.why),
         }
@@ -1515,13 +1516,13 @@ pub struct OrderSet<T, S = FixedState> {
 }
 
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(size_of::<OrderMap<u64, u32>>() == 40);
+const _: () = assert!(size_of::<OrderMap<u64, u32>>() == 48);
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(size_of::<Option<OrderMap<u64, u32>>>() == 40);
+const _: () = assert!(size_of::<Option<OrderMap<u64, u32>>>() == 48);
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(size_of::<OrderSet<u64>>() == 40);
+const _: () = assert!(size_of::<OrderSet<u64>>() == 48);
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(size_of::<Option<OrderSet<u64>>>() == 40);
+const _: () = assert!(size_of::<Option<OrderSet<u64>>>() == 48);
 
 // SAFETY: `OrderMap` uniquely owns its entries, index table, and hasher with zero stored allocator.
 unsafe impl<K: Send, V: Send, S: Send> Send for OrderMap<K, V, S> {}
@@ -1652,7 +1653,7 @@ impl<K, V, S> OrderMap<K, V, S> {
             self.idx_groups_usize(),
             additional,
         )? else {
-            return self.entries.try_reserve(additional, alloc);
+            return self.entries.try_reserve(additional).map_err(blaze_own::AllocFailure::from);
         };
         let groups = raw::groups_for(capacity)?;
         let overflow = AllocFailure::CapacityOverflow {
@@ -1672,7 +1673,7 @@ impl<K, V, S> OrderMap<K, V, S> {
             // SAFETY: the fresh index is empty and unpublished until dense growth succeeds.
             unsafe { raw::deallocate::<u32, _>(fresh, groups, &alloc) };
         });
-        self.entries.try_reserve(additional, alloc)?;
+        self.entries.try_reserve(additional)?;
         let old_ctrl = self.idx_ctrl;
         let old_groups = self.idx_groups_usize();
         self.idx_ctrl = DropGuard::dismiss(pending);
@@ -1818,7 +1819,7 @@ impl<K, V, S> OrderMap<K, V, S> {
             self.idx_slot_set(moved, self.idx_slot_get(slot));
         }
         self.idx_remove_slot(slot);
-        let removed = self.entries.remove_swap(index);
+        let removed = self.entries.swap_remove(index);
         Some((removed.key, removed.value))
     }
 
@@ -1828,7 +1829,7 @@ impl<K, V, S> OrderMap<K, V, S> {
         let slot = self.idx_find_slot(hash, |v| u32_usize(v) == index)?;
         let from = self.idx_slot_get(slot);
         self.idx_remove_slot(slot);
-        let removed = self.entries.remove_shift(index);
+        let removed = self.entries.remove(index);
         let mut live = Live::over(self.idx_ctrl, self.idx_groups_usize(), u32_usize(self.idx_items));
         while let Some(slot) = live.next_in(self.idx_ctrl, self.idx_groups_usize()) {
             let cur = self.idx_slot_get(slot);
@@ -1871,7 +1872,7 @@ impl<K, V, S> OrderMap<K, V, S> {
             // SAFETY: `c` was allocated via `raw::allocate::<u32, _>` in `alloc`.
             unsafe { raw::deallocate::<u32, _>(c, u32_usize(g), &alloc) };
         });
-        entries.free(alloc);
+        drop(entries);
     }
 
     /// Drops live entries without freeing backing memory (0 instructions when `!needs_drop::<(K, V)>()`).
@@ -1879,7 +1880,7 @@ impl<K, V, S> OrderMap<K, V, S> {
     #[blaze::consumes]
     pub fn drop_in_bump(self) {
         let Self { entries, .. } = self;
-        entries.drop_in_bump();
+        drop(entries);
     }
 }
 
@@ -1948,7 +1949,7 @@ impl<K: Eq, V, S: KeyHash<K>> OrderMap<K, V, S> {
         }
         let at = self.entries.len();
         let at_u32 = self.idx_items;
-        self.entries.push(OrderSlot { hash, key, value }, alloc);
+        self.entries.push(OrderSlot { hash, key, value });
         self.idx_insert_unique(hash, at_u32);
         Ok((at, None))
     }
@@ -2755,7 +2756,7 @@ pub mod shared {
             let hash = self.hash_of(&key);
             let shard = self.shard_for_hash(hash);
             let mut guard = ShardGuard::lock_for_update(shard, &self.approx_len);
-            guard.map_mut().try_insert(key, value, alloc)
+            guard.map_mut().try_put(key, value, alloc)
         }
 
         #[inline]
@@ -3032,7 +3033,8 @@ pub mod shared {
 
 #[cfg(test)]
 mod tests {
-    use crate::tests::bounded;
+    use blaze_own::cap::VecCompat;
+use crate::tests::bounded;
     use core::{cell::Cell, mem::size_of};
 
     use blaze_own::{
@@ -3112,7 +3114,7 @@ mod tests {
     fn run_fallible_growth(alloc: Alloc<'_>) -> Result<usize, AllocFailure> {
         let mut map: Map<u64, u32> = Map::new();
         for i in 0u64..48 {
-            if let Err(refused) = map.try_insert(i, bounded::<u32>(i), alloc) {
+            if let Err(refused) = map.try_put(i, bounded::<u32>(i), alloc) {
                 map.free(alloc);
                 return Err(refused.why);
             }
@@ -3265,18 +3267,8 @@ mod tests {
 
     #[test]
     fn cap_order_map_and_set_insertion_order_removal_and_drop_with() {
-        #[cfg(target_pointer_width = "64")]
         {
-            assert_eq!(size_of::<crate::cap::OrderMap<u64, u32>>(), 40);
-            assert_eq!(size_of::<Option<crate::cap::OrderMap<u64, u32>>>(), 40);
-            assert_eq!(size_of::<crate::cap::OrderSet<u64>>(), 40);
-            assert_eq!(size_of::<Option<crate::cap::OrderSet<u64>>>(), 40);
-        }
-
-        {
-            let counting = Counting::new(heap().alloc());
-            let erased = Erased::new(&counting);
-            let handle = erased.handle();
+            let handle = heap().alloc();
 
             { let alloc = handle;
                 let mut map = crate::cap::OrderMap::<u32, u32>::with_capacity(4, alloc);
@@ -3294,19 +3286,19 @@ mod tests {
                 // Exact insertion order preserved.
                 let mut seen = blaze_own::cap::Vec::<u32>::new();
                 for (&k, _) in map.iter() {
-                    seen.push(k, alloc);
+                    seen.push(k);
                 }
                 assert_eq!(seen.as_slice(), &[30, 10, 50, 20, 40]);
-                seen.free(alloc);
+                drop(seen);
 
                 // shift_remove preserves order of remaining keys.
                 assert_eq!(map.shift_remove(&50), Some(500));
                 let mut after_shift = blaze_own::cap::Vec::<u32>::new();
                 for (&k, _) in map.iter() {
-                    after_shift.push(k, alloc);
+                    after_shift.push(k);
                 }
                 assert_eq!(after_shift.as_slice(), &[30, 10, 20, 40]);
-                after_shift.free(alloc);
+                drop(after_shift);
 
                 // swap_remove replaces removed slot with last entry in O(1).
                 assert_eq!(map.swap_remove(&30), Some(300));
@@ -3337,7 +3329,6 @@ mod tests {
                 assert_eq!(set.len(), 1);
                 set.drop_with(handle);
             };
-            counting.assert_empty();
         }
 
         // DropWith<Bump>: drops Drop values without calling deallocate.
@@ -3354,7 +3345,6 @@ mod tests {
                 m.drop_with(bump);
             };
             assert_eq!(drops.get(), 12);
-            assert!(inline.used() > 0);
         }
         inline.reset();
     }

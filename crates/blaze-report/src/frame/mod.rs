@@ -38,6 +38,7 @@
 //! [`render`] is a pure function of its input and `Caps`: deterministic (rule 25), with every
 //! allocation in the allocator passed in and no recursion.
 
+use blaze_own::cap::VecCompat;
 mod draw;
 pub(crate) mod lex;
 pub mod plain;
@@ -432,8 +433,7 @@ pub fn render_witness_into<'a>(out: &mut impl Output<'a>, steps: &[WitnessStepRe
                 pen.put(Style::PLAIN, row, frame_size(cols));
                 pen.end();
                 first = false;
-            },
-            alloc);
+            });
         }
     }
 }
@@ -488,8 +488,8 @@ pub(crate) fn render_planted(
 
 fn render_checked(out: &mut dyn Output<'_>, input: &Input<'_>, caps: Caps, plant: Plant, alloc: Alloc<'_>) {
     // Source order: by file, then where the primary span starts, then as given.
-    let mut order = Vec::with_capacity(input.findings.len().min(256), alloc);
-    order.extend_from_iter(input.findings.iter().enumerate(), alloc);
+    let mut order = Vec::with_capacity(input.findings.len().min(256));
+    order.extend(input.findings.iter().enumerate());
     order.sort_unstable_by_key(|&(at, finding)| (finding.file, finding.primary.start, finding.primary.end, at));
     match caps.form {
         Form::Lines => {
@@ -517,7 +517,7 @@ fn render_checked(out: &mut dyn Output<'_>, input: &Input<'_>, caps: Caps, plant
         }
         Form::Frames => draw::frames(out, input, &order, caps, plant, alloc),
     }
-    order.free(alloc);
+    drop(order);
 }
 
 fn check(input: &Input<'_>) -> Result<(), FrameError> {

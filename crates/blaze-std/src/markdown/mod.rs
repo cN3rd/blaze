@@ -9,6 +9,7 @@
 //!   terminal ANSI output ([`to_ansi_in`], [`Document::render_ansi_into`]) using [`crate::ansi`]
 //!   and [`crate::table`].
 
+use blaze_own::cap::VecCompat;
 mod render_ansi;
 mod render_html;
 #[cfg(test)]

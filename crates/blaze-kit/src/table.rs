@@ -35,6 +35,7 @@
 
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::{
     any::type_name,
@@ -134,7 +135,7 @@ impl<I: Id, T, A: Allocator> Table<I, T, A> {
         if additional > blaze_int::idx(MOST) - self.values.len() {
             return Err(overflow(type_name::<Self>(), self.values.len(), additional));
         }
-        self.values.try_reserve(additional)
+        self.values.try_reserve(additional).map_err(blaze_own::AllocFailure::from)
     }
 
     /// Appends `value` and gives its id; refused, with the value back, when the allocator has
@@ -370,8 +371,7 @@ impl<I: Id, A: Allocator> TableSet<I, A> {
             return Err(overflow(type_name::<Self>(), 0, ids));
         }
         let words = ids / 64 + usize::from(ids % 64 != 0);
-        let erased = Erased::new(&alloc);
-        let words = { let alloc = erased.handle(); cap::Vec::try_with_capacity(words, alloc) }?;
+        let words = {  <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(words) }?;
         Ok(TableSet { storage: TableWords { words, alloc }, _id: PhantomData })
     }
 
@@ -394,8 +394,7 @@ impl<I: Id, A: Allocator> TableSet<I, A> {
         }
         let word = at / 64;
         if word >= self.storage.words.len() {
-            let erased = Erased::new(&self.storage.alloc);
-            ({ let alloc = erased.handle(); self.storage.words.try_resize(word + 1, 0, alloc) })?;
+            ({  self.storage.words.try_resize(word + 1, 0) })?;
         }
         let bit = 1u64 << (at % 64);
         let Some(slot) = self.storage.words.get_mut(word) else {
@@ -526,7 +525,7 @@ impl<I: Id, V, A: Allocator> TableMap<I, V, A> {
             }
             let needed = at + 1;
             if let Err(why) = self.slots.try_reserve(needed - self.slots.len()) {
-                return Err(Refused { value, why });
+                return Err(Refused { value, why: blaze_own::AllocFailure::from(why) });
             }
             self.slots.resize_with(needed, || None);
         }

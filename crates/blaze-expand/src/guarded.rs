@@ -54,8 +54,8 @@ impl<'a, T> GuardedVec<'a, T> {
     }
 
     pub fn push(&mut self, #[blaze::consumes] value: T) {
-        { let alloc = self.0.1;
-            self.0.0.push(value, alloc);
+        { 
+            self.0.0.push(value);
         }
     }
 
@@ -64,8 +64,8 @@ impl<'a, T> GuardedVec<'a, T> {
     }
 
     pub(crate) fn try_reserve(&mut self, additional: usize, table: Table) -> Result<(), StreamError> {
-        { let alloc = self.0.1;
-            crate::limit::reserve_table(&mut self.0.0, additional, table, alloc)
+        { 
+            crate::limit::reserve_table(&mut self.0.0, additional, table)
         }
     }
 
@@ -90,16 +90,16 @@ impl<T> core::ops::DerefMut for GuardedVec<'_, T> {
 
 impl GuardedVec<'_, u8> {
     pub fn extend_from_slice(&mut self, bytes: &[u8]) {
-        { let alloc = self.0.1;
-            self.0.0.extend_from_slice(bytes, alloc);
+        { 
+            self.0.0.extend_from_slice(bytes);
         }
     }
 }
 
 impl<'a, T: Clone> Clone for GuardedVec<'a, T> {
     fn clone(&self) -> Self {
-        { let alloc = self.0.1;
-            Self::new(guard(Vec::from_slice(self.as_slice(), alloc), self.0.1))
+        { 
+            Self::new(guard(<[_]>::to_vec(self.as_slice()), self.0.1))
         }
     }
 }
@@ -152,8 +152,8 @@ fn guard_can_shorten_both_lifetimes_and_release_storage() {
 
     let counting = Counting::new(heap().alloc());
     let storage = Erased::new(&counting);
-    let column = { let alloc = storage.handle();
-        guard(Column { name: "name", bytes: Vec::<u8>::from_slice(b"name", alloc) }, storage.handle())
+    let column = { 
+        guard(Column { name: "name", bytes: <[_]>::to_vec(b"name") }, storage.handle())
     };
     let bytes = *b"name";
     let name = crate::ok(core::str::from_utf8(&bytes));

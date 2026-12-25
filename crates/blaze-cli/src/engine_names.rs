@@ -11,6 +11,8 @@
 //! build script is handed its run's record after that producer settles (engine_scripts.rs); a
 //! failed run fails the crate `Waited` on it, as the old path's do.
 
+use blaze_own::cap::VecInCompat;
+use blaze_own::cap::VecCompat;
 use core::convert::Infallible;
 use std::sync::OnceLock;
 
@@ -212,7 +214,7 @@ where
         for g in edges_of_crate(at) {
             if g < count {
                 if let Ok(g_u32) = u32::try_from(g) {
-                    { let alloc = local; row_buf.push(g_u32, alloc); }
+                    {  row_buf.push(g_u32); }
                 }
             }
         }
@@ -1252,7 +1254,7 @@ impl<'f> NamesStage<'f> {
                     // The first visit maps this branch for the entire wave. A worker starts
                     // only after every slot reachable from its crate has been published.
                     let current = crates.get(at).ok_or_else(|| CliError::Text { what: "invalid Names crate index" })?;
-                    if gate.is_ok() { { let alloc = wave; stack.extend_from_iter(edges_of(current, all, at), alloc); } }
+                    if gate.is_ok() { {  stack.extend(edges_of(current, all, at)); } }
                     while let Some(g) = stack.pop() {
                         let invalid = || CliError::Text { what: "invalid Names dependency index" };
                         let slot = slots.get(g).ok_or_else(invalid)?;
@@ -1267,11 +1269,11 @@ impl<'f> NamesStage<'f> {
                         )? {
                             Mapped::Lazy(lazy, defined)
                         } else {
-                            let got = match exports.exports_committed(&cx, store, &input, krate_g, wave) {
+                            let got = match exports.exports_committed(&cx, store, &input, krate_g) {
                                 Ok(Some(bytes)) => Ok(bytes),
                                 Ok(None) => match phase_snap.as_ref() {
-                                    Some(snap) => exports.exports_from_snapshot(snap.as_ref(), &input, krate_g, wave).map(|(bytes, _, _)| bytes),
-                                    None => exports.exports(&cx, store, &input, krate_g, &own, wave),
+                                    Some(snap) => exports.exports_from_snapshot(snap.as_ref(), &input, krate_g).map(|(bytes, _, _)| bytes),
+                                    None => exports.exports(&cx, store, &input, krate_g),
                                 },
                                 Err(error) => Err(error),
                             };
@@ -1285,7 +1287,7 @@ impl<'f> NamesStage<'f> {
                             }
                         };
                         slot.set(bytes).map_err(|_| EngineCheckError::Twice { task: input.name })?;
-                        { let alloc = wave; stack.extend_from_iter(edges_of(dependency, all, g), alloc); }
+                        {  stack.extend(edges_of(dependency, all, g)); }
                     }
                     let label = crate::engine_status::Label::of(current.input.name);
                     let env = world.texts.crate_env(at).map(EnvLent::new);
@@ -1799,16 +1801,16 @@ struct ReadExports<'e, 'r> {
 }
 
 impl<'e, 'r> ReadExports<'e, 'r> {
-    fn exports_committed<'j>(&mut self, cx: &Cx, store: &mut dyn crate::store::Store<'r>, input: &Input, krate: &str, alloc: blaze_own::Alloc<'j>) -> Result<Option<&'j [u8]>, ReadError>
+    fn exports_committed<'j>(&mut self, cx: &Cx, store: &mut dyn crate::store::Store<'r>, input: &Input, krate: &str) -> Result<Option<&'j [u8]>, ReadError>
     where
         'r: 'j,
     {
         // The store lends live scopes too. Use one reader so both routes account
         // for their bytes and cache hits even before durable publication.
         let read = match self.route {
-            crate::engine_memory::ExportsRoute::InPlace => self.read.exports_committed::<InPlace>(cx, store, input, alloc)?,
+            crate::engine_memory::ExportsRoute::InPlace => self.read.exports_committed::<InPlace>(cx, store, input)?,
             #[cfg(test)]
-            crate::engine_memory::ExportsRoute::Copying => self.read.exports_committed::<crate::engine_records::Copying>(cx, store, input, alloc)?,
+            crate::engine_memory::ExportsRoute::Copying => self.read.exports_committed::<crate::engine_records::Copying>(cx, store, input)?,
         };
         let Some(read) = read else { return Ok(None) };
         #[cfg(test)]
@@ -1818,11 +1820,11 @@ impl<'e, 'r> ReadExports<'e, 'r> {
         Ok(Some(read.exports))
     }
 
-    fn exports_from_snapshot<'j>(&mut self, snap: &'j crate::store::StoreSnapshot, input: &Input, krate: &str, alloc: blaze_own::Alloc<'j>) -> Result<(&'j [u8], usize, usize), ReadError> {
+    fn exports_from_snapshot<'j>(&mut self, snap: &'j crate::store::StoreSnapshot, input: &Input, krate: &str) -> Result<(&'j [u8], usize, usize), ReadError> {
         let (read, offset, len) = match self.route {
-            crate::engine_memory::ExportsRoute::InPlace => self.read.exports_from_snapshot::<InPlace>(snap, input, alloc)?,
+            crate::engine_memory::ExportsRoute::InPlace => self.read.exports_from_snapshot::<InPlace>(snap, input)?,
             #[cfg(test)]
-            crate::engine_memory::ExportsRoute::Copying => self.read.exports_from_snapshot::<crate::engine_records::Copying>(snap, input, alloc)?,
+            crate::engine_memory::ExportsRoute::Copying => self.read.exports_from_snapshot::<crate::engine_records::Copying>(snap, input)?,
         };
         #[cfg(test)]
         crate::names::sections::watch(krate, read.payload);
@@ -1833,11 +1835,11 @@ impl<'e, 'r> ReadExports<'e, 'r> {
 }
 
 impl<'j, 'r: 'j> crate::names::DepExports<'j, 'r> for ReadExports<'_, 'r> {
-    fn exports(&mut self, cx: &Cx, store: &mut dyn crate::store::Store<'r>, input: &Input, krate: &str, _frame: &'j Frame, alloc: blaze_own::Alloc<'j>) -> Result<&'j [u8], ReadError> {
+    fn exports(&mut self, cx: &Cx, store: &mut dyn crate::store::Store<'r>, input: &Input, krate: &str) -> Result<&'j [u8], ReadError> {
         let read = match self.route {
-            crate::engine_memory::ExportsRoute::InPlace => self.read.exports::<InPlace>(cx, store, input, alloc)?,
+            crate::engine_memory::ExportsRoute::InPlace => self.read.exports::<InPlace>(cx, store, input)?,
             #[cfg(test)]
-            crate::engine_memory::ExportsRoute::Copying => self.read.exports::<crate::engine_records::Copying>(cx, store, input, alloc)?,
+            crate::engine_memory::ExportsRoute::Copying => self.read.exports::<crate::engine_records::Copying>(cx, store, input)?,
         };
         #[cfg(test)]
         crate::names::sections::watch(krate, read.payload);
@@ -2516,7 +2518,7 @@ impl<'j, 'a: 'j> NamesQueue<'j, 'a> {
         let run = self.running.remove(&name).ok_or(EngineCheckError::MissingEntry { task: name, table: Table::NamesRunning, key: name })?;
         // A bstd join may run unrelated jobs while the signalled closure is
         // returning. Take its published result now, join after both stages end.
-        { let alloc = self.bump.alloc(); self.ended.push(run.handle, alloc); }
+        {  self.ended.push(run.handle); }
         self.slots.release()?;
         let timed = run.output.lock().take().ok_or_else(|| CliError::Text { what: "a Names worker ended before publishing its output (engine_names.rs)" })?;
         self.answered.insert(name, (run.task, timed));
@@ -2603,23 +2605,23 @@ impl<'j, 'a: 'j> NamesQueue<'j, 'a> {
         // each direct dependency's Names task and its crate's Scripts task.
         for g in edges_of(current, all, at) {
             let producer = *stage.crate_names.get(g).ok_or_else(invalid)?;
-            { let alloc = self.bump.alloc(); self.edges.push((name, producer), alloc); }
+            {  self.edges.push((name, producer)); }
         }
         if let Some((input, _)) = script {
-            { let alloc = self.bump.alloc(); self.edges.push((name, input.name), alloc); }
+            {  self.edges.push((name, input.name)); }
         }
         if let Some((input, _)) = macro_module {
-            { let alloc = self.bump.alloc(); self.edges.push((name, input.name), alloc); }
+            {  self.edges.push((name, input.name)); }
         }
         let commits = store.commits();
         if self.uncommitted_snap.as_ref().map_or(false, |(was, _)| *was != commits) {
             self.uncommitted_snap = None;
             self.uncommitted_mapped.clear();
         }
-        { let alloc = self.bump.alloc();
-            self.mapped.resize(columns.crates.len(), None, alloc);
-            self.uncommitted_mapped.resize(columns.crates.len(), None, alloc);
-            self.early_digests.resize(columns.crates.len(), None, alloc);
+        { 
+            self.mapped.resize(columns.crates.len(), None);
+            self.uncommitted_mapped.resize(columns.crates.len(), None);
+            self.early_digests.resize(columns.crates.len(), None);
         }
         self.walk.start(at, columns.crates.len());
         let mut deps = Vec::new_in(self.frame);
@@ -2678,7 +2680,7 @@ impl<'j, 'a: 'j> NamesQueue<'j, 'a> {
                     dep.exports = Some(ExportRef::Lazy(lazy));
                     dep.has_exports = defined;
                 } else {
-                    match exports.exports_committed(cx, store, &input, krate_g, self.local) {
+                    match exports.exports_committed(cx, store, &input, krate_g) {
                         Ok(Some(bytes)) => {
                             let (lazy, has_exports) = stage.sidecars.mapped_exports(input, bytes, krate_g, early_digest, &view);
                             let lazy = self.frame.alloc(lazy);
@@ -2708,7 +2710,7 @@ impl<'j, 'a: 'j> NamesQueue<'j, 'a> {
                                 }
                             }
                             if let Some((_, snap)) = self.uncommitted_snap.as_ref().filter(|_| use_snapshot) {
-                                match exports.exports_from_snapshot(snap.as_ref(), &input, krate_g, self.local) {
+                                match exports.exports_from_snapshot(snap.as_ref(), &input, krate_g) {
                                     Ok((bytes, offset, len)) => {
                                         let cell_digest = blaze_engine::CellDigests::cell(&view, &CellId { of: input.name, cell: EXPORTS });
                                         let api_digest = stage.sidecars.pending.get(&input.at).map(|s| s.summary.api_digest);
@@ -2737,7 +2739,7 @@ impl<'j, 'a: 'j> NamesQueue<'j, 'a> {
                                 }
                             } else {
                                 // `Copying` test control (or non-snapshot test store).
-                                match exports.exports(cx, store, &input, krate_g, self.frame, self.local) {
+                                match exports.exports(cx, store, &input, krate_g) {
                                     Ok(bytes) => {
                                         let (lazy, has_exports) = stage.sidecars.mapped_exports(input, bytes, krate_g, early_digest, &view);
                                         let lazy = self.frame.alloc(lazy);
@@ -2898,7 +2900,7 @@ impl<'j, 'a: 'j> NamesQueue<'j, 'a> {
         if let Ok(finished) = &answer.result {
             if let Some(at) = stage.names.as_ref().and_then(|names| names.crate_at(name.subject)) {
                 if self.early_digests.len() <= at {
-                    { let alloc = self.bump.alloc(); self.early_digests.resize(at.saturating_add(1), None, alloc); }
+                    {  self.early_digests.resize(at.saturating_add(1), None); }
                 }
                 if let Some(slot) = self.early_digests.get_mut(at) {
                     *slot = Some((finished.key, finished.exports_id));
@@ -3729,8 +3731,8 @@ fn finish<'a>(pool: NamesPool<'_>, task: &EngineTask, krate: &str, shown_from: &
                 let (file_expr, expr_filter): (bool, Option<&[blaze_surface::ItemIndex]>) = if shadowed.expr_all {
                     (true, None)
                 } else if let Some(map) = items_map.as_ref() {
-                    let matched = { let alloc = bump.alloc();
-                        map.shadowed_outlines_for_path(&file_outlined.path, &shadowed, &mut expr_outlines, alloc)
+                    let matched = { 
+                        map.shadowed_outlines_for_path(&file_outlined.path, &shadowed, &mut expr_outlines)
                     };
                     match matched {
                         Some(true) => (true, Some(expr_outlines.as_slice())),
@@ -3983,8 +3985,8 @@ impl<'a> ShadowedItemsMap<'a> {
                 .strip_prefix("/0/")
                 .or_else(|| in_pkg.strip_prefix('/'))
                 .unwrap_or(in_pkg.as_str());
-            { let alloc = bump.alloc();
-                files.push((&*bump.alloc_str(rel), file_idx), alloc);
+            { 
+                files.push((&*bump.alloc_str(rel), file_idx));
             }
         }
         files.sort_unstable();
@@ -4002,8 +4004,7 @@ impl<'a> ShadowedItemsMap<'a> {
         &self,
         file_path: &[u8],
         shadowed: &ShadowedNames<'_>,
-        out: &mut blaze_own::cap::Vec<blaze_surface::ItemIndex>,
-        alloc: blaze_own::Alloc<'_>,
+        out: &mut blaze_own::cap::Vec<blaze_surface::ItemIndex>
     ) -> Option<bool> {
         out.clear();
         let path_str = core::str::from_utf8(file_path).ok()?;
@@ -4024,7 +4025,7 @@ impl<'a> ShadowedItemsMap<'a> {
                 if shadowed.module_expr_shadowed(id.module)
                     || (id.kind == blaze_surface::ItemKind::Module && shadowed.module_expr_shadowed(id.key))
                 {
-                    out.push(id.outline, alloc);
+                    out.push(id.outline);
                 }
             }
             hi += 1;
@@ -4452,7 +4453,7 @@ fn shadowed_in_names<'b>(pool: NamesPool<'_>, names_bytes: &[u8], dep_exports: &
         |(test, all, local)| {
             shadowed_test |= test;
             expr_all |= all;
-            direct_expr.extend_from_slice(&local, alloc);
+            direct_expr.extend_from_slice(&local);
         },
     )?;
 
@@ -4467,7 +4468,7 @@ fn shadowed_in_names<'b>(pool: NamesPool<'_>, names_bytes: &[u8], dep_exports: &
             if direct_expr.binary_search(&module).is_ok()
                 || names.chain(module).map_or(false, |chain| chain.iter().any(|anc| direct_expr.binary_search(anc).is_ok()))
             {
-                expr_modules.push(module, alloc);
+                expr_modules.push(module);
             }
         }
         expr_modules.sort_unstable();
@@ -5128,11 +5129,11 @@ pub(crate) mod schedule_test {
 
         let items_map = ShadowedItemsMap::open(&rg_items, "/", bump).expect("open rg items map");
         let mut outlines = { crate::guarded::Scratch::new(alloc) };
-        assert_eq!(items_map.shadowed_outlines_for_path(b"rg/main.rs", &shadowed, &mut outlines, alloc), Some(false), "main.rs must have zero shadowed outlines");
+        assert_eq!(items_map.shadowed_outlines_for_path(b"rg/main.rs", &shadowed, &mut outlines), Some(false), "main.rs must have zero shadowed outlines");
         assert!(outlines.is_empty());
-        assert_eq!(items_map.shadowed_outlines_for_path(b"rg/doc/mod.rs", &shadowed, &mut outlines, alloc), Some(false), "doc/mod.rs must have zero shadowed outlines");
-        assert_eq!(items_map.shadowed_outlines_for_path(b"rg/sibling.rs", &shadowed, &mut outlines, alloc), Some(false), "sibling.rs must have zero shadowed outlines");
-        assert_eq!(items_map.shadowed_outlines_for_path(b"rg/doc/help.rs", &shadowed, &mut outlines, alloc), Some(true), "doc/help.rs must have shadowed outlines");
+        assert_eq!(items_map.shadowed_outlines_for_path(b"rg/doc/mod.rs", &shadowed, &mut outlines), Some(false), "doc/mod.rs must have zero shadowed outlines");
+        assert_eq!(items_map.shadowed_outlines_for_path(b"rg/sibling.rs", &shadowed, &mut outlines), Some(false), "sibling.rs must have zero shadowed outlines");
+        assert_eq!(items_map.shadowed_outlines_for_path(b"rg/doc/help.rs", &shadowed, &mut outlines), Some(true), "doc/help.rs must have shadowed outlines");
 
         let heap = blaze_own::testing::heap();
         let help_outline = blaze_zir::file_items::outline(help_src, Edition::E2021, alloc);
@@ -5143,7 +5144,7 @@ pub(crate) mod schedule_test {
         record_shadowed_definition_reads(NamesPool(None), Name::file(b"rg/doc/help.rs"), b"rg/doc/help.rs", help_view, false, true, Some(outlines.as_slice()), &mut record_reads, &mut reads).expect("Names analysis");
         assert_eq!(reads.len(), 1, "only help_fn (body_holds_items=true) in doc/help.rs must record definition_cell");
 
-        assert_eq!(items_map.shadowed_outlines_for_path(b"rg/doc/help/child.rs", &shadowed, &mut outlines, alloc), Some(true), "child.rs must have shadowed outlines");
+        assert_eq!(items_map.shadowed_outlines_for_path(b"rg/doc/help/child.rs", &shadowed, &mut outlines), Some(true), "child.rs must have shadowed outlines");
         let child_outline = blaze_zir::file_items::outline(child_src, Edition::E2021, alloc);
         let child_bytes = child_outline.to_file_items(child_src, ContentId::of(crate::sweep::FILE_DOMAIN, child_src.as_bytes()), alloc).expect("child file_items");
         let child_view = blaze_surface::FileItemsView::read(blaze_scope::resolve::aligned(&child_bytes, bump)).expect("child view");
@@ -5165,7 +5166,7 @@ pub(crate) mod schedule_test {
         assert!(inline_shadowed.module_expr_shadowed(inline_sub));
 
         let inline_map = ShadowedItemsMap::open(&inline_items, "/", bump).expect("open inline items map");
-        assert_eq!(inline_map.shadowed_outlines_for_path(b"inline/lib.rs", &inline_shadowed, &mut outlines, alloc), Some(true));
+        assert_eq!(inline_map.shadowed_outlines_for_path(b"inline/lib.rs", &inline_shadowed, &mut outlines), Some(true));
         let inline_outline = blaze_zir::file_items::outline(inline_src, Edition::E2021, alloc);
         let inline_bytes = inline_outline.to_file_items(inline_src, ContentId::of(crate::sweep::FILE_DOMAIN, inline_src.as_bytes()), alloc).expect("inline file_items");
         let inline_view = blaze_surface::FileItemsView::read(blaze_scope::resolve::aligned(&inline_bytes, bump)).expect("inline view");
@@ -5382,7 +5383,7 @@ mod proc_macro_reads_tests {
         let mut put_str = |s: &str| -> [u8; 8] {
             let off = u32::try_from(str_heap.len()).unwrap();
             let len = u32::try_from(s.len()).unwrap();
-            str_heap.extend_from_slice(s.as_bytes(), alloc);
+            str_heap.extend_from_slice(s.as_bytes());
             let mut out = [0u8; 8];
             out[..4].copy_from_slice(&off.to_le_bytes());
             out[4..].copy_from_slice(&len.to_le_bytes());
@@ -5395,44 +5396,44 @@ mod proc_macro_reads_tests {
         let mut rows = crate::guarded::Scratch::with_capacity(specs.len() * ROW, alloc);
         for &(key_byte, name, pkg, version, flags) in &specs {
             let start = rows.len();
-            rows.extend_from_slice(&[key_byte; 32], alloc); // key
-            rows.extend_from_slice(&put_str(name), alloc); // name
-            rows.extend_from_slice(&put_str("/1/src/lib.rs"), alloc); // root
-            rows.extend_from_slice(&put_str("/1/"), alloc); // shown_from
-            rows.extend_from_slice(&0u32.to_le_bytes(), alloc); // deps start
-            rows.extend_from_slice(&0u32.to_le_bytes(), alloc); // deps count
-            rows.push(0, alloc); // Side::Target
-            rows.push(flags, alloc);
-            rows.extend_from_slice(&[0u8; 34], alloc); // no script
-            rows.extend_from_slice(&put_str(name), alloc); // crate_name
-            rows.extend_from_slice(&put_str(pkg), alloc); // package
-            rows.extend_from_slice(&put_str(version), alloc); // version
-            rows.extend_from_slice(&put_str(""), alloc); // bin
-            rows.extend_from_slice(&put_str(""), alloc); // member dir
-            rows.extend_from_slice(&[1u8, 0, 0, 0], alloc); // ENV_PACKAGE
+            rows.extend_from_slice(&[key_byte; 32]); // key
+            rows.extend_from_slice(&put_str(name)); // name
+            rows.extend_from_slice(&put_str("/1/src/lib.rs")); // root
+            rows.extend_from_slice(&put_str("/1/")); // shown_from
+            rows.extend_from_slice(&0u32.to_le_bytes()); // deps start
+            rows.extend_from_slice(&0u32.to_le_bytes()); // deps count
+            rows.push(0); // Side::Target
+            rows.push(flags);
+            rows.extend_from_slice(&[0u8; 34]); // no script
+            rows.extend_from_slice(&put_str(name)); // crate_name
+            rows.extend_from_slice(&put_str(pkg)); // package
+            rows.extend_from_slice(&put_str(version)); // version
+            rows.extend_from_slice(&put_str("")); // bin
+            rows.extend_from_slice(&put_str("")); // member dir
+            rows.extend_from_slice(&[1u8, 0, 0, 0]); // ENV_PACKAGE
             for _ in 0..8 {
-                rows.extend_from_slice(&put_str(""), alloc); // meta
+                rows.extend_from_slice(&put_str("")); // meta
             }
-            rows.extend_from_slice(&put_str(""), alloc); // bin_exes
+            rows.extend_from_slice(&put_str("")); // bin_exes
             assert_eq!(rows.len() - start, ROW);
         }
         let mut out = crate::guarded::Scratch::with_capacity(HEADER_LEN + rows.len() + specs.len() * 4 + str_heap.len(), alloc);
-        out.extend_from_slice(b"BZCL", alloc);
-        out.extend_from_slice(&VERSION.to_le_bytes(), alloc);
-        out.extend_from_slice(&[0, 0], alloc);
-        out.extend_from_slice(&u32::try_from(specs.len()).unwrap().to_le_bytes(), alloc);
-        out.extend_from_slice(&0u32.to_le_bytes(), alloc);
-        out.extend_from_slice(&u32::try_from(str_heap.len()).unwrap().to_le_bytes(), alloc);
+        out.extend_from_slice(b"BZCL");
+        out.extend_from_slice(&VERSION.to_le_bytes());
+        out.extend_from_slice(&[0, 0]);
+        out.extend_from_slice(&u32::try_from(specs.len()).unwrap().to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&u32::try_from(str_heap.len()).unwrap().to_le_bytes());
         for _ in 0..5 {
-            out.extend_from_slice(&NONE.to_le_bytes(), alloc);
+            out.extend_from_slice(&NONE.to_le_bytes());
         }
         for _ in 0..6 {
-            out.extend_from_slice(&0u32.to_le_bytes(), alloc);
+            out.extend_from_slice(&0u32.to_le_bytes());
         }
-        out.extend_from_slice(&rows, alloc);
-        out.extend_from_slice(&0u32.to_le_bytes(), alloc);
-        out.extend_from_slice(&1u32.to_le_bytes(), alloc);
-        out.extend_from_slice(&str_heap, alloc);
+        out.extend_from_slice(&rows);
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&1u32.to_le_bytes());
+        out.extend_from_slice(&str_heap);
         out
     }
 

@@ -24,6 +24,7 @@
 #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_ids::Hasher;
@@ -1374,11 +1375,11 @@ fn parse_type_ref<'a>(
         return Err(GqlError::NestingTooDeep { max: MAX_NESTING_DEPTH, line: tok.line });
     }
     let inner_id = match tok.kind {
-        TokKind::Name(name) => push_type_node(pool, GqlTypeNode::Named(name), alloc)?,
+        TokKind::Name(name) => push_type_node(pool, GqlTypeNode::Named(name))?,
         TokKind::LBracket => {
             let elem = parse_type_ref(lex, pool, depth + 1, alloc)?;
             lex.expect_punct(TokKind::RBracket, "`]`")?;
-            push_type_node(pool, GqlTypeNode::List(elem), alloc)?
+            push_type_node(pool, GqlTypeNode::List(elem))?
         }
         TokKind::Eof => {
             return Err(GqlError::UnexpectedEof { expected: "GraphQL type", line: tok.line });
@@ -1397,7 +1398,7 @@ fn parse_type_ref<'a>(
         if lex.peek()?.kind == TokKind::Bang {
             return Err(GqlError::DoubleNonNull { line: bang.line });
         }
-        push_type_node(pool, GqlTypeNode::NonNull(inner_id), alloc)
+        push_type_node(pool, GqlTypeNode::NonNull(inner_id))
     } else {
         Ok(inner_id)
     }
@@ -1405,11 +1406,10 @@ fn parse_type_ref<'a>(
 
 fn push_type_node<'a>(
     pool: &mut CapVec<GqlTypeNode<'a>>,
-    node: GqlTypeNode<'a>,
-    alloc: Alloc<'_>,
+    node: GqlTypeNode<'a>
 ) -> Result<GqlTypeRefId, GqlError> {
     let id = pool.len().try_u32().ok_or(GqlError::PoolOverflow)?;
-    pool.try_push(node, alloc)?;
+    pool.push(node);
     Ok(GqlTypeRefId(id))
 }
 
@@ -1470,7 +1470,7 @@ pub fn parse_schema<'a>(sdl: &'a str, alloc: Alloc<'_>) -> Result<GqlSchema<'a>,
             }
             "type" => parse_object_type(&mut lex, &mut schema, alloc)?,
             "input" => parse_input_type(&mut lex, &mut schema, alloc)?,
-            "enum" => parse_enum_type(&mut lex, &mut schema, alloc)?,
+            "enum" => parse_enum_type(&mut lex, &mut schema)?,
             "scalar" => {
                 let (name, name_line) = lex.expect_name("scalar name")?;
                 lex.skip_sdl_directives()?;
@@ -1484,7 +1484,6 @@ pub fn parse_schema<'a>(sdl: &'a str, alloc: Alloc<'_>) -> Result<GqlSchema<'a>,
                         enum_values: SpanU32::EMPTY,
                         line: name_line,
                     },
-                    alloc,
                 )?;
             }
             other => {
@@ -1514,10 +1513,9 @@ fn ensure_unique_type(schema: &GqlSchema<'_>, name: &str, line: u32) -> Result<(
 
 fn push_type_def<'a>(
     schema: &mut GqlSchema<'a>,
-    def: GqlTypeDef<'a>,
-    alloc: Alloc<'_>,
+    def: GqlTypeDef<'a>
 ) -> Result<(), GqlError> {
-    schema.types.try_push(def, alloc)?;
+    schema.types.push(def);
     Ok(())
 }
 
@@ -1578,16 +1576,14 @@ fn parse_object_type<'a>(
             lex.skip_sdl_directives()?;
 
             schema
-                .fields
-                .try_push(GqlFieldDef {
+                .fields.push(GqlFieldDef {
                     name: field_name,
                     args,
                     ty,
                     has_non_null_default: false,
                     default_src: "",
                     line: field_line,
-                },
-                alloc)?;
+                });
             fields_len = fields_len.checked_add(1).ok_or(GqlError::PoolOverflow)?;
         }
         let _ = lex.next()?;
@@ -1602,7 +1598,6 @@ fn parse_object_type<'a>(
             enum_values: SpanU32::EMPTY,
             line: name_line,
         },
-        alloc,
     )
 }
 
@@ -1645,15 +1640,13 @@ fn parse_field_args<'a>(
         };
         lex.skip_sdl_directives()?;
         schema
-            .args
-            .try_push(GqlArgDef {
+            .args.push(GqlArgDef {
                 name: arg_name,
                 ty,
                 has_non_null_default,
                 default_src,
                 line: arg_line,
-            },
-            alloc)?;
+            });
         len = len.checked_add(1).ok_or(GqlError::PoolOverflow)?;
     }
     let _ = lex.next()?;
@@ -1711,16 +1704,14 @@ fn parse_input_type<'a>(
             };
             lex.skip_sdl_directives()?;
             schema
-                .fields
-                .try_push(GqlFieldDef {
+                .fields.push(GqlFieldDef {
                     name: field_name,
                     args: SpanU32::EMPTY,
                     ty,
                     has_non_null_default,
                     default_src,
                     line: field_line,
-                },
-                alloc)?;
+                });
             fields_len = fields_len.checked_add(1).ok_or(GqlError::PoolOverflow)?;
         }
         let _ = lex.next()?;
@@ -1735,14 +1726,12 @@ fn parse_input_type<'a>(
             enum_values: SpanU32::EMPTY,
             line: name_line,
         },
-        alloc,
     )
 }
 
 fn parse_enum_type<'a>(
     lex: &mut Lexer<'a>,
-    schema: &mut GqlSchema<'a>,
-    alloc: Alloc<'_>,
+    schema: &mut GqlSchema<'a>
 ) -> Result<(), GqlError> {
     let (name, name_line) = lex.expect_name("enum type name")?;
     ensure_unique_type(schema, name, name_line)?;
@@ -1772,7 +1761,7 @@ fn parse_enum_type<'a>(
                 });
             }
             lex.skip_sdl_directives()?;
-            schema.enum_values.try_push(val, alloc)?;
+            schema.enum_values.push(val);
             len = len.checked_add(1).ok_or(GqlError::PoolOverflow)?;
         }
         let _ = lex.next()?;
@@ -1787,7 +1776,6 @@ fn parse_enum_type<'a>(
             enum_values: SpanU32 { start, len },
             line: name_line,
         },
-        alloc,
     )
 }
 
@@ -1979,15 +1967,13 @@ fn parse_variable_defs<'a>(
             return Err(GqlError::UnknownDirective { name: TextHead::of(dname), line: dline });
         }
         query
-            .variables
-            .try_push(GqlVarDef {
+            .variables.push(GqlVarDef {
                 name: var_name,
                 ty,
                 default_value_idx,
                 has_non_null_default,
                 line: var_line,
-            },
-            alloc)?;
+            });
     }
     let _ = lex.next()?;
     Ok(())
@@ -2007,7 +1993,7 @@ fn parse_selection_set<'a>(
 
     let mut local = LinearGuard::new(
         CapVec::<GqlSelection<'a>>::new(),
-        move |v: CapVec<GqlSelection<'a>>| { v.free(alloc) },
+        move |v: CapVec<GqlSelection<'a>>| { drop(v) },
     );
 
     while lex.peek()?.kind != TokKind::RBrace {
@@ -2047,8 +2033,7 @@ fn parse_selection_set<'a>(
             (false, SpanU32::EMPTY)
         };
 
-        local
-            .try_push(GqlSelection {
+        local.push(GqlSelection {
                 alias,
                 field_name,
                 args,
@@ -2056,14 +2041,13 @@ fn parse_selection_set<'a>(
                 has_selection_set,
                 selections,
                 line: field_line,
-            },
-            alloc)?;
+            });
     }
     let _ = lex.next()?;
 
     let start = query.selections.len().try_u32().ok_or(GqlError::PoolOverflow)?;
     let len = local.len().try_u32().ok_or(GqlError::PoolOverflow)?;
-    query.selections.try_extend_from_slice(local.as_slice(), alloc)?;
+    query.selections.try_extend_from_slice(local.as_slice())?;
     Ok(SpanU32 { start, len })
 }
 
@@ -2074,7 +2058,7 @@ fn parse_selection_directives<'a>(
 ) -> Result<SpanU32, GqlError> {
     let mut local = LinearGuard::new(
         CapVec::<GqlSelectionDirective>::new(),
-        move |v: CapVec<GqlSelectionDirective>| { v.free(alloc) },
+        move |v: CapVec<GqlSelectionDirective>| { drop(v) },
     );
 
     while lex.peek()?.kind == TokKind::At {
@@ -2121,13 +2105,12 @@ fn parse_selection_directives<'a>(
                 line: dline,
             });
         };
-        local
-            .try_push(GqlSelectionDirective { is_skip, if_value_idx: idx, line: dline }, alloc)?;
+        local.push(GqlSelectionDirective { is_skip, if_value_idx: idx, line: dline });
     }
 
     let start = query.directives.len().try_u32().ok_or(GqlError::PoolOverflow)?;
     let len = local.len().try_u32().ok_or(GqlError::PoolOverflow)?;
-    query.directives.try_extend_from_slice(local.as_slice(), alloc)?;
+    query.directives.try_extend_from_slice(local.as_slice())?;
     Ok(SpanU32 { start, len })
 }
 
@@ -2140,7 +2123,7 @@ fn parse_call_args<'a>(
     lex.expect_punct(TokKind::LParen, "`(`")?;
     let mut local = LinearGuard::new(
         CapVec::<GqlCallArg<'a>>::new(),
-        move |v: CapVec<GqlCallArg<'a>>| { v.free(alloc) },
+        move |v: CapVec<GqlCallArg<'a>>| { drop(v) },
     );
 
     while lex.peek()?.kind != TokKind::RParen {
@@ -2154,14 +2137,13 @@ fn parse_call_args<'a>(
         }
         lex.expect_punct(TokKind::Colon, "`:`")?;
         let value_idx = parse_value(lex, query, 0, false, alloc)?;
-        local
-            .try_push(GqlCallArg { name: arg_name, value_idx, line: arg_line }, alloc)?;
+        local.push(GqlCallArg { name: arg_name, value_idx, line: arg_line });
     }
     let _ = lex.next()?;
 
     let start = query.call_args.len().try_u32().ok_or(GqlError::PoolOverflow)?;
     let len = local.len().try_u32().ok_or(GqlError::PoolOverflow)?;
-    query.call_args.try_extend_from_slice(local.as_slice(), alloc)?;
+    query.call_args.try_extend_from_slice(local.as_slice())?;
     Ok(SpanU32 { start, len })
 }
 
@@ -2174,7 +2156,7 @@ fn parse_value<'a>(
 ) -> Result<u32, GqlError> {
     let val = parse_value_inner(lex, query, depth, const_only, alloc)?;
     let idx = query.values.len().try_u32().ok_or(GqlError::PoolOverflow)?;
-    query.values.try_push(val, alloc)?;
+    query.values.push(val);
     Ok(idx)
 }
 
@@ -2224,22 +2206,22 @@ fn parse_value_inner<'a>(
         TokKind::LBracket => {
             let mut elems = LinearGuard::new(
                 CapVec::<GqlValue<'a>>::new(),
-                move |v: CapVec<GqlValue<'a>>| { v.free(alloc) },
+                move |v: CapVec<GqlValue<'a>>| { drop(v) },
             );
             while lex.peek()?.kind != TokKind::RBracket {
                 let elem = parse_value_inner(lex, query, depth + 1, const_only, alloc)?;
-                elems.try_push(elem, alloc)?;
+                elems.push(elem);
             }
             let _ = lex.next()?;
             let start = query.values.len().try_u32().ok_or(GqlError::PoolOverflow)?;
             let len = elems.len().try_u32().ok_or(GqlError::PoolOverflow)?;
-            query.values.try_extend_from_slice(elems.as_slice(), alloc)?;
+            query.values.try_extend_from_slice(elems.as_slice())?;
             Ok(GqlValue::List(SpanU32 { start, len }))
         }
         TokKind::LBrace => {
             let mut fields = LinearGuard::new(
                 CapVec::<GqlObjectField<'a>>::new(),
-                move |v: CapVec<GqlObjectField<'a>>| { v.free(alloc) },
+                move |v: CapVec<GqlObjectField<'a>>| { drop(v) },
             );
             while lex.peek()?.kind != TokKind::RBrace {
                 let (fname, fline) = lex.expect_name("input object field name")?;
@@ -2252,13 +2234,12 @@ fn parse_value_inner<'a>(
                 }
                 lex.expect_punct(TokKind::Colon, "`:`")?;
                 let value_idx = parse_value(lex, query, depth + 1, const_only, alloc)?;
-                fields
-                    .try_push(GqlObjectField { name: fname, value_idx, line: fline }, alloc)?;
+                fields.push(GqlObjectField { name: fname, value_idx, line: fline });
             }
             let _ = lex.next()?;
             let start = query.object_fields.len().try_u32().ok_or(GqlError::PoolOverflow)?;
             let len = fields.len().try_u32().ok_or(GqlError::PoolOverflow)?;
-            query.object_fields.try_extend_from_slice(fields.as_slice(), alloc)?;
+            query.object_fields.try_extend_from_slice(fields.as_slice())?;
             Ok(GqlValue::Object(SpanU32 { start, len }))
         }
         TokKind::Eof => Err(GqlError::UnexpectedEof { expected: "GraphQL value", line: tok.line }),
@@ -2285,7 +2266,7 @@ pub fn validate_query<'s>(
     // 1. Validate every variable's type, default value, and non-cyclic input structure.
     let mut active_inputs = LinearGuard::new(
         CapVec::<&'s str>::new(),
-        move |v: CapVec<&'s str>| { v.free(alloc) },
+        move |v: CapVec<&'s str>| { drop(v) },
     );
     for var in query.variables() {
         let base = base_type_in_pool(query.type_refs.as_slice(), var.ty).unwrap_or("");
@@ -2398,7 +2379,7 @@ fn check_input_type_acyclic<'s>(
     if active.as_slice().contains(&def.name) {
         return Err(GqlError::CyclicInputType { type_name: TextHead::of(def.name) });
     }
-    active.try_push(def.name, alloc)?;
+    active.push(def.name);
     for f in schema.fields_of(def) {
         if let Some(base) = schema.base_type_name(f.ty) {
             if let Err(err) = check_input_type_acyclic(schema, base, active, depth + 1, alloc) {
@@ -2433,7 +2414,7 @@ fn validate_selection_set<'s, 'q>(
 
     let mut seen_keys = LinearGuard::new(
         CapVec::<&'q str>::new(),
-        move |v: CapVec<&'q str>| { v.free(alloc) },
+        move |v: CapVec<&'q str>| { drop(v) },
     );
 
     for sel in sels {
@@ -2445,7 +2426,7 @@ fn validate_selection_set<'s, 'q>(
                 line: sel.line,
             });
         }
-        seen_keys.try_push(response_key, alloc)?;
+        seen_keys.push(response_key);
 
         validate_selection_directives(schema, query, sel)?;
 
@@ -2575,15 +2556,15 @@ fn synthesize_vars_struct<'s, 'q>(
     let vars = query.variables();
     let mut field_tys = LinearGuard::new(
         CapVec::<ComptimeType>::new(),
-        move |v: CapVec<ComptimeType>| { v.free(alloc) },
+        move |v: CapVec<ComptimeType>| { drop(v) },
     );
     let mut field_names = LinearGuard::new(
         CapVec::<&'q str>::new(),
-        move |v: CapVec<&'q str>| { v.free(alloc) },
+        move |v: CapVec<&'q str>| { drop(v) },
     );
     let mut active_inputs = LinearGuard::new(
         CapVec::<&'s str>::new(),
-        move |v: CapVec<&'s str>| { v.free(alloc) },
+        move |v: CapVec<&'s str>| { drop(v) },
     );
 
     for var in vars {
@@ -2596,8 +2577,8 @@ fn synthesize_vars_struct<'s, 'q>(
             0,
             alloc,
         )?;
-        field_tys.try_push(lowered, alloc)?;
-        field_names.try_push(var.name, alloc)?;
+        field_tys.push(lowered);
+        field_names.push(var.name);
     }
 
     build_struct_from_fields(
@@ -2627,11 +2608,11 @@ fn synthesize_selection_struct<'s, 'q>(
     let sels = query.selections_of(selections_span);
     let mut field_names = LinearGuard::new(
         CapVec::<&'q str>::new(),
-        move |v: CapVec<&'q str>| { v.free(alloc) },
+        move |v: CapVec<&'q str>| { drop(v) },
     );
     let mut field_tys = LinearGuard::new(
         CapVec::<ComptimeType>::new(),
-        move |v: CapVec<ComptimeType>| { v.free(alloc) },
+        move |v: CapVec<ComptimeType>| { drop(v) },
     );
 
     for sel in sels {
@@ -2703,8 +2684,8 @@ fn synthesize_selection_struct<'s, 'q>(
             }
         };
 
-        field_names.try_push(response_key, alloc)?;
-        field_tys.try_push(field_ty, alloc)?;
+        field_names.push(response_key);
+        field_tys.push(field_ty);
     }
 
     let parent_arg_ty = arena.named(object_type_key(parent_obj.name), parent_obj.name, alloc)?;
@@ -3168,7 +3149,7 @@ fn lower_input_non_null<'s, 'p>(
                     if active_inputs.as_slice().contains(&def.name) {
                         return Err(GqlError::CyclicInputType { type_name: TextHead::of(def.name) });
                     }
-                    active_inputs.try_push(def.name, alloc)?;
+                    active_inputs.push(def.name);
                     let res = synthesize_input_object(arena, schema, def, active_inputs, depth + 1, alloc);
                     let _ = active_inputs.pop();
                     res
@@ -3194,11 +3175,11 @@ fn synthesize_input_object<'s>(
     let fields = schema.fields_of(def);
     let mut field_names = LinearGuard::new(
         CapVec::<&'s str>::new(),
-        move |v: CapVec<&'s str>| { v.free(alloc) },
+        move |v: CapVec<&'s str>| { drop(v) },
     );
     let mut field_tys = LinearGuard::new(
         CapVec::<ComptimeType>::new(),
-        move |v: CapVec<ComptimeType>| { v.free(alloc) },
+        move |v: CapVec<ComptimeType>| { drop(v) },
     );
 
     for f in fields {
@@ -3211,8 +3192,8 @@ fn synthesize_input_object<'s>(
             depth + 1,
             alloc,
         )?;
-        field_names.try_push(f.name, alloc)?;
-        field_tys.try_push(fty, alloc)?;
+        field_names.push(f.name);
+        field_tys.push(fty);
     }
 
     let input_arg_ty = arena.named(object_type_key(def.name), def.name, alloc)?;
@@ -3236,28 +3217,28 @@ fn build_struct_from_fields(
 ) -> Result<ComptimeType, GqlError> {
     let mut escaped_buf = LinearGuard::new(
         CapVec::<u8>::new(),
-        move |v: CapVec<u8>| { v.free(alloc) },
+        move |v: CapVec<u8>| { drop(v) },
     );
     let mut escaped_ranges = LinearGuard::new(
         CapVec::<Option<(usize, usize)>>::new(),
-        move |v: CapVec<Option<(usize, usize)>>| { v.free(alloc) },
+        move |v: CapVec<Option<(usize, usize)>>| { drop(v) },
     );
 
     for &name in names {
         if needs_raw_escape(name) {
             let lo = escaped_buf.len();
-            escaped_buf.try_extend_from_slice(b"r#", alloc)?;
-            escaped_buf.try_extend_from_slice(name.as_bytes(), alloc)?;
+            escaped_buf.try_extend_from_slice(b"r#")?;
+            escaped_buf.try_extend_from_slice(name.as_bytes())?;
             let hi = escaped_buf.len();
-            escaped_ranges.try_push(Some((lo, hi)), alloc)?;
+            escaped_ranges.push(Some((lo, hi)));
         } else {
-            escaped_ranges.try_push(None, alloc)?;
+            escaped_ranges.push(None);
         }
     }
 
     let mut descs = LinearGuard::new(
         CapVec::<StructFieldDesc<'_>>::new(),
-        move |v: CapVec<StructFieldDesc<'_>>| { v.free(alloc) },
+        move |v: CapVec<StructFieldDesc<'_>>| { drop(v) },
     );
 
     for (i, (&orig_name, &ty)) in names.iter().zip(tys.iter()).enumerate() {
@@ -3269,8 +3250,7 @@ fn build_struct_from_fields(
                 .unwrap_or(orig_name),
             None => orig_name,
         };
-        descs
-            .try_push(StructFieldDesc::new(final_name, ty, FieldVis::Pub), alloc)?;
+        descs.push(StructFieldDesc::new(final_name, ty, FieldVis::Pub));
     }
 
     Ok(Type::struct_from(
@@ -3310,33 +3290,33 @@ fn format_synthesized_bounded(
     alloc: Alloc<'_>,
 ) -> Result<(), AllocFailure> {
     if depth >= MAX_NESTING_DEPTH {
-        return out.try_extend_from_slice(b"...", alloc);
+        return out.try_extend_from_slice(b"...");
     }
     let Some(kind) = arena.kind_of(ty) else {
-        return out.try_extend_from_slice(b"<unknown>", alloc);
+        return out.try_extend_from_slice(b"<unknown>");
     };
     match kind {
-        TypeExprKind::Primitive(p) => out.try_extend_from_slice(p.as_str().as_bytes(), alloc),
+        TypeExprKind::Primitive(p) => out.try_extend_from_slice(p.as_str().as_bytes()),
         TypeExprKind::Named { name, .. } => {
-            out.try_extend_from_slice(arena.str_at(name).as_bytes(), alloc)
+            out.try_extend_from_slice(arena.str_at(name).as_bytes())
         }
         TypeExprKind::OptionOf(inner) => {
-            out.try_extend_from_slice(b"Option<", alloc)?;
+            out.try_extend_from_slice(b"Option<")?;
             format_synthesized_bounded(arena, inner, out, depth + 1, alloc)?;
-            out.try_extend_from_slice(b">", alloc)
+            out.try_extend_from_slice(b">")
         }
         TypeExprKind::VecOf(inner) => {
-            out.try_extend_from_slice(b"Vec<", alloc)?;
+            out.try_extend_from_slice(b"Vec<")?;
             format_synthesized_bounded(arena, inner, out, depth + 1, alloc)?;
-            out.try_extend_from_slice(b">", alloc)
+            out.try_extend_from_slice(b">")
         }
         TypeExprKind::SliceOf(inner) => {
-            out.try_extend_from_slice(b"[", alloc)?;
+            out.try_extend_from_slice(b"[")?;
             format_synthesized_bounded(arena, inner, out, depth + 1, alloc)?;
-            out.try_extend_from_slice(b"]", alloc)
+            out.try_extend_from_slice(b"]")
         }
         TypeExprKind::RefOf { mutable, inner } => {
-            out.try_extend_from_slice(if mutable { b"&mut " } else { b"&" }, alloc)?;
+            out.try_extend_from_slice(if mutable { b"&mut " } else { b"&" })?;
             format_synthesized_bounded(arena, inner, out, depth + 1, alloc)
         }
         TypeExprKind::ArrayOf { .. } | TypeExprKind::GenericApp { .. } => {
@@ -3344,24 +3324,24 @@ fn format_synthesized_bounded(
         }
         TypeExprKind::Synthesized(key) => {
             let Some(entry) = arena.get_synthesized(key) else {
-                return out.try_extend_from_slice(b"<missing-synth>", alloc);
+                return out.try_extend_from_slice(b"<missing-synth>");
             };
             let fields = arena.synthesized_fields(entry);
             if fields.is_empty() {
-                return out.try_extend_from_slice(b"{}", alloc);
+                return out.try_extend_from_slice(b"{}");
             }
-            out.try_extend_from_slice(b"{ ", alloc)?;
+            out.try_extend_from_slice(b"{ ")?;
             for (i, field) in fields.iter().enumerate() {
                 if i > 0 {
-                    out.try_extend_from_slice(b", ", alloc)?;
+                    out.try_extend_from_slice(b", ")?;
                 }
-                out.try_extend_from_slice(arena.str_at(field.name).as_bytes(), alloc)?;
-                out.try_extend_from_slice(b": ", alloc)?;
+                out.try_extend_from_slice(arena.str_at(field.name).as_bytes())?;
+                out.try_extend_from_slice(b": ")?;
                 format_synthesized_bounded(arena, field.ty, out, depth + 1, alloc)?;
             }
-            out.try_extend_from_slice(b" }", alloc)
+            out.try_extend_from_slice(b" }")
         }
-        TypeExprKind::PendingSelf(_) => out.try_extend_from_slice(b"<pending>", alloc),
+        TypeExprKind::PendingSelf(_) => out.try_extend_from_slice(b"<pending>"),
     }
 }
 

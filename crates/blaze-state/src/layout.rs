@@ -7,6 +7,8 @@
 
 #![blaze::sans_io]
 
+use blaze_own::CloneIn;
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 use core::mem::{align_of, needs_drop, size_of};
@@ -685,7 +687,7 @@ impl<A: Allocator> fmt::Debug for RawStructLayout<A> {
     }
 }
 
-impl<A: Allocator + Copy> RawStructLayout<A> {
+impl<A: Allocator + Copy + core::alloc::AllocatorClone> RawStructLayout<A> {
     /// Validate and construct a [`RawStructLayout`], computing its deterministic [`TypeLayoutId`].
     pub fn try_new(
         name: &str,
@@ -702,11 +704,8 @@ impl<A: Allocator + Copy> RawStructLayout<A> {
     pub(crate) fn try_clone_in(&self, alloc: A) -> Result<Self, HotReloadRefused> {
         let erased = Erased::new(alloc);
         let storage = erased.handle();
-        let fields = LinearGuard::new(
-            { let alloc = storage; self.fields.try_clone_in(alloc) }?,
-            move |fields| fields.drop_with(storage),
-        );
-        let name = { let alloc = storage; cap::String::try_from_str(self.name(), alloc) }?;
+        let fields = LinearGuard::new(self.fields.clone(), move |fields| fields.drop_with(storage));
+        let name = {  blaze_own::cap::try_to_owned(self.name()) }?;
         Ok(Self {
             alloc,
             name,
@@ -731,10 +730,10 @@ impl<A: Allocator + Copy> RawStructLayout<A> {
         }
         let erased = Erased::new(alloc);
         let mut fields = crate::scratch(erased.handle());
-        ({ let alloc = erased.handle(); fields.try_extend_from_iter(source, alloc) })?;
+        fields.extend(source);
         validate_struct_layout(name, size, align, fields.as_slice())?;
         let layout_id = compute_raw_layout_id(name, size, align, flags, fields.as_slice());
-        let owned = { let alloc = erased.handle(); cap::String::try_from_str(name, alloc) }?;
+        let owned = {  blaze_own::cap::try_to_owned(name) }?;
         Ok(Self {
             alloc,
             name: owned,
@@ -946,7 +945,7 @@ pub trait HotState: Sized + 'static {
     const REFLECTED_FIELDS: &'static [ReflectedFieldInfo];
 
     /// Build the verified [`RawStructLayout`] for `Self` in `alloc`.
-    fn raw_layout<A: Allocator + Copy>(alloc: A) -> Result<RawStructLayout<A>, HotReloadRefused> {
+    fn raw_layout<A: Allocator + Copy + core::alloc::AllocatorClone>(alloc: A) -> Result<RawStructLayout<A>, HotReloadRefused> {
         RawStructLayout::from_reflected_fields(
             Self::TYPE_NAME,
             size_of::<Self>(),
@@ -1237,7 +1236,7 @@ impl<A: Allocator> fmt::Debug for RawMigrationPlan<A> {
 }
 
 /// Diff two verified [`RawStructLayout`]s strictly (zero converters registered).
-pub fn diff_raw_layout_strict<A: Allocator + Copy>(
+pub fn diff_raw_layout_strict<A: Allocator + Copy + core::alloc::AllocatorClone>(
     old: &RawStructLayout<A>,
     new: &RawStructLayout<A>,
     alloc: A,
@@ -1246,7 +1245,7 @@ pub fn diff_raw_layout_strict<A: Allocator + Copy>(
 }
 
 /// Diff two verified [`RawStructLayout`]s into a deterministic [`RawMigrationPlan`].
-pub fn diff_raw_layout<A: Allocator + Copy>(
+pub fn diff_raw_layout<A: Allocator + Copy + core::alloc::AllocatorClone>(
     old: &RawStructLayout<A>,
     new: &RawStructLayout<A>,
     converters: &impl ConverterRegistry,
@@ -1256,7 +1255,7 @@ pub fn diff_raw_layout<A: Allocator + Copy>(
 }
 
 /// [`diff_raw_layout`] with a planted-bug control seam (rule 43 `dst-not-review`).
-pub fn diff_raw_layout_planted<A: Allocator + Copy>(
+pub fn diff_raw_layout_planted<A: Allocator + Copy + core::alloc::AllocatorClone>(
     old: &RawStructLayout<A>,
     new: &RawStructLayout<A>,
     converters: &impl ConverterRegistry,
@@ -1296,7 +1295,7 @@ pub fn diff_raw_layout_planted<A: Allocator + Copy>(
         );
         return Ok(RawMigrationPlan {
             alloc,
-            type_name: { let alloc = storage; cap::String::try_from_str(type_name, alloc) }?,
+            type_name: {  blaze_own::cap::try_to_owned(type_name) }?,
             old_layout_id: old.layout_id,
             new_layout_id: new.layout_id,
             old_size: old.size,
@@ -1323,9 +1322,7 @@ pub fn diff_raw_layout_planted<A: Allocator + Copy>(
     }
 
     let mut ops = crate::scratch(storage);
-    let mut append = |op| {
-        ({ let alloc = storage; ops.try_push(op, alloc) }).map_err(|r| HotReloadRefused::Alloc(r.why))
-    };
+    let mut append = |op| ops.push(op);
     let mut next_init_idx = 0u32;
     let mut next_drop_idx = 0u32;
     let mut discarded_pod_fields = 0usize;
@@ -1364,7 +1361,7 @@ pub fn diff_raw_layout_planted<A: Allocator + Copy>(
                         dst_offset: nf.offset,
                         size: nf.size,
                         align: nf.align,
-                    })?;
+                    });
                 } else if let Some(converter_idx) =
                     converters.lookup(nf.name, of.type_id, nf.type_id)
                 {
@@ -1379,7 +1376,7 @@ pub fn diff_raw_layout_planted<A: Allocator + Copy>(
                         new_type: nf.type_id,
                         converter_idx,
                         dst_needs_drop: nf.flags.needs_drop(),
-                    })?;
+                    });
                 } else {
                     return Err(HotReloadRefused::field_type_changed(
                         type_name,
@@ -1399,7 +1396,7 @@ pub fn diff_raw_layout_planted<A: Allocator + Copy>(
                         dst_size: nf.size,
                         init_idx,
                         needs_drop: nf.flags.needs_drop(),
-                    })?;
+                    });
                 } else if !nf.flags.needs_drop()
                     && (nf.flags.is_zeroable() || plant.has(HotPatchPlant::ZeroInitNonZeroable))
                 {
@@ -1408,7 +1405,7 @@ pub fn diff_raw_layout_planted<A: Allocator + Copy>(
                         name: nf.name,
                         dst_offset: nf.offset,
                         dst_size: nf.size,
-                    })?;
+                    });
                 } else {
                     return Err(HotReloadRefused::added_field_needs_default(
                         type_name,
@@ -1429,7 +1426,7 @@ pub fn diff_raw_layout_planted<A: Allocator + Copy>(
                     src_offset: of.offset,
                     src_size: of.size,
                     drop_idx,
-                })?;
+                });
             } else if matches!(usage, SourceUse::Removed) {
                 discarded_pod_fields += 1;
             }
@@ -1446,7 +1443,7 @@ pub fn diff_raw_layout_planted<A: Allocator + Copy>(
     );
     Ok(RawMigrationPlan {
         alloc,
-        type_name: { let alloc = storage; cap::String::try_from_str(type_name, alloc) }?,
+        type_name: {  blaze_own::cap::try_to_owned(type_name) }?,
         old_layout_id: old.layout_id,
         new_layout_id: new.layout_id,
         old_size: old.size,
@@ -1761,7 +1758,7 @@ pub struct RawMigrationReport {
 /// Execute a verified [`RawMigrationPlan`] from `old_buf` into fresh `new_buf` (`&out New`),
 /// strictly enforcing buffer bounds and alignment, atomic rollback on init/convert failure, and
 /// post-commit invocation of `DropRemoved` hooks.
-pub fn migrate_raw_layout<A: Allocator + Copy>(
+pub fn migrate_raw_layout<A: Allocator + Copy + core::alloc::AllocatorClone>(
     old_buf: &[u8],
     new_buf: &mut [u8],
     plan: &RawMigrationPlan<A>,
@@ -1773,7 +1770,7 @@ pub fn migrate_raw_layout<A: Allocator + Copy>(
 }
 
 /// [`migrate_raw_layout`] with a planted-bug control seam (rule 43 `dst-not-review`).
-pub fn migrate_raw_layout_planted<A: Allocator + Copy>(
+pub fn migrate_raw_layout_planted<A: Allocator + Copy + core::alloc::AllocatorClone>(
     old_buf: &[u8],
     new_buf: &mut [u8],
     plan: &RawMigrationPlan<A>,
@@ -1800,7 +1797,7 @@ pub fn migrate_raw_layout_planted<A: Allocator + Copy>(
 }
 
 /// Execute a [`RawMigrationPlan`] over already-verified buffers (rule 74 `verify-once`).
-pub fn migrate_raw_layout_verified<A: Allocator + Copy>(
+pub fn migrate_raw_layout_verified<A: Allocator + Copy + core::alloc::AllocatorClone>(
     old_buf: VerifiedRawBuf<'_>,
     new_buf: VerifiedRawBufMut<'_>,
     plan: &RawMigrationPlan<A>,
@@ -1811,7 +1808,7 @@ pub fn migrate_raw_layout_verified<A: Allocator + Copy>(
 }
 
 /// [`migrate_raw_layout_verified`] with a planted-bug control seam (rule 43 `dst-not-review`).
-pub fn migrate_raw_layout_verified_planted<A: Allocator + Copy>(
+pub fn migrate_raw_layout_verified_planted<A: Allocator + Copy + core::alloc::AllocatorClone>(
     old_buf: VerifiedRawBuf<'_>,
     mut new_buf: VerifiedRawBufMut<'_>,
     plan: &RawMigrationPlan<A>,
@@ -1834,7 +1831,7 @@ pub fn migrate_raw_layout_verified_planted<A: Allocator + Copy>(
 
 /// The session has reserved all publication storage and holds exclusive access through commit.
 /// The ordered, sealed operation prefixes double as the rollback log, without allocating.
-pub(crate) fn migrate_raw_batch<A: Allocator + Copy>(
+pub(crate) fn migrate_raw_batch<A: Allocator + Copy + core::alloc::AllocatorClone>(
     plans: &[(StateId, RawMigrationPlan<A>, RawStructLayout<A>)],
     buffers: &mut [(StateId, &mut [u8], &mut [u8])],
     policy: AlignmentPolicy,

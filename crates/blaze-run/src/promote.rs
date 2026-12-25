@@ -28,6 +28,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_own::blaze_int::{Cast, idx};
@@ -228,7 +229,7 @@ impl<'a> Promote<'a> {
             if let Some(sum) = self.edges.0.get_mut(&key) {
                 *sum = sum.saturating_add(samples);
             } else {
-                { let alloc = self.edges.1; self.edges.0.insert(key, samples, alloc); }
+                { let alloc = self.edges.1; self.edges.0.insert(key, samples); }
             }
         }
         Ok(())
@@ -326,14 +327,14 @@ impl<'a> Promote<'a> {
             return Some(order);
         }
         // The batch's slots, sorted: an edge's caller is found in the batch by a search.
-        let mut by_slot = LinearGuard::new(Vec::with_capacity(count, alloc), |v: Vec<(SlotId, usize)>| v.drop_with(alloc));
-        by_slot.extend_from_iter(self.ready.iter().enumerate().map(|(at, it)| (it.slot, at)), alloc);
+        let mut by_slot = LinearGuard::new(Vec::with_capacity(count), |v: Vec<(SlotId, usize)>| v.drop_with(alloc));
+        by_slot.extend(self.ready.iter().enumerate().map(|(at, it)| (it.slot, at)));
         by_slot.sort_unstable();
         let mut nodes = GuardedVec::from_slice(clusters.as_slice(), alloc);
         nodes.sort_unstable_by(densest_first);
-        let mut leader = LinearGuard::new(Vec::with_capacity(count, alloc), |v: Vec<usize>| v.drop_with(alloc));
-        leader.extend_from_iter(0..count, alloc);
-        let mut next = LinearGuard::new(Vec::from_elem(None, count, alloc), |v: Vec<Option<usize>>| v.drop_with(alloc));
+        let mut leader = LinearGuard::new(Vec::with_capacity(count), |v: Vec<usize>| v.drop_with(alloc));
+        leader.extend(0..count);
+        let mut next = LinearGuard::new(Vec::from_iter(core::iter::repeat_n(None, count)), |v: Vec<Option<usize>>| v.drop_with(alloc));
         for node in nodes.iter() {
             let callee = node.slot;
             // The heaviest caller in the batch; ties to the lower slot (the range is by caller).
@@ -434,7 +435,7 @@ fn saturated_profile_weights_cannot_wrap_the_density_comparison() {
     let callee = SlotId(1);
     promote.samples[0] = u64::MAX;
     promote.samples[1] = u64::MAX;
-    { let alloc = heap; promote.edges.0.insert((callee, caller), u64::MAX, alloc); }
+    { let alloc = heap; promote.edges.0.insert((callee, caller), u64::MAX); }
     must_ok(promote.ready(caller, CodeRef([1; 32]), u64::MAX - 1), "caller");
     must_ok(promote.ready(callee, CodeRef([2; 32]), 1), "callee");
     let mut out = GuardedVec::new_in(heap);

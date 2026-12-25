@@ -1,6 +1,7 @@
 //! The simulations (an oracle and a planted bug each) and the fixtures from the written sources
 //! (flow.md: the Reference, RFC 2094, RFC 2025, the Polonius book).
 
+use blaze_own::cap::VecCompat;
 use std::collections::BTreeSet;
 use std::format;
 use std::string::String;
@@ -2109,11 +2110,11 @@ fn large_synthetic_flow_fits_in_small_bounded_bump_frame() {
 
     let mut b = FlowBuilder::new_in(N_LOCALS, 1, alloc);
     let scratch = Alloc::of(&arena);
-    let mut fields = { let alloc = scratch; crate::guarded(cap::Vec::with_capacity(crate::wide(N_LOCALS), alloc), alloc) };
-    let mut bbs = { let alloc = scratch; crate::guarded(cap::Vec::with_capacity(N_BLOCKS, alloc), alloc) };
-    { let alloc = scratch;
-        fields.extend_from_iter((0..N_LOCALS).map(|l| b.project(Place(l), Proj::Field(0))), alloc);
-        bbs.extend_from_iter((0..N_BLOCKS).map(|_| b.block()), alloc);
+    let mut fields = { let alloc = scratch; crate::guarded(cap::Vec::with_capacity(crate::wide(N_LOCALS)), alloc) };
+    let mut bbs = { let alloc = scratch; crate::guarded(cap::Vec::with_capacity(N_BLOCKS), alloc) };
+    { 
+        fields.extend((0..N_LOCALS).map(|l| b.project(Place(l), Proj::Field(0))));
+        bbs.extend((0..N_BLOCKS).map(|_| b.block()));
     }
 
     let mut check_drops = { let alloc = scratch; crate::guarded(cap::Vec::new(), alloc) };
@@ -2134,7 +2135,7 @@ fn large_synthetic_flow_fits_in_small_bounded_bump_frame() {
         b.assign(Place(0), Operand::Move(pf), S);
         let d = b.stmt(StmtKind::Drop(p), S);
         if bi % 20 == 0 {
-            { let alloc = scratch; check_drops.push((d, p), alloc); }
+            {  check_drops.push((d, p)); }
         }
         // Terminator: last block returns; block 50 adds a loop back-edge to block 45.
         if bi + 1 == N_BLOCKS {
@@ -2613,10 +2614,10 @@ fn large_synthetic_borrow_flow_fits_in_small_bounded_bump_frame() {
         let ph_b = b.origin(true);
         b.known(ph_a, ph_b);
         let scratch = Alloc::of(&arena);
-        let mut origs = { let alloc = scratch; crate::guarded(cap::Vec::with_capacity(N_ORIGINS, alloc), alloc) };
-        { let alloc = scratch;
-            origs.extend_from_slice(&[ph_a, ph_b], alloc);
-            origs.extend_from_iter((2..N_ORIGINS).map(|_| b.origin(false)), alloc);
+        let mut origs = { let alloc = scratch; crate::guarded(cap::Vec::with_capacity(N_ORIGINS), alloc) };
+        { 
+            origs.extend_from_slice(&[ph_a, ph_b]);
+            origs.extend((2..N_ORIGINS).map(|_| b.origin(false)));
         }
         b.mentions(0, ph_b);
         for i in 2..N_LOCALS {
@@ -2627,8 +2628,8 @@ fn large_synthetic_borrow_flow_fits_in_small_bounded_bump_frame() {
             }
         }
 
-        let mut bbs = { let alloc = scratch; crate::guarded(cap::Vec::with_capacity(N_BLOCKS, alloc), alloc) };
-        { let alloc = scratch; bbs.extend_from_iter((0..N_BLOCKS).map(|_| b.block()), alloc); }
+        let mut bbs = { let alloc = scratch; crate::guarded(cap::Vec::with_capacity(N_BLOCKS), alloc) };
+        {  bbs.extend((0..N_BLOCKS).map(|_| b.block())); }
 
         let mut loans_emitted = 0usize;
         for bi in 0..N_BLOCKS {
@@ -2768,8 +2769,8 @@ fn sparse_and_filtered_inits_match_dense_oracle() {
         let args = must_ok(u32::try_from(t.below(u64::from(locals.min(5)), "args")), "bounded draw fits u32");
         let alloc = crate::test_alloc();
         let mut b = FlowBuilder::new_in(locals, args, alloc);
-        let mut places = { crate::guarded(cap::Vec::with_capacity(crate::wide(locals) + 8, alloc), alloc) };
-        places.extend_from_iter((0..locals).map(Place), alloc);
+        let mut places = { crate::guarded(cap::Vec::with_capacity(crate::wide(locals) + 8), alloc) };
+        places.extend((0..locals).map(Place));
         let max_proj_base = places.len().min(8);
         for _ in 0..t.below(6, "projections") {
             let parent = places[t.index(places.len().min(max_proj_base + 4), "parent")];
@@ -2783,12 +2784,12 @@ fn sparse_and_filtered_inits_match_dense_oracle() {
             let marked = matches!(proj, Proj::Field(_)) && t.one_in(4, "drop_field");
             let p = b.project_marked(parent, proj, marked);
             if !places.iter().any(|&x| x == p) {
-                places.push(p, alloc);
+                places.push(p);
             }
         }
         let n_blocks = 1 + must_ok(usize::try_from(t.below(7, "blocks")), "bounded draw fits usize");
-        let mut bbs = { crate::guarded(cap::Vec::with_capacity(n_blocks, alloc), alloc) };
-        bbs.extend_from_iter((0..n_blocks).map(|_| b.block()), alloc);
+        let mut bbs = { crate::guarded(cap::Vec::with_capacity(n_blocks), alloc) };
+        bbs.extend((0..n_blocks).map(|_| b.block()));
         let pick_place = |t: &Tape, label| {
             if wide && t.coin("high_word_place") {
                 let lo = places.len().saturating_sub(12);
@@ -3007,18 +3008,18 @@ fn twenty_thousand_branch_flow_stays_under_32_mib() {
         let mut b = FlowBuilder::new_in(locals, 1, alloc);
 
         let scratch = Alloc::of(&arena);
-        let mut b_cond = { let alloc = scratch; crate::guarded(cap::Vec::with_capacity(N_BRANCHES + 1, alloc), alloc) };
-        let mut b_te = { let alloc = scratch; crate::guarded(cap::Vec::with_capacity(N_BRANCHES, alloc), alloc) };
-        let mut b_fe = { let alloc = scratch; crate::guarded(cap::Vec::with_capacity(N_BRANCHES, alloc), alloc) };
-        let mut b_then = { let alloc = scratch; crate::guarded(cap::Vec::with_capacity(N_BRANCHES, alloc), alloc) };
-        { let alloc = scratch;
+        let mut b_cond = { let alloc = scratch; crate::guarded(cap::Vec::with_capacity(N_BRANCHES + 1), alloc) };
+        let mut b_te = { let alloc = scratch; crate::guarded(cap::Vec::with_capacity(N_BRANCHES), alloc) };
+        let mut b_fe = { let alloc = scratch; crate::guarded(cap::Vec::with_capacity(N_BRANCHES), alloc) };
+        let mut b_then = { let alloc = scratch; crate::guarded(cap::Vec::with_capacity(N_BRANCHES), alloc) };
+        { 
             for _ in 0..N_BRANCHES {
-                b_cond.push(b.block(), alloc);
-                b_te.push(b.block(), alloc);
-                b_fe.push(b.block(), alloc);
-                b_then.push(b.block(), alloc);
+                b_cond.push(b.block());
+                b_te.push(b.block());
+                b_fe.push(b.block());
+                b_then.push(b.block());
             }
-            b_cond.push(b.block(), alloc); // final `0; return` block
+            b_cond.push(b.block()); // final `0; return` block
         }
 
         for i in 0..N_BRANCHES {
@@ -3117,14 +3118,14 @@ fn twenty_thousand_branch_flow_stays_under_32_mib() {
         let mut b = FlowBuilder::new_in(locals, 1, alloc);
 
         let scratch = Alloc::of(&arena);
-        let mut b_cond = { let alloc = scratch; crate::guarded(cap::Vec::with_capacity(N_BRANCHES + 1, alloc), alloc) };
-        let mut b_then = { let alloc = scratch; crate::guarded(cap::Vec::with_capacity(N_BRANCHES, alloc), alloc) };
-        { let alloc = scratch;
+        let mut b_cond = { let alloc = scratch; crate::guarded(cap::Vec::with_capacity(N_BRANCHES + 1), alloc) };
+        let mut b_then = { let alloc = scratch; crate::guarded(cap::Vec::with_capacity(N_BRANCHES), alloc) };
+        { 
             for _ in 0..N_BRANCHES {
-                b_cond.push(b.block(), alloc);
-                b_then.push(b.block(), alloc);
+                b_cond.push(b.block());
+                b_then.push(b.block());
             }
-            b_cond.push(b.block(), alloc);
+            b_cond.push(b.block());
         }
 
         for i in 0..N_BRANCHES {

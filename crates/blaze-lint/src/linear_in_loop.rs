@@ -16,6 +16,8 @@
 //! Respects `#[allow(blaze::linear_in_loop)]`, `#[expect(blaze::linear_in_loop)]`, and inner
 //! `#![allow(blaze::linear_in_loop)]` / `#![expect(blaze::linear_in_loop)]` attributes.
 
+use blaze_own::cap::BTreeMapCompat;
+use blaze_own::cap::VecCompat;
 use blaze_own::Alloc;
 use blaze_own::cap::{BTreeMap, Vec};
 
@@ -162,8 +164,8 @@ impl<'u> LinearMethods<'u> {
     }
 
     pub(crate) fn finish(self, alloc: Alloc<'_>) {
-        self.functions.free(alloc);
-        self.evidence.free(alloc);
+        drop(self.functions);
+        drop(self.evidence);
     }
 
     fn function(&self) -> usize {
@@ -233,7 +235,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     scope: self.scope,
                 };
                 if let Some((_, _, _, close)) = find_fn_parts(&view, i) {
-                    state.functions.try_push(close, alloc)?;
+                    state.functions.push(close);
                 }
             }
             K::P(b'}') if state.functions.last() == Some(&i) => {
@@ -242,11 +244,11 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             K::Ident if tok.in_attr() || tok.in_comptime() => {}
             K::Ident => {
                 if tok.in_loop() && tok.after_dot() && !tok.in_attr() {
-                    self.check_linear_method(i, tok, tok_str(self.text, tok), state, alloc)?;
+                    self.check_linear_method(i, tok, tok_str(self.text, tok), state)?;
                 }
                 if let Some(kind) = binding_kind(self.text, self.toks, self.match_pos, i) {
                     let key = (tok_str(self.text, tok), kind, state.function());
-                    let _previous = state.evidence.try_insert(key, (), alloc)?;
+                    let _previous = state.evidence.try_insert(key, ())?;
                 }
             }
             K::Raw | K::Life | K::Int | K::Float | K::Lit | K::P(_) | K::Hole | K::Other => {}
@@ -271,7 +273,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     }
 
     /// Checks a method call token `tok` (`w`, preceded by a single `.`) inside a loop.
-    fn check_linear_method(&mut self, i: usize, tok: Tok, w: &str, state: &LinearMethods<'u>, alloc: Alloc<'_>)
+    fn check_linear_method(&mut self, i: usize, tok: Tok, w: &str, state: &LinearMethods<'u>)
     -> Result<(), LintError> {
         let Some(dot_idx) = i.checked_sub(1) else { return Ok(()) };
         let dot = self.toks[dot_idx];
@@ -284,13 +286,12 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     return Ok(());
                 }
                 self.cost.add(Rule::LinearInLoop);
-                self.cands.try_push(Cand {
+                self.cands.push(Cand {
                     template: Template::LinearShiftInLoop,
                     range: Span::new(dot.start, tok.end),
                     arg: None,
                     plan: Plan::None,
-                },
-                alloc)?;
+                });
             }
             // `.insert(0, ..)` on non-Map/Set receivers.
             "insert" if next_open => {
@@ -304,13 +305,12 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         return Ok(());
                     }
                     self.cost.add(Rule::LinearInLoop);
-                    self.cands.try_push(Cand {
+                    self.cands.push(Cand {
                         template: Template::LinearShiftInLoop,
                         range: Span::new(dot.start, comma.end),
                         arg: None,
                         plan: Plan::None,
-                    },
-                    alloc)?;
+                    });
                 }
             }
             // `.remove(0)` (literal `0`, never `&0`) on non-Map/Set receivers.
@@ -322,13 +322,12 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         return Ok(());
                     }
                     self.cost.add(Rule::LinearInLoop);
-                    self.cands.try_push(Cand {
+                    self.cands.push(Cand {
                         template: Template::LinearShiftInLoop,
                         range: Span::new(dot.start, close.end),
                         arg: None,
                         plan: Plan::None,
-                    },
-                    alloc)?;
+                    });
                 }
             }
             // find_map and all occur in existing core loops (expand/extent and launch/record).
@@ -345,13 +344,12 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     && !self.linear_in_loop_allowed(root + 1)
                 {
                     self.cost.add(Rule::LinearInLoop);
-                    self.cands.try_push(Cand {
+                    self.cands.push(Cand {
                         template: Template::LinearScanInLoop,
                         range: Span::new(self.toks[root].start, tok.end),
                         arg: None,
                         plan: Plan::None,
-                    },
-                    alloc)?;
+                    });
                 }
             }
             // Blaze-own's explicit linear scan `.scan_for(..)`.
@@ -360,25 +358,23 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     return Ok(());
                 }
                 self.cost.add(Rule::LinearInLoop);
-                self.cands.try_push(Cand {
+                self.cands.push(Cand {
                     template: Template::LinearScanInLoop,
                     range: Span::new(dot.start, tok.end),
                     arg: None,
                     plan: Plan::None,
-                },
-                alloc)?;
+                });
             }
             // `.contains(..)` ONLY when the receiver is provably a local Vec/slice (never Map/Set/unknown).
             "contains" if next_open => {
                 if self.receiver_is_proven_linear_seq(dot_idx, state) && !self.linear_in_loop_allowed(i) {
                     self.cost.add(Rule::LinearInLoop);
-                    self.cands.try_push(Cand {
+                    self.cands.push(Cand {
                         template: Template::LinearScanInLoop,
                         range: Span::new(dot.start, tok.end),
                         arg: None,
                         plan: Plan::None,
-                    },
-                    alloc)?;
+                    });
                 }
             }
             _ => {}

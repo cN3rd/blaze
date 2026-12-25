@@ -1,3 +1,4 @@
+use blaze_own::cap::VecInCompat;
 use blaze_own::testing::TestHeap;
 use blaze_own::{String, Vec};
 
@@ -143,7 +144,8 @@ fn point_reads_preserve_nulls_empty_strings_and_dictionary_order() {
 }
 
 mod offsets {
-    use blaze_own::{DropWith, LinearGuard, cap};
+    use blaze_own::cap::VecCompat;
+use blaze_own::{DropWith, LinearGuard, cap};
 
     use crate::elias_fano::{decode, encode_u32_to, encode_u64_to};
     use crate::{EliasFanoError, EliasFanoView};
@@ -158,7 +160,7 @@ mod offsets {
 
         let alloc = blaze_own::testing::heap().alloc();
         let mut decoded = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
-        let count = { decode(bytes, &mut decoded, alloc) }.unwrap();
+        let count = { decode(bytes, &mut decoded) }.unwrap();
         assert_eq!(count, values.len());
         assert_eq!(decoded.as_slice(), values);
 
@@ -186,7 +188,7 @@ mod offsets {
         let alloc = blaze_own::testing::heap().alloc();
         let mut out = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
         // An unaligned section in a larger record, including the empty case.
-        out.push(0xa5, alloc);
+        out.push(0xa5);
         let written = { encode_u64_to(values, &mut out, alloc) }.unwrap();
         assert_eq!(out[0], 0xa5);
         assert_eq!(out.len(), written + 1);
@@ -247,8 +249,8 @@ mod offsets {
             out.clear();
             values.clear();
             widened.clear();
-            values.extend_from_iter((0u32..100_000).map(|i| i * stride), alloc);
-            widened.extend_from_iter(values.iter().copied().map(u64::from), alloc);
+            values.extend((0u32..100_000).map(|i| i * stride));
+            widened.extend(values.iter().copied().map(u64::from));
             let written = { encode_u32_to(&values, &mut out, alloc) }.unwrap();
             assert_eq!(written, size);
             assert_eq!(out.len(), size);
@@ -263,8 +265,8 @@ mod offsets {
         widened.clear();
         let mut pos = 0u32;
         for i in 0..100_000 {
-            values.push(pos, alloc);
-            widened.push(u64::from(pos), alloc);
+            values.push(pos);
+            widened.push(u64::from(pos));
             pos += lengths[i % lengths.len()];
         }
         out.clear();

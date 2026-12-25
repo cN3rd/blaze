@@ -2,6 +2,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_own::blaze_int::idx;
 use blaze_own::Alloc;
@@ -98,7 +99,7 @@ fn empty<N: Name>(read: Read<N>, krate: CrateItemKey, chain: Option<&[ItemKey]>,
 /// A `Globs` answer's digest covers the edges, crate and chain to the crate root.
 fn globs(edges: Globs<'_>, krate: CrateItemKey, chain: Option<&[ItemKey]>, module: ItemKey, alloc: Alloc<'_>) -> Own {
     let mut edges_buf = guard(Vec::new(), alloc);
-    edges_buf.0.extend_from_iter(edges.iter(), alloc);
+    edges_buf.0.extend(edges.iter());
     Own::Digest(globs_digest(&edges_buf.0, krate, chain.unwrap_or(&[module]), alloc))
 }
 

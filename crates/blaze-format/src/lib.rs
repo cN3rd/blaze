@@ -24,6 +24,7 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::VecCompat;
 #[cfg(all(feature = "std", not(test)))]
 extern crate std;
 
@@ -106,8 +107,7 @@ pub struct Spans<A: Allocator> {
 impl<A: Allocator> Drop for Spans<A> {
     fn drop(&mut self) {
         // Keep the vector paired with the allocator that grew it through teardown.
-        let erased = Erased::new(&self.alloc);
-        { let alloc = erased.handle(); self.spans.clear_and_free(alloc) }
+        {  self.spans.clear(); self.spans.shrink_to_fit() }
     }
 }
 
@@ -140,9 +140,8 @@ impl<A: Allocator> Spans<A> {
     /// Leaves the table unchanged on index overflow or allocation failure.
     pub fn push(&mut self, start: u32, len: u32) -> Result<SpanRef, SpanError> {
         let index = u32::try_from(self.spans.len()).map_err(SpanError::Index)?;
-        let erased = Erased::new(&self.alloc);
-        { let alloc = erased.handle();
-            self.spans.try_push(RelSpan { start, len }, alloc).map_err(|r| SpanError::Allocation(r.why))?;
+        { 
+            self.spans.push(RelSpan { start, len });
         }
         Ok(SpanRef { anchor: self.anchor, index })
     }
@@ -171,8 +170,7 @@ impl SpansRef<'_> {
 
     /// An owned copy in `alloc`, asked for by name.
     pub fn to_spans_in<A: Allocator>(&self, alloc: A) -> Spans<A> {
-        let erased = Erased::new(&alloc);
-        let spans = { let alloc = erased.handle(); cap::Vec::from_slice(self.spans, alloc) };
+        let spans = {  <[_]>::to_vec(self.spans) };
         Spans { anchor: self.anchor, spans, alloc }
     }
 }

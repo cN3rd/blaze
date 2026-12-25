@@ -25,9 +25,9 @@ fn the_frame_header_is_section_4_1() {
     assert_eq!(h, Header { len: 0x010203, kind: FrameKind::Continuation, flags: flags::END_HEADERS, stream: StreamId(0x7fff_ffff) });
     let h = frame::parse_header(&[0, 0, 0, 0xfe, 0, 0, 0, 0, 3]);
     assert_eq!(h.kind, FrameKind::Unknown(0xfe));
-    { let alloc = alloc();
+    { 
         let mut out = cap::Vec::new();
-        ok(frame::write_header(&mut out, 0x010203, FrameKind::Continuation, flags::END_HEADERS, StreamId(0x7fff_ffff), alloc), "frame write header");
+        ok(frame::write_header(&mut out, 0x010203, FrameKind::Continuation, flags::END_HEADERS, StreamId(0x7fff_ffff)), "frame write header");
         assert_eq!(bytes(out.as_slice()), hex("010203 09 04 7fffffff"));
     }
 }
@@ -35,15 +35,15 @@ fn the_frame_header_is_section_4_1() {
 /// Every frame we write, from its section's layout.
 #[test]
 fn frames_are_written_as_section_6_lays_them_out() {
-    { let alloc = alloc();
+    { 
         let mut out = cap::Vec::new();
-        ok(frame::write_rst(&mut out, StreamId(1), crate::ErrorCode::CANCEL, alloc), "frame write rst");
-        ok(frame::write_window_update(&mut out, StreamId(0), 0x3f_0001, alloc), "frame write window update");
-        ok(frame::write_ping(&mut out, *b"12345678", true, alloc), "frame write ping");
-        ok(frame::write_goaway(&mut out, StreamId(5), crate::ErrorCode::ENHANCE_YOUR_CALM, alloc), "frame write goaway");
-        ok(frame::write_settings_ack(&mut out, alloc), "frame write settings ack");
-        ok(frame::write_priority(&mut out, StreamId(3), Priority { exclusive: true, depends_on: StreamId(1), weight: 15 }, alloc), "frame write priority");
-        ok(frame::write_data(&mut out, StreamId(3), b"hi", true, alloc), "frame write data");
+        ok(frame::write_rst(&mut out, StreamId(1), crate::ErrorCode::CANCEL), "frame write rst");
+        ok(frame::write_window_update(&mut out, StreamId(0), 0x3f_0001), "frame write window update");
+        ok(frame::write_ping(&mut out, *b"12345678", true), "frame write ping");
+        ok(frame::write_goaway(&mut out, StreamId(5), crate::ErrorCode::ENHANCE_YOUR_CALM), "frame write goaway");
+        ok(frame::write_settings_ack(&mut out), "frame write settings ack");
+        ok(frame::write_priority(&mut out, StreamId(3), Priority { exclusive: true, depends_on: StreamId(1), weight: 15 }), "frame write priority");
+        ok(frame::write_data(&mut out, StreamId(3), b"hi", true), "frame write data");
         let want = cat(&[
             &hex("000004 03 00 00000001 00000008"),
             &hex("000004 08 00 00000000 003f0001"),
@@ -64,9 +64,9 @@ fn frames_are_written_as_section_6_lays_them_out() {
 #[test]
 fn a_long_block_is_split_into_continuations() {
     let block: Vec<u8> = (0..40u8).collect();
-    { let alloc = alloc();
+    { 
         let mut out = cap::Vec::new();
-        ok(frame::write_headers(&mut out, StreamId(1), &block, true, 16, alloc), "frame write headers");
+        ok(frame::write_headers(&mut out, StreamId(1), &block, true, 16), "frame write headers");
         let want = cat(&[
             &hex("000010 01 01 00000001"),
             some(block.get(..16), "slice bounds"),
@@ -118,45 +118,45 @@ fn frame_sizes_are_checked_before_output() {
     assert_eq!(frame::framed_len(40, 16), Ok(40 + 3 * frame::HEADER_LEN));
     assert!(frame::framed_len(usize::MAX, 1).is_err());
     assert!(frame::framed_len(usize::MAX, usize::MAX).is_err());
-    { let alloc = alloc();
+    { 
         let mut out = cap::Vec::new();
-        ok(frame::write_header(&mut out, 0xff_ffff, FrameKind::Data, 0, StreamId(1), alloc), "frame write header");
+        ok(frame::write_header(&mut out, 0xff_ffff, FrameKind::Data, 0, StreamId(1)), "frame write header");
         for len in [0x100_0000, u32::MAX] {
             assert!(matches!(
-                frame::write_header(&mut out, len, FrameKind::Data, 0, StreamId(1), alloc),
+                frame::write_header(&mut out, len, FrameKind::Data, 0, StreamId(1)),
                 Err(blaze_own::AllocFailure::CapacityOverflow { .. })
             ));
             assert_eq!(bytes(out.as_slice()), hex("ffffff 00 00 00000001"));
         }
-        assert!(frame::write_headers(&mut out, StreamId(1), b"x", false, 0, alloc).is_err());
+        assert!(frame::write_headers(&mut out, StreamId(1), b"x", false, 0).is_err());
         assert_eq!(bytes(out.as_slice()), hex("ffffff 00 00 00000001"));
     }
 }
 
 #[test]
 fn stream_frame_writers_reject_zero_after_masking() {
-    { let alloc = alloc();
+    { 
         let mut out = cap::Vec::new();
         let priority = Priority { exclusive: false, depends_on: StreamId::ZERO, weight: 15 };
         for id in [StreamId::ZERO, StreamId(0x8000_0000)] {
-            assert!(frame::write_data(&mut out, id, b"x", false, alloc).is_err());
-            assert!(frame::write_headers(&mut out, id, b"", true, 16_384, alloc).is_err());
-            assert!(frame::write_rst(&mut out, id, crate::ErrorCode::CANCEL, alloc).is_err());
-            assert!(frame::write_priority(&mut out, id, priority, alloc).is_err());
+            assert!(frame::write_data(&mut out, id, b"x", false).is_err());
+            assert!(frame::write_headers(&mut out, id, b"", true, 16_384).is_err());
+            assert!(frame::write_rst(&mut out, id, crate::ErrorCode::CANCEL).is_err());
+            assert!(frame::write_priority(&mut out, id, priority).is_err());
         }
-        ok(frame::write_data(&mut out, StreamId(0x8000_0001), b"", true, alloc), "frame write data");
+        ok(frame::write_data(&mut out, StreamId(0x8000_0001), b"", true), "frame write data");
         assert_eq!(bytes(out.as_slice()), hex("000000 00 01 00000001"));
     }
 }
 
 #[test]
 fn window_update_rejects_unrepresentable_credit_before_writing() {
-    { let alloc = alloc();
+    { 
         let mut out = cap::Vec::new();
         for increment in [0, 0x8000_0000, 0x8000_0001, u32::MAX] {
-            assert!(frame::write_window_update(&mut out, StreamId::ZERO, increment, alloc).is_err());
+            assert!(frame::write_window_update(&mut out, StreamId::ZERO, increment).is_err());
         }
-        ok(frame::write_window_update(&mut out, StreamId(1), frame::MAX_31, alloc), "frame write window update");
+        ok(frame::write_window_update(&mut out, StreamId(1), frame::MAX_31), "frame write window update");
         assert_eq!(bytes(out.as_slice()), hex("000004 08 00 00000001 7fffffff"));
     }
 }

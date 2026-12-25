@@ -17,6 +17,7 @@
 //! [`probe_slot`], [`opened`]); each read or probe becomes a row ([`Rows`]). Stamps come from a [`Stamps`]
 //! strategy (rule 78): [`FromMeta`] in the binary, the simulation's own in the test.
 
+use blaze_own::cap::VecCompat;
 use blaze_build_script::guarded::GuardedVec;
 use blaze_drive::{WireError, WireWhy};
 pub use blaze_driver::edition::source_slot::{AT_BL, AT_MOD_RS, BOTH, MODULE, module_slot_stem};
@@ -128,7 +129,7 @@ fn read_c_probe_reply_with(
     };
     let mut raw = {
         let mut raw = crate::guarded::Scratch::with_capacity(len, alloc);
-        raw.resize(len, 0u8, alloc);
+        raw.resize(len, 0u8);
         raw
     };
     // Accumulate until `len` bytes or a zero-length read proves EOF so short positional reads on
@@ -642,8 +643,8 @@ pub struct CapTexts<'f> {
 
 impl Drop for CapTexts<'_> {
     fn drop(&mut self) {
-        blaze_own::replace_linear(&mut self.bytes, cap::CompactVec::new()).drop_in_bump();
-        blaze_own::replace_linear(&mut self.ends, cap::CompactVec::new()).drop_in_bump();
+        drop(blaze_own::replace_linear(&mut self.bytes, cap::CompactVec::new()));
+        drop(blaze_own::replace_linear(&mut self.ends, cap::CompactVec::new()));
     }
 }
 
@@ -656,26 +657,23 @@ impl<'f> CapTexts<'f> {
         self.ends.len()
     }
 
-    pub(crate) fn try_push(&mut self, arena: &Arena<'f>, text: &str) -> Result<u32, AllocFailure> {
+    pub(crate) fn try_push(&mut self, text: &str) -> Result<u32, AllocFailure> {
         let len = self.bytes.len();
         let overflow = AllocFailure::CapacityOverflow { what: "sweep UTF-8 bytes", len, additional: text.len() };
         let end = u32::try_from(len.checked_add(text.len()).ok_or(overflow)?).map_err(|_| overflow)?;
         let index = u32::try_from(self.len()).map_err(|_| AllocFailure::CapacityOverflow {
             what: "sweep text index", len: self.len(), additional: 1,
         })?;
-        { let alloc = arena.alloc();
-            self.ends.try_reserve(1, alloc)?;
-            self.bytes.try_extend_from_slice(text.as_bytes(), alloc)?;
-            if let Err(refused) = self.ends.try_push(end, alloc) {
-                self.bytes.truncate(len);
-                return Err(refused.why);
-            }
+        { 
+            self.ends.try_reserve(1)?;
+            self.bytes.try_extend_from_slice(text.as_bytes())?;
+            self.ends.push(end);
         }
         Ok(index)
     }
 
     pub(crate) fn push(&mut self, arena: &Arena<'f>, text: &str) -> u32 {
-        match self.try_push(arena, text) {
+        match self.try_push(text) {
             Ok(index) => index,
             Err(failure) => arena.fail(failure),
         }
@@ -1213,7 +1211,7 @@ pub fn list_dir<'f>(cx: &Cx, root: &Dir<ReadWrite>, dir: &str, frame: &'f Frame)
             let last = dir.rsplit('/').next().unwrap_or(dir);
             for (name, is_dir) in entries {
                 if wanted(last, &name, is_dir, false) {
-                    listing.try_push(&arena, &name, is_dir)?;
+                    listing.try_push(&name, is_dir)?;
                 }
             }
             return Ok(Some(listing));
@@ -1238,7 +1236,7 @@ pub fn list_dir<'f>(cx: &Cx, root: &Dir<ReadWrite>, dir: &str, frame: &'f Frame)
             bstd::fs::EntryKind::Other | bstd::fs::EntryKind::Gone => continue,
         };
         if wanted(last, first, is_dir, target_tagged) {
-            listing.try_push(&arena, first, is_dir)?;
+            listing.try_push(first, is_dir)?;
         }
     }
     Ok(Some(listing))
@@ -1293,11 +1291,11 @@ impl<'f> Listing<'f> {
         Self { names: CapTexts::new(), dirs: { let alloc = arena.alloc(); crate::guarded::Scratch::new(alloc) } }
     }
 
-    pub(crate) fn try_push(&mut self, arena: &Arena<'f>, name: &str, is_dir: bool) -> Result<(), CliError> {
-        { let alloc = arena.alloc();
-            self.dirs.try_reserve(1, alloc).map_err(|_| CliError::Text { what: "cannot reserve directory entry flags" })?;
-            self.names.try_push(arena, name).map_err(|_| CliError::Text { what: "cannot store directory entry names in the 32-bit text slab" })?;
-            self.dirs.push(is_dir, alloc);
+    pub(crate) fn try_push(&mut self, name: &str, is_dir: bool) -> Result<(), CliError> {
+        { 
+            self.dirs.try_reserve(1).map_err(|_| CliError::Text { what: "cannot reserve directory entry flags" })?;
+            self.names.try_push(name).map_err(|_| CliError::Text { what: "cannot store directory entry names in the 32-bit text slab" })?;
+            self.dirs.push(is_dir);
         }
         Ok(())
     }
@@ -2634,7 +2632,7 @@ mod tests {
         assert_eq!(texts.len(), 0);
         let runs = ["", "café", "", "日", ""];
         for (i, run) in runs.iter().enumerate() {
-            assert_eq!(idx(texts.try_push(&arena, run).expect("text")), i);
+            assert_eq!(idx(texts.try_push(run).expect("text")), i);
         }
         assert_eq!(texts.ends.as_slice(), &[0, 5, 5, 8, 8]);
         assert_eq!(texts.bytes.as_slice(), "café日".as_bytes());
@@ -2665,7 +2663,7 @@ mod tests {
         ({ encode_tree_into(&entries, &mut scratch, alloc) }).expect("tree");
         let oid = store.write_object(ObjectKind::Tree, scratch.as_slice()).expect("root");
         let author = Signature { name: "Blaze", email: "blaze@ix.dev", timestamp: 1, tz: "+0000" };
-        encode_commit_into(oid, &[], author, author, "demo", &mut scratch, alloc);
+        encode_commit_into(oid, &[], author, author, "demo", &mut scratch);
         let sha = store.write_object(ObjectKind::Commit, scratch.as_slice()).expect("commit");
         let mut pack = { crate::guarded::Scratch::new(alloc) };
         write_pack_from_store_planted(&store, &[sha, oid, blob], PackWriteOpts::FAST, alloc, &mut pack, blaze_own::planted::NoPlant).expect("pack");
@@ -3197,9 +3195,9 @@ mod tests {
         let ans_a = ProbeAnswer { code: 0, stdout: GuardedString::new_in(alloc), stderr: GuardedString::new_in(alloc) };
         let ans_b = ProbeAnswer { code: 0, stdout: GuardedString::from_str_in("ok", alloc), stderr: GuardedString::new_in(alloc) };
         let mut enc_a = { crate::guarded::Scratch::new(alloc) };
-        encode_answer(&ans_a, &mut enc_a, alloc);
+        encode_answer(&ans_a, &mut enc_a);
         let mut enc_b = { crate::guarded::Scratch::new(alloc) };
-        encode_answer(&ans_b, &mut enc_b, alloc);
+        encode_answer(&ans_b, &mut enc_b);
         blaze_proc_macro::probe_clang::CProbeStore::put(&dir_store, &key_a, enc_a.as_slice()).expect("put A");
         blaze_proc_macro::probe_clang::CProbeStore::put(&dir_store, &key_b, enc_b.as_slice()).expect("put B");
 
@@ -3268,7 +3266,7 @@ mod tests {
         // Replace ONLY probe A's sealed file with a different answer; probe B stays valid.
         let ans_a2 = ProbeAnswer { code: 1, stdout: GuardedString::new_in(alloc), stderr: GuardedString::from_str_in("bad flag", alloc) };
         let mut enc_a2 = { crate::guarded::Scratch::new(alloc) };
-        encode_answer(&ans_a2, &mut enc_a2, alloc);
+        encode_answer(&ans_a2, &mut enc_a2);
         let mut sealed = std::vec::Vec::with_capacity(enc_a2.len() + 32);
         sealed.extend_from_slice(enc_a2.as_slice());
         sealed.extend_from_slice(&ContentId::of("blaze expansion record seal 1", enc_a2.as_slice()).0);

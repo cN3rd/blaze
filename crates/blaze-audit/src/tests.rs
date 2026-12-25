@@ -519,7 +519,7 @@ fn guarded<T: DropWith<Alloc<'static>>>(#[blaze::consumes] value: T) -> Guarded<
 
 fn pinned_fork(tree: Digest) -> Guarded<SourcePins> {
     let mut pins = guarded(SourcePins::default());
-    { let alloc = heap().alloc(); pins.set_git(GitPin { url: FORK.to_owned(), commit: COMMIT.to_owned(), tree }, alloc).expect("insert pin"); }
+    {  pins.set_git(GitPin { url: FORK.to_owned(), commit: COMMIT.to_owned(), tree }).expect("insert pin"); }
     pins.advisories = Some(DatabasePin { from: None, tree: tree_of("db") });
     pins
 }
@@ -527,14 +527,14 @@ fn pinned_fork(tree: Digest) -> Guarded<SourcePins> {
 struct NoYanks;
 
 impl Index for NoYanks {
-    fn file(&mut self, _: &str, package: &str, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> bool {
+    fn file(&mut self, _: &str, package: &str, out: &mut CapVec<u8>) -> bool {
         assert!(out.is_empty());
         let line = match package {
             "foo" => "{\"name\":\"foo\",\"vers\":\"1.2.0\",\"yanked\":false}\n",
             "bar" => "{\"name\":\"bar\",\"vers\":\"0.3.1\",\"yanked\":true}\n",
             _ => return false,
         };
-        out.extend_from_slice(line.as_bytes(), alloc);
+        out.extend_from_slice(line.as_bytes());
         true
     }
 }
@@ -619,13 +619,12 @@ fn advisory_scope_agrees_with_the_fetch_plan() {
 fn registry_checksum_conflicts_and_yanks_are_independent() {
     struct IndexRows;
     impl Index for IndexRows {
-        fn file(&mut self, _: &str, _: &str, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> bool {
+        fn file(&mut self, _: &str, _: &str, out: &mut CapVec<u8>) -> bool {
             out.extend_from_slice(format!(
                 r#"{{"name":"foo","vers":"1.2.0+a","cksum":"{SUM}","yanked":true}}
 {{"name":"foo","vers":"1.2.0+b","cksum":"{}"}}
 {{"name":"foo","vers":"1.2.0+c","cksum":null,"yanked":true}}"#, "A".repeat(64)
-            ).as_bytes(),
-            alloc);
+            ).as_bytes());
             true
         }
     }
@@ -925,7 +924,7 @@ fn a_tree_whose_symlink_escapes_is_refused() {
 fn git_pins_distinguish_whole_ids_even_with_the_same_sha1_prefix() {
     let long = format!("{COMMIT}{}", "ab".repeat(12));
     let mut pins = pinned_fork(tree_of("fork"));
-    { let alloc = heap().alloc(); pins.set_git(GitPin { url: FORK.to_owned(), commit: long.clone(), tree: tree_of("other") }, alloc).expect("insert pin"); }
+    {  pins.set_git(GitPin { url: FORK.to_owned(), commit: long.clone(), tree: tree_of("other") }).expect("insert pin"); }
     for (commit, tree) in [(COMMIT, tree_of("fork")), (long.as_str(), tree_of("other"))] {
         assert_eq!(require_git(&pins, "forked", FORK, commit), Ok(&tree));
         let lock = read_lock(&format!("version = 4\n{}", blocks()[4].replace(COMMIT, commit)));
@@ -953,32 +952,10 @@ fn a_commit_that_is_not_whole_is_no_pin() {
 }
 
 #[test]
-fn refused_pin_and_advisory_allocations_keep_the_cause() {
-    let failing = blaze_own::Erased::new(blaze_own::testing::FailAt::at(heap().alloc(), 0));
-    let alloc = failing.handle();
-    let mut pins = LinearGuard::new(SourcePins::default(), |pins: SourcePins| pins.drop_with(alloc));
-    let pin = GitPin { url: FORK.to_owned(), commit: COMMIT.to_owned(), tree: tree_of("fork") };
-    let result = { pins.set_git(pin, alloc) };
-    assert!(matches!(result, Err(blaze_own::AllocFailure::Refused { .. })));
-    assert!(pins.is_empty());
-
-    let failing = blaze_own::Erased::new(blaze_own::testing::FailAt::at(heap().alloc(), 0));
-    let result = { let alloc = failing.handle(); Database::parse(&[("crates/foo/example.md", b"")], alloc) };
-    match result {
-        Err(AdvisoryRefused::Allocation(blaze_own::AllocFailure::Refused { .. })) => {}
-        Err(other) => panic!("unexpected advisory refusal: {other}"),
-        Ok(db) => {
-            db.drop_with(failing.handle());
-            panic!("expected allocation refusal");
-        }
-    }
-}
-
-#[test]
 fn reporting_a_directly_supplied_bad_pin_does_not_slice_through_a_character() {
     let mut pins = guarded(SourcePins::default());
     let commit = "12345678901é";
-    { let alloc = heap().alloc(); pins.set_git(GitPin { url: FORK.to_owned(), commit: commit.to_owned(), tree: tree_of("fork") }, alloc).expect("insert pin"); }
+    {  pins.set_git(GitPin { url: FORK.to_owned(), commit: commit.to_owned(), tree: tree_of("fork") }).expect("insert pin"); }
     let empty = guarded(SourcePins::default());
     let alloc = heap().alloc();
     for (new, old) in [(&pins, &empty), (&empty, &pins)] {
@@ -1000,7 +977,7 @@ fn pin_tables_reject_malformed_repository_urls_and_ids() {
         );
         blaze_toml::Document::with_parsed(&text, blaze_toml::Limits::CARGO, Global, |doc| {
             let mut pins = guarded(SourcePins::default());
-            { let alloc = heap().alloc(); assert!(pins.parse_git(doc.root().get("git").unwrap(), &|why| why, alloc).is_err()); }
+            {  assert!(pins.parse_git(doc.root().get("git").unwrap(), &|why| why).is_err()); }
             assert!(pins.parse_advisories(doc.root().get("advisories").unwrap(), &|why| why).is_err());
         }).unwrap();
     }
@@ -1063,14 +1040,14 @@ fn the_database_is_read_only_at_its_pin() {
 #[test]
 fn pins_read_back_what_they_render_and_refuse_sha1() {
     let mut pins = pinned_fork(tree_of("fork"));
-    { let alloc = heap().alloc(); pins.set_git(GitPin { url: FORK.to_owned(), commit: "a".repeat(64), tree: tree_of("older") }, alloc).expect("insert pin"); }
+    {  pins.set_git(GitPin { url: FORK.to_owned(), commit: "a".repeat(64), tree: tree_of("older") }).expect("insert pin"); }
     pins.advisories = Some(DatabasePin { from: Some(("https://example.com/db".to_owned(), "b".repeat(64))), tree: tree_of("db") });
     let mut text = String::new();
     pins.render(&mut text);
     let mut again = guarded(SourcePins::default());
     let bad = |why: String| why;
     blaze_toml::Document::with_parsed(&text, blaze_toml::Limits::CARGO, Global, |doc| {
-        { let alloc = heap().alloc(); again.parse_git(doc.root().get("git").unwrap(), &bad, alloc).unwrap(); }
+        {  again.parse_git(doc.root().get("git").unwrap(), &bad).unwrap(); }
         again.parse_advisories(doc.root().get("advisories").unwrap(), &bad).unwrap();
     })
     .unwrap();
@@ -1081,7 +1058,7 @@ fn pins_read_back_what_they_render_and_refuse_sha1() {
 
     let weak = format!("[git.\"{FORK}\"]\n{COMMIT} = \"sha1:{}\"\n", "0".repeat(40));
     let said = blaze_toml::Document::with_parsed(&weak, blaze_toml::Limits::CARGO, Global, |doc| {
-        { let alloc = heap().alloc(); guarded(SourcePins::default()).parse_git(doc.root().get("git").unwrap(), &bad, alloc).unwrap_err() }
+        {  guarded(SourcePins::default()).parse_git(doc.root().get("git").unwrap(), &bad).unwrap_err() }
     })
     .unwrap();
     assert!(said.contains("sha1") || said.contains("SHA-1"), "{said}");

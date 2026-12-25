@@ -13,6 +13,7 @@
 //! into its [`Mutator`], whose drop says the thread ended. This is the order the core asks
 //! of its driver (`blaze_launch::launch`, "The driver's part").
 
+use blaze_own::cap::VecCompat;
 use core::cell::Cell;
 #[cfg(target_os = "macos")]
 use core::ffi::c_char;
@@ -77,7 +78,7 @@ pub struct SharedBuffer<T>(blaze_own::LinearGuard<Storage<'static, T>, for<'a> f
 impl<T> SharedBuffer<T> {
     pub(crate) fn new(alloc: SharedAlloc<'static>) -> Self {
         fn release<T>(#[blaze::consumes] (items, alloc): Storage<'_, T>) {
-            { let alloc = alloc.local(); items.free(alloc) };
+            {  drop(items) };
         }
         let cleanup: for<'a> fn(Storage<'a, T>) = release::<T>;
         Self(blaze_own::LinearGuard::new((blaze_own::cap::Vec::new(), alloc), cleanup))
@@ -134,7 +135,7 @@ pub struct Shared {
     /// row of `waiters`, which allocates nothing.
     /// Its segments are made in the allocator [`Shared::new`] was handed: one that crosses
     /// threads and lives for the process, as the `Shared` does.
-    queue: SegQueue<Event, SharedAlloc<'static>>,
+    queue: SegQueue<Event>,
     report_alloc: SharedAlloc<'static>,
     /// The control thread's bell: a counter each [`Shared::ring`] adds one to and wakes
     /// (`blaze_core::wait::wake_shared`), which the control thread sleeps on in
@@ -249,7 +250,7 @@ impl Shared {
             #[cfg(unix)]
             bundle_cold: None,
             thunks,
-            queue: SegQueue::new_in(alloc),
+            queue: SegQueue::new(),
             report_alloc: alloc,
             bell: AtomicU64::new(0),
             waiters,
@@ -278,13 +279,7 @@ impl Shared {
     #[cfg(unix)]
     pub(crate) fn add_bundle_cold(&mut self, slot: Slot, symbol: [u8; 32]) -> Result<(), RunModeError> {
         let cold = self.bundle_cold.as_mut().ok_or(RunModeError::BootImage { why: "missing bundle resolver context" })?;
-        ({ let alloc = cold.alloc(); cold.get_mut().try_push((slot, symbol), alloc) })
-            .map_err(|failure| RunModeError::BootImage {
-                why: match failure.why {
-                    blaze_own::AllocFailure::CapacityOverflow { .. } => "bundle cold symbol table capacity overflow",
-                    blaze_own::AllocFailure::Refused { .. } => "allocator refused the bundle cold symbol table",
-                },
-            })
+        Ok(cold.get_mut().push((slot, symbol)))
     }
 
     #[cfg(unix)]
@@ -843,7 +838,7 @@ impl Mutator {
         // alloc: the frames found in the area, handed to the control thread; few, and only
         // while a batch waits.
         let mut frames = SharedBuffer::new(self.birth.shared.report_alloc);
-        let complete = { let alloc = frames.alloc(); walk(&self.birth.shared.area, frames.get_mut(), alloc) };
+        let complete = {  walk(&self.birth.shared.area, frames.get_mut()) };
         if complete && frames.as_slice().is_empty() {
             self.clear.set(Some(epoch));
         }
@@ -890,7 +885,7 @@ fn read_word<const N: usize>(at: u64) -> Option<[u8; N]> {
 /// chain, so the walk uses the ABI's `.pdata` unwind tables via `RtlCaptureContext` +
 /// `RtlLookupFunctionEntry` + `RtlVirtualUnwind`.
 #[inline(never)]
-pub(crate) fn walk(area: &Range<usize>, frames: &mut blaze_own::cap::Vec<Frame>, alloc: blaze_own::Alloc<'_>) -> bool {
+pub(crate) fn walk(area: &Range<usize>, frames: &mut blaze_own::cap::Vec<Frame>) -> bool {
     let Ok((low, high)) = sys::stack() else {
         return false;
     };
@@ -1010,9 +1005,7 @@ pub(crate) fn walk(area: &Range<usize>, frames: &mut blaze_own::cap::Vec<Frame>,
                     return false;
                 };
                 // Losing even one frame must keep the batch pinned.
-                if frames.try_push(Frame { at, kind: FrameKind::Return }, alloc).is_err() {
-                    return false;
-                }
+                frames.push(Frame { at, kind: FrameKind::Return });
             }
             // A caller's record is above its callee's: anything else is not a chain of records.
             if next != 0 && next <= record {
@@ -1174,7 +1167,7 @@ pub(crate) unsafe extern "C" fn resolve(stub: usize, context: *const c_void) -> 
                 let epoch = shared.epoch();
                 // alloc: the frames found in the area; few, and only while a batch waits.
                 let mut frames = SharedBuffer::new(shared.report_alloc);
-                let complete = { let alloc = frames.alloc(); walk(&shared.area, frames.get_mut(), alloc) };
+                let complete = {  walk(&shared.area, frames.get_mut()) };
                 shared.send(Event::Thread(Told::Report { thread, epoch, frames, complete }));
             }
             core::ptr::with_exposed_provenance(word)

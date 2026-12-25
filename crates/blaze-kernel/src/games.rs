@@ -21,6 +21,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_hash::cap::{Map, Set};
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::CompactVec};
 use blaze_qtt::Qty;
@@ -211,18 +212,18 @@ impl RustTraitGame {
             let f_coh = Fact::new3(COHERENT_IMPL, ty, tr, crate_id);
             let _ = engine.add_base_fact(f_impl, alloc)?;
             let _ = engine.add_base_fact(f_coh, alloc)?;
-            base_facts.try_push(f_impl, alloc).map_err(EgglogError::refused)?;
-            base_facts.try_push(f_coh, alloc).map_err(EgglogError::refused)?;
+            base_facts.push(f_impl);
+            base_facts.push(f_coh);
         }
         for &(sub, sup) in query.supertraits {
             let f = Fact::new2(SUPERTRAIT, sub, sup);
             let _ = engine.add_base_fact(f, alloc)?;
-            base_facts.try_push(f, alloc).map_err(EgglogError::refused)?;
+            base_facts.push(f);
         }
         for &(target, req) in query.blankets {
             let f = Fact::new2(BLANKET_RULE, target, req);
             let _ = engine.add_base_fact(f, alloc)?;
-            base_facts.try_push(f, alloc).map_err(EgglogError::refused)?;
+            base_facts.push(f);
         }
 
         let _stats = engine.saturate(FuelBudget::DEFAULT, alloc)?;
@@ -270,7 +271,7 @@ impl RustTraitGame {
         let rhs_container = engine.egraph_mut().add_term(container_op, &[concrete], alloc)?;
 
         // Assert `<SelfTy as Iter>::Item == ConcreteItem` and saturate congruence closure!
-        let _ax = engine.add_eq_axiom(proj, concrete, trait_rel::R_ASSOC_EQ, alloc)?;
+        let _ax = engine.add_eq_axiom(proj, concrete, trait_rel::R_ASSOC_EQ)?;
         let _ = engine.egraph_mut().rebuild(FuelBudget::DEFAULT.max_merges, alloc)?;
 
         let Some(eq_proof) = engine.egraph().explain_eq(lhs_container, rhs_container, alloc)? else {
@@ -514,8 +515,8 @@ impl BorrowGame {
         for &(u, v) in prog.cfg_edges {
             let f = Fact::new2(CFG_EDGE, u, v);
             if engine.add_base_fact(f, alloc)? {
-                base_facts.try_push(f, alloc).map_err(EgglogError::refused)?;
-                targets.try_push(v, alloc).map_err(EgglogError::refused)?;
+                base_facts.push(f);
+                targets.push(v);
             }
         }
         targets.as_mut_slice().sort_unstable();
@@ -536,7 +537,7 @@ impl BorrowGame {
                     Fact::new2(USED_AT, place, start),
                 ] {
                     if engine.add_base_fact(f, alloc)? {
-                        base_facts.try_push(f, alloc).map_err(EgglogError::refused)?;
+                        base_facts.push(f);
                     }
                 }
                 let pos = points.partition_point(|&pt| pt < start);
@@ -557,7 +558,7 @@ impl BorrowGame {
                     }
                     let f = Fact::new2(NOT_KILLED, loan, pt);
                     let _ = engine.add_base_fact(f, alloc)?;
-                    base_facts.try_push(f, alloc).map_err(EgglogError::refused)?;
+                    base_facts.push(f);
                     let run = remaining.partition_point(|&other| other == pt);
                     remaining = remaining.get(run..).ok_or(GameError::SafetyNotDerivable)?;
                 }
@@ -571,7 +572,7 @@ impl BorrowGame {
             }) || !engine.add_base_fact(f, alloc)? {
                 return Err(GameError::BorrowUseAfterMove);
             }
-            base_facts.try_push(f, alloc).map_err(EgglogError::refused)?;
+            base_facts.push(f);
         }
         for &(place, pt) in prog.uses {
             if prog.boundary_slots.iter().any(|slot| {
@@ -581,13 +582,13 @@ impl BorrowGame {
             }
             let f = Fact::new2(USED_AT, place, pt);
             if engine.add_base_fact(f, alloc)? {
-                base_facts.try_push(f, alloc).map_err(EgglogError::refused)?;
+                base_facts.push(f);
             }
         }
 
         let wf_fact = Fact::new1(BORROW_WELL_FORMED, prog.fn_id);
         let _ = engine.add_base_fact(wf_fact, alloc)?;
-        base_facts.try_push(wf_fact, alloc).map_err(EgglogError::refused)?;
+        base_facts.push(wf_fact);
 
         let _stats = engine.saturate(FuelBudget::DEFAULT, alloc)?;
         if engine.has_any_in_relation(ALIAS_CONFLICT) {
@@ -625,7 +626,6 @@ impl BorrowGame {
                 slot.disjoint_group,
                 lo,
                 hi,
-                alloc,
             )?;
             boundary.slots.push(slot).map_err(ResourceError::from)?;
             let bid = u16::try_from(boundary.slots.len()).map_err(ResourceError::BindingOverflow)?;
@@ -651,19 +651,19 @@ impl BorrowGame {
         for &(loan, place, _, _) in prog.shared_loans {
             let res = ResourceId(place);
             if prog.boundary_slots.iter().any(|s| s.res == res) {
-                solver.borrow_shared(res, LoanId(loan), prog.scope, alloc)?;
-                solver.release_loan(LoanId(loan), alloc)?;
+                solver.borrow_shared(res, LoanId(loan), prog.scope)?;
+                solver.release_loan(LoanId(loan))?;
             }
         }
         for &(loan, place, _, _) in prog.mut_loans {
             let res = ResourceId(place);
             if prog.boundary_slots.iter().any(|s| s.res == res) {
-                solver.borrow_mut(res, LoanId(loan), prog.scope, alloc)?;
-                solver.release_loan(LoanId(loan), alloc)?;
+                solver.borrow_mut(res, LoanId(loan), prog.scope)?;
+                solver.release_loan(LoanId(loan))?;
             }
         }
 
-        let res_proof = LinearGuard::new(solver.emit_proof(&boundary, alloc)?, |p| p.drop_with(alloc));
+        let res_proof = LinearGuard::new(solver.emit_proof(&boundary)?, |p| p.drop_with(alloc));
         let goal = Fact::new1(MEM_SAFE, prog.fn_id);
         let Some(tree) = engine.extract_proof(goal, alloc)? else {
             return Err(GameError::SafetyNotDerivable);
@@ -869,7 +869,7 @@ impl RegionGame {
             if !engine.add_base_fact(f, alloc)? {
                 return Err(GameError::RegionEscapeViolation);
             }
-            base_facts.try_push(f, alloc).map_err(EgglogError::refused)?;
+            base_facts.push(f);
         }
         for &(outer, inner) in prog.parents {
             if !engine.contains_fact(&Fact::new1(REGION_DECL, outer.0))
@@ -879,23 +879,23 @@ impl RegionGame {
             }
             let f = Fact::new2(REGION_PARENT, outer.0, inner.0);
             let _ = engine.add_base_fact(f, alloc)?;
-            base_facts.try_push(f, alloc).map_err(EgglogError::refused)?;
+            base_facts.push(f);
         }
         let mut owners = LinearGuard::new(Map::<u32, ScopeId>::new(), |m| m.drop_with(alloc));
         for &(val, r) in prog.allocs {
             if !engine.contains_fact(&Fact::new1(REGION_DECL, r.0))
-                || owners.try_insert(val, r, alloc).map_err(EgglogError::refused)?.is_some()
+                || owners.try_put(val, r, alloc).map_err(EgglogError::refused)?.is_some()
             {
                 return Err(GameError::RegionEscapeViolation);
             }
             let f = Fact::new2(ALLOC_IN, val, r.0);
             let _ = engine.add_base_fact(f, alloc)?;
-            base_facts.try_push(f, alloc).map_err(EgglogError::refused)?;
+            base_facts.push(f);
         }
         for &(val, u) in prog.uses_in_region {
             let f = Fact::new2(USED_IN, val, u.0);
             let _ = engine.add_base_fact(f, alloc)?;
-            base_facts.try_push(f, alloc).map_err(EgglogError::refused)?;
+            base_facts.push(f);
         }
         let mut closed = LinearGuard::new(Set::<ScopeId>::new(), |s| s.drop_with(alloc));
         for &r in prog.closed_scopes {
@@ -908,17 +908,17 @@ impl RegionGame {
         let mut ends = LinearGuard::new(Map::<ScopeId, u32>::new(), |m| m.drop_with(alloc));
         for &(r, end_pt) in prog.region_ends {
             if !engine.contains_fact(&Fact::new1(REGION_DECL, r.0))
-                || ends.try_insert(r, end_pt, alloc).map_err(EgglogError::refused)?.is_some()
+                || ends.try_put(r, end_pt, alloc).map_err(EgglogError::refused)?.is_some()
             {
                 return Err(GameError::RegionEscapeViolation);
             }
             let f = Fact::new2(REGION_ENDED, r.0, end_pt);
             let _ = engine.add_base_fact(f, alloc)?;
-            base_facts.try_push(f, alloc).map_err(EgglogError::refused)?;
+            base_facts.push(f);
         }
         let wf = Fact::new1(REGION_WELL_FORMED, prog.fn_id);
         let _ = engine.add_base_fact(wf, alloc)?;
-        base_facts.try_push(wf, alloc).map_err(EgglogError::refused)?;
+        base_facts.push(wf);
 
         let _stats = engine.saturate(FuelBudget::DEFAULT, alloc)?;
 
@@ -939,7 +939,7 @@ impl RegionGame {
                 }
                 if let Some(end) = ends.get(&outer).copied() {
                     let limit = ends.get(&inner).copied().map_or(end, |p| p.min(end));
-                    let _ = ends.try_insert(inner, limit, alloc).map_err(EgglogError::refused)?;
+                    let _ = ends.try_put(inner, limit, alloc).map_err(EgglogError::refused)?;
                 }
             }
         }
@@ -992,7 +992,6 @@ impl RegionGame {
                 slot.disjoint_group,
                 lo,
                 hi,
-                alloc,
             )?;
             boundary.slots.push(slot).map_err(ResourceError::from)?;
             let bid = u16::try_from(boundary.slots.len()).map_err(ResourceError::BindingOverflow)?;
@@ -1039,17 +1038,16 @@ impl RegionGame {
                     DisjointClass(raw_id),
                     lo,
                     hi,
-                    alloc,
                 )?;
             }
         }
         for &scope in prog.regions {
             if closed.contains(&scope) || ends.contains_key(&scope) {
-                solver.end_scope(scope, alloc)?;
+                solver.end_scope(scope)?;
             }
         }
 
-        let res_proof = LinearGuard::new(solver.emit_proof(&boundary, alloc)?, |p| p.drop_with(alloc));
+        let res_proof = LinearGuard::new(solver.emit_proof(&boundary)?, |p| p.drop_with(alloc));
         let goal = Fact::new1(MEM_SAFE, prog.fn_id);
         let Some(tree) = engine.extract_proof(goal, alloc)? else {
             return Err(GameError::SafetyNotDerivable);
@@ -1210,16 +1208,16 @@ impl SepLogicGame {
         for &(h, addr) in prog.owned_cells {
             let f = Fact::new2(CELL_OWNED, h, addr);
             let _ = engine.add_base_fact(f, alloc)?;
-            base_facts.try_push(f, alloc).map_err(EgglogError::refused)?;
+            base_facts.push(f);
         }
         for &(w, l, r) in prog.sep_conjs {
             let f = Fact::new3(SEP_CONJ, w, l, r);
             let _ = engine.add_base_fact(f, alloc)?;
-            base_facts.try_push(f, alloc).map_err(EgglogError::refused)?;
+            base_facts.push(f);
         }
         let wf = Fact::new1(SEP_WELL_FORMED, prog.fn_id);
         let _ = engine.add_base_fact(wf, alloc)?;
-        base_facts.try_push(wf, alloc).map_err(EgglogError::refused)?;
+        base_facts.push(wf);
 
         let _stats = engine.saturate(FuelBudget::DEFAULT, alloc)?;
         if engine.has_any_in_relation(FRAME_OVERLAP) {
@@ -1256,7 +1254,6 @@ impl SepLogicGame {
                 DisjointClass(split.whole.0),
                 split.base,
                 end,
-                alloc,
             )?;
             solver.split_frame(
                 split.whole,
@@ -1265,7 +1262,6 @@ impl SepLogicGame {
                 split.left_group,
                 split.right_group,
                 split_at,
-                alloc,
             )?;
             stride = end.checked_add(64).ok_or(ArithError::ArithmeticOverflow)?;
         }
@@ -1286,7 +1282,6 @@ impl SepLogicGame {
                     slot.disjoint_group,
                     lo,
                     hi,
-                    alloc,
                 )?;
             }
             boundary.slots.push(slot).map_err(ResourceError::from)?;
@@ -1309,7 +1304,7 @@ impl SepLogicGame {
             }
         }
 
-        let res_proof = LinearGuard::new(solver.emit_proof(&boundary, alloc)?, |p| p.drop_with(alloc));
+        let res_proof = LinearGuard::new(solver.emit_proof(&boundary)?, |p| p.drop_with(alloc));
         let goal = Fact::new1(MEM_SAFE, prog.fn_id);
         let Some(tree) = engine.extract_proof(goal, alloc)? else {
             return Err(GameError::SafetyNotDerivable);

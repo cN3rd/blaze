@@ -23,6 +23,7 @@
 
 #![blaze::host_glue]
 
+use blaze_own::cap::VecCompat;
 use alloc::vec::Vec;
 use core::alloc::Allocator;
 
@@ -161,7 +162,7 @@ pub fn read_back<A: Allocator + Clone>(
     let mut at = crate::guarded::scratch(CapVec::new(), arena);
     let mut end = 0u64;
     let too_large = || ReadBackError::Record { why: "an image too large for host storage" };
-    ({ let alloc = arena; at.try_reserve_exact(record.allocs.len(), alloc) }).map_err(ReadBackError::Allocation)?;
+    ({  at.try_reserve_exact(record.allocs.len()) }).map_err(blaze_own::AllocFailure::from).map_err(ReadBackError::Allocation)?;
     let host_size = |n: u64| usize::try_from(n).map_err(|_| too_large());
     let limit = u64::try_from(isize::MAX).map_err(|_| too_large())? - 32;
     for a in record.allocs.iter() {
@@ -170,16 +171,16 @@ pub fn read_back<A: Allocator + Clone>(
         }
         let mask = 1u64.checked_shl(u32::from(a.align)).ok_or_else(too_large)? - 1;
         let start = end.checked_add(mask).ok_or_else(too_large)? & !mask;
-        { let alloc = arena; at.push(start, alloc); }
+        {  at.push(start); }
         let len = u64::try_from(a.bytes.len()).map_err(|_| too_large())?;
         end = start.checked_add(len).filter(|&n| n <= limit).ok_or_else(too_large)?;
     }
     let mut words = crate::guarded::scratch(CapVec::new(), arena);
     let end = host_size(end)?;
     let word_count = end / 16 + usize::from(end % 16 != 0) + 1;
-    { let alloc = arena;
-        words.try_reserve_exact(word_count, alloc).map_err(ReadBackError::Allocation)?;
-        words.try_resize(word_count, 0u128, alloc).map_err(ReadBackError::Allocation)?;
+    { 
+        words.try_reserve_exact(word_count).map_err(blaze_own::AllocFailure::from).map_err(ReadBackError::Allocation)?;
+        words.try_resize(word_count, 0u128).map_err(ReadBackError::Allocation)?;
     }
     let buf = blaze_own::pod::as_bytes_slice_mut(words.as_mut_slice()).get_mut(..end).ok_or_else(too_large)?;
     let base = blaze_own::blaze_int::Cast::<usize, u64>::widen(buf.as_ptr().expose_provenance());
@@ -209,13 +210,11 @@ pub fn read_back<A: Allocator + Clone>(
     let root = b.param(Ty::PTR);
     let out = b.param(Ty::PTR);
     let mut leaves = 0u32;
-    let enqueue = |stack: &mut CapVec<Part>, part| {
-        ({ let alloc = arena; stack.try_push(part, alloc) }).map_err(|r| ReadBackError::Allocation(r.why))
-    };
+    let enqueue = |stack: &mut CapVec<Part>, part| stack.push(part);
     let mut stack = crate::guarded::scratch(CapVec::new(), arena);
     let mut remaining = MAX_READ_PARTS;
     charge_parts(&mut remaining, 1, ty)?;
-    enqueue(&mut stack, Part { ty, ptr: root, off: 0, allocation: 0, offset: 0, tbi: false })?;
+    enqueue(&mut stack, Part { ty, ptr: root, off: 0, allocation: 0, offset: 0, tbi: false });
     let mut parts = crate::guarded::scratch(CapVec::new(), arena);
     let leaf = |b: &mut Builder<A, Full>, v: Value, leaves: &mut u32| -> Result<(), ReadBackError> {
         let wide = match b.ty(v) == Ty::I64 {
@@ -296,7 +295,7 @@ pub fn read_back<A: Allocator + Clone>(
                         if !referent.is_zst() {
                             let (allocation, offset) = target(referent.size)?;
                             charge_parts(&mut remaining, 1, p.ty)?;
-                            enqueue(&mut stack, Part { ty: inner, ptr: addr, off: 0, allocation, offset, tbi: false })?;
+                            enqueue(&mut stack, Part { ty: inner, ptr: addr, off: 0, allocation, offset, tbi: false });
                         }
                     }
                     Some(e) => {
@@ -322,7 +321,7 @@ pub fn read_back<A: Allocator + Clone>(
                         for i in (0..n).rev() {
                             let delta = i * stride;
                             let off = i64::try_from(delta).map_err(|_| refused("an overflowing slice offset"))?;
-                            enqueue(&mut stack, Part { ty: e, ptr: addr, off, allocation, offset: offset + delta, tbi: false })?;
+                            enqueue(&mut stack, Part { ty: e, ptr: addr, off, allocation, offset: offset + delta, tbi: false });
                         }
                     }
                 }
@@ -338,7 +337,7 @@ pub fn read_back<A: Allocator + Clone>(
             PNode::Float(_) => return Err(refused("a float")),
             PNode::Array(..) | PNode::Tuple(_) | PNode::Record(..) | PNode::Union(_) | PNode::Adt(..) => {
                 parts.clear();
-                ({ let alloc = arena; layouts.field_types(p.ty, cx, &mut parts, alloc) })?;
+                ({  layouts.field_types(p.ty, cx, &mut parts) })?;
                 // The fields of the variant the record holds, and that variant's layout.
                 let (first, vid, tbi) = match l.variants {
                     Variants::Single { index: 0 } => (0, id, p.tbi),
@@ -392,7 +391,7 @@ pub fn read_back<A: Allocator + Clone>(
                             let delta = i.checked_mul(stride).ok_or_else(|| refused("an overflowing array offset"))?;
                             let off = p.off.checked_add_unsigned(delta).ok_or_else(|| refused("an overflowing array offset"))?;
                             let offset = p.offset.checked_add(delta).ok_or_else(outside)?;
-                            enqueue(&mut stack, Part { ty: e, ptr: p.ptr, off, allocation: p.allocation, offset, tbi: false })?;
+                            enqueue(&mut stack, Part { ty: e, ptr: p.ptr, off, allocation: p.allocation, offset, tbi: false });
                         }
                     }
                     Fields::Struct { .. } | Fields::Primitive => {
@@ -410,7 +409,7 @@ pub fn read_back<A: Allocator + Clone>(
                             let ft = *parts.get(index).ok_or(refused("a field type the layout lacks"))?;
                             let off = p.off.checked_add_unsigned(fo).ok_or_else(|| refused("an overflowing field offset"))?;
                             let offset = p.offset.checked_add(fo).ok_or_else(outside)?;
-                            enqueue(&mut stack, Part { ty: ft, ptr: p.ptr, off, allocation: p.allocation, offset, tbi })?;
+                            enqueue(&mut stack, Part { ty: ft, ptr: p.ptr, off, allocation: p.allocation, offset, tbi });
                         }
                     }
                     Fields::Union { .. } => return Err(refused("a union (which field is live is not in the layout)")),

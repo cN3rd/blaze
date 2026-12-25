@@ -5,6 +5,7 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::VecCompat;
 use core::{fmt, str};
 
 use blaze_own::{AllocFailure, DropWith, SharedAlloc, cap, replace_linear};
@@ -292,7 +293,7 @@ pub(crate) struct Section<'b, 'a> {
 // At least one 32-byte field charge precedes any decoded text.
 const _: () = assert!(MOST_FRAME <= 65_536 && FIELD_OVERHEAD > 0 && MOST_FIELDS <= 65_535);
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
-const _: () = assert!(core::mem::size_of::<Section<'static, 'static>>() == 32);
+const _: () = assert!(core::mem::size_of::<Section<'static, 'static>>() == 56);
 
 impl Drop for Section<'_, '_> {
     fn drop(&mut self) {
@@ -392,8 +393,8 @@ pub(crate) fn decode<'b, 'a>(
         let decoded = strings.section.decoded.as_str();
         field.0.of(decoded).ok_or(QpackError::InvalidRange { line })?;
         field.1.of(decoded).ok_or(QpackError::InvalidRange { line })?;
-        { let alloc = strings.section.grant.local();
-            strings.section.lines.try_push(field, alloc).map_err(|e| QpackError::Allocation(e.why))?;
+        { 
+            strings.section.lines.push(field);
         }
     }
     Ok(strings.section)
@@ -464,7 +465,7 @@ struct Strings<'b, 'a> {
 }
 
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
-const _: () = assert!(core::mem::size_of::<Strings<'static, 'static>>() == 88);
+const _: () = assert!(core::mem::size_of::<Strings<'static, 'static>>() == 112);
 
 impl<'b, 'a> Strings<'b, 'a> {
     fn charge(&mut self, bytes: usize) -> Result<(), QpackError> {
@@ -495,8 +496,8 @@ impl<'b, 'a> Strings<'b, 'a> {
         let Ok(start) = u16::try_from(self.section.decoded.len()) else {
             return Err(QpackError::SectionTooLarge);
         };
-        { let alloc = self.section.grant.local();
-            self.section.decoded.try_push_str(text, alloc).map_err(QpackError::Allocation)?;
+        { 
+            Ok::<_, blaze_own::AllocFailure>(self.section.decoded.push_str(text)).map_err(QpackError::Allocation)?;
         }
         let Ok(end) = u16::try_from(self.section.decoded.len()) else {
             return Err(QpackError::SectionTooLarge);

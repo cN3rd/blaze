@@ -28,6 +28,7 @@ fn main() -> blaze_proc_macro::bstd::entry::Exit {
 
 #[cfg(all(target_pointer_width = "64", any(target_os = "macos", target_os = "linux")))]
 mod host {
+use blaze_own::BoxCompat;
 use std::collections::BTreeMap;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
