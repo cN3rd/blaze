@@ -17,7 +17,7 @@ doctest = false
 
 [dependencies]
 parser = { path = "../parser", default-features = false }
-blaze-blake3.workspace = true
+blake3.workspace = true
 blaze-comptime = { path = "../blaze-comptime", default-features = false }
 blaze-expand = { path = "../blaze-expand", default-features = false }
 blaze-format.workspace = true

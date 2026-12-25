@@ -249,12 +249,12 @@ fn pop(heap: &mut Vec<Candidate>) -> Option<Candidate> {
 pub fn offer_digest(offer: &[Callee]) -> [u8; 32] {
     let mut hasher = match u32::try_from(offer.len()) {
         Ok(count) => {
-            let mut h = blaze_blake3::Hasher::new_derive_key("blaze offer set v1");
+            let mut h = blake3::Hasher::new_derive_key("blaze offer set v1");
             h.update(&count.to_le_bytes());
             h
         }
         Err(_) => {
-            let mut h = blaze_blake3::Hasher::new_derive_key("blaze offer set v2");
+            let mut h = blake3::Hasher::new_derive_key("blaze offer set v2");
             h.update(&blaze_own::blaze_int::Cast::<usize, u64>::widen(offer.len()).to_le_bytes());
             h
         }
@@ -263,5 +263,5 @@ pub fn offer_digest(offer: &[Callee]) -> [u8; 32] {
         hasher.update(&row.instance.0);
         hasher.update(&row.code.0);
     }
-    hasher.finalize()
+    *hasher.finalize().as_bytes()
 }

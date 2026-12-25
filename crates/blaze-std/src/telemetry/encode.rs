@@ -17,7 +17,7 @@
 use core::alloc::Allocator;
 
 use crate::cbor_wire::Writer;
-use blaze_meter::{Cells, Waited};
+use blaze_mem::meter::{Cells, Waited};
 use crate::int::Cast;
 use blaze_own::Vec;
 
@@ -72,7 +72,7 @@ fn cells<B: Allocator>(writer: &mut Writer<'_, B>, cells: &Cells) -> Result<(), 
 
 fn waited<B: Allocator>(writer: &mut Writer<'_, B>, waited: &Waited) -> Result<(), TelemetryError> {
     // Rows by name, so the tally's own row order (first met) never reaches the bytes.
-    let mut rows = [None; blaze_meter::WAIT_ROWS];
+    let mut rows = [None; blaze_mem::meter::WAIT_ROWS];
     let mut held = 0;
     for row in waited.rows.iter().flatten() {
         rows[held] = Some(*row);

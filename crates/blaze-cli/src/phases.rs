@@ -54,7 +54,7 @@ pub struct Phases {
     /// threads. It says which of `before_runtime` and `before_main` was work (user or system
     /// time), page-ins (major faults: read from disk; minor: mapped from the page cache, each
     /// also validated against the code signature on its first map), or a wait (wall less CPU).
-    before_main_used: blaze_meter::System,
+    before_main_used: blaze_mem::meter::System,
     rows: [(&'static str, u64); MOST],
     len: usize,
     /// Inside the request: the machine's steps and each kind of effect performed, summed.
@@ -96,18 +96,18 @@ pub struct Phases {
     held: Held,
     /// What each phase used on this thread (D169), beside `rows`: the meter's difference of
     /// the snapshots at its two marks, or why the two are not a pair (the marks were on two
-    /// threads, or the tests' meter switch was thrown between them: blaze-meter `Unpaired`).
-    used: [Result<blaze_meter::Used, blaze_meter::Unpaired>; MOST],
+    /// threads, or the tests' meter switch was thrown between them: `blaze_mem::meter::Unpaired`).
+    used: [Result<blaze_mem::meter::Used, blaze_mem::meter::Unpaired>; MOST],
     /// The meter at the last mark (at `Phases::new` before the first).
-    meter: blaze_meter::Meter,
+    meter: blaze_mem::meter::Meter,
     /// The command's own worker cell's waits at the last [`Phases::mark_cx`] (`ZERO` before
     /// the first: the cell is the command's, so the first phase marked this way takes every
     /// wait since the command began), and at the start of the last row once it began.
-    waits_at: blaze_meter::Waited,
-    last_row_waits_from: blaze_meter::Waited,
+    waits_at: blaze_mem::meter::Waited,
+    last_row_waits_from: blaze_mem::meter::Waited,
     /// Stretches on other threads, by what ran them ([`Phases::worked_used`]): the tasks'
     /// spread, counted beside the phases in the reconciliation.
-    beside: [(&'static str, blaze_meter::Spread); MOST_BESIDE],
+    beside: [(&'static str, blaze_mem::meter::Spread); MOST_BESIDE],
     beside_len: usize,
 }
 
@@ -191,7 +191,7 @@ impl Phases {
             last: now,
             before_runtime: since_process.map(|it| nanos(it.saturating_sub(now.since_start()))),
             before_main: nanos(now.since_start()),
-            before_main_used: blaze_meter::Process::now().system,
+            before_main_used: blaze_mem::meter::Process::now().system,
             clock,
             rows: [("", 0); MOST],
             len: 0,
@@ -210,11 +210,11 @@ impl Phases {
             base: None,
             multi_target: None,
             held: Held { phase_at: 0, kind_at: 0, kind_since: None, phases: [0; MOST], kinds: [("", 0, 0, 0); MOST_KINDS], len: 0, seen: (0, 0) },
-            used: [Ok(blaze_meter::Used::ZERO); MOST],
-            meter: blaze_meter::Meter::now(),
-            waits_at: blaze_meter::Waited::ZERO,
-            last_row_waits_from: blaze_meter::Waited::ZERO,
-            beside: [("", blaze_meter::Spread::NONE); MOST_BESIDE],
+            used: [Ok(blaze_mem::meter::Used::ZERO); MOST],
+            meter: blaze_mem::meter::Meter::now(),
+            waits_at: blaze_mem::meter::Waited::ZERO,
+            last_row_waits_from: blaze_mem::meter::Waited::ZERO,
+            beside: [("", blaze_mem::meter::Spread::NONE); MOST_BESIDE],
             beside_len: 0,
         }
     }
@@ -226,7 +226,7 @@ impl Phases {
         self.last = now;
         self.before_runtime = None;
         self.before_main = 0;
-        self.before_main_used = blaze_meter::Process::now().system;
+        self.before_main_used = blaze_mem::meter::Process::now().system;
         self.len = 0;
         self.request = Effects::default();
         self.first_chunk = None;
@@ -243,22 +243,22 @@ impl Phases {
         self.base = None;
         self.multi_target = None;
         self.held = Held { phase_at: 0, kind_at: 0, kind_since: None, phases: [0; MOST], kinds: [("", 0, 0, 0); MOST_KINDS], len: 0, seen: (0, 0) };
-        self.meter = blaze_meter::Meter::now();
-        self.waits_at = blaze_meter::Waited::ZERO;
-        self.last_row_waits_from = blaze_meter::Waited::ZERO;
-        self.beside = [("", blaze_meter::Spread::NONE); MOST_BESIDE];
+        self.meter = blaze_mem::meter::Meter::now();
+        self.waits_at = blaze_mem::meter::Waited::ZERO;
+        self.last_row_waits_from = blaze_mem::meter::Waited::ZERO;
+        self.beside = [("", blaze_mem::meter::Spread::NONE); MOST_BESIDE];
         self.beside_len = 0;
     }
 
     /// Stretches of `kind` that ran on threads other than this one (a pool's tasks on its
     /// workers), their spread: counted beside the phases when the profile reconciles against
     /// the process. A stretch on this thread is inside a phase already and is never given here.
-    pub fn worked_used(&mut self, kind: &'static str, spread: &blaze_meter::Spread) {
+    pub fn worked_used(&mut self, kind: &'static str, spread: &blaze_mem::meter::Spread) {
         let at = match self.beside[..self.beside_len].iter().position(|row| row.0 == kind) {
             Some(at) => at,
             None if self.beside_len < MOST_BESIDE => {
                 if let Some(slot) = self.beside.get_mut(self.beside_len) {
-                    *slot = (kind, blaze_meter::Spread::NONE);
+                    *slot = (kind, blaze_mem::meter::Spread::NONE);
                 }
                 self.beside_len += 1;
                 self.beside_len - 1
@@ -281,7 +281,7 @@ impl Phases {
 
     /// [`Phases::mark_in`], with the waits the command's own worker cell was charged since the
     /// last such mark put in the phase's use. [`Phases::mark`] reads the meter of the thread
-    /// alone (`Meter::now`), whose `waited` is zero by construction (blaze-meter `Meter::read`),
+    /// alone (`Meter::now`), whose `waited` is zero by construction (`blaze_mem::meter::Meter::read`),
     /// and its "N waits" are the thread's lock waits and parks: a bstd wait (`Cx::wait`,
     /// charged to the worker's tally on its way out, D171, bstd workers.rs `charge_wait_at`)
     /// is in neither, so a 177 ms journal replay printed "0 waits" (tempo, score-c0230wave85).
@@ -376,7 +376,7 @@ impl Phases {
         self.last = now;
         // The meter after the clock: the clock's read is the phase's, the meter's own read the
         // next one's (its cost, stated in blaze-meter's docs, is in some phase either way).
-        let meter = blaze_meter::Meter::now();
+        let meter = blaze_mem::meter::Meter::now();
         let used = meter.since(&self.meter);
         self.meter = meter;
         match self.len < MOST {
@@ -398,10 +398,10 @@ impl Phases {
     /// Every phase's use summed, and every other thread's stretch given: what the meter
     /// accounts of the process.
     /// A phase whose pair was refused is not in it: the reconciliation then says what it misses.
-    fn accounted(&self) -> blaze_meter::Used {
+    fn accounted(&self) -> blaze_mem::meter::Used {
         let mut sum = match self.used[..self.len].iter().flatten().next() {
             Some(first) => first.zero_like(),
-            None => blaze_meter::Used::ZERO,
+            None => blaze_mem::meter::Used::ZERO,
         };
         for used in self.used[..self.len].iter().flatten() {
             sum = sum.plus(used);
@@ -550,8 +550,8 @@ impl fmt::Display for Phases {
             ("major faults", used.major_faults),
         ] {
             match reading {
-                blaze_meter::Reading::Got(n) => write!(f, "{name} {n} · ")?,
-                blaze_meter::Reading::Unavailable(why) => write!(f, "{name} unread ({why:?}) · ")?,
+                blaze_mem::meter::Reading::Got(n) => write!(f, "{name} {n} · ")?,
+                blaze_mem::meter::Reading::Unavailable(why) => write!(f, "{name} unread ({why:?}) · ")?,
             }
         }
         writeln!(f, "(the process's own counters from its start to main's first line)")?;
@@ -572,7 +572,7 @@ impl fmt::Display for Phases {
         }
         let accounted = self.accounted();
         let tag_snap = blaze_mem::tag::snapshot();
-        reconciled(f, &accounted, &blaze_meter::Process::now(), &tag_snap)?;
+        reconciled(f, &accounted, &blaze_mem::meter::Process::now(), &tag_snap)?;
         floors(f, &accounted, &self.used[..self.len])?;
         writeln!(f, "names        worlds made {}", self.worlds)?;
         let r = self.request;
@@ -746,11 +746,11 @@ impl fmt::Display for Phases {
 /// a batch at a time per thread (counted.rs), so it may trail the meter's by a batch a thread.
 fn reconciled(
     f: &mut fmt::Formatter<'_>,
-    accounted: &blaze_meter::Used,
-    process: &blaze_meter::Process,
+    accounted: &blaze_mem::meter::Used,
+    process: &blaze_mem::meter::Process,
     s: &blaze_mem::tag::Snapshot,
 ) -> fmt::Result {
-    use blaze_meter::{Bytes, Count, Large, Ns, Reading};
+    use blaze_mem::meter::{Bytes, Count, Large, Ns, Reading};
     let heap = blaze_mem::Tag::ALL.iter().fold(s.heap_outside_allocated, |sum, tag| sum.saturating_add(s.get(*tag).heap_allocated));
     let a = accounted.system;
     let p = process.system;
@@ -807,10 +807,10 @@ fn reconciled(
 /// the store, floor 0); heads listed (no counter yet: said so, never 0); heap bytes kept past
 /// the phases on this thread (allocated less freed over every metered phase, floor 0; signed,
 /// as the thread may free what other threads allocated: `-` then, never a saturated 0).
-fn floors(f: &mut fmt::Formatter<'_>, accounted: &blaze_meter::Used, phases: &[Result<blaze_meter::Used, blaze_meter::Unpaired>]) -> fmt::Result {
-    use blaze_meter::{Bytes, Count, Grouped};
+fn floors(f: &mut fmt::Formatter<'_>, accounted: &blaze_mem::meter::Used, phases: &[Result<blaze_mem::meter::Used, blaze_mem::meter::Unpaired>]) -> fmt::Result {
+    use blaze_mem::meter::{Bytes, Count, Grouped};
     let repeat = accounted.count(Count::StoreGets).saturating_sub(accounted.count(Count::StoreKeys));
-    let kept: i128 = phases.iter().flatten().map(blaze_meter::Used::heap_kept).sum();
+    let kept: i128 = phases.iter().flatten().map(blaze_mem::meter::Used::heap_kept).sum();
     let sign = if kept < 0 { "-" } else { "" };
     writeln!(
         f,
@@ -1009,7 +1009,7 @@ mod tests {
     fn reset_clears_beside_slots() {
         let io = Io::simulated(SimWorld::new(1, Limits::USUAL));
         let mut p = Phases::new(io.need_clock().expect("clock"));
-        let mut spread = blaze_meter::Spread::NONE;
+        let mut spread = blaze_mem::meter::Spread::NONE;
         spread.n = 1;
         p.worked_used("bodies", &spread);
         assert_eq!(p.beside_len, 1);

@@ -1,9 +1,7 @@
 //! [`ContentId::of_array`] and [`ContentId::of_each`]: many inputs' IDs under one domain into
 //! the caller's slots, side by side, allocating nothing.
 //!
-//! Both run blaze-blake3's one side-by-side path ([`blaze_blake3::derive_key_many`]) under the
-//! domain's context key, the key [`ContentId::of`] derives under: an input of at most a chunk
-//! is one SIMD lane, a longer one is hashed one shot where it comes. So each ID is the bytes
+//! Both use BLAKE3's context-key hasher under the domain's context key. Each ID is the bytes
 //! [`ContentId::of`] gives that input, whatever the lengths and their order (the tests below
 //! hold it on drawn inputs). With the `radix` feature, `ContentId::of_many_into` gives the
 //! same IDs while reusing `ManyScratch`. These methods keep nothing, so a caller with a
@@ -13,15 +11,16 @@
 //! The meter (D169) is told once a call, the bytes and digests of all its inputs: the totals
 //! one [`ContentId::of`] an input would add.
 
-use blaze_blake3::CountMismatch;
-
 use crate::{ContentId, Domain, b3::ContextKey, context_key, hashed_many};
 
-/// The inputs [`ContentId::of_each`] hashes in one batch into a stack array of digests before
-/// copying them to the caller's slots: blaze-blake3's batch, 2 KiB of stack. The copy (32
-/// bytes an ID) is there because `ContentId` slots cannot be lent as `[u8; 32]` ones without
-/// unsafe, which this crate denies.
-const BATCH: usize = blaze_blake3::MANY_DEFAULT;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CountMismatch {
+    pub inputs: usize,
+    pub digests: usize,
+}
+
+/// The maximum number of inputs processed in one iteration.
+const BATCH: usize = 64;
 
 impl ContentId {
     /// `inputs.map(|it| ContentId::of(domain, it))`, the inputs side by side: for a fixed count
@@ -58,9 +57,7 @@ impl ContentId {
 /// [`ContentId::of_array`] under the context key `key`.
 fn array_under<const N: usize>(key: &ContextKey, inputs: [&[u8]; N]) -> [ContentId; N] {
     hashed_many(&inputs);
-    let mut digests = [[0u8; 32]; N];
-    blaze_blake3::derive_key_many(key, &inputs, &mut digests);
-    digests.map(ContentId)
+    inputs.map(|input| ContentId(crate::b3::derive_key_with(key, input)))
 }
 
 /// [`ContentId::of_each`] under the context key `key`.
@@ -75,13 +72,9 @@ pub(super) fn each_under(key: &ContextKey, inputs: &[&[u8]], out: &mut [ContentI
 /// The caller has checked or allocated exactly one slot per input.
 pub(super) fn fill_slots(key: &ContextKey, inputs: &[&[u8]], out: &mut [ContentId]) {
     hashed_many(inputs);
-    let mut digests = [[0u8; 32]; BATCH];
     for (inputs, out) in inputs.chunks(BATCH).zip(out.chunks_mut(BATCH)) {
-        // chunks(BATCH) bounds this split by the fixed digest array's length.
-        let (digests, _) = digests.split_at_mut(inputs.len());
-        blaze_blake3::derive_key_many(key, inputs, digests);
-        for (slot, digest) in out.iter_mut().zip(digests.iter()) {
-            *slot = ContentId(*digest);
+        for (slot, input) in out.iter_mut().zip(inputs) {
+            *slot = ContentId(crate::b3::derive_key_with(key, input));
         }
     }
 }
@@ -153,10 +146,8 @@ mod tests {
         lens
     }
 
-    /// Batched IDs of inputs that cross 1, 2, 4, 8 and 16 chunks, against `blaze-blake3`'s
-    /// scalar engine (`Engine::SCALAR`, held bit for bit to official BLAKE3 by `blaze-blake3`'s
-    /// own tests) and against the same bytes streamed through [`Hasher`] in drawn pieces (the
-    /// lazily merged stack): a wrong tree in either path is a different key, never a crash.
+    /// IDs crossing chunk boundaries against upstream BLAKE3 and streamed [`Hasher`] calls:
+    /// a wrong tree in either path is a different key, never a crash.
     #[test]
     fn of_each_across_chunk_edges_is_official_and_streamed() {
         let lens = chunk_edges();
@@ -164,17 +155,12 @@ mod tests {
         let bytes: Vec<u8> = (0..most.narrow_or_stop::<u32>()).map(|at| (at.wrapping_mul(2_654_435_761) >> 24).truncate_to::<u8>()).collect();
         let inputs: Vec<&[u8]> = lens.iter().map(|&len| &bytes[..len]).collect();
         for domain in DOMAINS {
-            let key = blaze_blake3::context_key(domain);
             let mut out = vec![ContentId::default(); inputs.len()];
             ContentId::of_each(domain, &inputs, &mut out).expect("one slot an input");
             let three: [ContentId; 3] = ContentId::of_array(domain, [inputs[0], inputs[4], inputs[inputs.len() - 1]]);
             assert_eq!(three, [out[0], out[4], out[inputs.len() - 1]], "of_array, {domain:?}");
             for (input, id) in inputs.iter().zip(&out) {
-                let scalar = ContentId(blaze_blake3::digest_on(
-                    blaze_blake3::Engine::SCALAR,
-                    blaze_blake3::Mode::DeriveKey(key),
-                    input,
-                ));
+                let scalar = ContentId(blake3::derive_key(domain, input));
                 assert_eq!(*id, scalar, "of_each against scalar, {domain:?}, {} B", input.len());
                 assert_eq!(ContentId::of(domain, input), scalar, "of, {domain:?}, {} B", input.len());
             }
@@ -197,11 +183,7 @@ mod tests {
             }
             let once = streamed.finish();
             assert_eq!(streamed.finish(), once, "finish twice, {domain:?}, {} B", input.len());
-            let scalar = ContentId(blaze_blake3::digest_on(
-                blaze_blake3::Engine::SCALAR,
-                blaze_blake3::Mode::DeriveKey(blaze_blake3::context_key(domain)),
-                input,
-            ));
+            let scalar = ContentId(blake3::derive_key(domain, input));
             assert_eq!(once, scalar, "streamed, {domain:?}, {} B", input.len());
         });
     }

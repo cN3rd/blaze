@@ -1,15 +1,53 @@
 //! The lint tables numbered and indexed as blaze is built: every lint with its [`LintId`], a
-//! perfect hash of the lints' names and one of the other names of rustc's store (the groups,
+//! sorted indices of the lints' names and the other names of rustc's store (the groups,
 //! `rustc::internal`, the ignored, renamed and removed names), the first group of each builtin
-//! lint, and the tools the lints are of. Nothing here is built at run time, and a table that
-//! names a key twice fails to compile.
+//! lint, and the tools the lints are of. Indices are built once on first use; duplicate names
+//! fail initialization.
 //!
-//! Cost: finding a name is one `blaze_phf` lookup (one hash of its bytes, two dependent loads,
-//! one compare); a lint by id, its first group and a store entry by index are one load each.
+//! Name lookups binary-search a sorted index initialized once; lint IDs retain registration order.
+
+use alloc::vec::Vec;
+use spin::Once;
 
 use edition::Edition;
 
 use super::{Level, Lint, LintId, lints, names};
+
+pub(super) struct NameIndex {
+    keys: &'static [&'static str],
+    sorted: Once<Vec<usize>>,
+}
+
+impl NameIndex {
+    const fn new(keys: &'static [&'static str]) -> Self {
+        Self { keys, sorted: Once::new() }
+    }
+
+    pub(super) fn index(&self, name: &[u8]) -> Option<usize> {
+        let sorted = self.sorted.call_once(|| {
+            let mut rows: Vec<_> = (0..self.keys.len()).collect();
+            rows.sort_unstable_by(|&a, &b| self.keys[a].as_bytes().cmp(self.keys[b].as_bytes()));
+            assert!(rows.windows(2).all(|pair| self.keys[pair[0]] != self.keys[pair[1]]), "duplicate lint name");
+            rows
+        });
+        let at = sorted.binary_search_by(|&row| self.keys[row].as_bytes().cmp(name)).ok()?;
+        sorted.get(at).copied()
+    }
+
+    pub(super) fn get(&self, name: &str) -> Option<usize> {
+        self.index(name.as_bytes())
+    }
+}
+
+const fn bytes_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() { return false; }
+    let mut at = 0;
+    while at < a.len() {
+        if a[at] != b[at] { return false; }
+        at += 1;
+    }
+    true
+}
 
 /// The lint tables in the order of [`LintId`]s: that order is rustc's registration order, and
 /// is what the groups, the notes and the order of emission see.
@@ -78,10 +116,7 @@ const LINT_NAMES: [&str; LINT_COUNT] = {
 pub(super) const LINT_KEYS: &[&str] = &LINT_NAMES;
 
 /// Every lint's name to its [`LintId`]: the index of a key is the id.
-pub(super) static LINTS_BY_NAME: blaze_phf::Phf<
-    { blaze_phf::slots(LINT_KEYS.len()) },
-    { blaze_phf::buckets(LINT_KEYS.len()) },
-> = blaze_phf::Phf::new(LINT_KEYS);
+pub(super) static LINTS_BY_NAME: NameIndex = NameIndex::new(LINT_KEYS);
 
 /// What a name of rustc's store that is not a lint's stands for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -242,10 +277,7 @@ pub(super) const OTHER_KEYS: &[&str] = &OTHERS.0;
 pub(super) static OTHER_ENTRIES: [Entry; OTHER_COUNT] = OTHERS.1;
 
 /// The names of [`OTHER_KEYS`] to their index.
-pub(super) static OTHERS_BY_NAME: blaze_phf::Phf<
-    { blaze_phf::slots(OTHER_KEYS.len()) },
-    { blaze_phf::buckets(OTHER_KEYS.len()) },
-> = blaze_phf::Phf::new(OTHER_KEYS);
+pub(super) static OTHERS_BY_NAME: NameIndex = NameIndex::new(OTHER_KEYS);
 
 /// What `name` stands for in the store if it is no lint's.
 #[inline]
@@ -309,7 +341,7 @@ impl Joined {
 pub(super) const fn scan(name: &str, end: usize) -> Option<usize> {
     let mut at = 0;
     while at < end {
-        if blaze_phf::bytes_eq(LINT_NAMES[at].as_bytes(), name.as_bytes()) {
+        if bytes_eq(LINT_NAMES[at].as_bytes(), name.as_bytes()) {
             return Some(at);
         }
         at += 1;
@@ -388,7 +420,7 @@ const TOOLS: ([(u16, u8); MOST_TOOLS], usize) = {
                 let (other, _) = LINT_NAMES[super::index_from_le_bytes(first.to_le_bytes())]
                     .as_bytes()
                     .split_at(super::index_from_le_bytes([first_len]));
-                known = known || blaze_phf::bytes_eq(name, other);
+                known = known || bytes_eq(name, other);
                 t += 1;
             }
             if !known {
@@ -429,7 +461,4 @@ const KNOWN_TOOL_NAMES: [&str; 3 + super::PREDEFINED_TOOLS.len()] = {
 const KNOWN_TOOL_KEYS: &[&str] = &KNOWN_TOOL_NAMES;
 
 /// [`KNOWN_TOOL_NAMES`].
-pub(super) static KNOWN_TOOLS: blaze_phf::Phf<
-    { blaze_phf::slots(KNOWN_TOOL_KEYS.len()) },
-    { blaze_phf::buckets(KNOWN_TOOL_KEYS.len()) },
-> = blaze_phf::Phf::new(KNOWN_TOOL_KEYS);
+pub(super) static KNOWN_TOOLS: NameIndex = NameIndex::new(KNOWN_TOOL_KEYS);

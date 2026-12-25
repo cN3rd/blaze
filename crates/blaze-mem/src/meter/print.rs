@@ -10,7 +10,7 @@
 
 use core::fmt;
 
-use crate::{Call, Count, Field, Group, Overflow, Reading, Unpaired, Used};
+use super::{Call, Count, Field, Group, Overflow, Reading, Unpaired, Used};
 
 /// A cell by name: `sizes[5]`, `calls[stat]`, `counts[3]`.
 impl fmt::Display for Field {
@@ -157,7 +157,7 @@ impl fmt::Display for Used {
                 sep(f, first)?;
                 write!(f, "{} allocs {}", Grouped(allocs), Bytes(self.count(Count::HeapBytes)))?;
                 match self.largest_under() {
-                    Some(u64::MAX) => write!(f, " (most over {})", Bytes(1u64 << (crate::SIZES - 1)))?,
+                    Some(u64::MAX) => write!(f, " (most over {})", Bytes(1u64 << (super::SIZES - 1)))?,
                     Some(top) => write!(f, " (most under {})", Bytes(top))?,
                     None => {}
                 }

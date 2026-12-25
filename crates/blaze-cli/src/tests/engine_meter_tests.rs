@@ -1,6 +1,6 @@
 //! THE METER CHANGES NO STORED BYTE (D169, rule 25): one workspace checked twice on two fresh
 //! worlds of the same files, once with the meter reading and once with its readers stopped
-//! (`blaze_meter::testing::stop`): the digest of every record put (key, length and bytes:
+//! (`blaze_mem::meter::testing::stop`): the digest of every record put (key, length and bytes:
 //! engine_store.rs `Ledger::digest`), the printed lines but the closing one (which holds the
 //! time), the listed findings and the status are equal.
 //!
@@ -16,7 +16,7 @@
 use super::{Io, Limits, SimWorld, lang_shelf, stdout, write};
 use super::engine_check_tests::{engine_opts, opts};
 
-use blaze_meter::{Count, Meter};
+use blaze_mem::meter::{Count, Meter};
 
 /// Two crates, `b` over `a`, with a type error, so the run checks bodies and prints findings.
 fn workspace(io: &Io) {
@@ -33,11 +33,11 @@ struct Run {
     lines: std::vec::Vec<std::string::String>,
     ids: std::vec::Vec<(std::string::String, std::string::String)>,
     status: u8,
-    used: blaze_meter::Used,
+    used: blaze_mem::meter::Used,
 }
 
 fn run(stopped: bool) -> Run {
-    blaze_meter::testing::stop(stopped);
+    blaze_mem::meter::testing::stop(stopped);
     let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
     workspace(&io);
     let mut o = opts(&io, 1, true);
@@ -47,7 +47,7 @@ fn run(stopped: bool) -> Run {
     let (ids, checked) = engine_opts(&io, o);
     // Both snapshots are inside one throw of the switch (one epoch): a pair, never refused.
     let used = metered.used().expect("one thread's pair in one epoch of the switch");
-    blaze_meter::testing::stop(false);
+    blaze_mem::meter::testing::stop(false);
     let said = stdout(&io).split_off(before);
     let mut lines: std::vec::Vec<std::string::String> = said.lines().map(str::to_owned).collect();
     lines.pop();

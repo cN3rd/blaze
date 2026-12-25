@@ -22,7 +22,7 @@ impl LtHash {
 
     fn expand(key: &[u8; 32]) -> Self {
         let mut bytes = [0; BYTES];
-        let mut hasher = b3::Hasher::new();
+        let mut hasher = blake3::Hasher::new();
         hasher.update(key);
         hasher.finalize_xof().fill(&mut bytes);
         Self::from_bytes(&bytes)

@@ -12,7 +12,7 @@
 
 use core::alloc::Allocator;
 
-use blaze_blake3::Hasher;
+use blake3::Hasher;
 use blaze_own::planted::{NoPlant, Planted};
 use blaze_own::{BrandedAlloc, DropWith, LinearGuard};
 use blaze_text::{Put, Show, Writes};
@@ -593,5 +593,5 @@ fn seal_rg_proof(
             }
         }
     }
-    Ok(ProofDigest(h.finalize()))
+    Ok(ProofDigest(*h.finalize().as_bytes()))
 }

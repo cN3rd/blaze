@@ -571,14 +571,14 @@ impl<'a> VariantsView<'a> {
         if self.enums.is_empty() {
             return None;
         }
-        let mut hasher: Option<blaze_blake3::Hasher> = None;
+        let mut hasher: Option<blake3::Hasher> = None;
         for (range, site) in self.sites_of(base, len, holes) {
             if !self.may_match(site.value) {
                 continue;
             }
             let range = place(range);
             for e in self.matching(site.value) {
-                let h = hasher.get_or_insert_with(|| blaze_blake3::Hasher::new_derive_key("blaze-lint variant-count unit 1"));
+                let h = hasher.get_or_insert_with(|| blake3::Hasher::new_derive_key("blaze-lint variant-count unit 1"));
                 h.update(&range.start.to_le_bytes());
                 h.update(&site.value.to_le_bytes());
                 h.update(&site.module.to_le_bytes());
@@ -589,7 +589,7 @@ impl<'a> VariantsView<'a> {
                 h.update(&[u8::from(e.in_block), u8::from(e.generic)]);
             }
         }
-        hasher.map(|h| h.finalize())
+        hasher.map(|h| *h.finalize().as_bytes())
     }
 
     /// The findings of `variant-count` in the unit at `base` of `len` bytes with `holes`, each

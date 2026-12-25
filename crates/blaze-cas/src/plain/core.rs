@@ -2705,7 +2705,7 @@ const STREAM_STRIPE_BYTES: usize = 64 * blaze_ids::b3::CHUNK_LEN;
 struct StreamHasher<A: Allocator + Clone> {
     key: blaze_ids::b3::ContextKey,
     alloc: A,
-    full_cvs: CapVec<[u32; 8]>,
+    full_cvs: CapVec<[u8; 32]>,
     active: Option<blaze_ids::b3::SubtreeHasher>,
     active_bytes: usize,
 }

@@ -56,7 +56,7 @@ blaze-comptime.workspace = true
 blaze-sys.workspace = true
 
 [dev-dependencies]
-blaze-blake3.workspace = true
+blake3.workspace = true
 blaze-code.workspace = true
 blaze-own = { workspace = true, features = ["testing"] }
 blaze-tier.workspace = true

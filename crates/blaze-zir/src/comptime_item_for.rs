@@ -23,7 +23,7 @@
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
-use blaze_blake3::Hasher;
+use blake3::Hasher;
 use blaze_comptime::prim_lists::PrimListKind;
 use blaze_comptime::{strip_raw_ident, validate_ident};
 use blaze_own::cap::{Box as CapBox, BrandedVec, String as CapString, Vec as CapVec};
@@ -1557,7 +1557,7 @@ fn compute_slab_expansion_digest(view: ZirView<'_>) -> [u8; 32] {
         h.update(sig);
         h.update(body);
     }
-    h.finalize()
+    *h.finalize().as_bytes()
 }
 
 fn parse_error_to_item_for_error(err: ParseError) -> ItemComptimeForError {

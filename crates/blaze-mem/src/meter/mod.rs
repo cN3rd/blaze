@@ -1,14 +1,14 @@
-//! D169, the one meter: what a stretch of one thread used, not only how long it took
+//! Shared measured counters: what a stretch of one thread used, not only how long it took
 //! (docs/plan/design/end-state.md, D169).
 //!
 //! Two kinds of counter, one snapshot:
 //!
 //! - **Counted here**: the code that does the work adds to this thread's cells, one
 //!   thread-local add each (two where a kind and its time are kept), never a lock or an atomic:
-//!   the global heap (blaze-mem `counted.rs`: allocations by size class, bytes, frees, freed
-//!   bytes), each frame tag's bytes and resets (blaze-mem `tag::task_ended`), pages mapped
-//!   (blaze-mem `tag::committed`), system calls by [`Call`] with their time (the memory layer's
-//!   in blaze-mem `syscalls::timed`; effects in bstd `io/fast.rs` `stamp` and `Io::call`; opens
+//!   the global heap (`counted.rs`: allocations by size class, bytes, frees, freed
+//!   bytes), each frame tag's bytes and resets (`tag::task_ended`), pages mapped
+//!   (`tag::committed`), system calls by [`Call`] with their time (the memory layer's
+//!   in `syscalls::timed`; effects in bstd `io/fast.rs` `stamp` and `Io::call`; opens
 //!   in blaze-core `descriptors.rs`), the store (blaze-cli `engine_records.rs` and
 //!   `engine_store.rs`), bytes hashed and digests made (blaze-ids), and lock waits and parks
 //!   (blaze-core `lock.rs` and `wait.rs`).
@@ -33,8 +33,8 @@
 //! and its bytes); a free two (count, bytes); a counted effect two (its kind's count, then its
 //! time where `Io::call` waits for it, which reads the clock it already reads once more); a
 //! store get one or two; a hash update two. A thread-local add is a load, a saturating add and a store at
-//! a fixed offset from the thread pointer on Linux, and on macOS the same after the
-//! `#[thread_local]` access thunk (`tlv_get_addr`, a few instructions after its first call on a
+//!   a fixed offset from the thread pointer on Linux, and on macOS the same after the
+//!   thread-local access thunk (`tlv_get_addr`, a few instructions after its first call on a
 //! thread). No snapshot is taken per allocation or per effect: snapshots are taken where time
 //! is already taken (a phase's mark, a pool task's two clock reads, a body's two), and one
 //! costs a copy of [`Cells`] (about 1.1 KB) and of the thread's [`Locks`] (about 2 KB:
@@ -42,15 +42,7 @@
 //! (`getrusage` and the perf group's `read`). Nothing of the meter enters a key or a record
 //! (rule 25): it has no serialized form.
 
-#![no_std]
 #![forbid(unsafe_code)]
-#![feature(thread_local, cfg_target_thread_local, register_tool)]
-#![register_tool(blaze)]
-#![deny(blaze::std_use)]
-
-// Only the two TLS isolation tests need real threads and synchronization.
-#[cfg(test)]
-extern crate std;
 
 use core::cell::Cell;
 use core::cmp::Reverse;
@@ -928,19 +920,19 @@ struct Local {
     serial: Cell<u64>,
 }
 
-#[cfg(target_thread_local)]
-#[thread_local]
-static LOCAL: Local = Local {
-    counts: [const { Cell::new(0) }; COUNTS],
-    sizes: [const { Cell::new(0) }; SIZES],
-    frame_bytes: [const { Cell::new(0) }; TAGS],
-    frame_resets: [const { Cell::new(0) }; TAGS],
-    calls: [const { Cell::new(0) }; CALLS],
-    call_ns: [const { Cell::new(0) }; CALLS],
-    locks: Cell::new(Locks::ZERO),
-    doing: Cell::new(""),
-    serial: Cell::new(0),
-};
+std::thread_local! {
+    static LOCAL: Local = const { Local {
+        counts: [const { Cell::new(0) }; COUNTS],
+        sizes: [const { Cell::new(0) }; SIZES],
+        frame_bytes: [const { Cell::new(0) }; TAGS],
+        frame_resets: [const { Cell::new(0) }; TAGS],
+        calls: [const { Cell::new(0) }; CALLS],
+        call_ns: [const { Cell::new(0) }; CALLS],
+        locks: Cell::new(Locks::ZERO),
+        doing: Cell::new(""),
+        serial: Cell::new(0),
+    } };
+}
 
 /// One contended acquire of `lock` ended on this thread after `ns` (on the lock's clock),
 /// behind `holder`: the meter's lock-wait count and time, and the lock's row, from the one
@@ -975,21 +967,10 @@ pub fn locks() -> Locks {
     with(Locks::ZERO, |local| local.locks.get())
 }
 
-/// `f` of this thread's cells; on a target with no thread-locals (a guest's wasm without
-/// threads) nothing is counted and `none` is the answer: every snapshot there is zero cells,
-/// and its system readings say [`Why::NotOnThisSystem`].
+/// `f` of this thread's cells; once TLS is destroyed, return `none`.
 #[inline(always)]
 fn with<R>(none: R, f: impl FnOnce(&Local) -> R) -> R {
-    #[cfg(target_thread_local)]
-    {
-        _ = none;
-        f(&LOCAL)
-    }
-    #[cfg(not(target_thread_local))]
-    {
-        _ = f;
-        none
-    }
+    LOCAL.try_with(f).unwrap_or(none)
 }
 
 #[inline(always)]
@@ -1644,7 +1625,7 @@ impl Process {
 /// either way; only the readers see the switch. Not in a build without `testing`.
 ///
 /// Every throw starts an epoch ([`Whose::epoch`]): a snapshot taken before it and one after are
-/// refused as a pair ([`crate::Unpaired::AcrossStop`]), so another test's stretch that spans
+/// refused as a pair ([`super::Unpaired::AcrossStop`]), so another test's stretch that spans
 /// the throw is said to be unmetered, not `0 - (its real counts)` wrapped. The switch and its
 /// epoch are one word (`epoch << 1 | stopped`), read once a snapshot, so a snapshot is stopped
 /// exactly when its epoch says.

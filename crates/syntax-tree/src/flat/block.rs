@@ -384,11 +384,12 @@ impl<T: fmt::Debug> fmt::Debug for Col<T> {
 
 #[cfg(test)]
 mod tests {
-    use core::{mem::size_of, ops::Range};
+    use blaze_int::splitmix::SplitMixExt;
+        use core::{mem::size_of, ops::Range};
     use std::{vec, vec::Vec};
 
     use blaze_bytes::Bytes;
-    use blaze_ids::rng::SplitMix64;
+    use rand_xoshiro::SplitMix64;
     use blaze_mem::{frame, tag, Tag};
 
     use super::{room, Block, Col};

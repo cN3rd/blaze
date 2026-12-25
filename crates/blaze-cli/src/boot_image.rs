@@ -589,7 +589,7 @@ impl<'a> OptOverride<'a> {
         code_bytes: blaze_tier::record::VerifiedRecordBytes<'a>,
         values: &'a [u8],
     ) -> Self {
-        Self { baseline, inlined, record_id: blaze_blake3::hash(code_bytes.bytes()), code_bytes, values }
+        Self { baseline, inlined, record_id: *blake3::hash(code_bytes.bytes()).as_bytes(), code_bytes, values }
     }
 
     pub(crate) fn record_id(&self) -> [u8; 32] {
@@ -2731,7 +2731,7 @@ mod tests {
     fn test_group<'a>(symbol: [u8; 32], code_bytes: &'a [u8], datums: &'a [DatumInput<'a>]) -> GroupInput<'a> {
         GroupInput {
             symbol,
-            record_id: blaze_blake3::hash(code_bytes),
+            record_id: *blake3::hash(code_bytes).as_bytes(),
             code_bytes,
             proof: None,
             values: &[],
@@ -2993,7 +2993,7 @@ mod tests {
         let zero_sym = [0x66u8; 32];
 
         let code_bytes = make_test_code_record(alloc, callee_sym, rw_sym, "write", true, true);
-        let code_id = blaze_blake3::hash(code_bytes.as_slice());
+        let code_id = *blake3::hash(code_bytes.as_slice()).as_bytes();
         let ro_bytes = make_test_datum(alloc, DatumPlace::ReadOnly, callee_sym);
         let rw_bytes = make_test_datum(alloc, DatumPlace::Writable, entry_sym);
         let zero_bytes = make_test_datum(alloc, DatumPlace::Zeroed { len: 64 }, entry_sym);
@@ -3110,7 +3110,7 @@ mod tests {
         let datums = [DatumInput { symbol: closed_static, bytes: &ro_bytes }];
         let groups = [GroupInput {
             symbol: closed_fn,
-            record_id: blaze_blake3::hash(code_bytes.as_slice()),
+            record_id: *blake3::hash(code_bytes.as_slice()).as_bytes(),
             code_bytes: code_bytes.as_slice(),
             proof: None,
             values: &[],
@@ -3168,7 +3168,7 @@ mod tests {
         let datums = [DatumInput { symbol: tls_sym, bytes: &tpl_bytes }];
         let groups = [GroupInput {
             symbol: entry_sym,
-            record_id: blaze_blake3::hash(code_bytes.as_slice()),
+            record_id: *blake3::hash(code_bytes.as_slice()).as_bytes(),
             code_bytes: code_bytes.as_slice(),
             proof: None,
             values: &[],
@@ -3267,11 +3267,11 @@ mod tests {
         let cold_sym = [0x22u8; 32];
 
         let o0_hot_bytes = return_constant(alloc, 0);
-        let o0_hot_id = blaze_blake3::hash(o0_hot_bytes.as_slice());
+        let o0_hot_id = *blake3::hash(o0_hot_bytes.as_slice()).as_bytes();
         let opt_hot_bytes = return_constant(alloc, 42);
-        let opt_hot_id = blaze_blake3::hash(opt_hot_bytes.as_slice());
+        let opt_hot_id = *blake3::hash(opt_hot_bytes.as_slice()).as_bytes();
         let o0_cold_bytes = return_constant(alloc, 1);
-        let o0_cold_id = blaze_blake3::hash(o0_cold_bytes.as_slice());
+        let o0_cold_id = *blake3::hash(o0_cold_bytes.as_slice()).as_bytes();
 
         let mut store = MemoryStore::new_in(alloc);
         let key_hot = CodeKey(ContentId([0xA1; 32]));
@@ -3351,7 +3351,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let mut store = MemoryStore::new_in(alloc);
         let code = inline_rodata_record(alloc);
-        let live = Row { symbol: Symbol([1; 32]), key: CodeKey(ContentId([2; 32])), record: RecordId(blaze_blake3::hash(code.as_slice())) };
+        let live = Row { symbol: Symbol([1; 32]), key: CodeKey(ContentId([2; 32])), record: RecordId(*blake3::hash(code.as_slice()).as_bytes()) };
         let stale = Row { symbol: Symbol([3; 32]), key: CodeKey(ContentId([4; 32])), record: RecordId([5; 32]) };
         let missing = Group::code(stale);
         let good = Group::code(live);
@@ -3516,7 +3516,7 @@ mod tests {
         let save_revision = |slot_flags| {
             let group = GroupInput {
                 symbol: entry,
-                record_id: blaze_blake3::hash(code.as_slice()),
+                record_id: *blake3::hash(code.as_slice()).as_bytes(),
                 code_bytes: code.as_slice(),
                 proof: None,
                 values: &[],
@@ -3701,7 +3701,7 @@ mod tests {
         let geom = Geometry::for_host().expect("host geometry");
         let group = GroupInput {
             symbol: entry_sym,
-            record_id: blaze_blake3::hash(code_bytes.as_slice()),
+            record_id: *blake3::hash(code_bytes.as_slice()).as_bytes(),
             code_bytes: code_bytes.as_slice(),
             proof: None,
             values: &[],
@@ -3726,7 +3726,7 @@ mod tests {
         let ret = 0xd65f_03c0u32.to_le_bytes();
         let v2: [u8; 8] = [mov[0], mov[1], mov[2], mov[3], ret[0], ret[1], ret[2], ret[3]];
 
-        let v2_id = blaze_launch::wire::RecordId(blaze_blake3::hash(&v2));
+        let v2_id = blaze_launch::wire::RecordId(*blake3::hash(&v2).as_bytes());
         let rep = rt
             .reload_records(
                 &[blaze_launch_rt::ReloadItem::raw_code(

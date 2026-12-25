@@ -273,7 +273,7 @@ fn vtable_of(item: u128) -> Symbol {
     let mut bytes = [0u8; 27];
     bytes[..11].copy_from_slice(b"toy vtable ");
     bytes[11..].copy_from_slice(&item.to_le_bytes());
-    Symbol(blaze_blake3::hash(&bytes))
+    Symbol(*blake3::hash(&bytes).as_bytes())
 }
 
 /// Each fn's callees.
@@ -611,7 +611,7 @@ impl Folder for &mut ToyFolder {
     fn begin(&mut self) {}
 
     fn file(&mut self, record: &[u8]) -> Result<RecordId, ParentError> {
-        let id = blaze_blake3::hash(record);
+        let id = *blake3::hash(record).as_bytes();
         self.held.insert(id);
         self.bytes.insert(id, record.to_vec());
         Ok(RecordId(id))
@@ -1287,8 +1287,8 @@ fn a_record_naming_a_vtable_stands_on_its_datum() {
         at += len;
     }
     let datum = W.to_le_bytes();
-    assert_eq!(sent.as_slice(), [(vtable_of(W), RecordId(blaze_blake3::hash(&datum)))], "the Data is not the vtable's datum, filed by its content");
-    assert!(folder.held.contains(&blaze_blake3::hash(&datum)), "the vtable's datum was sent and never filed");
+    assert_eq!(sent.as_slice(), [(vtable_of(W), RecordId(*blake3::hash(&datum).as_bytes()))], "the Data is not the vtable's datum, filed by its content");
+    assert!(folder.held.contains(&*blake3::hash(&datum).as_bytes()), "the vtable's datum was sent and never filed");
     assert_eq!(statics_before_publish(&out, &folder), Ok(2), "{said:?}");
     // The control: the `Data` cut out.
     let mut cut = CapVec::new();
@@ -1698,8 +1698,8 @@ fn publish_precomputed_emits_bytes_declare_data_publish_and_answers_later_needs_
     let static_sym = Symbol([0x33; 32]);
     let fn_bytes = b"fn-code-record";
     let datum_bytes = b"static-datum";
-    let fn_rec = RecordId(blaze_blake3::hash(fn_bytes));
-    let datum_rec = RecordId(blaze_blake3::hash(datum_bytes));
+    let fn_rec = RecordId(*blake3::hash(fn_bytes).as_bytes());
+    let datum_rec = RecordId(*blake3::hash(datum_bytes).as_bytes());
     let datum = Datum { symbol: static_sym, record: datum_rec };
 
     assert!(!needs.is_settled(&fn_sym));
@@ -3092,7 +3092,7 @@ fn a_vtable_pointer_can_supply_identical_bytes_under_a_different_symbol() {
     let under = content_key(&entry);
     store.put(CodeClass::Program, under, &entry).expect("carrier");
     let bytes = W.to_le_bytes();
-    let record = RecordId(blaze_blake3::hash(&bytes));
+    let record = RecordId(*blake3::hash(&bytes).as_bytes());
     let mut folder = RunBytes::new(alloc);
     folder.kept(record, Kept::Vtable { under }, &mut store).expect("pointer");
     assert!(folder.ahead(vtable_of(W + 1), &record, None, &front, &store).expect("alias"));
@@ -3143,7 +3143,7 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
         let bytes = record::encoded(&record::seal(code).expect("baseline"), alloc);
         let key = CodeKey(blaze_ids::ContentId::of("startup test baseline", bytes.as_slice()));
         store.put(CodeClass::Program, key, bytes.as_slice()).expect("put baseline");
-        Row { symbol: symbol_of(item), key, record: RecordId(blaze_blake3::hash(bytes.as_slice())) }
+        Row { symbol: symbol_of(item), key, record: RecordId(*blake3::hash(bytes.as_slice()).as_bytes()) }
     };
     let a = baseline(A, 0xd280_0020);
     let b = baseline(B, 0xd280_0040);
@@ -3167,7 +3167,7 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
             if row == a { &deps } else { &[] },
             |sym| (*sym == b.symbol.0).then_some(b.key.0.0), &mut roots, alloc,
         ).expect("save opt"));
-        optimized.insert(row.key.0.0, RecordId(blaze_blake3::hash(bytes.as_slice())));
+        optimized.insert(row.key.0.0, RecordId(*blake3::hash(bytes.as_slice()).as_bytes()));
     }
     assert_eq!(roots.len(), 6, "five code pointers and the BZSI manifest");
     // Only A and D executed. A needs B's inline proof and a call slot.
@@ -3312,7 +3312,7 @@ fn cached_opt_records_wait_for_static_data_on_demand_and_replay() {
     }
     record::declare(&mut opt, &BasicDeclares).expect("declare opt static");
     let opt_bytes = record::encoded(&record::seal(opt).expect("seal opt static"), alloc);
-    let opt_id = RecordId(blaze_blake3::hash(opt_bytes.as_slice()));
+    let opt_id = RecordId(*blake3::hash(opt_bytes.as_slice()).as_bytes());
 
     let front = || OptFront {
         inner: ToyFront { calls: &calls, starts: &starts, clean: true, root: HUB },
@@ -3411,7 +3411,7 @@ fn place_groups_loads_opt_records_including_positioned_and_preserves_canonical_s
         let out = blaze_tier::record::encoded(&blaze_tier::record::seal(rec).expect("seal main opt"), alloc);
         out.as_slice().to_vec()
     };
-    let opt_main_id = RecordId(blaze_blake3::hash(&opt_main_bytes));
+    let opt_main_id = RecordId(*blake3::hash(&opt_main_bytes).as_bytes());
     assert_ne!(opt_main_id, main_row.record, "opt record id must differ from canonical -O0 id");
 
     let opt_b_values = [99u32.to_le_bytes()].concat();
@@ -3430,7 +3430,7 @@ fn place_groups_loads_opt_records_including_positioned_and_preserves_canonical_s
         let out = blaze_tier::record::encoded(&blaze_tier::record::seal(rec).expect("seal positioned b opt"), alloc);
         out.as_slice().to_vec()
     };
-    let opt_b_id = RecordId(blaze_blake3::hash(&opt_b_bytes));
+    let opt_b_id = RecordId(*blake3::hash(&opt_b_bytes).as_bytes());
     assert_ne!(opt_b_id, b_row.record, "opt positioned B record id must differ from -O0 id");
 
     let mut opt_map = std::collections::BTreeMap::new();

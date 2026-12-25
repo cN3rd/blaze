@@ -94,11 +94,11 @@ pub const SIGNATURE_LEN: usize = 32;
 fn simulated_signature(material: &[u8], message: &[u8]) -> [u8; SIGNATURE_LEN] {
     // The digest is fed in pieces: the same bytes as hashing their concatenation, with none
     // allocated.
-    let mut hasher = blaze_ids::b3::Hasher::new();
+    let mut hasher = blake3::Hasher::new();
     hasher.update(&material.len().widen_to::<u64>().to_le_bytes());
     hasher.update(material);
     hasher.update(message);
-    hasher.finalize()
+    *hasher.finalize().as_bytes()
 }
 
 /// The keychain: from [`Io::keys`].

@@ -4,14 +4,14 @@
 //!
 //! Steps: [`Report::new`], one [`Report::merge`] per worker (a second merge of a worker is
 //! refused), [`Report::finish`] (folds rows by key, caps them, computes the chain), then
-//! [`Report::reconcile`] against [`blaze_meter::Process`] and the sampler's profile
+//! [`Report::reconcile`] against [`blaze_mem::meter::Process`] and the sampler's profile
 //! ([`Report::set_profile`]). The text form is its `Display`; the stored form is
 //! [`Report::encode_into`] (`encode.rs`).
 
 use core::{alloc::Allocator, fmt};
 
 use crate::int::idx;
-use blaze_meter::{Bytes, CALLS, Call, Cells, Grouped, Ns, Process, Tally, WaitRow, Waited};
+use blaze_mem::meter::{Bytes, CALLS, Call, Cells, Grouped, Ns, Process, Tally, WaitRow, Waited};
 use blaze_own::{
     Alloc, Vec, cap,
     planted::{NoPlant, Planted},

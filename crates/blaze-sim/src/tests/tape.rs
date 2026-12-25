@@ -3,11 +3,12 @@
     reason = "a test's failure message shows the values it compared as they are"
 )]
 
+use blaze_int::splitmix::SplitMixExt;
 use blaze_own::cap::VecInCompat;
 use std::collections::BTreeSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use blaze_rng::SplitMix64;
+use rand_xoshiro::SplitMix64;
 
 use crate::tape::{Choice, Int, Note, Plant, Record, Span, Tail, Tape};
 #[cfg(feature = "edge-first")]

@@ -86,9 +86,9 @@
 //! | [`sync`], [`cell`] | `Shared`, named and ranked locks, `Swap`, `Frozen`, `Flight`, the bounded `Chan`, named atomics, one-thread cells, token cells, reclamation | blaze-core, blaze-own, blaze-reclaim, new |
 //! | [`par`] | `for_each`, `map_into`, `reduce` over disjoint chunks, deterministic in any schedule | new, over [`task::Scope`] |
 //! | [`own`] | ownership properties derived by reflection (`Acyclic`), `Shared` and `Shares` | new |
-//! | [`sort`], [`phf`] | the radix sort; perfect hashes of fixed name sets | blaze-radix, blaze-phf |
+//! | [`sort`] | the radix sort | blaze-radix |
 //! | [`digest`] | BLAKE3 and SHA-256 | blaze-ids' `b3`, RustCrypto `sha2` |
-//! | [`rng`] | the seeded generator | blaze-rng |
+//! | [`rng`] | the seeded generator | rand_xoshiro |
 //! | [`record`] | zero-copy records | blaze-format |
 //! | [`report`] | what a program says, as data | blaze-report |
 //! | [`cli`] | declarative `#![no_std]` CLI parser (clap replacement: nested subcommands, aliases, typo hints, ANSI `--help`) | new |
@@ -752,14 +752,6 @@ pub mod sort {
     pub use crate::order::{
         AsciiCaseInsensitiveOrd, ByKeyOrd, EqStrategy, NaturalOrd, OrdStrategy, ReverseOrd,
         WeightedOrd, binary_search_with, is_sorted_with, sort_with,
-    };
-}
-
-/// Perfect hashes of fixed name sets, made as the crate compiles (blaze-phf).
-pub mod phf {
-    pub use blaze_phf::{
-        NAME_K, Phf, buckets, bytes_eq, hash, name_hash, name_hash_finish, name_hash_start,
-        name_hash_word, slots,
     };
 }
 

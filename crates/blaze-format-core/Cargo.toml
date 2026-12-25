@@ -25,6 +25,7 @@ alloc = []
 
 [dependencies]
 blaze-ids = { path = "../blaze-ids", default-features = false }
+blake3.workspace = true
 blaze-own.workspace = true
 
 [dev-dependencies]

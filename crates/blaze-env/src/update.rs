@@ -75,7 +75,7 @@ pub fn verify_artifact<'a>(
         return Err(EnvError::MissingAttestation { what: "expected BLAKE3/SHA-256 digest" });
     }
 
-    let actual_b3 = Digest32::from_bytes(blaze_blake3::hash(input.raw_bytes));
+    let actual_b3 = Digest32::from_bytes(*blake3::hash(input.raw_bytes).as_bytes());
     if actual_b3 != c.expected_blake3.0 {
         return Err(EnvError::DigestMismatch {
             what: "artifact BLAKE3",

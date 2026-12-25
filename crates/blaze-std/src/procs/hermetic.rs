@@ -1389,7 +1389,7 @@ impl Outputs {
             hasher.update(&output.digest.0);
             hasher.update(&output.len.to_le_bytes());
         }
-        Digest(hasher.finalize())
+        Digest(*hasher.finalize().as_bytes())
     }
 }
 
@@ -1853,7 +1853,7 @@ pub fn confinement<'a, 's>(spec: &'s HermeticSpec<'s>, files: &'s dyn RootFiles,
 pub fn confinement_digest(text: &[u8]) -> Digest {
     let mut hasher = crate::digest::Blake3::new();
     hasher.update(text);
-    Digest(hasher.finalize())
+    Digest(*hasher.finalize().as_bytes())
 }
 
 /// Maps hermetic child capabilities (`allow_net`, `allow_procs`) into a minimal

@@ -189,7 +189,7 @@ impl HostFacts for DiskFacts<'_> {
                     hasher.update(buf.get(..n).ok_or(INCOMPLETE)?);
                 }
                 verify_unchanged(&opened, &meta).map_err(|e| os_code(&e))?;
-                Some((Digest(hasher.finalize()), meta.len()))
+                Some((Digest(*hasher.finalize().as_bytes()), meta.len()))
             }
         };
         self.keep(key, Fact::File(fact))?;

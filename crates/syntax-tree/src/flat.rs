@@ -2419,7 +2419,8 @@ impl FlatTreeSink {
 
 #[cfg(test)]
 mod tests {
-    use std::{
+    use blaze_int::splitmix::SplitMixExt;
+        use std::{
         borrow::ToOwned,
         boxed::Box,
         collections::{hash_map::DefaultHasher, BTreeMap},
@@ -2435,7 +2436,7 @@ mod tests {
         vec::Vec,
     };
 
-    use blaze_ids::rng::SplitMix64;
+    use rand_xoshiro::SplitMix64;
     use parking_lot::Mutex;
 
     use super::{keeps, wide, Expand, FlatTree, Splice, HUGE, LONG};

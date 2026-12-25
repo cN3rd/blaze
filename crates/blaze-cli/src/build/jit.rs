@@ -1329,7 +1329,7 @@ fn prepare_jit_launcher_geometry(
     home_root.open_subpath(cx, fs, blaze_paths::home::RUN, frame).map_err(|why| {
         LauncherPrefetchError::jit(format_args!("opening launcher geometry directory: {why}"), frame, shared)
     })?;
-    let path_hash = blaze_blake3::hash(launcher_path.as_str().as_bytes());
+    let path_hash = *blake3::hash(launcher_path.as_str().as_bytes()).as_bytes();
     let sidecar_rel = blaze_own::text::format(
         frame,
         core::format_args!(

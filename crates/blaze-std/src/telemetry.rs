@@ -4,7 +4,7 @@
 //! Each worker keeps one [`Cell`]: aggregates, each bounded and allocation-free on the hot path
 //! (every buffer is reserved when the cell is made and never grows). At exit, after the pool
 //! stopped, one thread merges every worker's cell into one typed [`Report`] with no lock,
-//! reconciles it against [`blaze_meter::Process::now`], and the runtime writes it to the
+//! reconciles it against [`blaze_mem::meter::Process::now`], and the runtime writes it to the
 //! [`Sink`] the program was granted, on every exit path.
 //!
 //! # Where the cell lives
@@ -66,7 +66,7 @@
 //! | [`Dist`] | 64 power-of-two buckets, 512 B | `record`: one leading-zero count and one add |
 //! | [`Spans`] | [`SPAN_ROWS`] paths of at most [`SPAN_DEPTH`] names; past the depth a path is its ancestor's marked `deeper`, past the rows it is the `other` row: never dropped | open: one [`Brief`] snapshot (20 loads) and an FNV step over the name; close: a snapshot, 20 subtractions, a probe, 42 adds or maxes |
 //! | [`Waits`] | [`WAIT_DIST_ROWS`] names and an `other` row | a probe over at most 16 names, three adds, a `Dist::record` |
-//! | [`Effects`] | one row per [`blaze_meter::Call`] kind (13), syncs a row apart | three adds and a max; a `Dist::record` from `Spans` up |
+//! | [`Effects`] | one row per [`blaze_mem::meter::Call`] kind (13), syncs a row apart | three adds and a max; a `Dist::record` from `Spans` up |
 //! | [`Pool`] | a ring of [`DEPTH_SAMPLES`] ready-queue depths, the longest task | an add per stretch, a compare per task, a store per sample |
 //! | [`Chain`] | [`CHAIN_TASKS`] tasks and [`CHAIN_WAITS`] waits a worker; past either, the longest by time are kept (a min-heap) | a push, or past the cap a compare and a sift of at most 10 levels |
 //! | [`Sites`] (`Detail`) | [`SITE_ROWS`] task names and an `other` row | a probe and a `Dist::record` of the allocation's size |
@@ -569,7 +569,7 @@ impl<A: core::alloc::Allocator + Copy> Cell<A> {
     /// The snapshot a span's open and close take at this level: the tally and the thread's
     /// cells, and from `Detail` the system's readings too. The hook's one call for both.
     #[inline]
-    pub fn snapshot(&self, tally: &blaze_meter::Tally) -> Brief {
+    pub fn snapshot(&self, tally: &blaze_mem::meter::Tally) -> Brief {
         match self.level {
             Level::Detail => Brief::now_detailed(tally),
             Level::Spans => Brief::now(tally),
@@ -615,7 +615,7 @@ impl<A: core::alloc::Allocator + Copy> Cell<A> {
     /// what it waited on) and, from `Spans`, to its distribution and the chain's records. The
     /// one seam a wait's way out calls (`workers::charge_wait`).
     #[inline]
-    pub fn wait_ended(&mut self, tally: &mut blaze_meter::Tally, rec: WaitRec, plant: impl blaze_own::planted::Planted<TelemetryPlant>) {
+    pub fn wait_ended(&mut self, tally: &mut blaze_mem::meter::Tally, rec: WaitRec, plant: impl blaze_own::planted::Planted<TelemetryPlant>) {
         if plant.has(TelemetryPlant::WaitUnrecorded) {
             return;
         }
@@ -636,7 +636,7 @@ impl<A: core::alloc::Allocator + Copy> Cell<A> {
 
     /// An effect of kind `kind` completed after `ns`, moving `bytes`.
     #[inline]
-    pub fn effect(&mut self, kind: blaze_meter::Call, bytes: u64, ns: u64) {
+    pub fn effect(&mut self, kind: blaze_mem::meter::Call, bytes: u64, ns: u64) {
         self.effects.record(kind, bytes, ns);
     }
 

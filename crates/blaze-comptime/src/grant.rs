@@ -26,7 +26,7 @@ impl Seed {
     pub const CONTEXT: &'static str = "blaze-comptime random stream of a call 1";
 
     pub fn of(key: CallKey) -> Seed {
-        Seed(blaze_blake3::derive_key(Seed::CONTEXT, &key.0))
+        Seed(blake3::derive_key(Seed::CONTEXT, &key.0))
     }
 }
 

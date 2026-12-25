@@ -156,14 +156,14 @@ impl BundleStamp {
         buf[64..72].copy_from_slice(&self.payload_offset.to_le_bytes());
         buf[72..80].copy_from_slice(&self.payload_len.to_le_bytes());
         buf[80..88].copy_from_slice(&self.digest_prefix);
-        let mac = blaze_blake3::derive_key(MARKER_MAC_DOMAIN, &buf[0..88]);
+        let mac = blake3::derive_key(MARKER_MAC_DOMAIN, &buf[0..88]);
         buf[88..104].copy_from_slice(&mac[0..16]);
         buf
     }
 
     fn marker_filename(&self) -> [u8; 36] {
         let body = self.encode_marker();
-        let name_hash = blaze_blake3::derive_key(MARKER_NAME_DOMAIN, &body[0..88]);
+        let name_hash = blake3::derive_key(MARKER_NAME_DOMAIN, &body[0..88]);
         let mut out = [0u8; 36];
         out[0..3].copy_from_slice(b"bv-");
         let mut prefix = [0u8; 16];
@@ -384,7 +384,7 @@ mod tests {
     }
 
     fn trailer_for(offset: u64, payload: &[u8]) -> Trailer {
-        let hash = blaze_blake3::hash(payload);
+        let hash = *blake3::hash(payload).as_bytes();
         let mut prefix = [0u8; 8];
         prefix.copy_from_slice(&hash[0..8]);
         Trailer {

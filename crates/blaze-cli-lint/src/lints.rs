@@ -1863,9 +1863,9 @@ mod tests {
         assert!(file_scope_in(marks, "crates/c/src/m.rs", module).sans_io);
         // The file's own facts reach its scope: its crate's statics, and in a core (the one place
         // a rule reads it) a declared `mod io`. Outside a core no lex is made for it.
-        let facts = file_scope_in(RootMarks::NONE, "crates/blaze-trace/src/record.rs", "mod io;\n");
+        let facts = file_scope_in(RootMarks::NONE, "crates/blaze-core/src/record.rs", "mod io;\n");
         assert!(facts.own_heads == OwnHeads::NONE && facts.statics != 0);
-        assert!(!reads_own_heads(RootMarks::NONE, "crates/blaze-trace/src/record.rs"));
+        assert!(!reads_own_heads(RootMarks::NONE, "crates/blaze-core/src/record.rs"));
         let core = file_scope_in(marks_of(root, "mod io;\n"), "crates/c/src/m.rs", "mod io;\n");
         assert!(core.own_heads != OwnHeads::NONE, "a core's file reads its own heads");
         assert!(marks.rules(Step::Rust.rules()).runs(Rule::SansIoCore));

@@ -179,7 +179,7 @@ fn run(bind: bool) -> Seen {
     let alloc = blaze_own::testing::heap().alloc();
     let bytes = record(alloc);
     let source = One {
-        id: RecordId(blaze_blake3::hash(bytes.as_slice())),
+        id: RecordId(*blake3::hash(bytes.as_slice()).as_bytes()),
         bytes,
     };
     let mut memory = Sim {

@@ -15,7 +15,7 @@ doctest = false
 
 [dependencies]
 parking_lot.workspace = true
-blaze-blake3.workspace = true
+blake3.workspace = true
 blaze-cas.workspace = true
 blaze-code.workspace = true
 blaze-core.workspace = true
@@ -29,7 +29,6 @@ blaze-ladder.workspace = true
 blaze-lir.workspace = true
 blaze-manifest = { workspace = true, features = ["native"] }
 blaze-mem.workspace = true
-blaze-meter.workspace = true
 blaze-own.workspace = true
 blaze-paths.workspace = true
 blaze-proc-macro = { workspace = true, features = ["runtime"] }

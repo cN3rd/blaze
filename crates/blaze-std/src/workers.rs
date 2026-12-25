@@ -62,8 +62,8 @@
 //!
 //! Every bstd wait (`Cx::wait`, `Cx::wait_for`, a join's park) charges, on its way out, the
 //! time it was parked to the meter of the worker the task is on as it returns, under the wait's
-//! static name and an id where the caller has one ([`blaze_meter::Waited`]: the top
-//! [`blaze_meter::WAIT_ROWS`] names by time and an "other" row, its total exact). A task's
+//! static name and an id where the caller has one ([`blaze_mem::meter::Waited`]: the top
+//! [`blaze_mem::meter::WAIT_ROWS`] names by time and an "other" row, its total exact). A task's
 //! `Used` then says "waited: 41.8 s on `names of crate X`" with no call at the site. The worker
 //! charged is the one it returns on, not the one it parked on: the parked-on worker's cell
 //! belongs to whatever that worker runs now, and the parked time is the task's.
@@ -145,6 +145,7 @@
 
 #![blaze::bound_root = "the worker pool: each worker's scratch frame is a root made once when the pool starts the worker, kept between the tasks it runs"]
 
+use blaze_int::splitmix::SplitMixExt;
 use core::{
     cell::UnsafeCell,
     marker::PhantomData,
@@ -155,12 +156,12 @@ use core::{
 };
 
 use blaze_mem::{Frame, MemError, Region, Tag};
-use blaze_meter::Tally;
+use blaze_mem::meter::Tally;
 use blaze_own::{
     Alloc, SharedAlloc,
     planted::{NoPlant, Planted, Plants},
 };
-use blaze_rng::SplitMix64;
+use rand_xoshiro::SplitMix64;
 
 use crate::{
     int::idx,
@@ -352,10 +353,10 @@ pub(crate) enum WorkersPlant {
 /// parked on. A cell is touched only by its owner, and the worker a task parked on has gone on
 /// to run other tasks (or another task holds its cell now); the parked time is the task's, not
 /// that worker's. A task's stretch read as two snapshots on one worker sees its waits whole;
-/// a task that moved is summed over the workers it ran on, as a stage's [`blaze_meter::Spread`]
+/// a task that moved is summed over the workers it ran on, as a stage's [`blaze_mem::meter::Spread`]
 /// does, and no nanosecond is charged twice or to nobody.
-#[blaze::noalloc(trusted = "Planted::has and blaze_meter::Tally::waited update a fixed inline array without allocating")]
-#[blaze::nonblocking(trusted = "Planted::has and blaze_meter::Tally::waited update a fixed inline array without blocking")]
+#[blaze::noalloc(trusted = "Planted::has and blaze_mem::meter::Tally::waited update a fixed inline array without allocating")]
+#[blaze::nonblocking(trusted = "Planted::has and blaze_mem::meter::Tally::waited update a fixed inline array without blocking")]
 pub(crate) fn charge_wait(w: &mut Worker<'_>, on: &'static str, id: Option<u64>, ns: u64, plant: impl Planted<WorkersPlant>) {
     if plant.has(WorkersPlant::WaitUncharged) {
         return;
@@ -1178,7 +1179,7 @@ impl Worker<'_> {
         &mut self.own.trace
     }
 
-    /// The worker's meter cell: its counts, beside its thread's ([`blaze_meter::Meter::now_with`]).
+    /// The worker's meter cell: its counts, beside its thread's ([`blaze_mem::meter::Meter::now_with`]).
     #[blaze::noalloc]
     #[blaze::nonblocking]
     pub fn meter(&mut self) -> &mut Tally {

@@ -214,10 +214,10 @@ impl fmt::Display for WireError {
 impl core::error::Error for WireError {}
 
 fn digest(header: &[u8; DIGESTED], body: &[u8]) -> [u8; 32] {
-    let mut hasher = blaze_blake3::Hasher::new();
+    let mut hasher = blake3::Hasher::new();
     hasher.update(header);
     hasher.update(body);
-    hasher.finalize()
+    *hasher.finalize().as_bytes()
 }
 
 fn wire_len(what: &'static str, len: usize, cap: usize) -> Result<u32, WireError> {

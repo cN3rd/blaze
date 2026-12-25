@@ -170,7 +170,7 @@ pub(crate) fn parse_text(
     verification: VerificationEnabled,
     outline: bool,
 ) -> (Tree, Vec<SyntaxError>) {
-    let _p = blaze_trace::info_span!(target: "blaze", "parse_text", outline).entered();
+    let _p = tracing::info_span!(target: "blaze", "parse_text", outline).entered();
     let Ok(len) = TextSize::try_from(text.len()) else {
         return oversized_source(SyntaxKind::SOURCE_FILE);
     };
@@ -197,7 +197,7 @@ pub(crate) fn parse_text_at(
     extensions: Extensions,
     verification: VerificationEnabled,
 ) -> (Tree, Vec<SyntaxError>) {
-    let _p = blaze_trace::info_span!(target: "blaze", "parse_text_at").entered();
+    let _p = tracing::info_span!(target: "blaze", "parse_text_at").entered();
     let error_root = if entry == parser::TopEntryPoint::MacroStmts {
         SyntaxKind::MACRO_STMTS
     } else {

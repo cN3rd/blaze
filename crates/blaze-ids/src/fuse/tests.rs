@@ -1,9 +1,10 @@
+use blaze_int::splitmix::SplitMixExt;
 use blaze_int::Int;
 use blaze_own::testing::TestHeap;
 use blaze_sim::Config;
 
 use super::{Fuse8, FuseError, HEADER, checked_slot_counts};
-use crate::rng::SplitMix64;
+use rand_xoshiro::SplitMix64;
 
 fn random(seed: u64, n: usize) -> Vec<u64> {
     let mut rng = SplitMix64::new(seed);

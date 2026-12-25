@@ -274,6 +274,7 @@ impl Reserve {
 
 #[cfg(test)]
 mod tests {
+    use blaze_int::splitmix::SplitMixExt;
     use super::{Done, Effect, FileName, Next, Plant, Reserve, Share, Tag, Why};
     use crate::{
         Completion, run_until_idle,

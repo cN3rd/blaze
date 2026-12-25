@@ -9,7 +9,6 @@ aarch64 machine SSA and register allocation	crates/blaze-ra	blaze_ra
 affine dependence and bounds proofs	crates/blaze-lir	blaze_lir::polyhedral
 arena collections (no stored allocator)	crates/blaze-own	blaze_own::cap::Vec
 hashbrown-backed maps and sets	crates/blaze-hash	blaze_hash::Map
-blake3	crates/blaze-blake3	blaze_blake3::hash
 blaze home and checkout paths	crates/blaze-paths	blaze_paths
 borrow flow rows and builder	crates/blaze-flow	blaze_flow::flow
 calling conventions and argument placement	crates/blaze-abi	blaze_abi
@@ -33,7 +32,6 @@ mach-o ad-hoc code signing	crates/blaze-codesign	blaze_codesign
 memchr	crates/blaze-std	bstd::search
 memo (claimed, published, shared)	crates/blaze-std	bstd::sync::Memo
 native relocatable objects (ELF and Mach-O)	crates/blaze-native-object	blaze_native_object
-phf	crates/blaze-phf	blaze_phf::Phf
 pinned rust-src materialization	crates/blaze-cli-source	crate::toolchain::cut::library
 portable PGO profiles	crates/blaze-portable-pgo	blaze_portable_pgo
 query answer (have / absent / need)	crates/blaze-query	blaze_query::Answer

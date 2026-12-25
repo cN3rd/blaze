@@ -16,7 +16,8 @@
 pub use adler2::Adler32;
 pub use crc32fast::Hasher as Crc32;
 pub use sha2::Digest as _;
-pub use blaze_ids::b3::{Hasher as Blake3, OUT_LEN as BLAKE3_LEN, hash as blake3};
+pub use blake3::{Hasher as Blake3, OUT_LEN as BLAKE3_LEN};
+pub use blaze_ids::b3::hash as blake3;
 pub use blaze_ids::crc32c::{crc32c, extend as crc32c_extend};
 pub use sha2::Sha256;
 use sha2::Digest as _;
@@ -31,7 +32,7 @@ impl AlignedBlake3 {
 
     pub(crate) fn update(&mut self, bytes: &[u8]) { self.0.update(bytes); }
 
-    pub(crate) fn finalize(&self) -> [u8; BLAKE3_LEN] { self.0.finalize() }
+    pub(crate) fn finalize(&self) -> [u8; BLAKE3_LEN] { *self.0.finalize().as_bytes() }
 }
 
 pub fn sha256(bytes: &[u8]) -> [u8; 32] {

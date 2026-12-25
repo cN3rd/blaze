@@ -32,6 +32,7 @@
 #[cfg(test)]
 mod tests;
 
+use blaze_int::splitmix::SplitMixExt;
 use core::{
     fmt::{self, Write as _},
     hash::Hasher as _,

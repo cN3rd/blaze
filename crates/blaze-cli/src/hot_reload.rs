@@ -542,7 +542,7 @@ impl LiveReloadSession {
         let mut new_sigs = std::vec::Vec::new();
         needs.for_each_published(|symbol, slot, record_id| {
             if !self.slot_state.contains_key(&symbol) {
-                let sig_hash = FnSigHash(blaze_blake3::hash(&symbol));
+                let sig_hash = FnSigHash(*blake3::hash(&symbol).as_bytes());
                 let label = std::format!("slot#{}", slot.0);
                 self.slot_state.insert(
                     symbol,
@@ -998,7 +998,7 @@ impl LiveReloadSession {
             let code = entry_record(entry).map_err(|why| format!("invalid compiled {name}: {why}"))?;
             candidates.push(CompiledCandidate {
                 symbol,
-                record_id: RecordId(blaze_blake3::hash(code)),
+                record_id: RecordId(*blake3::hash(code).as_bytes()),
                 code_bytes: code.to_vec(),
                 sig_hash: live.sig_hash,
                 label: row.function.to_string(),
@@ -1037,7 +1037,7 @@ mod tests {
             session.register_live_slot(symbol, Slot(u32::try_from(index).expect("test slot index")), RecordId([0; 32]), sig_hash, name.as_str());
             candidates.push(CompiledCandidate {
                 symbol,
-                record_id: RecordId(blaze_blake3::hash(&symbol)),
+                record_id: RecordId(*blake3::hash(&symbol).as_bytes()),
                 code_bytes: symbol.to_vec(),
                 sig_hash,
                 label: name.as_str().to_owned(),
@@ -1344,7 +1344,7 @@ mod tests {
 
         // Both bodies changed, but constant folding left keep's record identical.
         let rec_v2_bytes = b"fake-code-record-v2".to_vec();
-        let rec_v2 = RecordId(blaze_blake3::hash(&rec_v2_bytes));
+        let rec_v2 = RecordId(*blake3::hash(&rec_v2_bytes).as_bytes());
         let candidates = [
             CompiledCandidate {
                 symbol: sym_tick,

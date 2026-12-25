@@ -990,7 +990,7 @@ fn compute_page_checksum(header_prefix: &[u8], body: &[u8]) -> u64 {
     hasher.update(PAGE_HASH_DOMAIN);
     hasher.update(header_prefix);
     hasher.update(body);
-    let digest = hasher.finalize();
+    let digest = *hasher.finalize().as_bytes();
     read_u64_le(&digest, 0).unwrap_or(0)
 }
 

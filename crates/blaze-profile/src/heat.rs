@@ -264,27 +264,27 @@ impl<'id> WeightedPatriciaTree<'id> {
             for (slot, byte) in bytes.iter_mut().zip(fields) {
                 *slot = byte;
             }
-            Ok(blaze_blake3::hash(&bytes))
+            Ok(*blake3::hash(&bytes).as_bytes())
         } else {
             let mut bytes = [0; 41];
             let fields = [1].into_iter().chain(self.checked_leaf(node)?.rank());
             for (slot, byte) in bytes.iter_mut().zip(fields) {
                 *slot = byte;
             }
-            Ok(blaze_blake3::hash(&bytes))
+            Ok(*blake3::hash(&bytes).as_bytes())
         }
     }
 
     fn checked_digest(&self) -> Result<[u8; 32], HeatError> {
         match self.root {
             Some(root) => self.digest(root),
-            None => Ok(blaze_blake3::hash(&[0])),
+            None => Ok(*blake3::hash(&[0]).as_bytes()),
         }
     }
 
     /// Tag 3 is reserved for an invalid tree, distinct from all valid encodings.
     pub fn root_digest(&self) -> [u8; 32] {
-        self.checked_digest().unwrap_or_else(|_| blaze_blake3::hash(&[3]))
+        self.checked_digest().unwrap_or_else(|_| *blake3::hash(&[3]).as_bytes())
     }
 
     // Locate the last admitted leaf. Equality on either boundary keeps

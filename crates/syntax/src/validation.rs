@@ -34,7 +34,7 @@ fn validate_subtree<'t>(
     chains: &mut Ancestors<'t>,
     prefixes: &mut Ancestors<'t>,
 ) {
-    let _p = blaze_trace::info_span!(target: "blaze", "parser::validate").entered();
+    let _p = tracing::info_span!(target: "blaze", "parser::validate").entered();
     // FIXME:
     // * Add validation of doc comments are being attached to nodes
 
@@ -56,7 +56,7 @@ pub(crate) fn validate_outline(
     mut body: impl FnMut(u32, &mut Vec<SyntaxError>) -> bool,
     errors: &mut Vec<SyntaxError>,
 ) {
-    let _p = blaze_trace::info_span!(target: "blaze", "parser::validate_outline").entered();
+    let _p = tracing::info_span!(target: "blaze", "parser::validate_outline").entered();
     let mut lazies = lazies.iter().peekable();
     let mut chains = Ancestors::new();
     let mut prefixes = Ancestors::new();

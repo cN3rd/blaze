@@ -8,7 +8,7 @@ use crate::types::{Digest32, EvalCacheKey, ManifestDigest, SystemDigest, Target}
 impl<'a> RepoEnv<'a> {
     /// Computes the canonical domain-separated BLAKE3 digest of this `RepoEnv`.
     pub fn manifest_digest(&self) -> ManifestDigest {
-        let mut h = blaze_blake3::Hasher::new_derive_key("blaze-env repo-manifest v1");
+        let mut h = blake3::Hasher::new_derive_key("blaze-env repo-manifest v1");
         hash_str(&mut h, self.blaze_version);
         hash_usize(&mut h, self.packages.len());
         for pkg in self.packages.as_slice() {
@@ -37,38 +37,38 @@ impl<'a> RepoEnv<'a> {
             }
             h.update(&[u8::from(rule.action.deterministic)]);
         }
-        ManifestDigest::from_bytes(h.finalize())
+        ManifestDigest::from_bytes(*h.finalize().as_bytes())
     }
 }
 
 impl<'a> HomeSpec<'a> {
     /// Canonical BLAKE3 digest of all declarative dotfiles.
     pub fn dotfiles_hash(&self) -> Digest32 {
-        let mut h = blaze_blake3::Hasher::new_derive_key("blaze-env dotfiles v1");
+        let mut h = blake3::Hasher::new_derive_key("blaze-env dotfiles v1");
         hash_usize(&mut h, self.dotfiles.len());
         for dot in self.dotfiles.as_slice() {
             hash_str(&mut h, dot.rel_path);
             h.update(dot.content_blake3.as_bytes());
             h.update(&dot.mode.bits().to_le_bytes());
         }
-        Digest32::from_bytes(h.finalize())
+        Digest32::from_bytes(*h.finalize().as_bytes())
     }
 
     /// Canonical BLAKE3 digest of all user services.
     pub fn services_hash(&self) -> Digest32 {
-        let mut h = blaze_blake3::Hasher::new_derive_key("blaze-env home-services v1");
+        let mut h = blake3::Hasher::new_derive_key("blaze-env home-services v1");
         hash_usize(&mut h, self.services.len());
         for svc in self.services.as_slice() {
             hash_service(&mut h, svc);
         }
-        Digest32::from_bytes(h.finalize())
+        Digest32::from_bytes(*h.finalize().as_bytes())
     }
 
     /// Canonical BLAKE3 digest of this entire `HomeSpec`.
     pub fn manifest_digest(&self) -> ManifestDigest {
-        let mut h = blaze_blake3::Hasher::new_derive_key("blaze-env home-manifest v1");
+        let mut h = blake3::Hasher::new_derive_key("blaze-env home-manifest v1");
         hash_home(&mut h, self);
-        ManifestDigest::from_bytes(h.finalize())
+        ManifestDigest::from_bytes(*h.finalize().as_bytes())
     }
 
     /// Content-addressed generation digest for standalone `blaze home switch`.
@@ -80,7 +80,7 @@ impl<'a> HomeSpec<'a> {
 impl<'a> SystemSpec<'a> {
     /// Combined BLAKE3 digest of system services + embedded home services.
     pub fn services_hash(&self) -> Digest32 {
-        let mut h = blaze_blake3::Hasher::new_derive_key("blaze-env system-services v1");
+        let mut h = blake3::Hasher::new_derive_key("blaze-env system-services v1");
         hash_usize(&mut h, self.services.len());
         for svc in self.services.as_slice() {
             hash_service(&mut h, svc);
@@ -91,7 +91,7 @@ impl<'a> SystemSpec<'a> {
         } else {
             h.update(&[0u8]);
         }
-        Digest32::from_bytes(h.finalize())
+        Digest32::from_bytes(*h.finalize().as_bytes())
     }
 
     /// BLAKE3 digest of embedded dotfiles (or deterministic empty digest if none).
@@ -99,14 +99,14 @@ impl<'a> SystemSpec<'a> {
         match &self.embedded_home {
             Some(home) => home.dotfiles_hash(),
             None => Digest32::from_bytes(
-                blaze_blake3::Hasher::new_derive_key("blaze-env dotfiles v1").finalize(),
+                *blake3::Hasher::new_derive_key("blaze-env dotfiles v1").finalize().as_bytes(),
             ),
         }
     }
 
     /// Canonical BLAKE3 manifest digest of this `SystemSpec`.
     pub fn manifest_digest(&self) -> ManifestDigest {
-        let mut h = blaze_blake3::Hasher::new_derive_key("blaze-env system-manifest v1");
+        let mut h = blake3::Hasher::new_derive_key("blaze-env system-manifest v1");
         h.update(&[self.platform.to_u8()]);
         hash_str(&mut h, self.hostname);
         hash_str(&mut h, self.blaze_version);
@@ -154,7 +154,7 @@ impl<'a> SystemSpec<'a> {
                 h.update(&[0u8]);
             }
         }
-        ManifestDigest::from_bytes(h.finalize())
+        ManifestDigest::from_bytes(*h.finalize().as_bytes())
     }
 
     /// Content-addressed BLAKE3 closure digest of this system generation.
@@ -163,17 +163,17 @@ impl<'a> SystemSpec<'a> {
     }
 }
 
-fn hash_usize(h: &mut blaze_blake3::Hasher, n: usize) {
+fn hash_usize(h: &mut blake3::Hasher, n: usize) {
     let n64 = u64::try_from(n).unwrap_or(u64::MAX);
     h.update(&n64.to_le_bytes());
 }
 
-fn hash_str(h: &mut blaze_blake3::Hasher, s: &str) {
+fn hash_str(h: &mut blake3::Hasher, s: &str) {
     hash_usize(h, s.len());
     h.update(s.as_bytes());
 }
 
-fn hash_pkg(h: &mut blaze_blake3::Hasher, pkg: &PkgSpec<'_>) {
+fn hash_pkg(h: &mut blake3::Hasher, pkg: &PkgSpec<'_>) {
     hash_str(h, pkg.name);
     h.update(&[pkg.source.to_u8()]);
     hash_str(h, pkg.version_req);
@@ -182,7 +182,7 @@ fn hash_pkg(h: &mut blaze_blake3::Hasher, pkg: &PkgSpec<'_>) {
     hash_str(h, pkg.cap_profile.as_str());
 }
 
-fn hash_service(h: &mut blaze_blake3::Hasher, svc: &ServiceSpec<'_>) {
+fn hash_service(h: &mut blake3::Hasher, svc: &ServiceSpec<'_>) {
     hash_str(h, svc.name);
     hash_str(h, svc.exec_path);
     h.update(svc.args_hash.as_bytes());
@@ -190,7 +190,7 @@ fn hash_service(h: &mut blaze_blake3::Hasher, svc: &ServiceSpec<'_>) {
     h.update(&[u8::from(svc.auto_start)]);
 }
 
-fn hash_home(h: &mut blaze_blake3::Hasher, home: &HomeSpec<'_>) {
+fn hash_home(h: &mut blake3::Hasher, home: &HomeSpec<'_>) {
     hash_str(h, home.blaze_version);
     hash_usize(h, home.packages.len());
     for pkg in home.packages.as_slice() {
@@ -224,7 +224,7 @@ pub fn compute_eval_cache_key(
     host: Target,
     read_inputs: &[ReadOnlyTree<'_>],
 ) -> EvalCacheKey {
-    let mut h = blaze_blake3::Hasher::new_derive_key("blaze-env pure-eval-key v1");
+    let mut h = blake3::Hasher::new_derive_key("blaze-env pure-eval-key v1");
     hash_str(&mut h, canonical_source);
     h.update(&[host.platform.to_u8()]);
     hash_str(&mut h, host.arch);
@@ -234,5 +234,5 @@ pub fn compute_eval_cache_key(
         hash_str(&mut h, tree.root);
         h.update(tree.content_digest.as_bytes());
     }
-    EvalCacheKey::from_bytes(h.finalize())
+    EvalCacheKey::from_bytes(*h.finalize().as_bytes())
 }

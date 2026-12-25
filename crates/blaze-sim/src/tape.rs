@@ -10,11 +10,12 @@
 
 #![blaze::sans_io]
 
+use blaze_int::splitmix::SplitMixExt;
 use core::alloc::Allocator;
 use core::ops::Range;
 use blaze_own::spin::{SpinMutex, SpinMutexOpts, Yield};
 use blaze_own::{Alloc, DropWith, cap::Vec as CapVec, replace_linear};
-use blaze_rng::SplitMix64;
+use rand_xoshiro::SplitMix64;
 
 use crate::Root;
 use crate::board::{at, u64_of};

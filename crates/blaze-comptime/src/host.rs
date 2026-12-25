@@ -344,7 +344,7 @@ impl<'a> Facts<'a> {
 
     /// The facts' digest, for the record's key with the read list's.
     pub fn digest(&self) -> Digest {
-        let mut h = blaze_blake3::Hasher::new_derive_key("blaze-comptime facts 1");
+        let mut h = blake3::Hasher::new_derive_key("blaze-comptime facts 1");
         for fact in self.iter() {
             h.update(&[match fact.kind {
                 FactKind::Env => 0,
@@ -357,7 +357,7 @@ impl<'a> Facts<'a> {
                 Some(digest) => h.update(&[1]).update(&digest.0),
             };
         }
-        Digest(h.finalize())
+        Digest(*h.finalize().as_bytes())
     }
 }
 
@@ -689,7 +689,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
                         EnvValue::Set(value) => {
                             // Continue recording every dependency after the reply fills up.
                             fits = fits && append_word(&mut self.work.0.spare, self.wire, &[grant.name, b"=", value]);
-                            Some(Digest(blaze_blake3::hash(value)))
+                            Some(Digest(*blake3::hash(value).as_bytes()))
                         }
                         EnvValue::Unset => None,
                     };
@@ -741,7 +741,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
                 // The stream: BLAKE3's extendable output keyed by the seed, over no input.
                 self.work.0.spare.clear();
                 self.work.0.spare.resize(wide(len), 0);
-                let mut xof = blaze_blake3::Hasher::new_keyed(&grants.seed.0).finalize_xof();
+                let mut xof = blake3::Hasher::new_keyed(&grants.seed.0).finalize_xof();
                 xof.set_position(self.random_at);
                 xof.fill(&mut self.work.0.spare);
                 self.random_at = end;
@@ -814,7 +814,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
         let limits = self.grants.limits;
         match self.grants.env_of(name) {
             Some(EnvValue::Set(value)) => {
-                self.facts.push(FactKind::Env, name, Some(Digest(blaze_blake3::hash(value))), limits)?;
+                self.facts.push(FactKind::Env, name, Some(Digest(*blake3::hash(value).as_bytes())), limits)?;
                 Ok(Some(value))
             }
             Some(EnvValue::Unset) => {
@@ -892,7 +892,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
         let mut listing_fits = true;
         let wire = self.wire;
         let seen = match found {
-            Found::File { bytes } => Ok(Seen::File { digest: Digest(blaze_blake3::hash(bytes)), len: len64(bytes.len()) }),
+            Found::File { bytes } => Ok(Seen::File { digest: Digest(*blake3::hash(bytes).as_bytes()), len: len64(bytes.len()) }),
             Found::Absent => Ok(Seen::Absent),
             // A directory stat'ed or opened as a file is seen to exist, not listed: adding a
             // file under it moves nothing the run saw.
@@ -956,9 +956,9 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
             work.spare.extend_from_slice(&len.to_le_bytes());
             work.spare.extend_from_slice(&work.scratch[wide(at)..wide(at) + wide(len)]);
         }
-        let mut h = blaze_blake3::Hasher::new_derive_key("blaze-comptime command answer 1");
+        let mut h = blake3::Hasher::new_derive_key("blaze-comptime command answer 1");
         h.update(&status.to_le_bytes()).update(&len64(stdout.len()).to_le_bytes()).update(stdout).update(stderr);
-        let digest = Digest(h.finalize());
+        let digest = Digest(*h.finalize().as_bytes());
         if let Err(full) = self.facts.push(FactKind::Spawn, &work.spare, Some(digest), self.grants.limits) {
             return self.crashed(Crash::Reads(full));
         }

@@ -3,7 +3,7 @@
 //!
 //! - [`tape`]: the tape every part of a case draws from. A prefix of given values, then a tail
 //!   that is calm (zeros) or the stream of a seed; a seeded tape gives exactly what
-//!   `blaze_rng::SplitMix64` of its seed gives, and records each choice in canonical form, so the
+//!   `rand_xoshiro::SplitMix64` of its seed gives, and records each choice in canonical form, so the
 //!   all-zero tape is the quiet sequential run.
 //! - [`search`](mod@search): the sans-IO engine. It proposes the cases of a run (a given tape, a
 //!   given seed, or seeds `first..first + cases`), and on the first failure shrinks it and runs

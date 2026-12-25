@@ -694,7 +694,7 @@ impl Runtime {
         let clock = Since(started);
         let deadline = blaze_core::wait::Deadline::after(clock.now(), LOAD_DEADLINE);
         let _span = (slot.state.load(Ordering::Acquire) == 0)
-            .then(|| blaze_trace::info_span!("proc_macro_module_wait", module = %label()).entered());
+            .then(|| tracing::info_span!("proc_macro_module_wait", module = %label()).entered());
         loop {
             if let Some(outcome) = slot.result.get() {
                 return match outcome {

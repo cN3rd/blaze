@@ -6,10 +6,11 @@
     reason = "a test's failure message shows the values it compared as they are"
 )]
 
+use blaze_int::splitmix::SplitMixExt;
 use std::cell::Cell;
 use std::collections::BTreeSet;
 
-use blaze_rng::SplitMix64;
+use rand_xoshiro::SplitMix64;
 
 use crate::check::{search, search_planted};
 use crate::search::{

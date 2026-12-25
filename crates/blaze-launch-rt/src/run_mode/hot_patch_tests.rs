@@ -59,7 +59,7 @@ fn encode_const_fn(val: u16, alloc: Alloc<'static>) -> (RecordId, cap::Vec<u8>) 
     }
     let sealed = seal(r).expect("seal const fn");
     let bytes = { encoded_record(&sealed, alloc) };
-    let id = RecordId(blaze_blake3::hash(bytes.as_slice()));
+    let id = RecordId(*blake3::hash(bytes.as_slice()).as_bytes());
     (id, bytes)
 }
 
@@ -99,7 +99,7 @@ fn encode_entry_fn(alloc: Alloc<'static>) -> (RecordId, cap::Vec<u8>) {
     declare(&mut r, &BasicDeclares).expect("declare entry fn");
     let sealed = seal(r).expect("seal entry fn");
     let bytes = { encoded_record(&sealed, alloc) };
-    let id = RecordId(blaze_blake3::hash(bytes.as_slice()));
+    let id = RecordId(*blake3::hash(bytes.as_slice()).as_bytes());
     (id, bytes)
 }
 

@@ -15,6 +15,7 @@
 #![feature(register_tool)]
 #![register_tool(blaze)]
 
+use blaze_int::splitmix::SplitMixExt;
 use std::{hint::black_box, time::Instant};
 
 use blaze_mem::{Region, Tag, huge::Pages};
@@ -32,7 +33,7 @@ const TARGET_WALKS: f64 = 0.1;
 fn cycle() -> Vec<u32> {
     let Ok(lines) = u32::try_from(LINES) else { panic!("cycle must fit u32 indices") };
     let mut next: Vec<u32> = (0..lines).collect();
-    let mut rng = blaze_rng::SplitMix64::new(0x6875_6765);
+    let mut rng = rand_xoshiro::SplitMix64::new(0x6875_6765);
     for i in (1..LINES).rev() {
         next.swap(i, rng.index(i));
     }

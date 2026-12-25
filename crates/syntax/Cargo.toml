@@ -20,15 +20,16 @@ blaze-ids.workspace = true
 blaze-mem.workspace = true
 # `SmolStr`'s shared text: blaze-own's `Arc<str, Kept>` (small_str.rs).
 blaze-own.workspace = true
-blaze-phf.workspace = true
 rustc_lexer.workspace = true
 syntax-tree.workspace = true
-blaze-trace.workspace = true
+tracing.workspace = true
 smallvec.workspace = true
 
 parser.workspace = true
 
 [dev-dependencies]
+rand_xoshiro.workspace = true
+blaze-int.workspace = true
 blaze-alloc-count.workspace = true
 # The tests' parallel loops (`bstd::par` on `Io::with_test_workers`, src/tests.rs `par_map`).
 blaze-std = { workspace = true, features = ["testing"] }

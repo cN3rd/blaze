@@ -34,6 +34,7 @@ use parking_lot::{Mutex, RwLock};
 use blaze_check::sync::lot::{Mutex, RwLock};
 
 use blaze_int::Int;
+use blake3::hazmat::HasherExt;
 use crate::b3::ContextKey;
 
 pub mod b3;
@@ -45,8 +46,8 @@ pub mod bits;
 pub mod crc32c;
 /// [`ContentId::of_array`] and [`ContentId::of_each`]: many IDs into the caller's slots.
 mod each;
+pub use each::CountMismatch;
 pub mod extent;
-#[cfg(feature = "rng")]
 pub mod fuse;
 pub mod git_oid;
 /// [`key::KeyWriter`] and [`key::KeyPart`]: the one way new code feeds a key digest
@@ -65,8 +66,6 @@ pub mod names;
 pub mod producer;
 #[cfg(feature = "radix")]
 pub use blaze_radix as radix;
-#[cfg(feature = "rng")]
-pub use blaze_rng as rng;
 mod std_hash;
 #[cfg(feature = "serde")]
 mod data;
@@ -116,11 +115,6 @@ impl ContentId {
 
     /// `inputs.iter().map(|it| ContentId::of(domain, it))`, many inputs a lane each.
     ///
-    /// An input of at most one BLAKE3 chunk (1 KiB) is hashed as one chunk: its blocks
-    /// before the last are compressed beside inputs with the same block count (16 at once
-    /// on AVX-512, 8 on AVX2, 4 on AArch64). Last blocks may have different lengths.
-    /// Longer inputs batch whole chunks and pairs of child chaining values.
-    ///
     /// Requires exactly one output slot per input. A mismatch leaves both buffers
     /// untouched. A warm call with sufficient scratch allocates nothing.
     #[cfg(feature = "radix")]
@@ -129,11 +123,11 @@ impl ContentId {
         inputs: &[&[u8]],
         out: &mut [ContentId],
         scratch: &mut ManyScratch<A>,
-    ) -> Result<(), blaze_blake3::CountMismatch> {
+    ) -> Result<(), CountMismatch> {
         if inputs.len() != out.len() {
-            return Err(blaze_blake3::CountMismatch { inputs: inputs.len(), digests: out.len() });
+            return Err(CountMismatch { inputs: inputs.len(), digests: out.len() });
         }
-        many::of_many_into::<b3::Many, A>(&context_key(domain), inputs, out, scratch);
+        many::of_many_into(&context_key(domain), inputs, out, scratch);
         Ok(())
     }
 
@@ -172,7 +166,7 @@ impl fmt::LowerHex for ContentId {
 
 /// Builds a [`ContentId`] from parts. It takes bytes and other content IDs only, so a dense
 /// [`Idx`] can't be hashed but by spelling out [`Idx::raw`], which a reviewer sees.
-pub struct Hasher(b3::Hasher);
+pub struct Hasher(blake3::Hasher);
 
 /// The [`blaze_hash::SipKey`] an image's index of `values` (in the order the image keeps them)
 /// is laid out by: the first 16 bytes of their BLAKE3 in `domain`, each value's length before
@@ -213,7 +207,7 @@ impl Domain {
     }
 
     /// The domain's BLAKE3 context key, derived on first use: what a batch of inputs is
-    /// hashed under side by side (`blaze_blake3::derive_key_many`), each one's digest the
+    /// hashed under side by side (`blake3::derive_key_many`), each one's digest the
     /// [`ContentId::of_domain`] of it.
     pub fn context_key(&self) -> &[u8; 32] {
         self.key()
@@ -269,17 +263,17 @@ fn context_key_in(slots: &DomainKeys, domain: &'static str) -> ContextKey {
 
 impl Hasher {
     pub fn new(domain: &'static str) -> Hasher {
-        Hasher(b3::Hasher::new_from_context_key(&context_key(domain)))
+        Hasher(blake3::Hasher::new_from_context_key(&context_key(domain)))
     }
 
     pub fn of(domain: &Domain) -> Hasher {
-        Hasher(b3::Hasher::new_from_context_key(domain.key()))
+        Hasher(blake3::Hasher::new_from_context_key(domain.key()))
     }
 
     /// A keyed BLAKE3 hasher (`KEYED_HASH` mode) bound to `secret` and domain-separated by
     /// length-prefixed `domain` (issue #1623).
     pub fn new_keyed(secret: &[u8; 32], domain: &'static str) -> Hasher {
-        let mut h = Hasher(b3::Hasher::new_keyed(secret));
+        let mut h = Hasher(blake3::Hasher::new_keyed(secret));
         h.part(domain.as_bytes());
         h
     }
@@ -327,7 +321,7 @@ impl Hasher {
 
     pub fn finish(&self) -> ContentId {
         hashed(0, 1);
-        ContentId(self.0.finalize())
+        ContentId(*self.0.finalize().as_bytes())
     }
 }
 
@@ -338,8 +332,8 @@ fn hashed_many(inputs: &[&[u8]]) {
     #[cfg(feature = "meter")]
     {
         let bytes = inputs.iter().fold(0u64, |n, input| n.wrapping_add(input.len().widen_to::<u64>()));
-        blaze_meter::add(blaze_meter::Count::Hashed, bytes);
-        blaze_meter::add(blaze_meter::Count::Digests, inputs.len().widen_to::<u64>());
+        blaze_mem::meter::add(blaze_mem::meter::Count::Hashed, bytes);
+        blaze_mem::meter::add(blaze_mem::meter::Count::Digests, inputs.len().widen_to::<u64>());
     }
     #[cfg(not(feature = "meter"))]
     let _ = inputs;
@@ -350,8 +344,8 @@ fn hashed_many(inputs: &[&[u8]]) {
 fn hashed(bytes: usize, digests: usize) {
     #[cfg(feature = "meter")]
     {
-        blaze_meter::add(blaze_meter::Count::Hashed, bytes.widen_to::<u64>());
-        blaze_meter::add(blaze_meter::Count::Digests, digests.widen_to::<u64>());
+        blaze_mem::meter::add(blaze_mem::meter::Count::Hashed, bytes.widen_to::<u64>());
+        blaze_mem::meter::add(blaze_mem::meter::Count::Digests, digests.widen_to::<u64>());
     }
     #[cfg(not(feature = "meter"))]
     let _ = (bytes, digests);
@@ -757,9 +751,9 @@ mod tests {
     fn a_hasher_derives_its_domain_key() {
         for domain in DOMAINS {
             for bytes in [&b""[..], b"x", &[7; 1025]] {
-                let mut expected = blaze_blake3::Hasher::new_derive_key(domain);
+                let mut expected = blake3::Hasher::new_derive_key(domain);
                 expected.update(bytes);
-                let expected = ContentId(expected.finalize());
+                let expected = ContentId(*expected.finalize().as_bytes());
                 assert_eq!(ContentId::of(domain, bytes), expected, "{domain:?}");
                 assert_eq!(ContentId::of(domain, bytes), expected, "{domain:?}, again");
                 let named = Domain::new(domain);
@@ -789,7 +783,7 @@ mod tests {
         for batch in [&inputs[..0], &inputs[..2]] {
             assert_eq!(
                 ContentId::of_many_into("blaze v2 a 1", batch, &mut out, &mut scratch),
-                Err(blaze_blake3::CountMismatch { inputs: batch.len(), digests: 1 }),
+                Err(CountMismatch { inputs: batch.len(), digests: 1 }),
             );
             assert_eq!(out, [ContentId([42; 32])]);
         }
@@ -844,11 +838,11 @@ mod tests {
                 .collect();
             let many = of_many("blaze v2 a 1", &inputs);
             for (input, id) in inputs.iter().zip(many.iter()) {
-                let mut expected = blaze_blake3::Hasher::new_derive_key("blaze v2 a 1");
+                let mut expected = blake3::Hasher::new_derive_key("blaze v2 a 1");
                 expected.update(input);
                 assert_eq!(
                     *id,
-                    ContentId(expected.finalize()),
+                    ContentId(*expected.finalize().as_bytes()),
                     "{} bytes",
                     input.len()
                 );
@@ -901,9 +895,9 @@ mod tests {
             workers.into_iter().map(|it| it.join().unwrap()).collect()
         });
         for (name, id) in names.iter().zip(&first) {
-            let mut expected = blaze_blake3::Hasher::new_derive_key(name);
+            let mut expected = blake3::Hasher::new_derive_key(name);
             expected.update(b"x");
-            assert_eq!(*id, ContentId(expected.finalize()), "{name}");
+            assert_eq!(*id, ContentId(*expected.finalize().as_bytes()), "{name}");
         }
         for ids in threads {
             assert_eq!(ids, first);
@@ -1051,7 +1045,7 @@ mod tests {
                 let mut fed = bytes[..held].to_vec();
                 fed.extend_from_slice(&len.widen_to::<u64>().to_le_bytes());
                 fed.extend_from_slice(part);
-                assert_eq!(folded, ContentId(blaze_blake3::derive_key(domain, &fed)), "{held} held, a part of {len}, one-shot");
+                assert_eq!(folded, ContentId(blake3::derive_key(domain, &fed)), "{held} held, a part of {len}, one-shot");
             }
         }
     }
@@ -1392,7 +1386,7 @@ mod model {
     fn model_a_domain_key_is_derived_once() {
         const NAME: &str = "blaze v2 model 1";
         blaze_check::model(|| {
-            let mut expected = blaze_blake3::Hasher::new_derive_key(NAME);
+            let mut expected = blake3::Hasher::new_derive_key(NAME);
             expected.update(b"x");
             let expected = ContentId(expected.finalize());
             let domain = Arc::new(Domain::new(NAME));
@@ -1425,8 +1419,8 @@ mod model {
             };
             let one = context_key_in(&slots, first);
             let two = other.join().unwrap();
-            assert_eq!(one, blaze_blake3::context_key(first));
-            assert_eq!(two, blaze_blake3::context_key(second));
+            assert_eq!(one, blake3::hazmat::hash_derive_key_context(first));
+            assert_eq!(two, blake3::hazmat::hash_derive_key_context(second));
             assert_eq!(context_key_in(&slots, first), one, "found again in its slot");
             assert_eq!(context_key_in(&slots, second), two, "found again in its slot");
         });

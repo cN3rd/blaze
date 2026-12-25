@@ -440,7 +440,7 @@ fn proof_kernel_accepts_all_five_witness_kinds_and_rejects_planted_bad_witnesses
             success(emit_smtlib2(&ir, p_step, "step_vc", None, SmtLogic::QfLia, &mut smt_text, *alloc.alloc()));
         assert!(smt_bytes > 0);
         let q_digest = QueryDigest::from_smtlib2(smt_text.as_bytes());
-        let core_digest = *ProofDigest(blaze_blake3::hash(b"unsat-core-clause-1-2")).as_bytes();
+        let core_digest = *ProofDigest(*blake3::hash(b"unsat-core-clause-1-2").as_bytes()).as_bytes();
         let commitment =
             compute_smt_unsat_commitment(q_digest, SmtLogic::QfLia, 2, core_digest);
 

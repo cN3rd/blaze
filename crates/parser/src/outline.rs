@@ -124,7 +124,8 @@ pub fn lazy_block_len<'t>(input: impl Into<Tokens<'t>>, start: usize) -> Option<
 
 #[cfg(test)]
 mod tests {
-    use blaze_ids::rng::SplitMix64;
+    use blaze_int::splitmix::SplitMixExt;
+    use rand_xoshiro::SplitMix64;
 
     use super::lazy_block_len;
     use crate::{

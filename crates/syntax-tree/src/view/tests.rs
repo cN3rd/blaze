@@ -1,5 +1,6 @@
 //! The views answer as the cursors do, element by element, on random trees with lazy nodes.
 
+use blaze_int::splitmix::SplitMixExt;
 use std::{
     borrow::ToOwned,
     boxed::Box,
@@ -11,7 +12,7 @@ use std::{
     vec::Vec,
 };
 
-use blaze_ids::rng::SplitMix64;
+use rand_xoshiro::SplitMix64;
 
 use crate::{
     api,

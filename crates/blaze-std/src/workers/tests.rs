@@ -12,6 +12,7 @@
 //! held is refused), a value written by worker `i` is read back by `i`, and every task's work and
 //! waits sum to its time on the clock (no wait returns uncharged).
 
+use blaze_int::splitmix::SplitMixExt;
 use std::{
     collections::BTreeSet,
     format,
@@ -26,7 +27,7 @@ use std::{
 use core::{fmt, time::Duration};
 
 use blaze_own::Alloc;
-use blaze_rng::SplitMix64;
+use rand_xoshiro::SplitMix64;
 use blaze_sim::{Broken, Config, NoPlant, Tape, check, controls};
 
 use super::{
@@ -291,7 +292,7 @@ fn a_cell_held_is_refused_a_second_holder() {
 /// tally IS the meter (`Worker::telemetry` hands `own.meter` as the tally, workers.rs), so
 /// `charge_wait_at` charges both through `TelemetryCell::wait_ended`. And it is seen by a
 /// snapshot that adds the worker's tally (`Meter::now_with`), never by one of the thread alone
-/// (`Meter::now`, whose `waited` is zero by construction, blaze-meter lib.rs `Meter::read`):
+/// (`Meter::now`, whose `waited` is zero by construction, `blaze_mem::meter::Meter::read`):
 /// the "0 waits" on a phase line that spanned a 177 ms wait (tempo, score-c0230wave85; blaze-cli
 /// phases.rs `Phases::mark` reads `Meter::now`) is the reader's, not the charge's.
 #[test]
@@ -303,13 +304,13 @@ fn a_wait_under_telemetry_is_in_the_meter_and_the_telemetry() {
     let mut held = workers.hold(workers.model(0)).expect("an idle cell");
     let mut w = held.worker();
     assert!(w.telemetry().is_some(), "a cell of a Workers made with telemetry keeps it");
-    let thread_before = blaze_meter::Meter::now();
-    let before = blaze_meter::Meter::now_with(w.meter());
+    let thread_before = blaze_mem::meter::Meter::now();
+    let before = blaze_mem::meter::Meter::now_with(w.meter());
     super::charge_wait_at(&mut w, "test.wait", Some(9), 1_000, 178_000, NoPlant);
     assert_eq!(w.meter().waits().total(), (1, 177_000), "the meter has the wait");
-    let with = blaze_meter::Meter::now_with(w.meter()).since(&before).expect("one tally's pair");
+    let with = blaze_mem::meter::Meter::now_with(w.meter()).since(&before).expect("one tally's pair");
     assert_eq!(with.waited.total(), (1, 177_000), "a snapshot with the worker's tally sees it");
-    let alone = blaze_meter::Meter::now().since(&thread_before).expect("one thread's pair");
+    let alone = blaze_mem::meter::Meter::now().since(&thread_before).expect("one thread's pair");
     assert_eq!(alone.waited.total(), (0, 0), "a snapshot of the thread alone cannot see a worker's wait");
     // The CONTROL (rule 23): the planted uncharged wait leaves the meter as it was.
     super::charge_wait_at(&mut w, "test.wait", Some(9), 0, 5_000, WorkersPlant::WaitUncharged);

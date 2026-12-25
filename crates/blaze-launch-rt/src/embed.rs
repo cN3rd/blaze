@@ -616,7 +616,7 @@ impl EmbedRecords {
     }
 
     fn insert_raw(&mut self, id: RecordId, bytes: &[u8]) -> Result<(), EmbedError> {
-        let got = blaze_blake3::hash(bytes);
+        let got = *blake3::hash(bytes).as_bytes();
         if got != id.0 {
             return Err(EmbedError::DigestMismatch {
                 what: "raw code record",
@@ -1124,7 +1124,7 @@ impl EmbeddedRuntime {
             opts.expected_digest = Some(expected);
             return Self::from_bundle_bytes(bytes.as_slice(), resolver, opts);
         }
-        let got = blaze_blake3::hash(bytes.as_slice());
+        let got = *blake3::hash(bytes.as_slice()).as_bytes();
         if got != root_id.0 {
             return Err(EmbedError::DigestMismatch {
                 what: "store root",
@@ -1433,7 +1433,7 @@ impl EmbeddedRuntime {
                             what: "AArch64 raw code alignment and length must be multiples of 4 bytes",
                         });
                     }
-                    let got = blaze_blake3::hash(code);
+                    let got = *blake3::hash(code).as_bytes();
                     if got != id.0 {
                         return Err(EmbedError::DigestMismatch {
                             what: "raw code payload",
@@ -1451,7 +1451,7 @@ impl EmbeddedRuntime {
                     }
                 }
                 ReloadPayload::LaunchRecord { id, bytes, .. } => {
-                    let got = blaze_blake3::hash(bytes);
+                    let got = *blake3::hash(bytes).as_bytes();
                     if got != id.0 {
                         return Err(EmbedError::DigestMismatch {
                             what: "CodeRecord payload",
@@ -1807,7 +1807,7 @@ mod tests {
             funcs.iter().zip(slot_ranges.as_slice()).enumerate()
         {
             let sym = CodeSymbol::of_name(name).0;
-            let rec_id = blaze_blake3::hash(code);
+            let rec_id = *blake3::hash(code).as_bytes();
             buf.extend_from_slice(&sym);
             buf.extend_from_slice(&rec_id);
             buf.extend_from_slice(&to_u32(code_off).to_le_bytes());
@@ -1974,7 +1974,7 @@ mod tests {
         opts.area_bytes = wide(sys::page().expect("page"));
         let mut rt = EmbeddedRuntime::empty(opts).expect("empty");
         let code = emit_ret_const(42);
-        let id = RecordId(blaze_blake3::hash(&code));
+        let id = RecordId(*blake3::hash(&code).as_bytes());
         let a = ReloadItem::raw_code("a", id, &code, 16, Tier::Zero);
         let b = ReloadItem::raw_code("b", id, &code, 16, Tier::Zero);
         let c = ReloadItem::raw_code("c", id, &code, 16, Tier::Zero);
@@ -1988,7 +1988,7 @@ mod tests {
         ));
         let alloc = blaze_own::testing::heap().alloc();
         let large = { GuardedVec::from_elem(0u8, usize::from_ne_bytes(opts.area_bytes.to_ne_bytes()), alloc) };
-        let large_id = RecordId(blaze_blake3::hash(large.as_slice()));
+        let large_id = RecordId(*blake3::hash(large.as_slice()).as_bytes());
         let too_big = ReloadItem::raw_code("large", large_id, large.as_slice(), 16, Tier::Zero);
         assert!(matches!(
             rt.reload_records(&[a, too_big], ReloadMode::Independent),
@@ -2015,7 +2015,7 @@ mod tests {
             };
             let mut bytes = blaze_own::cap::Vec::new();
             record.encode(&mut (&mut bytes, alloc));
-            let id = RecordId(blaze_blake3::hash(bytes.as_slice()));
+            let id = RecordId(*blake3::hash(bytes.as_slice()).as_bytes());
             let caller = ReloadItem::launch_record("caller", id, bytes.as_slice(), &[1], Tier::Zero);
             rt.records_mut().data_bytes = usize::MAX;
             assert!(matches!(
@@ -2082,7 +2082,7 @@ mod tests {
 
         // Live atomic hot-swap V1 (BZEX01) -> V2 (+100 bias) via `Driver::edit`.
         let v2_code = emit_add_bias(100);
-        let v2_id = RecordId(blaze_blake3::hash(&v2_code));
+        let v2_id = RecordId(*blake3::hash(&v2_code).as_bytes());
         let r1 = rt
             .reload_records(
                 &[ReloadItem::raw_code("add", v2_id, &v2_code, 16, Tier::Optimized)],
@@ -2095,7 +2095,7 @@ mod tests {
 
         // Second hot-swap V2 -> V3 (+500 bias) retires V2 into an epoch batch.
         let v3_code = emit_add_bias(500);
-        let v3_id = RecordId(blaze_blake3::hash(&v3_code));
+        let v3_id = RecordId(*blake3::hash(&v3_code).as_bytes());
         let r2 = rt
             .reload_records(
                 &[ReloadItem::raw_code("add", v3_id, &v3_code, 16, Tier::Optimized)],
@@ -2156,7 +2156,7 @@ mod tests {
         };
         let mut encoded_rec = blaze_own::cap::Vec::new();
         rec.encode(&mut (&mut encoded_rec, alloc));
-        let rec_id = RecordId(blaze_blake3::hash(encoded_rec.as_slice()));
+        let rec_id = RecordId(*blake3::hash(encoded_rec.as_slice()).as_bytes());
 
         // Tampered BZEX01 stored under the untampered digest.
         let mut tampered_bzex = bzex.clone();
@@ -2197,7 +2197,7 @@ mod tests {
                 .expect("from_store CodeRecord");
             assert_eq!(rt_rec.call_i64("store_fn", &[]).expect("call store_fn"), 77);
             let raw = emit_ret_const(88);
-            let raw_id = RecordId(blaze_blake3::hash(&raw));
+            let raw_id = RecordId(*blake3::hash(&raw).as_bytes());
             let item = ReloadItem::raw_code("adjacent", raw_id, &raw, 8, Tier::Zero);
             rt_rec.reload_records(&[item], ReloadMode::Independent).expect("adjacent raw body");
             let start = rt_rec.shared.target(Slot(0)).expect("record body");
@@ -2330,14 +2330,14 @@ mod tests {
                 &[
                     ReloadItem::raw_code(
                         "fn_a",
-                        RecordId(blaze_blake3::hash(&a_v2)),
+                        RecordId(*blake3::hash(&a_v2).as_bytes()),
                         &a_v2,
                         16,
                         Tier::Optimized,
                     ),
                     ReloadItem::raw_code(
                         "fn_b",
-                        RecordId(blaze_blake3::hash(&b_v2)),
+                        RecordId(*blake3::hash(&b_v2).as_bytes()),
                         &b_v2,
                         16,
                         Tier::Optimized,
@@ -2357,14 +2357,14 @@ mod tests {
                 &[
                     ReloadItem::raw_code(
                         "fn_a",
-                        RecordId(blaze_blake3::hash(&a_v3)),
+                        RecordId(*blake3::hash(&a_v3).as_bytes()),
                         &a_v3,
                         16,
                         Tier::Optimized,
                     ),
                     ReloadItem::raw_code(
                         "fn_b",
-                        RecordId(blaze_blake3::hash(&b_v3)),
+                        RecordId(*blake3::hash(&b_v3).as_bytes()),
                         &b_v3,
                         16,
                         Tier::Optimized,
@@ -2417,7 +2417,7 @@ mod tests {
         let bzex = build_test_bzex(&[("ping", &emit_ret_const(11))], "noop");
         let resolver = SliceResolver::new(&[("noop", 0x1000)]);
         let v2 = emit_ret_const(22);
-        let v2_id = RecordId(blaze_blake3::hash(&v2));
+        let v2_id = RecordId(*blake3::hash(&v2).as_bytes());
         let opts = EmbedOpts::new(blaze_own::testing::heap().shared());
 
         #[cfg(unix)]

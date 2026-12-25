@@ -1637,7 +1637,7 @@ impl<'id> VerifyIr<'id> {
     pub(crate) fn hash_pred_into(
         &self,
         pred: PredId,
-        hasher: &mut blaze_blake3::Hasher,
+        hasher: &mut blake3::Hasher,
         depth: u32,
     ) -> Result<(), VerifyError> {
         self.hash_term_into(Term::Pred(self.pred(pred)?), hasher, depth)
@@ -1646,7 +1646,7 @@ impl<'id> VerifyIr<'id> {
     pub(crate) fn hash_expr_into(
         &self,
         expr: ExprId,
-        hasher: &mut blaze_blake3::Hasher,
+        hasher: &mut blake3::Hasher,
         depth: u32,
     ) -> Result<(), VerifyError> {
         self.hash_term_into(Term::Expr(self.expr(expr)?), hasher, depth)
@@ -1655,7 +1655,7 @@ impl<'id> VerifyIr<'id> {
     fn hash_term_into(
         &self,
         mut term: Term,
-        hasher: &mut blaze_blake3::Hasher,
+        hasher: &mut blake3::Hasher,
         depth: u32,
     ) -> Result<(), VerifyError> {
         let mut parents = FixedVec::<(Term, usize), WALK_DEPTH>::new();
@@ -1689,7 +1689,7 @@ impl<'id> VerifyIr<'id> {
         }
     }
 
-    fn hash_pred_tag(pred: Pred, hasher: &mut blaze_blake3::Hasher) {
+    fn hash_pred_tag(pred: Pred, hasher: &mut blake3::Hasher) {
         match pred {
             Pred::True => {
                 hasher.update(&[0u8]);
@@ -1726,7 +1726,7 @@ impl<'id> VerifyIr<'id> {
     fn hash_expr_tag(
         &self,
         expr: Expr,
-        hasher: &mut blaze_blake3::Hasher,
+        hasher: &mut blake3::Hasher,
     ) -> Result<(), VerifyError> {
         match expr {
             Expr::Const(c) => {
@@ -1775,7 +1775,7 @@ impl<'id> VerifyIr<'id> {
     }
 }
 
-pub(crate) fn hash_sort(sort: IntSort, hasher: &mut blaze_blake3::Hasher) {
+pub(crate) fn hash_sort(sort: IntSort, hasher: &mut blake3::Hasher) {
     match sort {
         IntSort::Bool => {
             hasher.update(&[5u8]);

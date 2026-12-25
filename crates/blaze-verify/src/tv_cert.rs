@@ -482,7 +482,7 @@ fn validate_certificate(cert: &TvCertificate<'_>) -> Result<(), TvCertError> {
 /// Computes the deterministic domain-separated BLAKE3 digest of a validated [`TvCertificate`].
 pub fn compute_tv_cert_digest(cert: &TvCertificate<'_>) -> Result<TvCertDigest, TvCertError> {
     validate_certificate(cert)?;
-    let mut h = blaze_blake3::Hasher::new_derive_key(DOMAIN_TV_CERT_DIGEST);
+    let mut h = blake3::Hasher::new_derive_key(DOMAIN_TV_CERT_DIGEST);
     let name_bytes = cert.fn_name.as_bytes();
     h.update(&cert_count(name_bytes.len())?.to_le_bytes());
     h.update(name_bytes);
@@ -511,10 +511,10 @@ pub fn compute_tv_cert_digest(cert: &TvCertificate<'_>) -> Result<TvCertDigest, 
             h.update(&[0u8]);
         }
     }
-    Ok(TvCertDigest(h.finalize()))
+    Ok(TvCertDigest(*h.finalize().as_bytes()))
 }
 
-fn hash_block(h: &mut blaze_blake3::Hasher, block: &TvAirBlock<'_>) -> Result<(), TvCertError> {
+fn hash_block(h: &mut blake3::Hasher, block: &TvAirBlock<'_>) -> Result<(), TvCertError> {
     h.update(&cert_count(block.exprs.len())?.to_le_bytes());
     for node in block.exprs {
         match *node {

@@ -7,13 +7,20 @@
 //! | user, system time | the same call, Mach units | `getrusage(RUSAGE_THREAD)` | `getrusage(RUSAGE_SELF)` | `getrusage(RUSAGE_SELF)` |
 //! | page faults | [`Why::NotPerThread`] | `getrusage(RUSAGE_THREAD)` | `getrusage(RUSAGE_SELF)` | `getrusage(RUSAGE_SELF)` |
 
-use crate::{Process, Reading, System, Why};
+use super::{Process, Reading, System, Why};
 
 /// Both getrusage ABIs return seconds and microseconds. Clamp at the same
 /// limit as Reading::plus so a large process total cannot roll backwards.
-#[cfg(any(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64")), target_os = "macos", test))]
+#[cfg(any(
+    all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64")),
+    target_os = "macos",
+    test
+))]
 fn timeval_ns(sec: i64, usec: i64) -> u64 {
-    sec.max(0).unsigned_abs().saturating_mul(1_000_000_000).saturating_add(usec.max(0).unsigned_abs().saturating_mul(1_000))
+    sec.max(0)
+        .unsigned_abs()
+        .saturating_mul(1_000_000_000)
+        .saturating_add(usec.max(0).unsigned_abs().saturating_mul(1_000))
 }
 
 #[cfg(any(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64")), test))]
@@ -38,18 +45,26 @@ mod mach {
             TIMEBASE.store(base, Ordering::Relaxed);
         }
         let (numer, denom) = (base >> 32, base & 0xffff_ffff);
-        u64::try_from(u128::from(units) * u128::from(numer) / u128::from(denom)).map_or(u64::MAX, |ns| ns)
+        u64::try_from(u128::from(units) * u128::from(numer) / u128::from(denom))
+            .map_or(u64::MAX, |ns| ns)
     }
 }
 
 #[cfg(target_os = "macos")]
 pub(crate) fn thread() -> System {
     match blaze_sys::macos::thread_counts() {
-        Err(errno) => System { minor_faults: Reading::Unavailable(Why::NotPerThread), major_faults: Reading::Unavailable(Why::NotPerThread), ..System::none(Why::Refused(errno.name())) },
+        Err(errno) => System {
+            minor_faults: Reading::Unavailable(Why::NotPerThread),
+            major_faults: Reading::Unavailable(Why::NotPerThread),
+            ..System::none(Why::Refused(errno.name()))
+        },
         Ok(counts) => {
             let ran = counts.user_mach != 0 || counts.system_mach != 0;
             let (instructions, cycles) = if ran && counts.instructions == 0 && counts.cycles == 0 {
-                (Reading::Unavailable(Why::ZeroOnThisHardware), Reading::Unavailable(Why::ZeroOnThisHardware))
+                (
+                    Reading::Unavailable(Why::ZeroOnThisHardware),
+                    Reading::Unavailable(Why::ZeroOnThisHardware),
+                )
             } else {
                 (Reading::Got(counts.instructions), Reading::Got(counts.cycles))
             };
@@ -69,10 +84,18 @@ pub(crate) fn thread() -> System {
 pub(crate) fn process() -> Process {
     use blaze_sys::macos::RusageInfoV4 as V4;
     match blaze_sys::macos::process_usage() {
-        Err(errno) => Process { system: System::none(Why::Refused(errno.name())), most_resident: Reading::Unavailable(Why::Refused(errno.name())) },
+        Err(errno) => Process {
+            system: System::none(Why::Refused(errno.name())),
+            most_resident: Reading::Unavailable(Why::Refused(errno.name())),
+        },
         Ok((usage, info)) => {
             let ns = |t: blaze_sys::macos::Timeval| timeval_ns(t.sec, i64::from(t.usec));
-            let word = |index: usize| info.words.get(index).copied().map_or(Reading::Unavailable(Why::NotOnThisSystem), Reading::Got);
+            let word = |index: usize| {
+                info.words
+                    .get(index)
+                    .copied()
+                    .map_or(Reading::Unavailable(Why::NotOnThisSystem), Reading::Got)
+            };
             Process {
                 system: System {
                     instructions: word(V4::INSTRUCTIONS),
@@ -95,42 +118,53 @@ mod perf {
     use blaze_sys::Errno;
     use blaze_sys::linux::{PerfCounters, perf_counters_open, perf_counters_read};
 
-    use crate::{Reading, Why};
+    use super::super::{Reading, Why};
 
-    /// Keep both owners together so a failed read closes the entire group. A successful
-    /// group still lives until process exit: native thread locals have no exit destructor.
-    #[thread_local]
-    static GROUP: Cell<Option<Result<PerfCounters, Errno>>> = Cell::new(None);
+    // Keep both fds together so a failed read closes the entire group. A successful
+    // group lives until this thread exits, when the standard TLS destructor closes it.
+    std::thread_local! {
+        static GROUP: Cell<Option<Result<PerfCounters, Errno>>> = const { Cell::new(None) };
+    }
 
     pub(super) fn read() -> (Reading, Reading) {
-        let group = match GROUP.take() {
-            Some(group) => group,
-            None => loop {
-                match perf_counters_open() {
-                    Err(Errno::Intr) => {}
-                    Err(errno) => break Err(errno),
-                    Ok(counters) => break Ok(counters),
+        GROUP
+            .try_with(|slot| {
+                let group = match slot.take() {
+                    Some(group) => group,
+                    None => loop {
+                        match perf_counters_open() {
+                            Err(Errno::Intr) => {}
+                            Err(errno) => break Err(errno),
+                            Ok(counters) => break Ok(counters),
+                        }
+                    },
+                };
+                let counts = group.and_then(|counters| {
+                    loop {
+                        match perf_counters_read(counters.instructions.fd()) {
+                            Err(Errno::Intr) => {}
+                            Err(errno) => break Err(errno),
+                            Ok(pair) => break Ok((counters, pair)),
+                        }
+                    }
+                });
+                match counts {
+                    Ok((counters, (instructions, cycles))) => {
+                        slot.set(Some(Ok(counters)));
+                        (Reading::Got(instructions), Reading::Got(cycles))
+                    }
+                    Err(errno) => {
+                        slot.set(Some(Err(errno)));
+                        let why = Reading::Unavailable(Why::Refused(errno.name()));
+                        (why, why)
+                    }
                 }
-            },
-        };
-        let counts = group.and_then(|counters| loop {
-            match perf_counters_read(counters.instructions.fd()) {
-                Err(Errno::Intr) => {}
-                Err(errno) => break Err(errno),
-                Ok(pair) => break Ok((counters, pair)),
-            }
-        });
-        match counts {
-            Ok((counters, (instructions, cycles))) => {
-                GROUP.set(Some(Ok(counters)));
-                (Reading::Got(instructions), Reading::Got(cycles))
-            }
-            Err(errno) => {
-                GROUP.set(Some(Err(errno)));
-                let why = Reading::Unavailable(Why::Refused(errno.name()));
+            })
+            .unwrap_or_else(|_| {
+                let why =
+                    Reading::Unavailable(Why::Refused("thread-local perf counters unavailable"));
                 (why, why)
-            }
-        }
+            })
     }
 }
 
@@ -180,12 +214,21 @@ pub(crate) fn process() -> Process {
     }
 }
 
-#[cfg(not(any(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64")), target_os = "macos")))]
+#[cfg(not(any(
+    all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64")),
+    target_os = "macos"
+)))]
 pub(crate) fn thread() -> System {
     System::none(Why::NotOnThisSystem)
 }
 
-#[cfg(not(any(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64")), target_os = "macos")))]
+#[cfg(not(any(
+    all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64")),
+    target_os = "macos"
+)))]
 pub(crate) fn process() -> Process {
-    Process { system: System::none(Why::NotOnThisSystem), most_resident: Reading::Unavailable(Why::NotOnThisSystem) }
+    Process {
+        system: System::none(Why::NotOnThisSystem),
+        most_resident: Reading::Unavailable(Why::NotOnThisSystem),
+    }
 }

@@ -229,11 +229,11 @@ impl core::fmt::Display for SocketFits {
 /// Allocation-free checkout key computation matching [`checkout_key`], shared by the pre-runtime
 /// `clean.rs`.
 pub(crate) fn checkout_key_of(root: &str) -> CheckoutKey {
-    let mut hasher = blaze_blake3::Hasher::new();
+    let mut hasher = blake3::Hasher::new();
     hasher.update(CHECKOUT_DOMAIN.as_bytes());
     hasher.update(b"\n");
     hasher.update(root.as_bytes());
-    CheckoutKey(hasher.finalize())
+    CheckoutKey(*hasher.finalize().as_bytes())
 }
 
 /// The key a helper and a command both compute for one checkout: the digest of its root as one

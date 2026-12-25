@@ -400,8 +400,8 @@ impl Parker {
         // The thread's meter (D169): one park and its time on `clock`, the one this wait runs on.
         let parked = self.park_kernel(what, deadline, clock);
         let ns = u64::try_from(clock.now().saturating_sub(began).as_nanos()).unwrap_or(u64::MAX);
-        blaze_meter::add(blaze_meter::Count::Parks, 1);
-        blaze_meter::add(blaze_meter::Count::ParkNs, ns);
+        blaze_mem::meter::add(blaze_mem::meter::Count::Parks, 1);
+        blaze_mem::meter::add(blaze_mem::meter::Count::ParkNs, ns);
         parked
     }
 

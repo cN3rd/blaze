@@ -264,7 +264,7 @@ pub(super) fn stamp(world: &mut World, effect: impl FnOnce(Tag) -> Effect) -> Ef
     world.next += 1;
     let effect = effect(tag);
     // The meter (D169): every effect, on its asker's thread, by kind (its time: `Io::call`).
-    blaze_meter::call(effect.metered());
+    blaze_mem::meter::call(effect.metered());
     if world.record {
         touch(&mut world.touched, &effect);
         // clone: a test's record of what was asked.
@@ -362,7 +362,7 @@ impl Io {
         if let Err(stopped) = cx.stopped_by(self.now()) {
             return Some(Err(stopped));
         }
-        blaze_meter::call(blaze_meter::Call::Stat);
+        blaze_mem::meter::call(blaze_mem::meter::Call::Stat);
         linux_stamp_into(root_fd, names, put);
         #[cfg(test)]
         self.counted(|seen| &seen.inline);
@@ -412,14 +412,14 @@ impl Io {
         let built = effect(Tag(0));
         match built {
             Effect::Stat { ref file, .. } => {
-                blaze_meter::call(blaze_meter::Call::Stat);
+                blaze_mem::meter::call(blaze_mem::meter::Call::Stat);
                 let done = linux_stat(root_fd, file, true);
                 #[cfg(test)]
                 self.counted(|seen| &seen.inline);
                 Ok(done)
             }
             Effect::Lstat { ref file, .. } => {
-                blaze_meter::call(blaze_meter::Call::Stat);
+                blaze_mem::meter::call(blaze_mem::meter::Call::Stat);
                 let done = linux_stat(root_fd, file, false);
                 #[cfg(test)]
                 self.counted(|seen| &seen.inline);
@@ -452,7 +452,7 @@ impl Io {
         if !self.is_recording() {
             let built = effect(Tag(0));
             if is_readonly_inline(&built) {
-                blaze_meter::call(built.metered());
+                blaze_mem::meter::call(built.metered());
                 return match files.perform_now(built) {
                     Now::Done(done) => {
                         #[cfg(test)]
@@ -616,8 +616,8 @@ impl Io {
             let named = file.share();
             stamp(&mut world, |tag| Effect::Read { file: named, at, len, tag }).metered()
         } else {
-            blaze_meter::call(blaze_meter::Call::Read);
-            blaze_meter::Call::Read
+            blaze_mem::meter::call(blaze_mem::meter::Call::Read);
+            blaze_mem::meter::Call::Read
         };
         let arena = into.arena();
         let read = files.read_confined_into_vec(file, Some((at, len)), into.as_vec_mut());
@@ -654,8 +654,8 @@ impl Io {
             let asked = name.share();
             stamp(&mut world, |tag| Effect::Entries { dir: asked, tag }).metered()
         } else {
-            blaze_meter::call(blaze_meter::Call::Read);
-            blaze_meter::Call::Read
+            blaze_mem::meter::call(blaze_mem::meter::Call::Read);
+            blaze_mem::meter::Call::Read
         };
         let listed = files.entries_confined(rel, name);
         #[cfg(test)]
@@ -687,7 +687,7 @@ impl Io {
         }
         let swept = files.sweep_parts_confined(rel, should_remove);
         let ns = u64::try_from(self.now().saturating_sub(began).as_nanos()).unwrap_or(u64::MAX);
-        cx.on_worker(|w| w.meter().call_took(blaze_meter::Call::Attributes, ns));
+        cx.on_worker(|w| w.meter().call_took(blaze_mem::meter::Call::Attributes, ns));
         Some(Ok(swept))
     }
 
@@ -709,8 +709,8 @@ impl Io {
             let named = file.clone();
             stamp(&mut world, |tag| Effect::ReadAll { file: named, tag }).metered()
         } else {
-            blaze_meter::call(blaze_meter::Call::Read);
-            blaze_meter::Call::Read
+            blaze_mem::meter::call(blaze_mem::meter::Call::Read);
+            blaze_mem::meter::Call::Read
         };
         let arena = into.arena();
         let read = if confined {

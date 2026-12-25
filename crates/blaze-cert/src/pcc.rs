@@ -309,7 +309,7 @@ impl<'a> VerifiedArtifact {
 
 /// Compute a canonical 32-byte BLAKE3 digest of `data`.
 pub fn blake3_bytes(data: &[u8]) -> [u8; 32] {
-    blaze_blake3::hash(data)
+    *blake3::hash(data).as_bytes()
 }
 
 /// Encode a 32-byte digest as 64 lowercase ASCII hexadecimal digits.
@@ -364,7 +364,7 @@ fn hex_decode_32<'a>(hex: &str, field: &str, alloc: Alloc<'a>) -> Result<[u8; 32
     Ok(out)
 }
 
-fn hash_len_bytes(hasher: &mut blaze_blake3::Hasher, bytes: &[u8]) {
+fn hash_len_bytes(hasher: &mut blake3::Hasher, bytes: &[u8]) {
     let len_u64 = bytes.len().widen_to::<u64>();
     let len_le = len_u64.to_le_bytes();
     hasher.update(&len_le);
@@ -372,11 +372,11 @@ fn hash_len_bytes(hasher: &mut blaze_blake3::Hasher, bytes: &[u8]) {
 }
 
 fn compute_cert_blake3(payload_a: &str, payload_b: &str) -> [u8; 32] {
-    let mut hasher = blaze_blake3::Hasher::new();
+    let mut hasher = blake3::Hasher::new();
     hasher.update(b"blaze.pcc.cert.v1\0");
     hash_len_bytes(&mut hasher, payload_a.as_bytes());
     hash_len_bytes(&mut hasher, payload_b.as_bytes());
-    hasher.finalize()
+    *hasher.finalize().as_bytes()
 }
 
 fn compute_envelope_blake3(
@@ -390,7 +390,7 @@ fn compute_envelope_blake3(
     payload_a: &str,
     payload_b: &str,
 ) -> [u8; 32] {
-    let mut hasher = blaze_blake3::Hasher::new();
+    let mut hasher = blake3::Hasher::new();
     hasher.update(b"blaze.pcc.envelope.v1\0");
     let ver_le = version.to_le_bytes();
     hasher.update(&ver_le);
@@ -402,7 +402,7 @@ fn compute_envelope_blake3(
     hasher.update(cert_blake3);
     hash_len_bytes(&mut hasher, payload_a.as_bytes());
     hash_len_bytes(&mut hasher, payload_b.as_bytes());
-    hasher.finalize()
+    *hasher.finalize().as_bytes()
 }
 
 fn compute_k_induction_cert_blake3(
@@ -411,7 +411,7 @@ fn compute_k_induction_cert_blake3(
     step_cnf: &str,
     step_lrat: &str,
 ) -> [u8; 32] {
-    let mut hasher = blaze_blake3::Hasher::new();
+    let mut hasher = blake3::Hasher::new();
     hasher.update(b"blaze.kind.cert.v1\0");
     hasher.update(&k.to_le_bytes());
     hasher.update(&bases.len().widen_to::<u64>().to_le_bytes());
@@ -422,7 +422,7 @@ fn compute_k_induction_cert_blake3(
     }
     hash_len_bytes(&mut hasher, step_cnf.as_bytes());
     hash_len_bytes(&mut hasher, step_lrat.as_bytes());
-    hasher.finalize()
+    *hasher.finalize().as_bytes()
 }
 
 // The recomputed certificate digest commits to every indexed base and the step.
@@ -435,7 +435,7 @@ fn compute_k_induction_envelope_blake3(
     impl_blake3: &[u8; 32],
     cert_blake3: &[u8; 32],
 ) -> [u8; 32] {
-    let mut hasher = blaze_blake3::Hasher::new();
+    let mut hasher = blake3::Hasher::new();
     hasher.update(b"blaze.kind.envelope.v1\0");
     hasher.update(&version.to_le_bytes());
     hash_len_bytes(&mut hasher, item.as_bytes());
@@ -444,7 +444,7 @@ fn compute_k_induction_envelope_blake3(
     hasher.update(spec_blake3);
     hasher.update(impl_blake3);
     hasher.update(cert_blake3);
-    hasher.finalize()
+    *hasher.finalize().as_bytes()
 }
 
 fn seal_inner<'a>(

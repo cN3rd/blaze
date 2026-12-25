@@ -33,6 +33,7 @@
 //! them ([`Offers::NATIVE`]) and a simulated one answers them from its
 //! [`SimHost`] ([`Io::script`]). Nothing stands in for a missing provider.
 
+use blaze_int::splitmix::SplitMixExt;
 use alloc::{
     boxed::Box,
     collections::BTreeMap,
@@ -52,7 +53,7 @@ use blaze_core::{
     sim::{Faults, Sim},
     wait::Deadline,
 };
-use blaze_rng::SplitMix64;
+use rand_xoshiro::SplitMix64;
 
 use crate::{
     Plant, Stopped,
@@ -1799,7 +1800,7 @@ impl Io {
         cx.stopped_by(began)?;
         // The meter (D169): the call's time as its asker waited, by its kind (counted at the
         // stamp, `fast::stamp`), on this world's clock.
-        let mut kind = blaze_meter::Call::Other;
+        let mut kind = blaze_mem::meter::Call::Other;
         let effect = |tag| {
             let effect = effect(tag);
             kind = effect.metered();

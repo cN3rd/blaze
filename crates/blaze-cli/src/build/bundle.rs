@@ -140,7 +140,7 @@ impl<'a> BundleRecord<'a> {
         } else {
             Some(Ok(false))
         };
-        Self { symbol, proof: view.verified_bytes(), id: blaze_blake3::hash(bytes), publication }
+        Self { symbol, proof: view.verified_bytes(), id: *blake3::hash(bytes).as_bytes(), publication }
     }
 }
 

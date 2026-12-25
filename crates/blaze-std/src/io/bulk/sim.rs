@@ -7,12 +7,13 @@
 
 #![blaze::sans_io]
 
+use blaze_int::splitmix::SplitMixExt;
 use crate::int::Int;
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use core::ops::Deref;
 
-use blaze_rng::SplitMix64;
+use rand_xoshiro::SplitMix64;
 use blaze_sys::bulk_io::{ReadAction, ReadProgress};
 
 use super::{

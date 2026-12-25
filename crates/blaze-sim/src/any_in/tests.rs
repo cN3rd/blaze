@@ -1,8 +1,9 @@
 //! `AnyIn` takes the choices `Any` takes: one tape gives one value either way, so a drawn
 //! parameter of `#[bstd::test]` shrinks and replays as `blaze_sim::check`'s values do.
 
+use blaze_int::splitmix::SplitMixExt;
 use blaze_own::testing::TestHeap;
-use blaze_rng::SplitMix64;
+use rand_xoshiro::SplitMix64;
 
 use crate::any_in::AnyIn;
 use crate::draw::Any;

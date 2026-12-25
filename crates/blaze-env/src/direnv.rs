@@ -60,7 +60,7 @@ pub fn compute_env_cache_key(
     global_lock: Option<LockDigest>,
     active_repo_lock: Option<LockDigest>,
 ) -> EnvCacheKey {
-    let mut h = blaze_blake3::Hasher::new_derive_key("blaze-env direnv-cache-key v1");
+    let mut h = blake3::Hasher::new_derive_key("blaze-env direnv-cache-key v1");
     let len64 = u64::try_from(blaze_home.len()).unwrap_or(u64::MAX);
     h.update(&len64.to_le_bytes());
     h.update(blaze_home.as_bytes());
@@ -82,7 +82,7 @@ pub fn compute_env_cache_key(
             h.update(&[0u8]);
         }
     }
-    EnvCacheKey::from_bytes(h.finalize())
+    EnvCacheKey::from_bytes(*h.finalize().as_bytes())
 }
 
 pub use crate::lock::is_valid_env_key;

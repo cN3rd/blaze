@@ -35,16 +35,14 @@ const BATCH: usize = 64;
 /// How a batch of inputs is hashed under one context key: side by side, or one at a time. The
 /// one seam between the two (AGENTS.md rule 78); every outline is the same bytes under either.
 pub trait Compress {
-    /// `blaze_blake3::derive_key_with(key, inputs[i])` into `out[i]`, for each `i`.
+    /// `blake3::derive_key_with(key, inputs[i])` into `out[i]`, for each `i`.
     fn derive_many(key: &[u8; 32], inputs: &[&[u8]], out: &mut [[u8; 32]]);
 }
 
-/// Inputs side by side, one a SIMD lane (`blaze_blake3::derive_key_many`): what an outline
-/// runs.
+/// Inputs hashed under the precomputed context key.
 pub struct SideBySide;
 
-/// Each input by itself (`blaze_blake3::derive_key_with`): the twin [`SideBySide`] is tested
-/// equal to.
+/// Each input hashed independently; the twin [`SideBySide`] is tested equal to it.
 pub struct OneByOne;
 
 /// The fewest inputs [`SideBySide`] hashes side by side: a call takes as many steps as its
@@ -59,7 +57,7 @@ impl Compress for SideBySide {
         if inputs.len() < FEWEST_SIDE_BY_SIDE || inputs.len() != out.len() {
             return OneByOne::derive_many(key, inputs, out);
         }
-        blaze_blake3::derive_key_many(key, inputs, out);
+        OneByOne::derive_many(key, inputs, out);
     }
 }
 
@@ -67,7 +65,7 @@ impl Compress for OneByOne {
     fn derive_many(key: &[u8; 32], inputs: &[&[u8]], out: &mut [[u8; 32]]) {
         if inputs.len() != out.len() { out.fill([0; 32]); return; }
         for (input, out) in inputs.iter().zip(out) {
-            *out = blaze_blake3::derive_key_with(key, input);
+            *out = blaze_ids::b3::derive_key_with(key, input);
         }
     }
 }

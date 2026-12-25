@@ -90,7 +90,7 @@ pub fn superblock_digest(slot_prefix: &[u8]) -> [u8; BLAKE3_LEN] {
     let mut hasher = Blake3::new();
     hasher.update(SUPERBLOCK_DOMAIN);
     hasher.update(slot_prefix);
-    hasher.finalize()
+    *hasher.finalize().as_bytes()
 }
 
 #[derive(Clone)]

@@ -145,7 +145,7 @@ impl<'g> Roots<'g> {
     /// The roots' identity, for a key: each root's place, name, kind, tree digest and globs, in
     /// order. No host path is in it (a mount's spelling is not).
     pub fn digest(&self) -> Digest {
-        let mut h = blaze_blake3::Hasher::new_derive_key("blaze-roots roots 1");
+        let mut h = blake3::Hasher::new_derive_key("blaze-roots roots 1");
         h.update(&wide(self.roots.len()).to_le_bytes());
         for root in self.roots {
             part(&mut h, root.name.as_bytes());
@@ -166,7 +166,7 @@ impl<'g> Roots<'g> {
                 }
             }
         }
-        Digest(h.finalize())
+        Digest(*h.finalize().as_bytes())
     }
 }
 
@@ -176,7 +176,7 @@ impl Roots<'static> {
 }
 
 /// `bytes` with its length first, so two parts cannot run together.
-pub(crate) fn part(h: &mut blaze_blake3::Hasher, bytes: &[u8]) {
+pub(crate) fn part(h: &mut blake3::Hasher, bytes: &[u8]) {
     h.update(&wide(bytes.len()).to_le_bytes());
     h.update(bytes);
 }
@@ -199,7 +199,7 @@ pub struct NotSorted {
 /// The digest of a directory's names, which must come sorted bytewise and once each (the order
 /// is the listing's identity, never the file system's: rule 25).
 pub fn listing_digest<'n>(names: impl IntoIterator<Item = &'n str>) -> Result<Digest, NotSorted> {
-    let mut h = blaze_blake3::Hasher::new_derive_key("blaze-roots listing 1");
+    let mut h = blake3::Hasher::new_derive_key("blaze-roots listing 1");
     let mut before: Option<&str> = None;
     for (at, name) in names.into_iter().enumerate() {
         if before.map_or(false, |before| before.as_bytes() >= name.as_bytes()) {
@@ -208,5 +208,5 @@ pub fn listing_digest<'n>(names: impl IntoIterator<Item = &'n str>) -> Result<Di
         part(&mut h, name.as_bytes());
         before = Some(name);
     }
-    Ok(Digest(h.finalize()))
+    Ok(Digest(*h.finalize().as_bytes()))
 }

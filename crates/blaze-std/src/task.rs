@@ -401,7 +401,7 @@ impl Live {
             // The task's name on its thread while it runs: what a lock it holds leaves for a
             // waiter at a release someone waited for (blaze-core's lock record, D179). Two stores
             // a task; a child run inline keeps its parent's name.
-            let was = blaze_meter::set_doing(name);
+            let was = blaze_mem::meter::set_doing(name);
             let cx = seed.grow(here);
             // The telemetry's task hooks (decision 2): the worker's cell names this task as its
             // current one until it ends, so its waits' records carry its id.
@@ -409,7 +409,7 @@ impl Live {
             let ran = catch_unwind(AssertUnwindSafe(|| task(&cx)));
             cx.task_ended(begun, !matches!(ran, Ok(Ok(_))));
             drop(cx);
-            blaze_meter::set_doing(was);
+            blaze_mem::meter::set_doing(was);
             match ended(ran) {
                 Ok(made) => Ran::Made(made),
                 Err(Ending::Exit(exit)) => Ran::Exit(exit),

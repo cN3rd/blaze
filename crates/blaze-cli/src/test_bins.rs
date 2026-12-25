@@ -4604,7 +4604,7 @@ use super::{
         let groups = [
             GroupInput {
                 symbol: entry_sym,
-                record_id: blaze_blake3::hash(entry_bytes.as_slice()),
+                record_id: *blake3::hash(entry_bytes.as_slice()).as_bytes(),
                 code_bytes: entry_bytes.as_slice(),
                 proof: None,
                 values: &[],
@@ -4614,7 +4614,7 @@ use super::{
             },
             GroupInput {
                 symbol: warm_callee,
-                record_id: blaze_blake3::hash(warm_bytes.as_slice()),
+                record_id: *blake3::hash(warm_bytes.as_slice()).as_bytes(),
                 code_bytes: warm_bytes.as_slice(),
                 proof: None,
                 values: &[],

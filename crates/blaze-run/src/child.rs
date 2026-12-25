@@ -212,10 +212,10 @@ pub fn read_name(asked: &Asked<'_>) -> ReadName {
         Asked::OutsideListing(path) => (5, path),
         Asked::Var(name) => (6, name),
     };
-    let mut hasher = blaze_blake3::Hasher::new_derive_key(crate::oscall::READ_NAME_DOMAIN);
+    let mut hasher = blake3::Hasher::new_derive_key(crate::oscall::READ_NAME_DOMAIN);
     hasher.update(&[tag]);
     hasher.update(text.as_bytes());
-    ReadName(hasher.finalize())
+    ReadName(*hasher.finalize().as_bytes())
 }
 
 /// How the test's function ended, as the child's panic path or its return says.

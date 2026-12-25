@@ -355,7 +355,7 @@ fn drive_search<O: Outcome>(
             // Only the planted KeepsNotSimpler bug seeds a shrink candidate.
             #[cfg(test)]
             Tail::Seeded(_) if proposal.phase != crate::search::Phase::Generate => None,
-            Tail::Seeded(stream) => Some(stream.state()),
+            Tail::Seeded(stream) => Some(u64::from_le_bytes(stream.state())),
             Tail::Calm => None,
         };
         tape.reset(proposal.prefix, proposal.tail);
@@ -548,7 +548,7 @@ fn search_on_board_observing<O: Outcome, P: Page>(
         let tail = match &proposal.tail {
             Tail::Calm => TailWord::Calm,
             // A proposal's stream is fresh: its state is its seed.
-            Tail::Seeded(stream) => TailWord::Seeded(stream.state()),
+            Tail::Seeded(stream) => TailWord::Seeded(u64::from_le_bytes(stream.state())),
         };
         board.start_case(case, tally, tail, proposal.prefix)?;
         tape.reset(proposal.prefix, proposal.tail);

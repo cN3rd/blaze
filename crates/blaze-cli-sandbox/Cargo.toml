@@ -14,7 +14,7 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
-blaze-blake3.workspace = true
+blake3.workspace = true
 blaze-cap.workspace = true
 blaze-hash.workspace = true
 const-hex.workspace = true

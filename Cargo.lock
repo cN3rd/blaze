@@ -275,22 +275,12 @@ dependencies = [
 name = "blaze-base-tools"
 version = "0.0.0"
 dependencies = [
- "blaze-blake3",
+ "blake3",
  "blaze-own",
  "blaze-pins",
  "const-hex",
  "serde",
  "serde_json",
-]
-
-[[package]]
-name = "blaze-blake3"
-version = "0.0.0"
-dependencies = [
- "blake3",
- "blaze-int",
- "blaze-sim",
- "const-hex",
 ]
 
 [[package]]
@@ -307,7 +297,7 @@ dependencies = [
 name = "blaze-bpg2"
 version = "0.0.0"
 dependencies = [
- "blaze-blake3",
+ "blake3",
  "blaze-code",
  "blaze-lir",
  "blaze-own",
@@ -364,7 +354,9 @@ version = "0.0.0"
 dependencies = [
  "blaze-alloc-count",
  "blaze-ids",
+ "blaze-int",
  "blaze-mem",
+ "rand_xoshiro",
 ]
 
 [[package]]
@@ -383,7 +375,7 @@ dependencies = [
 name = "blaze-cap"
 version = "0.0.0"
 dependencies = [
- "blaze-blake3",
+ "blake3",
  "blaze-own",
  "blaze-sim",
  "blaze-text",
@@ -393,6 +385,7 @@ dependencies = [
 name = "blaze-cas"
 version = "0.0.0"
 dependencies = [
+ "blake3",
  "blaze-core",
  "blaze-format",
  "blaze-hash",
@@ -405,12 +398,12 @@ dependencies = [
  "blaze-sim",
  "blaze-std",
  "blaze-sys",
- "blaze-trace",
  "const-hex",
  "crossbeam-queue",
  "parking_lot 0.13.0",
  "serde",
  "serde_json",
+ "tracing",
 ]
 
 [[package]]
@@ -431,7 +424,7 @@ dependencies = [
 name = "blaze-cert"
 version = "0.0.0"
 dependencies = [
- "blaze-blake3",
+ "blake3",
  "blaze-int",
  "blaze-own",
  "blaze-solve",
@@ -452,18 +445,19 @@ name = "blaze-check"
 version = "0.0.0"
 dependencies = [
  "blaze-alloc-count",
- "blaze-rng",
+ "blaze-int",
  "blaze-sys",
+ "rand_xoshiro",
 ]
 
 [[package]]
 name = "blaze-cli"
 version = "0.0.0"
 dependencies = [
+ "blake3",
  "blaze-answer",
  "blaze-api",
  "blaze-apple-sdk",
- "blaze-blake3",
  "blaze-bpg2",
  "blaze-build",
  "blaze-build-script",
@@ -512,7 +506,6 @@ dependencies = [
  "blaze-lir",
  "blaze-manifest",
  "blaze-mem",
- "blaze-meter",
  "blaze-native",
  "blaze-own",
  "blaze-paths",
@@ -579,7 +572,7 @@ dependencies = [
 name = "blaze-cli-core"
 version = "0.0.0"
 dependencies = [
- "blaze-blake3",
+ "blake3",
  "blaze-build-script",
  "blaze-cas",
  "blaze-code",
@@ -594,7 +587,6 @@ dependencies = [
  "blaze-lir",
  "blaze-manifest",
  "blaze-mem",
- "blaze-meter",
  "blaze-own",
  "blaze-paths",
  "blaze-proc-macro",
@@ -730,7 +722,7 @@ dependencies = [
 name = "blaze-cli-sandbox"
 version = "0.0.0"
 dependencies = [
- "blaze-blake3",
+ "blake3",
  "blaze-cap",
  "blaze-hash",
  "blaze-own",
@@ -746,8 +738,8 @@ dependencies = [
 name = "blaze-cli-source"
 version = "0.0.0"
 dependencies = [
+ "blake3",
  "blaze-apple-sdk",
- "blaze-blake3",
  "blaze-build-script",
  "blaze-cli-core",
  "blaze-core",
@@ -791,7 +783,7 @@ dependencies = [
 name = "blaze-cli-store-ops"
 version = "0.0.0"
 dependencies = [
- "blaze-blake3",
+ "blake3",
  "blaze-build-script",
  "blaze-cas",
  "blaze-cli-core",
@@ -890,7 +882,7 @@ dependencies = [
 name = "blaze-comptime"
 version = "0.0.0"
 dependencies = [
- "blaze-blake3",
+ "blake3",
  "blaze-comptime",
  "blaze-own",
  "blaze-roots",
@@ -903,7 +895,7 @@ dependencies = [
 name = "blaze-comptime-sys"
 version = "0.0.0"
 dependencies = [
- "blaze-blake3",
+ "blake3",
  "blaze-comptime",
  "blaze-own",
  "blaze-sim",
@@ -913,7 +905,7 @@ dependencies = [
 name = "blaze-cond"
 version = "0.0.0"
 dependencies = [
- "blaze-blake3",
+ "blake3",
  "blaze-int",
  "blaze-mem",
  "blaze-own",
@@ -952,18 +944,18 @@ dependencies = [
  "blaze-check",
  "blaze-hash",
  "blaze-ids",
+ "blaze-int",
  "blaze-machine",
  "blaze-mem",
- "blaze-meter",
  "blaze-own",
  "blaze-paths",
  "blaze-radix",
- "blaze-rng",
  "blaze-sim",
  "blaze-sys",
  "const-hex",
  "crossbeam-queue",
  "parking_lot 0.13.0",
+ "rand_xoshiro",
  "url",
 ]
 
@@ -1080,7 +1072,7 @@ dependencies = [
 name = "blaze-env"
 version = "0.0.0"
 dependencies = [
- "blaze-blake3",
+ "blake3",
  "blaze-lex",
  "blaze-mem",
  "blaze-own",
@@ -1159,6 +1151,7 @@ dependencies = [
 name = "blaze-fetch"
 version = "0.0.0"
 dependencies = [
+ "blake3",
  "blaze-core",
  "blaze-ids",
  "blaze-json-check",
@@ -1199,7 +1192,7 @@ dependencies = [
 name = "blaze-formal"
 version = "0.0.0"
 dependencies = [
- "blaze-blake3",
+ "blake3",
  "blaze-own",
  "blaze-sim",
  "blaze-text",
@@ -1221,6 +1214,7 @@ dependencies = [
 name = "blaze-format-core"
 version = "0.0.0"
 dependencies = [
+ "blake3",
  "blaze-ids",
  "blaze-own",
  "blaze-sim",
@@ -1264,22 +1258,21 @@ dependencies = [
 name = "blaze-ids"
 version = "0.0.0"
 dependencies = [
+ "blake3",
  "blaze-alloc-count",
- "blaze-blake3",
  "blaze-check",
  "blaze-hash",
  "blaze-ids",
  "blaze-int",
  "blaze-mem",
- "blaze-meter",
  "blaze-own",
  "blaze-radix",
- "blaze-rng",
  "blaze-roots",
  "blaze-sim",
  "const-hex",
  "hashbrown",
  "parking_lot 0.13.0",
+ "rand_xoshiro",
  "serde",
  "serde_json",
 ]
@@ -1299,6 +1292,10 @@ dependencies = [
 [[package]]
 name = "blaze-int"
 version = "0.0.0"
+dependencies = [
+ "rand",
+ "rand_xoshiro",
+]
 
 [[package]]
 name = "blaze-json-check"
@@ -1390,7 +1387,7 @@ dependencies = [
 name = "blaze-launch"
 version = "0.0.0"
 dependencies = [
- "blaze-blake3",
+ "blake3",
  "blaze-own",
  "blaze-sim",
  "const-hex",
@@ -1402,8 +1399,8 @@ name = "blaze-launch-rt"
 version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
+ "blake3",
  "blaze-alloc-count",
- "blaze-blake3",
  "blaze-check",
  "blaze-code",
  "blaze-comptime-sys",
@@ -1431,7 +1428,7 @@ dependencies = [
 name = "blaze-launcher"
 version = "0.0.0"
 dependencies = [
- "blaze-blake3",
+ "blake3",
  "blaze-cas",
  "blaze-code",
  "blaze-comptime",
@@ -1473,7 +1470,6 @@ dependencies = [
 name = "blaze-lex"
 version = "0.0.0"
 dependencies = [
- "blaze-blake3",
  "blaze-cli-source",
  "blaze-int",
  "blaze-sim",
@@ -1497,7 +1493,7 @@ dependencies = [
 name = "blaze-lint"
 version = "0.0.0"
 dependencies = [
- "blaze-blake3",
+ "blake3",
  "blaze-hash",
  "blaze-lex",
  "blaze-lint-defs",
@@ -1516,9 +1512,11 @@ name = "blaze-lint-defs"
 version = "0.0.0"
 dependencies = [
  "blaze-ids",
+ "blaze-int",
  "blaze-own",
- "blaze-phf",
  "edition",
+ "phf",
+ "rand_xoshiro",
  "spin",
 ]
 
@@ -1526,7 +1524,7 @@ dependencies = [
 name = "blaze-lir"
 version = "0.0.0"
 dependencies = [
- "blaze-blake3",
+ "blake3",
  "blaze-cert",
  "blaze-format",
  "blaze-hash",
@@ -1572,19 +1570,12 @@ version = "0.0.0"
 dependencies = [
  "blaze-alloc-count",
  "blaze-check",
- "blaze-meter",
+ "blaze-int",
  "blaze-own",
  "blaze-reclaim",
- "blaze-rng",
  "blaze-sim",
  "blaze-sys",
-]
-
-[[package]]
-name = "blaze-meter"
-version = "0.0.0"
-dependencies = [
- "blaze-sys",
+ "rand_xoshiro",
 ]
 
 [[package]]
@@ -1627,6 +1618,7 @@ dependencies = [
 name = "blaze-pack"
 version = "0.0.0"
 dependencies = [
+ "blake3",
  "blaze-ids",
  "blaze-manifest",
  "blaze-own",
@@ -1639,14 +1631,6 @@ dependencies = [
 [[package]]
 name = "blaze-paths"
 version = "0.0.0"
-
-[[package]]
-name = "blaze-phf"
-version = "0.0.0"
-dependencies = [
- "blaze-ids",
- "blaze-sim",
-]
 
 [[package]]
 name = "blaze-pins"
@@ -1692,7 +1676,6 @@ dependencies = [
  "blaze-surface",
  "blaze-sys",
  "blaze-toolchain",
- "blaze-trace",
  "blaze-typeck",
  "blaze-unit-graph",
  "blaze-world",
@@ -1702,6 +1685,7 @@ dependencies = [
  "parking_lot 0.13.0",
  "serde_json",
  "sha2",
+ "tracing",
  "unicode-ident",
  "unicode-normalization",
  "ureq",
@@ -1711,7 +1695,7 @@ dependencies = [
 name = "blaze-profile"
 version = "0.0.0"
 dependencies = [
- "blaze-blake3",
+ "blake3",
  "blaze-hash",
  "blaze-ids",
  "blaze-own",
@@ -1737,8 +1721,9 @@ name = "blaze-radix"
 version = "0.0.0"
 dependencies = [
  "blaze-alloc-count",
- "blaze-rng",
+ "blaze-int",
  "blaze-sim",
+ "rand_xoshiro",
 ]
 
 [[package]]
@@ -1753,8 +1738,9 @@ name = "blaze-record"
 version = "0.0.0"
 dependencies = [
  "blaze-ids",
+ "blaze-int",
  "blaze-own",
- "blaze-rng",
+ "rand_xoshiro",
 ]
 
 [[package]]
@@ -1776,18 +1762,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "blaze-rng"
-version = "0.0.0"
-dependencies = [
- "blaze-alloc-count",
- "blaze-sim",
-]
-
-[[package]]
 name = "blaze-roots"
 version = "0.0.0"
 dependencies = [
- "blaze-blake3",
+ "blake3",
  "blaze-own",
  "blaze-sim",
  "globset",
@@ -1797,7 +1775,7 @@ dependencies = [
 name = "blaze-run"
 version = "0.0.0"
 dependencies = [
- "blaze-blake3",
+ "blake3",
  "blaze-code",
  "blaze-format",
  "blaze-hash",
@@ -1869,9 +1847,10 @@ version = "0.0.0"
 name = "blaze-sim"
 version = "0.0.0"
 dependencies = [
+ "blaze-int",
  "blaze-own",
- "blaze-rng",
  "blaze-text",
+ "rand_xoshiro",
 ]
 
 [[package]]
@@ -1901,6 +1880,7 @@ dependencies = [
  "adler2",
  "base64 0.22.1",
  "bitflags",
+ "blake3",
  "blaze-alloc-count",
  "blaze-bytes",
  "blaze-check",
@@ -1916,20 +1896,16 @@ dependencies = [
  "blaze-lex",
  "blaze-machine",
  "blaze-mem",
- "blaze-meter",
  "blaze-own",
  "blaze-paths",
- "blaze-phf",
  "blaze-radix",
  "blaze-reclaim",
  "blaze-report",
- "blaze-rng",
  "blaze-roots",
  "blaze-sim",
  "blaze-sys",
  "blaze-tab",
  "blaze-text",
- "blaze-trace",
  "bzip2",
  "const-hex",
  "crc32fast",
@@ -1941,6 +1917,7 @@ dependencies = [
  "memchr",
  "minicbor",
  "parking_lot 0.13.0",
+ "rand_xoshiro",
  "regex",
  "semver",
  "serde",
@@ -1949,6 +1926,7 @@ dependencies = [
  "sha2",
  "tar",
  "toml",
+ "tracing",
  "unicode-normalization",
  "unicode-width",
  "zstd",
@@ -2029,7 +2007,7 @@ dependencies = [
 name = "blaze-tool-env"
 version = "0.0.0"
 dependencies = [
- "blaze-blake3",
+ "blake3",
  "blaze-cli-spec",
  "blaze-env",
  "blaze-mem",
@@ -2079,13 +2057,6 @@ dependencies = [
  "blaze-text",
  "blaze-unit-graph",
  "const-hex",
-]
-
-[[package]]
-name = "blaze-trace"
-version = "0.0.0"
-dependencies = [
- "blaze-own",
 ]
 
 [[package]]
@@ -2155,7 +2126,7 @@ dependencies = [
 name = "blaze-verify"
 version = "0.0.0"
 dependencies = [
- "blaze-blake3",
+ "blake3",
  "blaze-own",
  "blaze-sim",
 ]
@@ -2191,7 +2162,7 @@ dependencies = [
 name = "blaze-zir"
 version = "0.0.0"
 dependencies = [
- "blaze-blake3",
+ "blake3",
  "blaze-comptime",
  "blaze-expand",
  "blaze-format",
@@ -2650,6 +2621,12 @@ dependencies = [
  "libc",
  "windows-sys",
 ]
+
+[[package]]
+name = "fastrand"
+version = "2.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
 name = "fiat-crypto"
@@ -3261,14 +3238,15 @@ dependencies = [
  "blaze-core",
  "blaze-hash",
  "blaze-ids",
+ "blaze-int",
  "blaze-mem",
- "blaze-phf",
  "blaze-sim",
- "blaze-trace",
  "edition",
  "parser",
+ "rand_xoshiro",
  "rustc_lexer",
  "test-utils",
+ "tracing",
 ]
 
 [[package]]
@@ -3276,6 +3254,48 @@ name = "percent-encoding"
 version = "2.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
+
+[[package]]
+name = "phf"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "010378780309880b08997fae13be7834dba947d36393bd372f2b1556deb2a2f6"
+dependencies = [
+ "phf_macros",
+ "phf_shared",
+]
+
+[[package]]
+name = "phf_generator"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aeb62e0959d5a1bebc965f4d15d9e2b7cea002b6b0f5ba8cde6cc26738467100"
+dependencies = [
+ "fastrand",
+ "phf_shared",
+]
+
+[[package]]
+name = "phf_macros"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5fa8d0ca26d424d27630da600c6624696e7dec8bf7b3b492b383c5dc49e5e085"
+dependencies = [
+ "phf_generator",
+ "phf_shared",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "phf_shared"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c6fd9027e2d9319be6349febd1db4e8d02aa544921200c9b777720ac34a3aa89"
+dependencies = [
+ "siphasher",
+]
 
 [[package]]
 name = "pin-project-lite"
@@ -3373,6 +3393,15 @@ name = "rand_xorshift"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "60aa6af80be32871323012e02e6e65f8a7cc7890931ae421d217ad8fe0df2ccf"
+dependencies = [
+ "rand_core",
+]
+
+[[package]]
+name = "rand_xoshiro"
+version = "0.8.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "905ba3ffb2d41441ed3382287a8c9d7cde1bdf49c33db808956e9f01ebb13436"
 dependencies = [
  "rand_core",
 ]
@@ -3676,6 +3705,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
 
 [[package]]
+name = "siphasher"
+version = "1.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cec46f711611ccc34f2e73b2c8a1ae785dc993c84467a374c7f9f70cc30acfb5"
+
+[[package]]
 name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3771,7 +3806,6 @@ dependencies = [
  "blaze-hash",
  "blaze-ids",
  "blaze-own",
- "blaze-phf",
  "blaze-sim",
 ]
 
@@ -3869,6 +3903,22 @@ name = "toml_writer"
 version = "1.2.0+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
+
+[[package]]
+name = "tracing"
+version = "0.1.45"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9261c4c33832b1ab2d4467efefbcb48b616461db0bc85dbbb398ef8058d71e77"
+dependencies = [
+ "pin-project-lite",
+ "tracing-core",
+]
+
+[[package]]
+name = "tracing-core"
+version = "0.1.37"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
 
 [[package]]
 name = "twox-hash"
@@ -4222,7 +4272,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 name = "xtask"
 version = "0.0.0"
 dependencies = [
- "blaze-blake3",
+ "blake3",
  "blaze-hash",
  "blaze-lex",
  "blaze-lint",

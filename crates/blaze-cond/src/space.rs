@@ -40,11 +40,11 @@ impl VarKey {
     /// The key of the name that is `parts` end to end (BLAKE3's derivation streams, so this is
     /// [`VarKey::of`] of the concatenation).
     pub fn of_parts(parts: &[&[u8]]) -> VarKey {
-        let mut h = blaze_blake3::Hasher::new_derive_key(KEY_CONTEXT);
+        let mut h = blake3::Hasher::new_derive_key(KEY_CONTEXT);
         for p in parts {
             let _hasher = h.update(p);
         }
-        let [a, b, c, d, e, f, g, h, ..] = h.finalize();
+        let [a, b, c, d, e, f, g, h, ..] = *h.finalize().as_bytes();
         VarKey(u64::from_le_bytes([a, b, c, d, e, f, g, h]))
     }
 }

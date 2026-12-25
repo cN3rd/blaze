@@ -131,25 +131,25 @@ impl<'a> SwitchPlan<'a> {
     // action sequence to this plan before exposing it to the caller. This
     // digest is only compared in-process, never persisted as a wire format.
     fn seal_actions(&self) -> Digest32 {
-        struct Actions(blaze_blake3::Hasher);
+        struct Actions(blake3::Hasher);
         impl core::hash::Hasher for Actions {
             fn write(&mut self, bytes: &[u8]) {
                 self.0.update(bytes);
             }
 
             fn finish(&self) -> u64 {
-                let [a, b, c, d, e, f, g, h, ..] = self.0.finalize();
+                let [a, b, c, d, e, f, g, h, ..] = *self.0.finalize().as_bytes();
                 u64::from_le_bytes([a, b, c, d, e, f, g, h])
             }
         }
-        let mut seal = Actions(blaze_blake3::Hasher::new_derive_key("blaze-env switch actions v1"));
+        let mut seal = Actions(blake3::Hasher::new_derive_key("blaze-env switch actions v1"));
         self.dotfiles.as_slice().hash(&mut seal);
         self.services.as_slice().hash(&mut seal);
         self.darwin_defaults.as_slice().hash(&mut seal);
         self.linux_sysctls.as_slice().hash(&mut seal);
         self.firewall.as_slice().hash(&mut seal);
         self.bare_metal_changed.hash(&mut seal);
-        Digest32::from_bytes(seal.0.finalize())
+        Digest32::from_bytes(*seal.0.finalize().as_bytes())
     }
 
     /// Returns `true` when zero state mutations are needed.
@@ -610,9 +610,9 @@ fn next_generation_id(len: usize) -> Result<GenerationId, EnvError> {
 }
 
 fn ledger_seal(body: &[u8]) -> Digest32 {
-    let mut h = blaze_blake3::Hasher::new_derive_key("blaze-env BLZGEN01 seal v1");
+    let mut h = blake3::Hasher::new_derive_key("blaze-env BLZGEN01 seal v1");
     h.update(body);
-    Digest32::from_bytes(h.finalize())
+    Digest32::from_bytes(*h.finalize().as_bytes())
 }
 
 /// Encodes a [`GenerationLedger`] into canonical sealed `BLZGEN01` wire format.

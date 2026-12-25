@@ -3,7 +3,8 @@
 //! soonest deadline), kept here as the spec now that the queue runs on this wheel; and that
 //! copy's tests, moved.
 
-use blaze_ids::rng::SplitMix64;
+use blaze_int::splitmix::SplitMixExt;
+use rand_xoshiro::SplitMix64;
 use blaze_sim::{Config, Tape};
 
 use super::{Handle, Wheel};

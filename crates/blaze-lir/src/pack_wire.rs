@@ -940,7 +940,7 @@ pub fn pack_lir(view: &View<'_>) -> Result<cap::Vec<u8>> {
     if out.position() != HEADER || encode_columns(view, &mut out)? != measured || out.position() != HEADER + size {
         return Err(Error::CorruptStream);
     }
-    let hash = blaze_blake3::hash(content);
+    let hash = *blake3::hash(content).as_bytes();
     let digest = bytes.as_mut_slice().get_mut(HEADER + size..capacity).ok_or(Error::CorruptStream)?;
     digest.copy_from_slice(hash.get(..DIGEST).ok_or(Error::CorruptStream)?);
     Ok(bytes)
@@ -1136,7 +1136,7 @@ pub fn unpack_lir_in<A: Allocator + Copy>(buffer: &[u8], alloc: A) -> Result<Fun
     d.inlined.check_rows::<InlinedRec>()?;
     d.features.exact(d.features.n)?;
     let content = buffer.get(..buffer.len() - DIGEST).ok_or(Error::Truncated)?;
-    if blaze_blake3::hash(content).get(..DIGEST) != Some(payload) {
+    if blake3::hash(content).as_bytes().get(..DIGEST) != Some(payload) {
         return Err(Error::CorruptStream);
     }
     let mut f = Func::new_in(head, alloc);
@@ -1502,7 +1502,7 @@ use super::{
         let at = start(bytes, column) + index;
         bytes[at] = value;
         let end = bytes.len() - DIGEST;
-        let hash = blaze_blake3::hash(&bytes[..end]);
+        let hash = *blake3::hash(&bytes[..end]).as_bytes();
         bytes[end..].copy_from_slice(&hash[..DIGEST]);
         reject(bytes)
     }

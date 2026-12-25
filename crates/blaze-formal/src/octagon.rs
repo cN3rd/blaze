@@ -13,7 +13,7 @@ use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::cmp::Ordering;
 
-use blaze_blake3::Hasher;
+use blake3::Hasher;
 use blaze_own::planted::{NoPlant, Planted};
 use blaze_own::{Brand, BrandedAlloc, DropWith, Erased, LinearGuard, cap::CompactVec};
 use blaze_text::{Put, Show, Writes};
@@ -1565,7 +1565,7 @@ impl<'id> Octagon<'id> {
                 h.update(&b.to_le_bytes());
             }
         }
-        ProofDigest(h.finalize())
+        ProofDigest(*h.finalize().as_bytes())
     }
 
     /// Discharges a Rule-74 [`BoundsCheckElidedProof`] when this closed octagon entails
@@ -1656,5 +1656,5 @@ fn seal_bounds_proof(
     h.update(&len.0.to_le_bytes());
     h.update(&[u8::from(vacuous)]);
     h.update(state_digest.as_bytes());
-    ProofDigest(h.finalize())
+    ProofDigest(*h.finalize().as_bytes())
 }

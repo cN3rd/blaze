@@ -610,7 +610,7 @@ impl ast::Expr {
         extensions: Extensions,
         verification: VerificationEnabled,
     ) -> Parse<ast::Expr> {
-        let _p = blaze_trace::info_span!(target: "blaze", "Expr::parse").entered();
+        let _p = tracing::info_span!(target: "blaze", "Expr::parse").entered();
         let entry = parser::TopEntryPoint::Expr;
         let (tree, mut errors) =
             parsing::parse_text_at(text, entry, edition, extensions, verification);
@@ -627,7 +627,7 @@ impl ast::MacroStmts {
     /// Parses `text` as the statements a macro call in statement position expands to, as
     /// rustc retries an expansion that is no expression (`failed_to_match_macro`).
     pub fn parse(text: &str, edition: Edition) -> Parse<ast::MacroStmts> {
-        let _p = blaze_trace::info_span!(target: "blaze", "MacroStmts::parse").entered();
+        let _p = tracing::info_span!(target: "blaze", "MacroStmts::parse").entered();
         let entry = parser::TopEntryPoint::MacroStmts;
         let (tree, errors) = parsing::parse_text_at(
             text, entry, edition, Extensions::NONE, VerificationEnabled::Disabled,
@@ -676,7 +676,7 @@ impl SourceFile {
         extensions: Extensions,
         verification: VerificationEnabled,
     ) -> Parse<SourceFile> {
-        let _p = blaze_trace::info_span!(target: "blaze", "SourceFile::parse").entered();
+        let _p = tracing::info_span!(target: "blaze", "SourceFile::parse").entered();
         let (tree, errors) =
             parsing::parse_text(&text.into(), edition, extensions, verification, false);
         let root = tree.root();
@@ -713,7 +713,7 @@ impl SourceFile {
         extensions: Extensions,
         verification: VerificationEnabled,
     ) -> Parse<SourceFile> {
-        let _p = blaze_trace::info_span!(target: "blaze", "SourceFile::parse_outline").entered();
+        let _p = tracing::info_span!(target: "blaze", "SourceFile::parse_outline").entered();
         let (tree, errors) =
             parsing::parse_text(&text.into(), edition, extensions, verification, true);
         let root = tree.root();

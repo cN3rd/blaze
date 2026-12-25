@@ -481,6 +481,7 @@ pub(super) fn arena_of(hot: &Hot) -> u8 {
 
 #[cfg(test)]
 mod tests {
+    use blaze_int::splitmix::SplitMixExt;
     use blaze_hash::{FixedState, Map, MapOpts};
     use std::alloc::Global;
 

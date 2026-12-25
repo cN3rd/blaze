@@ -1,7 +1,8 @@
+use blaze_int::splitmix::SplitMixExt;
 use core::fmt::{self, Write};
 
 use blaze_alloc_count::assert_at_most;
-use blaze_ids::rng::SplitMix64;
+use rand_xoshiro::SplitMix64;
 
 use crate::{Arc, Bytes, String, Text, ascii_prefix, check, text_of};
 

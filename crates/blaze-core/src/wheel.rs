@@ -373,6 +373,7 @@ impl<T> Wheel<T> {
 
 #[cfg(test)]
 mod tests {
+    use blaze_int::splitmix::SplitMixExt;
     use super::{Handle, MemTag, Wheel, reference};
     use crate::sim::Rng;
 

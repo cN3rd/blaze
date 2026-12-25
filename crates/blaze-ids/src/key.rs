@@ -29,11 +29,12 @@ use core::marker::PhantomData;
 use core::num::NonZeroU32;
 
 use blaze_int::Int;
+use blake3::hazmat::HasherExt;
 #[cfg(feature = "roots")]
 use blaze_roots::RelPath;
 
 use crate::producer::{Producer, ProducerId};
-use crate::{ContentId, Domain, Fingerprint, b3, hashed};
+use crate::{ContentId, Domain, Fingerprint, hashed};
 
 /// Every form's tag byte (the spec's table, in the same order). A tag is never reused.
 mod tag {
@@ -85,7 +86,7 @@ pub trait KeyPart {
 
 /// Where a part's bytes go: a hasher, or a golden test's buffer.
 enum Feed<'w> {
-    Hash(&'w mut b3::Hasher),
+    Hash(&'w mut blake3::Hasher),
     Tape { buf: &'w mut [u8], at: &'w mut Result<usize, TapeFull> },
 }
 
@@ -231,14 +232,14 @@ impl Field {
 
 /// A digest under one domain, fed by fields only.
 pub struct KeyWriter {
-    hasher: b3::Hasher,
+    hasher: blake3::Hasher,
     // Set before writing the header. A stopped or unwound walk must never publish a prefix.
     pending: Option<Field>,
 }
 
 impl KeyWriter {
     pub fn new(domain: &'static Domain) -> KeyWriter {
-        KeyWriter { hasher: b3::Hasher::new_from_context_key(domain.key()), pending: None }
+        KeyWriter { hasher: blake3::Hasher::new_from_context_key(domain.key()), pending: None }
     }
 
     /// Field `field`, holding `part`.
@@ -274,14 +275,14 @@ impl KeyWriter {
             panic!("cannot finish a key with unfinished field {id}");
         }
         hashed(0, 1);
-        ContentId(self.hasher.finalize())
+        ContentId(*self.hasher.finalize().as_bytes())
     }
 
     /// The one raw escape: bytes fed as they are, for `legacy`, an encoder whose bytes are
     /// persisted in keys that must not move. A [`LegacyBytes`] takes no part and a [`KeyWriter`]
     /// no bytes, so the two never mix; the `raw-key-bytes` ratchet counts each caller.
     pub fn raw_bytes_for(domain: &'static Domain, legacy: Legacy) -> LegacyBytes {
-        LegacyBytes { hasher: b3::Hasher::new_from_context_key(domain.key()), legacy }
+        LegacyBytes { hasher: blake3::Hasher::new_from_context_key(domain.key()), legacy }
     }
 }
 
@@ -306,7 +307,7 @@ impl Legacy {
 
 /// A legacy encoder's raw digest ([`KeyWriter::raw_bytes_for`]).
 pub struct LegacyBytes {
-    hasher: b3::Hasher,
+    hasher: blake3::Hasher,
     legacy: Legacy,
 }
 
@@ -324,7 +325,7 @@ impl LegacyBytes {
 
     pub fn finish(&self) -> ContentId {
         hashed(0, 1);
-        ContentId(self.hasher.finalize())
+        ContentId(*self.hasher.finalize().as_bytes())
     }
 }
 

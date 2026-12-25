@@ -12,13 +12,15 @@
 //! The keys must already be uniform (the first word of a BLAKE3 key is). The hash is
 //! [`mix`] of the key plus the seed, a bijection, so distinct keys never share a hash.
 
+use blaze_int::splitmix::SplitMixExt;
 use blaze_own::BoxSliceCompat;
 use core::alloc::Allocator;
 
 use blaze_int::{Int, idx};
 use blaze_own::{Alloc, DropWith, Erased, LinearGuard, Vec as OwnVec, cap::Vec as CapVec};
 
-use crate::rng::{SplitMix64, mix};
+use rand_xoshiro::SplitMix64;
+use blaze_int::splitmix::mix;
 
 #[cfg(test)]
 mod tests;

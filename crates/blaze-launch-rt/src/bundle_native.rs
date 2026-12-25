@@ -162,7 +162,7 @@ pub fn verify_native_entry<'a>(
     }
     match check {
         DigestCheck::Verify => {
-            if blaze_blake3::hash(payload) != entry.content_digest() {
+            if *blake3::hash(payload).as_bytes() != entry.content_digest() {
                 return Err(BundleNativeError::DigestMismatch { index });
             }
         }
@@ -374,7 +374,7 @@ fn verify_existing_cached_file(
     }
     match check {
         DigestCheck::Verify => {
-            let mut hasher = blaze_blake3::Hasher::new();
+            let mut hasher = blake3::Hasher::new();
             let mut buf = [0u8; 16 * 1024];
             let mut total: u64 = 0;
             loop {
@@ -397,7 +397,7 @@ fn verify_existing_cached_file(
                     }
                 }
             }
-            if total != expected_size || hasher.finalize() != expected_digest {
+            if total != expected_size || *hasher.finalize().as_bytes() != expected_digest {
                 return Err(BundleNativeError::CacheCorrupt { index });
             }
         }

@@ -37,7 +37,7 @@ debug = 1
 [profile.dev.package]
 syntax-tree.opt-level = 3
 blaze-hash.opt-level = 3
-blaze-blake3.opt-level = 3
+blake3.opt-level = 3
 blaze-script.opt-level = 3
 blaze-lex.opt-level = 3
 parser.opt-level = 3
@@ -99,7 +99,7 @@ debug = 0
 incremental = true
 
 [profile.dev-fast.package]
-blaze-blake3.opt-level = 3
+blake3.opt-level = 3
 
 [profile.dist]
 inherits = "release"
@@ -123,8 +123,10 @@ incremental = false
 [patch.'crates-io']
 
 [workspace.dependencies]
+rand_xoshiro = { version = "0.8.2", default-features = false }
+rand = { version = "0.10.5", default-features = false }
 blaze-alloc-count = { path = "../crates/blaze-alloc-count" }
-blaze-blake3 = { path = "../crates/blaze-blake3" }
+blake3 = { version = "1.8", default-features = false, features = ["std", "neon", "wasm32_simd"] }
 blaze-bytes = { path = "../crates/blaze-bytes" }
 minicbor = { version = "2.3.1", default-features = false, features = ["half"] }
 blaze-check = { path = "../crates/blaze-check" }
@@ -152,7 +154,6 @@ blaze-manifest = { path = "../crates/blaze-manifest" }
 blaze-mem = { path = "../crates/blaze-mem" }
 blaze-own = { path = "../crates/blaze-own" }
 blaze-paths = { path = "../crates/blaze-paths" }
-blaze-phf = { path = "../crates/blaze-phf", version = "0.0.0" }
 blaze-script = { path = "../crates/blaze-script" }
 blaze-sim = { path = "../crates/blaze-sim" }
 blaze-std = { path = "../crates/blaze-std" }
@@ -160,7 +161,7 @@ blaze-sys = { path = "../crates/blaze-sys" }
 blaze-tab = { path = "../crates/blaze-tab" }
 blaze-text = { path = "../crates/blaze-text" }
 toml = "1.2.3"
-blaze-trace = { path = "../crates/blaze-trace" }
+tracing = { version = "0.1.45", default-features = false, features = ["std"] }
 base64 = { version = "0.22.1", default-features = false, features = ["alloc"] }
 block2 = "0.6.2"
 bytemuck = { version = "1.25.2", features = ["derive"] }

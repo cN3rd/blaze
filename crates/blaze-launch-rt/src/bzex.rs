@@ -241,7 +241,7 @@ pub fn opt_digest_of(entries: &mut [([u8; 32], [u8; 32])]) -> [u8; 32] {
         return [0u8; 32];
     }
     entries.sort_unstable();
-    let mut h = blaze_blake3::Hasher::new();
+    let mut h = blake3::Hasher::new();
     for &(sym, rec) in entries.iter() {
         h.update(&sym);
         h.update(&rec);

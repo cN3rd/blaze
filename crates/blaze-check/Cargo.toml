@@ -14,7 +14,8 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
-blaze-rng.workspace = true
+rand_xoshiro.workspace = true
+blaze-int.workspace = true
 
 [dev-dependencies]
 blaze-alloc-count.workspace = true

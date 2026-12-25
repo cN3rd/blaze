@@ -211,7 +211,7 @@ pub mod world;
 pub mod listing;
 pub mod os;
 
-use blaze_meter::Call;
+use blaze_mem::meter::Call;
 use blaze_own::{Alloc, AllocFailure, DropWith, cap, replace_linear};
 use core::{fmt, time::Duration};
 

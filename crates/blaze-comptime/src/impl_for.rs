@@ -15,7 +15,7 @@ use core::fmt;
 
 use crate::{len64, wide};
 
-use blaze_blake3::Hasher;
+use blake3::Hasher;
 use blaze_own::cap::{BTreeMap, Vec as CapVec};
 use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, TextHead};
 
@@ -414,7 +414,7 @@ impl ExpandedAssocList {
 
     // Probe only on an actual BLAKE3 collision. Reverse-order rollback keeps slots dense.
     fn name_slot(&self, kind: AssocItemKind, name: &str) -> (NameSlot, Option<usize>) {
-        let mut slot = (kind == AssocItemKind::Type, blaze_blake3::hash(name.as_bytes()), 0);
+        let mut slot = (kind == AssocItemKind::Type, *blake3::hash(name.as_bytes()).as_bytes(), 0);
         while let Some(&index) = self.names.get(&slot) {
             if strip_raw_ident(self.item_name(&self.items()[index])) == name {
                 return (slot, Some(index));
@@ -577,7 +577,7 @@ fn append_block(
             len: u32::try_from(tmpl.body_snippet.len()).map_err(|_| ImplForError::AllocFailed)?,
         };
         out.text.try_extend_from_slice(tmpl.body_snippet.as_bytes())?;
-        let body_key = blaze_blake3::hash(tmpl.body_snippet.as_bytes());
+        let body_key = *blake3::hash(tmpl.body_snippet.as_bytes()).as_bytes();
         parsed_templates.push((segments, len, body, body_key));
     }
 
@@ -655,7 +655,7 @@ impl ExpandedAssocList {
                 hasher.update(&span.len.to_le_bytes());
                 hasher.update(self.str_at(span).as_bytes());
             }
-            digest = hasher.finalize();
+            digest = *hasher.finalize().as_bytes();
         }
         self.digest = digest;
     }

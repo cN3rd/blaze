@@ -7,7 +7,6 @@ use blaze_own::cap::VecCompat;
 use core::num::NonZeroU8;
 use core::ops::Range;
 
-use blaze_ids::b3;
 use blaze_own::cap::{BTreeMap, Vec};
 use blaze_own::Alloc;
 
@@ -364,14 +363,14 @@ impl EvalMem {
     }
 
     fn digest(&self, volatile_digest: [u8; 32]) -> [u8; 32] {
-        let mut hash = b3::Hasher::new();
+        let mut hash = blake3::Hasher::new();
         for (i, buf) in self.bufs.iter().enumerate().filter(|(_, b)| b.alive && !b.is_static_data) {
             hash.update(&crate::size64(i).to_le_bytes());
             hash.update(&crate::size64(buf.bytes.len()).to_le_bytes());
             buf.hash_bytes(&mut hash, &(0..buf.bytes.len()));
         }
         hash.update(&volatile_digest);
-        hash.finalize()
+        *hash.finalize().as_bytes()
     }
 }
 
@@ -411,7 +410,7 @@ impl Buffer {
         self.provenance.clear(); self.provenance.shrink_to_fit();
     }
 
-    fn hash_bytes(&self, hash: &mut b3::Hasher, range: &Range<usize>) {
+    fn hash_bytes(&self, hash: &mut blake3::Hasher, range: &Range<usize>) {
         for ((&state, &byte), &tag) in self.states.iter().zip(self.bytes.iter())
             .zip(self.provenance.iter()).skip(range.start).take(range.len())
         {
@@ -1034,7 +1033,7 @@ struct Interpreter<'m, C> {
     config: InterpConfig,
     steps: u64,
     vec_ops: u64,
-    volatile: b3::Hasher,
+    volatile: blake3::Hasher,
 }
 
 // Each operand of a verified body has an SSA definition, including block parameters.
@@ -1802,7 +1801,7 @@ pub fn eval_with_config<C: CalleeProvider>(
     let writes_before = mem.writes;
     let mut data_bufs = DataBuffers::new();
     let mut interpreter = Interpreter {
-        mem, data_bufs: &mut data_bufs, callees, config, steps: 0, vec_ops: 0, volatile: b3::Hasher::new(),
+        mem, data_bufs: &mut data_bufs, callees, config, steps: 0, vec_ops: 0, volatile: blake3::Hasher::new(),
     };
     let aliases = if config.check_slice_aliasing { interpreter.mem.aliases.check_aliases(alloc) } else { Ok(()) };
     let result = aliases.and_then(|()| {
@@ -1832,7 +1831,7 @@ pub fn eval_with_config<C: CalleeProvider>(
     };
     EvalReport {
         outcome,
-        memory_digest: interpreter.mem.digest(interpreter.volatile.finalize()),
+        memory_digest: interpreter.mem.digest(*interpreter.volatile.finalize().as_bytes()),
         mem_writes: interpreter.mem.writes - writes_before,
         steps_executed: interpreter.steps,
         vec_ops_executed: interpreter.vec_ops,

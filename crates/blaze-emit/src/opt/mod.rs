@@ -3285,7 +3285,7 @@ fn emit_opt_record_planted_with_bpg2<'a>(
     // 1. If `func` contains non-native vector widths (e.g. `<64 x i8>`, `<32 x i8>`, `<8 x i8>`
     //    from `core::str::pattern::simd_contains` / `core::simd`) or `f16`/`f128`, first prune
     //    dead const-generic arms (e.g. `match N { 2 => ..., 4 => ..., 8 => ..., 16 => ... }` in
-    //    `blaze_blake3::lanes::rotate_bytes`) via `propagate -> dead` so dead non-native arms do
+    //    `blake3::lanes::rotate_bytes`) via `propagate -> dead` so dead non-native arms do
     //    not force scalarization of live 128-bit NEON code. If non-native types remain, legalize
     //    BEFORE opt mid-end so SROA + GVN + `misel` optimize the scalarized IR. Both decided
     //    here, once, from what the function holds: no legalize-and-retry after a selector refuses

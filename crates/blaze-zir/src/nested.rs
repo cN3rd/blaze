@@ -1661,7 +1661,7 @@ pub fn digest_body_blocks(text: &str, feed: &mut impl FnMut(&[u8]), alloc: Alloc
             inherited.push(parent);
             continue;
         }
-        let mut hash = blaze_blake3::Hasher::new();
+        let mut hash = blake3::Hasher::new();
         hash.update(b"blaze-zir/nested/cfg/v1");
         hash.update(&parent);
         let mut append = |bytes: &[u8]| {
@@ -1671,7 +1671,7 @@ pub fn digest_body_blocks(text: &str, feed: &mut impl FnMut(&[u8]), alloc: Alloc
         append(&[0]);
         let elem = feed_cfg_attrs(text, block.elem_attrs, &mut append, alloc);
         append(&[0]);
-        inherited.push(if stmt || elem { hash.finalize() } else { parent });
+        inherited.push(if stmt || elem { *hash.finalize().as_bytes() } else { parent });
     }
     for item in nested.items.iter().filter(|i| !is_written(i.block)) {
         feed(&[item.kind.digest_tag(), u8::from(item.body_writes), u8::from(item.surface)]);

@@ -42,7 +42,7 @@ fn hex(digest: &[u8; 32]) -> String {
 /// replacement at the same pathname must never redirect an old process.
 fn current_exe_build_id(version: &str) -> io::Result<String> {
     let file = fs::metadata(std::env::current_exe()?)?;
-    let mut hash = blaze_blake3::Hasher::new_derive_key("blazed executable v1");
+    let mut hash = blake3::Hasher::new_derive_key("blazed executable v1");
     hash.update(version.as_bytes());
     let id = bstd::host::build_id_self().ok_or_else(|| io::Error::other("missing mapped executable build ID"))?;
     hash.update(id.as_bytes());
@@ -50,7 +50,7 @@ fn current_exe_build_id(version: &str) -> io::Result<String> {
     hash.update(&file.dev().to_le_bytes()).update(&file.ino().to_le_bytes())
         .update(&file.len().to_le_bytes()).update(&file.ctime().to_le_bytes())
         .update(&file.ctime_nsec().to_le_bytes());
-    Ok(hex(&hash.finalize()))
+    Ok(hex(&*hash.finalize().as_bytes()))
 }
 
 fn owned(meta: &Metadata) -> io::Result<()> {
@@ -113,10 +113,10 @@ impl Endpoint {
         }
         private_dir(&store)?;
         let store = store.canonicalize()?;
-        let store_id = hex(&blaze_blake3::hash(store.as_os_str().as_encoded_bytes()));
+        let store_id = hex(&*blake3::hash(store.as_os_str().as_encoded_bytes()).as_bytes());
         let build_id = current_exe_build_id(version)?;
-        let mut hash = blaze_blake3::Hasher::new_derive_key("blazed socket v1");
-        let id = hex(&hash.update(store_id.as_bytes()).update(build_id.as_bytes()).finalize());
+        let mut hash = blake3::Hasher::new_derive_key("blazed socket v1");
+        let id = hex(&*hash.update(store_id.as_bytes()).update(build_id.as_bytes()).finalize().as_bytes());
         let prefix = id.get(..ID_LEN).ok_or_else(|| io::Error::other("short daemon socket digest"))?;
         let socket = run.join(format!("{prefix}.sock"));
         Ok(Self { socket, store, build_id, store_id })

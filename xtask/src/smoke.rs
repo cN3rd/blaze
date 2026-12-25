@@ -2055,9 +2055,9 @@ mod tests {
     fn toolchain_tree_pack(path: &str, source: &[u8]) -> Vec<u8> {
         let path_len = must_ok(u16::try_from(path.len()), "fixture path length");
         let len = must_ok(u64::try_from(source.len()), "fixture source length");
-        let file = blaze_blake3::hash(source);
+        let file = *blake3::hash(source).as_bytes();
         let listing = format!("blaze tree 3\nfile {} {len} {path}\n", const_hex::display(&file));
-        let tree = blaze_blake3::hash(listing.as_bytes());
+        let tree = *blake3::hash(listing.as_bytes()).as_bytes();
 
         let mut pack = b"BLZFPK07".to_vec();
         pack.extend_from_slice(&[3, 0, 0, 0]); // Tree and reserved bytes
@@ -2076,7 +2076,7 @@ mod tests {
         pack.extend_from_slice(&len.to_le_bytes()); // Stored length
         pack.extend_from_slice(&len.to_le_bytes()); // Raw length
         pack.extend_from_slice(&file);
-        let footer = blaze_blake3::hash(&pack);
+        let footer = *blake3::hash(&pack).as_bytes();
         pack.extend_from_slice(&footer);
         pack
     }

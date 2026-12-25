@@ -1,10 +1,10 @@
 //! Allocation by site (`Detail`): per site, the allocations, their bytes and a [`Dist`] of
-//! their sizes. A site is the name of the task the allocating thread runs (`blaze_meter::doing`,
+//! their sizes. A site is the name of the task the allocating thread runs (`blaze_mem::meter::doing`,
 //! which the task body sets already): the global allocator has no context, so a site finer
 //! than the task is not known to it.
 //!
 //! The feed (a hook, listed for its owner): the counting allocator, when `Detail` is on, adds
-//! each allocation to its thread's site rows in blaze-meter's thread-local cells (a probe by the
+//! each allocation to its thread's site rows in `blaze_mem::meter`'s thread-local cells (a probe by the
 //! `doing` pointer over 8 rows, then a bucket add: 5 to 10 ns), and the task's end moves the
 //! thread's rows into its worker's [`Sites`] ([`Sites::allocated`] per row).
 //!

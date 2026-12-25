@@ -18,7 +18,7 @@
 //! where only Unicode's tables can say where it ends. That is dispatch by token class, not a
 //! second set of rules: the tests check both agree at every offset of every test file.
 
-use blaze_phf::{name_hash_finish, name_hash_start, name_hash_word};
+use blaze_ids::names::{name_hash_finish, name_hash_start, name_hash_word};
 use crate::unescape::{Mode, check_for_errors, unescape_byte, unescape_char};
 
 use super::{
@@ -123,7 +123,7 @@ type Names = Option<crate::scratch::Lent<Vec<u64>>>;
 
 /// The kind of the simple token from `p` of `len` bytes. An identifier run is `_`, a keyword of
 /// `edition` or `IDENT`, from one read of its bytes: an 8-byte window when it is 8 bytes or
-/// fewer, which with `HASH` is also its [`blaze_phf::name_hash`], pushed onto `names`.
+/// fewer, which with `HASH` is also its [`blaze_ids::names::name_hash`], pushed onto `names`.
 #[inline(always)]
 fn kind_of<const HASH: bool>(
     text: &str,
@@ -150,7 +150,7 @@ fn kind_of<const HASH: bool>(
         SyntaxKind::IDENT => {
             if HASH {
                 if let Some(names) = names.as_deref_mut() {
-                    names.push(blaze_phf::name_hash(&bytes[p..p + len]));
+                    names.push(blaze_ids::names::name_hash(&bytes[p..p + len]));
                 }
             }
             SyntaxKind::IDENT
@@ -306,7 +306,7 @@ pub(super) fn simple<const HASH: bool, const OUTLINE: bool>(
                 if let Some(names) = names.as_deref_mut().filter(|_| LexedStr::has_name_hash(kind)) {
                     // A raw identifier, as `LexedStr::push` hashes it.
                     let name = &text[p..p + len];
-                    names.push(blaze_phf::name_hash(
+                    names.push(blaze_ids::names::name_hash(
                         name.strip_prefix("r#").unwrap_or(name).as_bytes(),
                     ));
                 }
@@ -873,7 +873,8 @@ pub(crate) mod plant {
 
 #[cfg(test)]
 mod tests {
-    use blaze_ids::rng::SplitMix64;
+    use blaze_int::splitmix::SplitMixExt;
+    use rand_xoshiro::SplitMix64;
 
     use super::super::{
         Converter, LexedStr,

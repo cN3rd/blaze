@@ -21,7 +21,7 @@
 use core::cmp::Ordering;
 use core::fmt::{self, Write};
 
-use blaze_blake3::Hasher;
+use blake3::Hasher;
 use blaze_own::planted::Plants;
 use blaze_own::{Alloc, BrandedAlloc, LinearGuard, TextHead};
 
@@ -487,7 +487,7 @@ impl LawObligation {
         h.update(target.as_bytes());
         // Preserve the v2 encoding of the two cleared truncation flags.
         h.update(&[0, 0, self.form_tag()]);
-        Some(ProofDigest(h.finalize()))
+        Some(ProofDigest(*h.finalize().as_bytes()))
     }
 
     /// Deterministic BLAKE3 digest of the retained obligation data. Truncated
@@ -526,7 +526,7 @@ impl LawObligation {
                 h.update(&[3u8]);
             }
         }
-        ProofDigest(h.finalize())
+        ProofDigest(*h.finalize().as_bytes())
     }
 }
 
@@ -610,7 +610,7 @@ impl VerifiedLawSet {
         self.hash_identity(&mut h);
         self.witness = Some(LawProofWitness {
             subject: self.subject,
-            digest: ProofDigest(h.finalize()),
+            digest: ProofDigest(*h.finalize().as_bytes()),
         });
         true
     }
@@ -657,7 +657,7 @@ impl VerifiedLawSet {
         hasher.update(&[self.bits]);
         self.hash_identity(&mut hasher);
         hasher.update(witness_digest.as_bytes());
-        Some((*witness_digest.as_bytes(), hasher.finalize()))
+        Some((*witness_digest.as_bytes(), *hasher.finalize().as_bytes()))
     }
 
     pub fn digest(&self) -> ProofDigest {
@@ -666,7 +666,7 @@ impl VerifiedLawSet {
         }
         let mut h = Hasher::new_derive_key("blaze-verify v1 empty-law-set");
         h.update(self.subject.as_bytes());
-        ProofDigest(h.finalize())
+        ProofDigest(*h.finalize().as_bytes())
     }
 }
 
@@ -1102,7 +1102,7 @@ fn falsifier_pass_digest(tag: &str, vectors_tested: u32) -> ProofDigest {
     h.update(&[0u8]);
     h.update(tag.as_bytes());
     h.update(&vectors_tested.to_le_bytes());
-    ProofDigest(h.finalize())
+    ProofDigest(*h.finalize().as_bytes())
 }
 
 /// Deterministic bounded falsifier for `Ord` laws (reflexive, antisymmetric, transitive) over
@@ -1870,7 +1870,7 @@ mod tests {
             expected.update(&0u64.to_le_bytes());
             expected.update(&witness);
             let cert = set.algebraic_law_cert(callee);
-            assert_eq!(cert, Some((witness, expected.finalize())));
+            assert_eq!(cert, Some((witness, *expected.finalize().as_bytes())));
             assert_ne!(cert, set.algebraic_law_cert([2; 32]));
         });
     }

@@ -13,9 +13,9 @@ use crate::{Findings, Level, Levels, Rule, Span};
 /// Canonical 64-bit hash of a function symbol or item path, deterministic across runs and hosts.
 #[inline]
 pub fn symbol_hash(symbol: &str) -> u64 {
-    let mut h = blaze_blake3::Hasher::new_derive_key("blaze-lint pgo symbol 1");
+    let mut h = blake3::Hasher::new_derive_key("blaze-lint pgo symbol 1");
     h.update(symbol.as_bytes());
-    let out = h.finalize();
+    let out = *h.finalize().as_bytes();
     u64::from_le_bytes([out[0], out[1], out[2], out[3], out[4], out[5], out[6], out[7]])
 }
 

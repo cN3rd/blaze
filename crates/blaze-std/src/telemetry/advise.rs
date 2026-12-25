@@ -7,7 +7,7 @@
 use core::{alloc::Allocator, fmt};
 
 use crate::int::Cast;
-use blaze_meter::{Bytes, Call, Grouped, Ns};
+use blaze_mem::meter::{Bytes, Call, Grouped, Ns};
 use blaze_own::{String, Vec, format_in};
 
 use super::{

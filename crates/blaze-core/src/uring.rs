@@ -3219,6 +3219,7 @@ impl Driver for Uring {
 
 #[cfg(test)]
 mod tests {
+    use blaze_int::splitmix::SplitMixExt;
     use std::{
         alloc::Global,
         collections::BTreeMap,

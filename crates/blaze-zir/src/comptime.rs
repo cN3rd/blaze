@@ -15,7 +15,7 @@
 #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
-use blaze_blake3::Hasher;
+use blake3::Hasher;
 use blaze_comptime::{
     AssocItemKind, ComptimeTypeArena, ExistingAssocItem, ExpandedAssocList, FieldVis, StructRepr,
     SynthesizedStructEntry,
@@ -195,7 +195,7 @@ pub fn expand_impl_for_to_slab_with_verification(
         key.update(&name_len.to_le_bytes());
         key.update(impl_target_name.as_bytes());
         key.update(&expanded.digest());
-        let digest = key.finalize();
+        let digest = *key.finalize().as_bytes();
         push_synth_item(
             file,
             ItemKind::Impl,
@@ -847,7 +847,7 @@ fn derive_child_hash(
     h.update(&name_len.to_le_bytes());
     h.update(name.as_bytes());
     h.update(ty_key);
-    Ok(h.finalize())
+    Ok(*h.finalize().as_bytes())
 }
 
 #[cfg(test)]

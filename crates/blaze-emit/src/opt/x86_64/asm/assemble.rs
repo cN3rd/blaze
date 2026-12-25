@@ -9,7 +9,7 @@
 //! strings are joined with `\n`) or at `;`, the separator. A statement left blank once its
 //! comments are gone assembles to nothing.
 //!
-//! Supported forms (covering `std`/`core`, `blaze-sys`, `blaze-trace`, and `blaze-launch-rt`):
+//! Supported forms (covering `std`/`core`, `blaze-sys`, `tracing`, and `blaze-launch-rt`):
 //! - zero-operand: `cpuid`, `syscall`, `rdtsc`, `rdtscp`, `ret`, `ud2`, `nop`, `pause`;
 //! - unary 16/32/64-bit GPR: `rdrand`, `rdseed`;
 //! - unary 64-bit GPR: `push r64`, `pop r64`;

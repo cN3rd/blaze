@@ -926,7 +926,7 @@ enum TxnState {
 
 #[cfg(unix)]
 fn digest(bytes: &[u8]) -> String {
-    const_hex::display(&blaze_blake3::hash(bytes)).to_string()
+    const_hex::display(&*blake3::hash(bytes).as_bytes()).to_string()
 }
 
 fn valid_txn_id(id: &str) -> bool {
@@ -1245,7 +1245,7 @@ impl Publication {
         use std::io::{BufRead, BufReader};
         let read_error = |err| format!("hash {}: {err}", self.dir.join(name).display());
         let mut input = BufReader::new(self.open_bounded(name, meta, MAX_REPORT_BYTES)?);
-        let mut hasher = blaze_blake3::Hasher::new();
+        let mut hasher = blake3::Hasher::new();
         loop {
             let buf = input.fill_buf().map_err(read_error)?;
             if buf.is_empty() {
@@ -1258,10 +1258,7 @@ impl Publication {
         if input.get_ref().limit() != 1 {
             return Err(format!("size changed while hashing {name}"));
         }
-        if hasher.is_err() {
-            return Err(format!("BLAKE3 input too long: {name}"));
-        }
-        Ok(const_hex::display(&hasher.finalize()).to_string())
+        Ok(const_hex::display(hasher.finalize().as_bytes()).to_string())
     }
 
     fn inspect(&self, claim: &Claim<'_>) -> Result<Option<fs::Metadata>, String> {

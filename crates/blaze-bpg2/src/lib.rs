@@ -27,7 +27,7 @@
 
 use core::fmt;
 
-use blaze_blake3::Hasher;
+use blake3::Hasher;
 use blaze_code::record::Symbol;
 use blaze_lir::{Block, Op, View, body::BodyId};
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
@@ -726,7 +726,7 @@ impl Bpg2Profile {
 
         let mut hasher: Hasher = Hasher::new_derive_key(BPG2_RECORD_DOMAIN);
         hasher.update(out.as_slice());
-        let digest: [u8; 32] = hasher.finalize();
+        let digest: [u8; 32] = *hasher.finalize().as_bytes();
         out.extend_from_slice(&digest);
         out
     }
@@ -763,7 +763,7 @@ impl Bpg2Profile {
         let trailer: &[u8] = bytes.get(payload_len..).ok_or(Bpg2Error::LengthMismatch)?;
         let mut hasher: Hasher = Hasher::new_derive_key(BPG2_RECORD_DOMAIN);
         hasher.update(payload);
-        let expected_digest: [u8; 32] = hasher.finalize();
+        let expected_digest: [u8; 32] = *hasher.finalize().as_bytes();
         if expected_digest.as_slice() != trailer {
             return Err(Bpg2Error::BadDigest);
         }

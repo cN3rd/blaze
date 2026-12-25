@@ -169,14 +169,14 @@ impl File {
     // The benchmark lints source slices. Comments, whitespace and child boundaries are
     // observable to its rules, so normalized item keys cannot stand for this input.
     fn lint_bytes_key(input: &Unit<'_>) -> [u8; 32] {
-        let mut key = blaze_blake3::Hasher::new_derive_key("blaze lint run unit bytes 1");
+        let mut key = blake3::Hasher::new_derive_key("blaze lint run unit bytes 1");
         key.update(&input.holes.len().to_le_bytes());
         for hole in input.holes {
             key.update(&hole.start.to_le_bytes());
             key.update(&hole.end.to_le_bytes());
         }
         key.update(input.text.as_bytes());
-        key.finalize()
+        *key.finalize().as_bytes()
     }
 
     /// The whole-file import pass has no unit index and is never cached as a unit.

@@ -227,7 +227,7 @@ mod tests {
             "fn f() { let r#BuildKey { .. } = inputs; let mut h: &mut ids::Hasher = h; }",
             "fn f() { Hasher::new(); match x { BuildKey { a, .. } if ok => a, _ => b } }",
             "fn f() { let crate::keys::NativeUnitKeyInputs { a, .. } = *x; blaze_ids::Hasher::new(); }",
-            "fn f(h: &mut blaze_blake3::Hasher) { let Key { a, b: x, .., } = &inputs; }",
+            "fn f(h: &mut blake3::Hasher) { let Key { a, b: x, .., } = &inputs; }",
             "fn f() { if let foo::BuildKey { a, .. } = x { ContentId::of(a); } }",
             "fn f() -> ids::ContentId { match x { CacheSource { a, .. } => a, _ => b } }",
             "fn key(Inputs { a, .. }: &Inputs) -> ContentId { a }",

@@ -1135,12 +1135,12 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
         assert!(
             found(R, "use roxmltree as xml;", FILE) == [("prefer-bstd-battery", "roxmltree")]
         );
-        assert_eq!(found(R, "use ::blake3::Hasher;", FILE), [("prefer-bstd-battery", "blake3")]);
+        assert!(found(R, "use ::blake3::Hasher;", FILE).is_empty());
         assert!(
-            found(R, "extern crate blake3;", FILE) == [("prefer-bstd-battery", "blake3")]
+            found(R, "extern crate roxmltree;", FILE) == [("prefer-bstd-battery", "roxmltree")]
         );
         assert!(
-            found(R, "extern crate blake3 as b3;", FILE) == [("prefer-bstd-battery", "blake3")]
+            found(R, "extern crate roxmltree as xml;", FILE) == [("prefer-bstd-battery", "roxmltree")]
         );
         assert!(
             found(R, "use {csv::Reader, semver::Version};", FILE)
@@ -1150,10 +1150,7 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
             found(R, "use ::{csv::Reader, bstd::xml, my_crate::{tar, hex}};", FILE)
                 == [("prefer-bstd-battery", "csv")]
         );
-        assert!(
-            found(R, "fn f(buf: &[u8]) { let _ = blake3::hash(buf); }", FILE)
-                == [("prefer-bstd-battery", "blake3")]
-        );
+        assert!(found(R, "fn f(buf: &[u8]) { let _ = blake3::hash(buf); }", FILE).is_empty());
         assert!(
             found(R, "fn f() -> csv::Reader { todo!() }", FILE)
                 == [("prefer-bstd-battery", "csv")]
@@ -1167,8 +1164,8 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
         assert!(found(R, with_use, FILE) == [("prefer-bstd-battery", "roxmltree")]);
 
         // Multiple bare qualified paths emit at most once per (file, external_crate).
-        let multi_qual = "fn f(b: &[u8]) { let _ = blake3::hash(b); let _ = blake3::Hasher::new(); }\nfn g(b: &[u8]) { let _ = blake3::hash(b); }";
-        assert_eq!(found(R, multi_qual, FILE), [("prefer-bstd-battery", "blake3")]);
+        let multi_qual = "fn f(b: &[u8]) { let _ = roxmltree::Document::parse(b); let _ = roxmltree::Document::parse(b); }\nfn g(b: &[u8]) { let _ = roxmltree::Document::parse(b); }";
+        assert_eq!(found(R, multi_qual, FILE), [("prefer-bstd-battery", "roxmltree")]);
 
         // Separate `use` sites each emit their own diagnostic.
         let multi_use = "use roxmltree::Document;\nuse roxmltree::Node;";
@@ -1259,8 +1256,8 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
         );
 
         // Local allow on one statement does NOT suppress a later unallowed qualified path.
-        let partial = "fn f(b: &[u8]) { #[allow(blaze::prefer_bstd_battery)] let _ = blake3::hash(b); let _ = blake3::Hasher::new(); }";
-        assert_eq!(found(R, partial, FILE), [("prefer-bstd-battery", "blake3")]);
+        let partial = "fn f(b: &[u8]) { #[allow(blaze::prefer_bstd_battery)] let _ = roxmltree::Document::parse(b); let _ = roxmltree::Document::parse(b); }";
+        assert_eq!(found(R, partial, FILE), [("prefer-bstd-battery", "roxmltree")]);
     }
 
     #[test]

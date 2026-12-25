@@ -786,7 +786,7 @@ impl fmt::Display for Profile {
             write!(f, ", {} passes ({} late)", s.passes, s.late)?;
         }
         if let Some(ns) = s.own_ns {
-            write!(f, ", own time {}", blaze_meter::Ns(ns))?;
+            write!(f, ", own time {}", blaze_mem::meter::Ns(ns))?;
         }
         if let Some(why) = s.stopped {
             write!(f, ", STOPPED EARLY: {why}")?;

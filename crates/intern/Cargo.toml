@@ -21,11 +21,12 @@ blaze-core.workspace = true
 blaze-hash.workspace = true
 blaze-ids.workspace = true
 blaze-mem.workspace = true
-blaze-phf.workspace = true
 
 [dev-dependencies]
+rand_xoshiro.workspace = true
+blaze-int.workspace = true
 blaze-alloc-count.workspace = true
-blaze-ids = { workspace = true, features = ["rng"] }
+blaze-ids.workspace = true
 # `testing::TestHeap`: the allocator type the tests' map models are made in.
 blaze-own = { workspace = true, features = ["testing"] }
 

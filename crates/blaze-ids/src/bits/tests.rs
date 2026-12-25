@@ -1,9 +1,10 @@
+use blaze_int::splitmix::SplitMixExt;
 use std::{collections::BTreeSet, sync::Arc, thread};
 
 use blaze_int::Int;
 use blaze_sim::Config;
 
-use crate::rng::SplitMix64;
+use rand_xoshiro::SplitMix64;
 
 use super::{
     AtomicBitSlice, AtomicBits, BitArray, BitMatrix, BitSlice, Bits, Ordering, Ranked,

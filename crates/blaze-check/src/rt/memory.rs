@@ -699,6 +699,7 @@ impl ByteMap {
 
 #[cfg(test)]
 mod tests {
+    use blaze_int::splitmix::SplitMixExt;
     use core::panic::Location;
 
     use super::Bytes;

@@ -55,12 +55,12 @@ pub fn crc32c(bytes: &[u8]) -> u32 {
 /// The CRC-32C of `a` followed by `bytes`, given `crc == crc32c(a)`.
 pub fn extend(crc: u32, bytes: &[u8]) -> u32 {
     #[cfg(target_arch = "x86_64")]
-    if blaze_blake3::cpu::has(blaze_blake3::cpu::Feature::Sse42) {
+    if std::is_x86_feature_detected!("sse4.2") {
         // SAFETY: the CPU has SSE4.2, checked just above.
         return !unsafe { x86::raw(!crc, bytes) };
     }
     #[cfg(target_arch = "aarch64")]
-    if blaze_blake3::cpu::has(blaze_blake3::cpu::Feature::Crc) {
+    if std::arch::is_aarch64_feature_detected!("crc") {
         // SAFETY: the CPU has the CRC instructions, checked just above.
         return !unsafe { arm::raw(!crc, bytes) };
     }
@@ -290,10 +290,11 @@ mod arm {
 
 #[cfg(test)]
 mod tests {
+    use blaze_int::splitmix::SplitMixExt;
     use blaze_sim::Config;
 
     use super::*;
-    use crate::rng::SplitMix64;
+    use rand_xoshiro::SplitMix64;
 
     /// The reference every path is checked against: the bitwise definition, one bit a step.
     fn bitwise(bytes: &[u8]) -> u32 {

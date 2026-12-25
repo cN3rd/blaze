@@ -6,8 +6,9 @@
 //! synchronized with upstream commit c3def263a44e07e09ae6d57abfc8650227fb4972.
 //! Only names and input templates are needed here. Keep the rows in upstream order.
 //!
-//! Cost: [`find`] is one hash of the name, two loads and one compare (`blaze_phf`), no
-//! allocation; the table is built when this crate compiles.
+//! [`find`] binary-searches the names sorted once on first use.
+
+use std::sync::LazyLock;
 
 pub struct BuiltinAttribute {
     pub name: &'static str,
@@ -26,7 +27,8 @@ pub struct AttributeTemplate {
 /// The index in [`INERT_ATTRIBUTES`] of the attribute named `name`.
 #[inline]
 pub fn find(name: &str) -> Option<usize> {
-    BY_NAME.get(name)
+    let at = BY_NAME.binary_search_by_key(&name, |&at| NAMES[at]).ok()?;
+    BY_NAME.get(at).copied()
 }
 
 /// Whether `word`, an attribute's whole path, names an attribute that is never a macro: one
@@ -363,11 +365,12 @@ const NAMES: [&str; INERT_ATTRIBUTES.len()] = {
     names
 };
 
-blaze_phf::phf_table! {
-    /// The index in [`INERT_ATTRIBUTES`] of each name: a perfect hash built when this crate
-    /// compiles. A name written twice in the table fails the build.
-    static BY_NAME = &NAMES;
-}
+static BY_NAME: LazyLock<Vec<usize>> = LazyLock::new(|| {
+    let mut order: Vec<_> = (0..NAMES.len()).collect();
+    order.sort_unstable_by_key(|&at| NAMES[at]);
+    assert!(order.windows(2).all(|pair| NAMES[pair[0]] != NAMES[pair[1]]), "duplicate built-in attribute");
+    order
+});
 
 #[cfg(test)]
 mod tests {

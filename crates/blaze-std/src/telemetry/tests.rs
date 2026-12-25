@@ -6,7 +6,7 @@
 use core::fmt;
 use std::{format, vec::Vec as StdVec};
 
-use blaze_meter::{Call, Tally};
+use blaze_mem::meter::{Call, Tally};
 use blaze_own::Vec;
 use blaze_sim::{Broken, Config, Tape, controls};
 
@@ -228,7 +228,7 @@ const SPAN_NAMES: [&str; 3] = ["parse", "check", "emit"];
 #[derive(Default)]
 struct Truth {
     waits: (u64, u64),
-    effects: [(u64, u64, u64); blaze_meter::CALLS],
+    effects: [(u64, u64, u64); blaze_mem::meter::CALLS],
     closed: u64,
 }
 

@@ -642,7 +642,7 @@ impl<'a> CtxIndex<'a> {
             let mut docs = Scratch::with_capacity(snapshot.docs.len().min(MAX_CACHE_RESERVE), Alloc::global());
             for snap in snapshot.docs {
                 alive_paths.insert(snap.path);
-                let hash = blaze_blake3::hash(snap.bytes);
+                let hash = *blake3::hash(snap.bytes).as_bytes();
                 let previous = existing.and_then(|old| prev_docs.get(snap.path).and_then(|&i| old.docs.as_slice().get(i)));
                 if let Some(node) = previous.filter(|node| node.hash == hash) {
                     docs.push(node.clone_in(alloc));
@@ -1060,9 +1060,9 @@ pub fn classify_domain(hint: &str) -> &'static str {
         | "blaze-new" | "blaze-build-script" => return "storage-and-cache",
         "blaze-std" | "blaze-own" | "blaze-mem" | "blaze-columns" | "blaze-kit"
         | "blaze-hash" | "blaze-hashcons" | "blaze-radix" | "blaze-memchr" | "blaze-int"
-        | "blaze-bytes" | "blaze-blake3" | "blaze-ed25519" | "blaze-rng"
+        | "blaze-bytes" | "blaze-ed25519"
         | "blaze-queue" | "blaze-sys" | "blaze-apple-sdk"
-        | "blaze-cast" | "blaze-cond" | "blaze-algebra" | "blaze-math" | "blaze-phf"
+        | "blaze-cast" | "blaze-cond" | "blaze-algebra" | "blaze-math"
         | "paths" | "stdx" => return "std-and-memory",
         "blaze-http" | "blaze-h1" | "blaze-h2" | "blaze-git" | "blaze-git-fetch" | "blaze-sql"
         | "blaze-sqlite" | "blaze-pg" | "blaze-protocol" => return "network-and-db",
@@ -1072,7 +1072,7 @@ pub fn classify_domain(hint: &str) -> &'static str {
             return "ui-cad-and-site";
         }
         "blaze-lint" | "blaze-lint-defs" | "blaze-fmt" | "blaze-sim" | "blaze-check" | "blaze-fuzz"
-        | "blaze-trace" | "blaze-meter" | "blaze-watch" | "blaze-alloc-count" | "blaze-report"
+        | "blaze-watch" | "blaze-alloc-count" | "blaze-report"
         | "blaze-ask" | "blaze-answer" | "blaze-script" | "blaze-v2-proof"
         | "blaze-base-tools" | "test-utils" => return "lint-test-and-obs",
         _ => {}
@@ -1252,23 +1252,23 @@ pub fn classify_domain(hint: &str) -> &'static str {
 // ---------------------------------------------------------------------------
 
 fn hash_crate_snapshot(snap: &CrateSnapshot<'_>, is_excluded: bool) -> [u8; 32] {
-    let manifest_hash = blaze_blake3::hash(snap.cargo_toml);
+    let manifest_hash = *blake3::hash(snap.cargo_toml).as_bytes();
     let entry_hash = match snap.entry_bytes {
-        Some(b) => blaze_blake3::hash(b),
+        Some(b) => *blake3::hash(b).as_bytes(),
         None => [0u8; 32],
     };
     // Moving identical source from lib.rs to main.rs changes every export pointer.
     let path_hash = match snap.entry_path {
-        Some(path) => blaze_blake3::hash(path.as_bytes()),
+        Some(path) => *blake3::hash(path.as_bytes()).as_bytes(),
         None => [0u8; 32],
     };
-    let mut hasher = blaze_blake3::Hasher::new();
+    let mut hasher = blake3::Hasher::new();
     hasher.update(b"ctx:source:inner-docs:v1");
     hasher.update(&manifest_hash);
     hasher.update(&entry_hash);
     hasher.update(&[u8::from(is_excluded)]);
     hasher.update(&path_hash);
-    hasher.finalize()
+    *hasher.finalize().as_bytes()
 }
 
 fn drain_sorted_text<'a>(mut set: BTreeSet<Text<'a>>) -> Scratch<Text<'a>> {
@@ -1676,7 +1676,7 @@ fn hash_kb_snapshot(
     source: KbSource,
     anchors: &BTreeMap<&str, [u8; 32]>,
 ) -> [u8; 32] {
-    let mut hasher = blaze_blake3::Hasher::new();
+    let mut hasher = blake3::Hasher::new();
     // The source selects the note kind, freshness rules, and searchable fields.
     hasher.update(&[match source {
         KbSource::Facts => 0,
@@ -1694,7 +1694,7 @@ fn hash_kb_snapshot(
             hasher.update(digest);
         }
     }
-    hasher.finalize()
+    *hasher.finalize().as_bytes()
 }
 
 fn parse_kb_line(text: &str) -> Option<serde_json::Value> {

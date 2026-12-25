@@ -11,7 +11,7 @@
 //! table's own ([`blaze_hash::SipKey`]), never by a fixed hash: the values are names a source
 //! file or a macro picks, and a hash anyone can compute lets them pick thousands with one hash,
 //! each insert then probing past all the others under the shard's lock (review finding S5:
-//! `blaze_phf::name_hash` inverts step by step). The key is drawn at random when the table is
+//! `blaze_ids::names::name_hash` inverts step by step). The key is drawn at random when the table is
 //! made and never leaves the process.
 //!
 //! Cost: a value takes a 16-byte header beside its bytes and an 8-byte column slot. A lookup is

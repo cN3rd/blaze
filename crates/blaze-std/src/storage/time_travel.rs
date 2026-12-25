@@ -2319,7 +2319,7 @@ impl<D: BlockDriver> TimeTravelVolume<D> {
         write_u64_le(&mut trl_prefix, 16, holes_exported);
         write_u64_le(&mut trl_prefix, 24, snapshots_exported);
         emit_delta_chunk(sink, &mut hasher, &mut bytes_written, &trl_prefix)?;
-        let stream_blake3 = hasher.finalize();
+        let stream_blake3 = *hasher.finalize().as_bytes();
         sink.write_bytes(&stream_blake3)?;
         bytes_written = bytes_written.saturating_add(BLAKE3_LEN);
 

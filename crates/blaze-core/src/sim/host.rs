@@ -33,6 +33,7 @@
 //! (`dir_names.rs`). A file made under a name that is a file is refused, as `ENOTDIR` refuses
 //! it, and so is one made where a directory is ([`Sim::cannot_make`]). Watches are told of no directory's making or removal.
 
+use blaze_int::splitmix::SplitMixExt;
 use std::{
     collections::VecDeque,
     mem,

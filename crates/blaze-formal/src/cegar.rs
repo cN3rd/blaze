@@ -17,7 +17,7 @@ use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::num::NonZeroU32;
 
-use blaze_blake3::Hasher;
+use blake3::Hasher;
 use blaze_own::{Alloc, BrandedAlloc, DropWith, LinearGuard, cap::{BTreeSet, CompactVec}};
 use blaze_text::{Put, Show, Writes};
 
@@ -699,7 +699,7 @@ fn seal_cegar_proof(
     }
     h.update(&iterations.to_le_bytes());
     hash_constraints(&mut h, preds);
-    ProofDigest(h.finalize())
+    ProofDigest(*h.finalize().as_bytes())
 }
 
 fn hash_constraints(h: &mut Hasher, constraints: &[OctConstraint]) {

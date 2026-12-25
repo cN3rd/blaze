@@ -472,7 +472,7 @@ pub fn with_cap_bundle<'id, A: Allocator, T>(
     let policy_guard = policy;
 
     let manifest_bytes = encode_blzcap(&policy_guard, alloc).map_err(CapSandboxError::Manifest)?;
-    let manifest_digest = blaze_blake3::hash(manifest_bytes.as_slice());
+    let manifest_digest = *blake3::hash(manifest_bytes.as_slice()).as_bytes();
 
     let erased = Erased::new(alloc.alloc());
     let profile_alloc = erased.handle();

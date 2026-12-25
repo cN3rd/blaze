@@ -366,7 +366,7 @@ impl BlzlirBodyCache {
         if new_len > MAX_BLZLIR_CALLEE_BYTES || !blzlir_bytes.starts_with(BUILT_LIR_CACHE_MAGIC) {
             return false;
         }
-        let digest = blaze_blake3::hash(blzlir_bytes);
+        let digest = *blake3::hash(blzlir_bytes).as_bytes();
         // This probe only avoids copying a payload we can already reject.
         if let Some(existing) = self.entries.pin().get(&symbol.0) {
             if existing.digest == digest {
@@ -888,7 +888,7 @@ fn emit_opt_code_record_with_cache_in<'a>(
             return None;
         }
         let _view = read_record(code.as_slice()).ok()?;
-        let record_id = blaze_blake3::hash(code.as_slice());
+        let record_id = *blake3::hash(code.as_slice()).as_bytes();
         Some((record_id, code, inlined_callees))
     }
 }
@@ -1001,7 +1001,7 @@ mod tests {
                     claims.fetch_add(1, Ordering::Relaxed);
                 }
 
-                let sym = CodeSymbol(blaze_blake3::hash(&k.to_le_bytes()));
+                let sym = CodeSymbol(*blake3::hash(&k.to_le_bytes()).as_bytes());
                 let mut payload = [0u8; 24];
                 payload[..8].copy_from_slice(BUILT_LIR_CACHE_MAGIC);
                 payload[8..16].copy_from_slice(&(bstd::int::Cast::<usize, u64>::widen(k)).to_le_bytes());
@@ -1009,7 +1009,7 @@ mod tests {
                 let _ = cache.insert(sym, &payload);
                 if let Some(hit) = cache.get(sym) {
                     assert!(hit.bytes.as_slice().starts_with(BUILT_LIR_CACHE_MAGIC));
-                    assert!(hit.digest == blaze_blake3::hash(hit.bytes.as_slice()));
+                    assert!(hit.digest == *blake3::hash(hit.bytes.as_slice()).as_bytes());
                 }
             }
         }
@@ -1046,8 +1046,8 @@ mod tests {
             lse: true,
         });
 
-        let sym_caller = CodeSymbol(blaze_blake3::hash(b"tier1_opt_test::caller"));
-        let sym_helper = CodeSymbol(blaze_blake3::hash(b"tier1_opt_test::helper"));
+        let sym_caller = CodeSymbol(*blake3::hash(b"tier1_opt_test::caller").as_bytes());
+        let sym_helper = CodeSymbol(*blake3::hash(b"tier1_opt_test::helper").as_bytes());
 
         let encode_one = |func: blaze_lir::Func<Alloc<'static>>, funcs: &[BuiltCallee]| {
             let mut funcs_v = Vec::with_capacity_in(funcs.len(), alloc);
@@ -1165,7 +1165,7 @@ mod tests {
             &|| false,
         )
         .expect("cross-function Tier-1 opt compile succeeds");
-        let expected_v1_digest = blaze_blake3::hash(helper_v1.as_slice());
+        let expected_v1_digest = *blake3::hash(helper_v1.as_slice()).as_bytes();
         assert_eq!(inlined_v1.inlined_callees, &[(sym_helper.0, expected_v1_digest)]);
         let inlined_v1_view = read_record(inlined_v1.code_bytes).expect("valid RecordView");
         assert_eq!(
@@ -1186,7 +1186,7 @@ mod tests {
             &|| false,
         )
         .expect("recompiled cross-function Tier-1 opt succeeds");
-        let expected_v2_digest = blaze_blake3::hash(helper_v2.as_slice());
+        let expected_v2_digest = *blake3::hash(helper_v2.as_slice()).as_bytes();
         assert_ne!(expected_v1_digest, expected_v2_digest);
         assert_eq!(inlined_v2.inlined_callees, &[(sym_helper.0, expected_v2_digest)]);
         assert_ne!(

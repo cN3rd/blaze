@@ -518,8 +518,8 @@ impl Ledger {
         let len = len.widen_to::<u64>();
         line.bytes += len;
         // The meter (D169): one put and its bytes, on the thread that put it.
-        blaze_meter::add(blaze_meter::Count::StorePuts, 1);
-        blaze_meter::add(blaze_meter::Count::StorePutBytes, len);
+        blaze_mem::meter::add(blaze_mem::meter::Count::StorePuts, 1);
+        blaze_mem::meter::add(blaze_mem::meter::Count::StorePutBytes, len);
         self.results[stage.index()] += payload.widen_to::<u64>();
         #[cfg(test)]
         {

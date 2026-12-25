@@ -15,7 +15,7 @@ use core::fmt;
 
 use crate::{len64, wide};
 
-use blaze_blake3::Hasher;
+use blake3::Hasher;
 use blaze_own::cap::{BTreeMap, Vec as CapVec};
 use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, TextHead};
 
@@ -76,7 +76,7 @@ impl TypeKey {
     pub fn of_primitive(prim: PrimType) -> Self {
         let mut h = Hasher::new_derive_key(TYPE_KEY_DOMAIN);
         h.update(&[0u8, prim.as_u8()]);
-        Self(h.finalize())
+        Self(*h.finalize().as_bytes())
     }
 
     /// Deterministic key for a named item or comptime function path (e.g. `"crate::User"`,
@@ -86,7 +86,7 @@ impl TypeKey {
         h.update(&[1u8]);
         h.update(&len64(canonical_path.len()).to_le_bytes());
         h.update(canonical_path.as_bytes());
-        Self(h.finalize())
+        Self(*h.finalize().as_bytes())
     }
 
     /// Deterministic key for `Option<inner>`.
@@ -94,7 +94,7 @@ impl TypeKey {
         let mut h = Hasher::new_derive_key(TYPE_KEY_DOMAIN);
         h.update(&[2u8]);
         h.update(&inner.0);
-        Self(h.finalize())
+        Self(*h.finalize().as_bytes())
     }
 
     /// Deterministic key for `[inner]` / slice.
@@ -102,7 +102,7 @@ impl TypeKey {
         let mut h = Hasher::new_derive_key(TYPE_KEY_DOMAIN);
         h.update(&[3u8]);
         h.update(&inner.0);
-        Self(h.finalize())
+        Self(*h.finalize().as_bytes())
     }
 
     /// Deterministic key for `Vec<inner>`.
@@ -110,7 +110,7 @@ impl TypeKey {
         let mut h = Hasher::new_derive_key(TYPE_KEY_DOMAIN);
         h.update(&[4u8]);
         h.update(&inner.0);
-        Self(h.finalize())
+        Self(*h.finalize().as_bytes())
     }
 
     /// Deterministic key for `&inner` or `&mut inner`.
@@ -118,7 +118,7 @@ impl TypeKey {
         let mut h = Hasher::new_derive_key(TYPE_KEY_DOMAIN);
         h.update(&[5u8, u8::from(mutable)]);
         h.update(&inner.0);
-        Self(h.finalize())
+        Self(*h.finalize().as_bytes())
     }
 
     /// Deterministic key for `[elem; len]`.
@@ -127,7 +127,7 @@ impl TypeKey {
         h.update(&[6u8]);
         h.update(&elem.0);
         h.update(&len.to_le_bytes());
-        Self(h.finalize())
+        Self(*h.finalize().as_bytes())
     }
 
     /// Deterministic key for a generic type application `Ctor<args..>`.
@@ -139,7 +139,7 @@ impl TypeKey {
         for arg in arg_keys {
             h.update(&arg.0);
         }
-        Self(h.finalize())
+        Self(*h.finalize().as_bytes())
     }
 }
 
@@ -203,7 +203,7 @@ impl SynthesizedStructKey {
             h.update(&[vis.as_u8()]);
             h.update(&ty_key.0);
         }
-        Self(h.finalize())
+        Self(*h.finalize().as_bytes())
     }
 }
 
@@ -268,7 +268,7 @@ impl SynthesizedEnumKey {
             h.update(name.as_bytes());
             h.update(&disc.to_le_bytes());
         }
-        Self(h.finalize())
+        Self(*h.finalize().as_bytes())
     }
 }
 
@@ -3184,7 +3184,7 @@ pub fn borrowed_fn_key(lifetime: &str) -> TypeKey {
     let len_u64 = if let Ok(v) = u64::try_from(lifetime.len()) { v } else { u64::MAX };
     h.update(&len_u64.to_le_bytes());
     h.update(lifetime.as_bytes());
-    TypeKey(h.finalize())
+    TypeKey(*h.finalize().as_bytes())
 }
 
 /// Canonical comptime function key for `BorrowedExcept<'a, T, ...>` parameterized by lifetime name.
@@ -3195,7 +3195,7 @@ pub fn borrowed_except_fn_key(lifetime: &str) -> TypeKey {
     let len_u64 = if let Ok(v) = u64::try_from(lifetime.len()) { v } else { u64::MAX };
     h.update(&len_u64.to_le_bytes());
     h.update(lifetime.as_bytes());
-    TypeKey(h.finalize())
+    TypeKey(*h.finalize().as_bytes())
 }
 
 /// Canonical comptime function key for `Archived<T>`.

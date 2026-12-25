@@ -8,6 +8,7 @@ use core::{
     time::Duration,
 };
 use std::{collections::BTreeSet, panic::catch_unwind, sync::Arc as StdArc};
+use blaze_int::splitmix::SplitMixExt;
 
 use crate::{
     Builder,

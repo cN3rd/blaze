@@ -661,7 +661,7 @@ fn native_dep_code_cache_path(
     let mut h = native_code_hasher(NATIVE_DEP_CODE_CACHE_DOMAIN, producers_digest, keys, lang_crates);
     h.part(&[u8::from(mode == CompileMode::ProcMacro)]);
     if mode == CompileMode::ProcMacro {
-        h.part(&blaze_blake3::hash(NATIVE_PROC_MACRO_SHIM.as_bytes()));
+        h.part(&*blake3::hash(NATIVE_PROC_MACRO_SHIM.as_bytes()).as_bytes());
     }
     h.id(&dep_key.0);
     store.join("native-code-v2").join("deps").join(std::format!("{}.bin", Hex64::from_bytes(h.finish().0).as_str()))
@@ -1197,7 +1197,7 @@ fn encode_cached_dep_scope(
         out.extend_from_slice(&u32::try_from(orig.len()).ok()?.to_le_bytes());
         out.extend_from_slice(orig.as_ref());
     }
-    let digest = blaze_blake3::hash(out.as_slice());
+    let digest = *blake3::hash(out.as_slice()).as_bytes();
     out.extend_from_slice(&digest);
     Some(out)
 }
@@ -1215,7 +1215,7 @@ fn decode_cached_dep_scope(
         return None;
     }
     // Verify full BLAKE3 checksum ONCE before decoding any field (Rule 74 & Trust rule).
-    if trailer != blaze_blake3::hash(body).as_slice() {
+    if trailer != blake3::hash(body).as_bytes().as_slice() {
         return None;
     }
     let mut pos = 8usize;
@@ -1687,8 +1687,8 @@ fn wave_cache_key(
     h.id(inputs.producers.get::<blaze_ids::producer::Lowering>().id());
     h.id(inputs.producers.get::<blaze_ids::producer::CodeBuilder>().id());
     h.id(inputs.producers.get::<blaze_ids::producer::Whole>().id());
-    h.part(&blaze_blake3::hash(inputs.graph));
-    h.part(&blaze_blake3::hash(inputs.lock));
+    h.part(&*blake3::hash(inputs.graph).as_bytes());
+    h.part(&*blake3::hash(inputs.lock).as_bytes());
     h.part(checkout.path().as_os_str().as_encoded_bytes());
     h.finish()
 }
@@ -1831,8 +1831,8 @@ struct DepProbeIdentity<'a> {
 impl DepProbeIdentity<'_> {
     /// Computes the deterministic 64-hex digest over all probe/pin inputs.
     fn hex(&self) -> Hex64 {
-        let mut h = blaze_blake3::Hasher::new();
-        let feed_str = |h: &mut blaze_blake3::Hasher, s: &str| {
+        let mut h = blake3::Hasher::new();
+        let feed_str = |h: &mut blake3::Hasher, s: &str| {
             let len = u64::try_from(s.len()).unwrap_or(u64::MAX);
             h.update(&len.to_le_bytes());
             h.update(s.as_bytes());
@@ -1875,17 +1875,17 @@ impl DepProbeIdentity<'_> {
                 h.update(&answerer_id.0);
             }
         }
-        Hex64::from_bytes(h.finalize())
+        Hex64::from_bytes(*h.finalize().as_bytes())
     }
 }
 
 /// Deterministic 64-hex error tag keyed solely by the semantic failure class (never by diagnostic
 /// prose or machine paths, Rule 21).
 pub(crate) fn probe_error_hex(kind: crate::scripts::ProbeErrorKind) -> Hex64 {
-    let mut h = blaze_blake3::Hasher::new();
+    let mut h = blake3::Hasher::new();
     h.update(b"blaze-native-dep-probe-error-v1\0");
     h.update(&[kind.tag()]);
-    Hex64::from_bytes(h.finalize())
+    Hex64::from_bytes(*h.finalize().as_bytes())
 }
 
 /// Computes the deterministic 64-hex probe/pin identity directly from `spawn` and `c_probes`,
@@ -1956,11 +1956,11 @@ fn revalidate_dep_probes(
 
 /// Folds `probes_hex` into an existing 64-hex `deps_hex` digest (Rule 21).
 fn fold_dep_probes_hex(deps_hex: &str, probes_hex: &str) -> Hex64 {
-    let mut h = blaze_blake3::Hasher::new();
+    let mut h = blake3::Hasher::new();
     h.update(deps_hex.as_bytes());
     h.update(b"\ndep-probes ");
     h.update(probes_hex.as_bytes());
-    Hex64::from_bytes(h.finalize())
+    Hex64::from_bytes(*h.finalize().as_bytes())
 }
 
 /// Folds `probes_hex` into an optional build-script `deps` digest, allocating the result in `frame`.
@@ -4882,7 +4882,7 @@ fn compute_native_unit_keys<'a>(
                     }
                     if let Some(&script_bytes) = dep_script_bytes.get(&uid) {
                         key_buf.push(1);
-                        key_buf.extend_from_slice(&blaze_blake3::hash(script_bytes));
+                        key_buf.extend_from_slice(&*blake3::hash(script_bytes).as_bytes());
                     } else {
                         key_buf.push(0);
                     }

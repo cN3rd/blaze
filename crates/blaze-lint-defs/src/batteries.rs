@@ -139,14 +139,6 @@ pub const BATTERY_REPLACEMENTS: &[BatteryReplacement] = &[
         note: "use `bstd::base32` for strict RFC 4648 and Crockford Base32 encoding/decoding with zero unsafe",
     },
     BatteryReplacement {
-        external_crate: "blake3",
-        bstd_path: "bstd::digest",
-        leaf_crate: "blaze_ids",
-        category: BatteryCategory::Crypto,
-        std_drop_in: true,
-        note: "use `bstd::digest::{blake3, Blake3, BLAKE3_LEN}` for audited `#![no_std]` BLAKE3 hashing",
-    },
-    BatteryReplacement {
         external_crate: "bytemuck",
         bstd_path: "bstd::pod",
         leaf_crate: "blaze_own",

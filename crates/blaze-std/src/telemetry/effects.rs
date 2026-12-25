@@ -4,7 +4,7 @@
 
 use core::alloc::Allocator;
 
-use blaze_meter::{CALLS, Call};
+use blaze_mem::meter::{CALLS, Call};
 use blaze_own::Vec;
 
 use super::{Dist, TelemetryError};

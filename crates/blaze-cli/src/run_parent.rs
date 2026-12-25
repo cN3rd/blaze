@@ -1756,7 +1756,7 @@ impl Folder for RecordsDir<'_> {
     }
 
     fn file(&mut self, record: &[u8]) -> Result<RecordId, ParentError> {
-        let id = blaze_blake3::hash(record);
+        let id = *blake3::hash(record).as_bytes();
         let mut name = [0u8; 64];
         let path = file_name(&id, &mut name)?;
         if self.dir.stat(self.cx, &path).map_err(ParentError::Fs)?.is_none() {
@@ -3887,7 +3887,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                 let unread = |why| ParentError::Entry { symbol: sym.0, why };
                 let decoded = DecodedEntry::read(front, &**store, under, entry).map_err(unread)?;
                 let record = decoded.record(front).map_err(unread)?;
-                let rec_id = RecordId(blaze_blake3::hash(record));
+                let rec_id = RecordId(*blake3::hash(record).as_bytes());
                 let mut values: CapVec<u8> = CapVec::new();
                 if let Err(why) = prepare_publication(front, personality, Some(tabled), sym.0, record, decoded.proof(), &mut values) {
                     {  held_errors.push((sym.0, why)) };
@@ -3899,7 +3899,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                 let mut new_statics = Covariant::new(blaze_hash::Set::with_hasher(BuildKeyHasher::default()), alloc);
                 decoded.each_vtable(front, sym.0, &mut |vtable, vbytes| {
                     if !avail_statics.contains(&vtable.0) {
-                        let vrec = RecordId(blaze_blake3::hash(vbytes));
+                        let vrec = RecordId(*blake3::hash(vbytes).as_bytes());
                         {  data.push(Datum { symbol: vtable, record: vrec }) };
                         { new_statics.insert(vtable.0); }
                     }
@@ -3986,14 +3986,14 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                         .ok_or_else(|| ParentError::NotStored { symbol: ssym })?;
                     let unread = |why| ParentError::Entry { symbol: ssym, why };
                     let sdatum = front.record_of(sentry).map_err(unread)?;
-                    let srec = RecordId(blaze_blake3::hash(sdatum));
+                    let srec = RecordId(*blake3::hash(sdatum).as_bytes());
                     {  data.push(Datum { symbol: Symbol(ssym), record: srec }) };
                     { new_statics.insert(ssym); }
                     front.statics_named(sentry, &mut named).map_err(unread)?;
                     let first_vtable = data.len();
                     front.each_vtable(ssym, sentry, &mut |vtable, vbytes| {
                         if !avail_statics.contains(&vtable.0) && !new_statics.contains(&vtable.0) {
-                            let vrec = RecordId(blaze_blake3::hash(vbytes));
+                            let vrec = RecordId(*blake3::hash(vbytes).as_bytes());
                             {  data.push(Datum { symbol: vtable, record: vrec }) };
                             { new_statics.insert(vtable.0); }
                         }
@@ -6739,7 +6739,7 @@ pub(crate) fn compile_osr_variant_in<'a>(
         return None;
     }
     let _view = blaze_tier::record::read(code.as_slice()).ok()?;
-    let record_id = blaze_blake3::hash(code.as_slice());
+    let record_id = *blake3::hash(code.as_slice()).as_bytes();
     Some((record_id, code))
 }
 
@@ -6940,7 +6940,7 @@ fn positioned_groups_are_listed_with_their_values_and_replayed_under_todays_cert
     impl Resolve for FromSource<'_> {
         fn resolve(&mut self, symbol: &Symbol) -> Result<Resolved<'_>, ParentError> {
             Ok(Resolved::Record {
-                record: if *symbol == FUNCTION { RecordId(blaze_blake3::hash(self.view.bytes())) } else { RecordId(symbol.0) },
+                record: if *symbol == FUNCTION { RecordId(*blake3::hash(self.view.bytes()).as_bytes()) } else { RecordId(symbol.0) },
                 key: CodeKey(blaze_ids::ContentId(symbol.0)),
                 declares: &[],
                 data: if *symbol == FUNCTION { &[DATUM] } else { &[] },
@@ -6974,7 +6974,7 @@ fn positioned_groups_are_listed_with_their_values_and_replayed_under_todays_cert
         }
         found
     };
-    let positioned_record = RecordId(blaze_blake3::hash(bytes.as_slice()));
+    let positioned_record = RecordId(*blake3::hash(bytes.as_slice()).as_bytes());
     let other_row = Row { symbol: OTHER, key: CodeKey(blaze_ids::ContentId(OTHER.0)), record: RecordId(OTHER.0) };
     let function_row = Row { symbol: FUNCTION, key: CodeKey(blaze_ids::ContentId(FUNCTION.0)), record: positioned_record };
     use start_list::Line;

@@ -18,7 +18,8 @@ blaze-ids.workspace = true
 blaze-own.workspace = true
 
 [dev-dependencies]
-blaze-rng.workspace = true
+rand_xoshiro.workspace = true
+blaze-int.workspace = true
 # `blaze_own::testing::heap()`: the tests' root allocator capability (D102).
 blaze-own = { workspace = true, features = ["testing"] }
 

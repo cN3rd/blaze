@@ -26,7 +26,7 @@ impl CodeDigest {
             let len = Cast::<usize, u64>::widen(part.len());
             hasher.update(&len.to_le_bytes()).update(part);
         }
-        Self(hasher.finalize())
+        Self(*hasher.finalize().as_bytes())
     }
 }
 

@@ -1,6 +1,7 @@
+use blaze_int::splitmix::SplitMixExt;
 use std::path::Path;
 
-use blaze_ids::rng::SplitMix64;
+use rand_xoshiro::SplitMix64;
 use blaze_sim::Config;
 
 use super::{Advice, MapOptions, Mapped};

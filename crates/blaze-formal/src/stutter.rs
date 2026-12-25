@@ -20,7 +20,7 @@
 use blaze_own::cap::VecCompat;
 use core::num::NonZeroU32;
 
-use blaze_blake3::Hasher;
+use blake3::Hasher;
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::CompactVec};
 use blaze_text::{Put, Show, Writes};
 
@@ -427,7 +427,7 @@ fn seal_stutter_proof(
     hash_lts(&mut h, spec_lts)?;
     h.update(&relation_size.to_le_bytes());
     h.update(&max_stutter_rank.to_le_bytes());
-    Ok(ProofDigest(h.finalize()))
+    Ok(ProofDigest(*h.finalize().as_bytes()))
 }
 
 fn hash_lts(h: &mut Hasher, lts: &Lts<'_>) -> Result<(), StutterError> {

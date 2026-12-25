@@ -668,6 +668,7 @@ fn run_and_expect_errors_with_edition(path: &str, edition: Edition) {
 /// property test: `fuzz/Cargo.toml`, where targets are registered, was being edited by another
 /// lane, and `blaze-fuzz`'s counting allocator cannot share a test binary with this one's.
 mod termination {
+    use blaze_int::splitmix::SplitMixExt;
     use std::{
         sync::{
             Arc,
@@ -676,7 +677,7 @@ mod termination {
         time::Duration,
     };
 
-    use blaze_ids::rng::SplitMix64;
+    use rand_xoshiro::SplitMix64;
 
     use crate::{Edition, Input, LexedStr, PrefixEntryPoint, Reparser, SyntaxKind, TopEntryPoint};
 

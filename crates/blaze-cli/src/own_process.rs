@@ -3422,7 +3422,7 @@ impl<F: Front, D: Driver> Front for TierUpFront<'_, '_, F, D> {
             return Ok(None);
         };
         let bytes = proof.bytes();
-        self.loaded_opt_records.borrow_mut().insert(blaze_blake3::hash(bytes), bytes);
+        self.loaded_opt_records.borrow_mut().insert(*blake3::hash(bytes).as_bytes(), bytes);
         Ok(Some(proof))
     }
 
@@ -5885,7 +5885,7 @@ where
     ).map_err(LoopError::Parent)?;
     tier_table.bind_opts(brand_alloc, &opt_cas_keys.as_slice()[first_binding..]);
     if let Some(code_bytes) = cached {
-        let record_id = blaze_blake3::hash(code_bytes.bytes());
+        let record_id = *blake3::hash(code_bytes.bytes()).as_bytes();
         let callees = inlined_symbols(inlined_deps.as_slice(), alloc);
         let prom = PromotedOpt { record_id, code_bytes, inlined_callees: callees.as_slice() };
         let Some(ready) = VerifiedPromotion::resolve(sym, prom, lazy, needs, &mut values, &mut inlined)
@@ -8026,7 +8026,7 @@ use core::num::NonZeroUsize;
         let (record_id, code_bytes) =
             compile_blzlir_to_opt_in(blzlir_bytes, machine, &mut worker_frame, &worker_out)
                 .must("opt compilation of arena BLZLIR03 must succeed");
-        assert_eq!(blaze_blake3::hash(code_bytes), record_id);
+        assert_eq!(*blake3::hash(code_bytes).as_bytes(), record_id);
         let view = read_record(code_bytes).must("sealed opt bzcode10 record");
         assert_eq!(view.position_slots(), 0);
         assert!(!view.code().is_empty());
@@ -8111,7 +8111,7 @@ use core::num::NonZeroUsize;
         let (record_id, opt_bytes) =
             compile_blzlir_to_opt_in(cold_bytes, machine, &mut worker_frame, &worker_out)
                 .must("opt compilation from cold on-demand BLZLIR03 must succeed");
-        assert_eq!(blaze_blake3::hash(opt_bytes), record_id);
+        assert_eq!(*blake3::hash(opt_bytes).as_bytes(), record_id);
         let ptr = opt_ptr_key(root_sym, base_key, isa, machine.features, producer_bytes);
         let (record, _) = save_opt_cas(&lent, ptr, opt_bytes).must("save opt CAS");
         assert!(matches!(load_opt_cas(&lent, ptr, isa).must("load opt"),
@@ -8321,7 +8321,7 @@ use core::num::NonZeroUsize;
         // `BLZLIR03` in CAS so proactive PGO promotion dispatches `FromCachedLir` at startup!
         let a_sym = sym_of(M_A);
         let a_base_key = [0x42u8; 32];
-        let a_rec = RecordId(blaze_blake3::hash(&M_A.to_le_bytes()));
+        let a_rec = RecordId(*blake3::hash(&M_A.to_le_bytes()).as_bytes());
         let row_a = start_list::Row {
             symbol: WireSymbol(a_sym),
             key: CodeKey(ContentId(a_base_key)),
@@ -8331,7 +8331,7 @@ use core::num::NonZeroUsize;
         assert_eq!(needs.symbol_slot_key(&a_sym), Some((Slot(0), CodeKey(ContentId(a_base_key)))));
 
         // Persist `BLZLIR03` under `blzlir_base_ptr_key` so proactive PGO finds it in O(1).
-        let lir_key = blaze_blake3::hash(leaf_blzlir);
+        let lir_key = *blake3::hash(leaf_blzlir).as_bytes();
         lazy.image_sources().0.persist_blzlir_bytes(CodeSymbol(a_sym), a_base_key, lir_key, leaf_blzlir);
 
         let pgo_acts = [
@@ -8990,7 +8990,7 @@ use core::num::NonZeroUsize;
         .must("compile test leaf CodeRecord");
         let rec_id = RecordId(rec_hash);
 
-        let sym = blaze_blake3::hash(b"byte-identical-opt-fn");
+        let sym = *blake3::hash(b"byte-identical-opt-fn").as_bytes();
         let base_key = [0x77u8; 32];
 
         // Seed opt CAS with the EXACT same bytes as the published `-O0` record.
@@ -9080,7 +9080,7 @@ use core::num::NonZeroUsize;
         });
         let needs = placed_needs([3; 32], &rows, alloc);
         let bytes = test_code_record(alloc);
-        let record_id = blaze_blake3::hash(&bytes);
+        let record_id = *blake3::hash(&bytes).as_bytes();
         let code_bytes = read_record(&bytes).must("code").verified_bytes();
         let mut values = CapVec::new();
         let mut inlined = CapVec::new();
@@ -9128,7 +9128,7 @@ use core::num::NonZeroUsize;
             assert_eq!(table.promoted_len(), 0);
 
             for i in 0..128u32 {
-                let sym = blaze_blake3::hash(&i.to_le_bytes());
+                let sym = *blake3::hash(&i.to_le_bytes()).as_bytes();
                 table.set_pgo_weight(alloc, sym, u64::from(i) * 10);
                 table.bind_opt(alloc, CasKey(ContentId(sym)), CasKey(ContentId([1; 32])));
                 if i % 3 == 0 {
@@ -9157,9 +9157,9 @@ use core::num::NonZeroUsize;
 
             assert!(table.has_pgo_weights());
             assert_eq!(table.opt_bindings.len(), 128);
-            let sym0 = blaze_blake3::hash(&0u32.to_le_bytes());
-            let sym12 = blaze_blake3::hash(&12u32.to_le_bytes());
-            let sym1 = blaze_blake3::hash(&1u32.to_le_bytes());
+            let sym0 = *blake3::hash(&0u32.to_le_bytes()).as_bytes();
+            let sym12 = *blake3::hash(&12u32.to_le_bytes()).as_bytes();
+            let sym1 = *blake3::hash(&1u32.to_le_bytes()).as_bytes();
             table.record_fast_compiled(alloc, sym1);
             table.record_fast_compiled(alloc, sym12);
             assert_eq!(table.active_tier(&sym1), Some(TierName::Fast));
@@ -9173,7 +9173,7 @@ use core::num::NonZeroUsize;
             assert_eq!(stored.inlined_callees, &[[12; 32], sym12]);
             assert_eq!(table.observed_heat(&sym12), 15);
             assert!(!table.changed_rows.is_empty());
-            assert!(table.is_newly_no_tierup(&blaze_blake3::hash(&7u32.to_le_bytes())));
+            assert!(table.is_newly_no_tierup(&*blake3::hash(&7u32.to_le_bytes()).as_bytes()));
             assert!(table.promoted_len() > 0);
         });
         counting.assert_empty();
@@ -9461,17 +9461,17 @@ use core::num::NonZeroUsize;
                 start_list::Row {
                     symbol: WireSymbol(cached_sym),
                     key: CodeKey(ContentId(cached_base)),
-                    record: RecordId(blaze_blake3::hash(&M_CACHED.to_le_bytes())),
+                    record: RecordId(*blake3::hash(&M_CACHED.to_le_bytes()).as_bytes()),
                 },
                 start_list::Row {
                     symbol: WireSymbol(uncached_sym),
                     key: CodeKey(ContentId(uncached_base)),
-                    record: RecordId(blaze_blake3::hash(&M_UNCACHED.to_le_bytes())),
+                    record: RecordId(*blake3::hash(&M_UNCACHED.to_le_bytes()).as_bytes()),
                 },
             ],
             alloc,
         );
-        let lir_key = blaze_blake3::hash(leaf_blzlir);
+        let lir_key = *blake3::hash(leaf_blzlir).as_bytes();
         lazy.image_sources().0.persist_blzlir_bytes(
             CodeSymbol(cached_sym),
             cached_base,
@@ -9526,7 +9526,7 @@ use core::num::NonZeroUsize;
             let mut placed = placed_needs([0x77; 32], &[start_list::Row {
                 symbol: WireSymbol(cached_sym),
                 key: CodeKey(ContentId(base)),
-                record: RecordId(blaze_blake3::hash(&M_CACHED.to_le_bytes())),
+                record: RecordId(*blake3::hash(&M_CACHED.to_le_bytes()).as_bytes()),
             }], alloc);
             let mut replay = SimIo::new(alloc);
             let acts = [
@@ -9698,7 +9698,7 @@ use core::num::NonZeroUsize;
         start_list::encode(&cert, head, &[start_list::Group::code(row)], &mut list).must("baseline");
         start_list::write(&lent, &name, None, &list).must("keep baseline");
         let code = test_code_record(alloc);
-        let record_id = blaze_blake3::hash(&code);
+        let record_id = *blake3::hash(&code).as_bytes();
         let mut bytes = { Scratch::new(alloc) };
         build_image(head, &[GroupInput {
             symbol: sym, record_id, code_bytes: &code, proof: None, values: &[], datums: &[],
@@ -9816,9 +9816,9 @@ use core::num::NonZeroUsize;
                 let mut fresh = SymbolTierTable::new();
                 fresh.record_promoted(branded, sym, record_id, read_record(&code).must("promotion").verified_bytes(), &[sym]);
                 assert_eq!(fresh.promoted_of(&sym).must("promotion").record_id, record_id);
-                fresh.record_promoted(branded, sym, blaze_blake3::hash(&replacement), proof, &[]);
+                fresh.record_promoted(branded, sym, *blake3::hash(&replacement).as_bytes(), proof, &[]);
                 assert!(fresh.promoted_of(&sym).must("replacement").inlined_callees.is_empty());
-                assert_eq!(fresh.promoted_of(&sym).must("replacement").record_id, blaze_blake3::hash(&replacement));
+                assert_eq!(fresh.promoted_of(&sym).must("replacement").record_id, *blake3::hash(&replacement).as_bytes());
             });
         }
     }
@@ -9837,7 +9837,7 @@ use core::num::NonZeroUsize;
         let code = test_code_record(alloc);
         let group = GroupInput {
             symbol,
-            record_id: blaze_blake3::hash(&code),
+            record_id: *blake3::hash(&code).as_bytes(),
             code_bytes: &code,
             proof: None,
             values: &[],
@@ -10237,7 +10237,7 @@ use core::num::NonZeroUsize;
         BrandedAlloc::scope(alloc, |branded| {
             let mut tiers = SymbolTierTable::new();
             for i in 0..16_384u32 {
-                tiers.mark_loaded_opt(branded, blaze_blake3::hash(&i.to_le_bytes()));
+                tiers.mark_loaded_opt(branded, *blake3::hash(&i.to_le_bytes()).as_bytes());
             }
             let needs = Needs::new(alloc);
             let start = needs.start_tally(run_parent::Built::No, run_parent::ListHeld::Today);
@@ -10356,7 +10356,7 @@ use core::num::NonZeroUsize;
                 tiers.save_opt(sym, || save_opt_cas(&lent, ptr, &code).map(|(_, wrote)| wrote));
                 assert!(tiers.wrote_new_opt);
                 tiers.record_promoted(
-                    branded, sym, blaze_blake3::hash(&code), read_record(&code).must("verified opt").verified_bytes(), &[],
+                    branded, sym, *blake3::hash(&code).as_bytes(), read_record(&code).must("verified opt").verified_bytes(), &[],
                 );
                 let overlay = tiers.overlay.must("attached");
                 assert_eq!(overlay.len, usize::from(n));

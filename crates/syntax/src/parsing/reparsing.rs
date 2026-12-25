@@ -870,9 +870,10 @@ fn merge_errors(
 
 #[cfg(test)]
 mod tests {
-    use core::ops::Range;
+    use blaze_int::splitmix::SplitMixExt;
+        use core::ops::Range;
 
-    use blaze_ids::rng::SplitMix64;
+    use rand_xoshiro::SplitMix64;
     use parser::{Edition, Extensions, VerificationEnabled};
     use syntax_tree::Text;
     use test_utils::{assert_eq_text, extract_range};

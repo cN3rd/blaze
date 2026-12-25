@@ -2,6 +2,41 @@
 #![expect(non_upper_case_globals, reason = "public symbol constants preserve source spelling")]
 
 use crate::{Symbol, symbol::Text};
+use std::sync::OnceLock;
+
+pub(crate) struct CompiledNames {
+    names: &'static [&'static str],
+    sorted: OnceLock<Vec<(u64, usize)>>,
+}
+
+impl CompiledNames {
+    const fn new(names: &'static [&'static str]) -> Self {
+        Self { names, sorted: OnceLock::new() }
+    }
+
+    fn sorted(&self) -> &[(u64, usize)] {
+        self.sorted.get_or_init(|| {
+            let mut rows: Vec<_> = self.names.iter().enumerate()
+                .map(|(_at, _name)| (blaze_ids::names::name_hash(_name.as_bytes()), _at))
+                .collect();
+            rows.sort_unstable_by(|&(_ha, _a), &(_hb, _b)| _ha.cmp(&_hb).then_with(|| self.names[_a].cmp(self.names[_b])));
+            assert!(rows.windows(2).all(|pair| self.names[pair[0].1] != self.names[pair[1].1]), "duplicate compiled symbol");
+            rows
+        })
+    }
+
+    pub(crate) fn index_by_name_hash(&self, _hash: u64, _bytes: &[u8]) -> Option<usize> {
+        let rows = self.sorted();
+        let _at = rows.partition_point(|&(_value, _)| _value < _hash);
+        rows.get(_at..)?.iter()
+            .take_while(|&&(_value, _)| _value == _hash)
+            .find_map(|&(_, _index)| (self.names[_index].as_bytes() == _bytes).then_some(_index))
+    }
+
+    pub(crate) fn get(&self, _name: &str) -> Option<usize> {
+        self.index_by_name_hash(blaze_ids::names::name_hash(_name.as_bytes()), _name.as_bytes())
+    }
+}
 
 impl Integer {
     #[inline]
@@ -101,13 +136,9 @@ macro_rules! define_symbols {
             $( $( concat!($list_prefix, $list_idx), )* )*
         ];
 
-        blaze_phf::name_phf_table! {
-            /// Every compiled-in text's index in [`TEXTS`], keyed by the interner's hash
-            /// ([`blaze_phf::name_hash`]), so interning one is its fixed ID from one lookup
-            /// and one compare, with no probe of the table: what rustc's `sym::` gives a
-            /// predefined symbol. Built when this crate compiles; a text named twice fails it.
-            pub(crate) static COMPILED = &NAMES;
-        }
+        /// Every compiled-in text's index in [`TEXTS`], sorted by its stable name hash
+        /// on first use; a hash collision always compares the original name bytes.
+        pub(crate) static COMPILED: CompiledNames = CompiledNames::new(&NAMES);
         $(
             pub const $name: Symbol = Symbol::from_index(Declared::$name.ordinal());
         )*

@@ -3,6 +3,7 @@
 //! on a candidate's position (the candidates are a function of the path before them) and with a
 //! replay and a random mode over the same branches.
 
+use blaze_int::splitmix::SplitMixExt;
 use crate::{
     clock::{MAX_THREADS, Tid},
     rng::Rng,
@@ -646,6 +647,7 @@ fn pct_choose(pct: &mut Pct, eligible: u8, pos: usize) -> Result<Option<Tid>, St
 
 #[cfg(test)]
 mod tests {
+    use blaze_int::splitmix::SplitMixExt;
     use super::{Branch, Mark, Mode, Path};
     use crate::{clock::MAX_THREADS, rng::Rng};
 
@@ -680,7 +682,7 @@ mod tests {
     /// The threads at branch `pos` of every execution: a function of the position, as a
     /// deterministic model's are of the path before it.
     fn marks(seed: u64, pos: usize) -> [Mark; MAX_THREADS] {
-        let mut rng = Rng::new(blaze_rng::mix(seed ^ (u64::from(super::branch_index(pos)) << 20)));
+        let mut rng = Rng::new(blaze_int::splitmix::mix(seed ^ (u64::from(super::branch_index(pos)) << 20)));
         let mut marks = [Mark::Disabled; MAX_THREADS];
         for mark in &mut marks[..3] {
             *mark = match rng.below(5) {
@@ -708,7 +710,7 @@ mod tests {
                     if path.branch_thread(marks(seed, pos)).is_err() {
                         panic!("the path does not fit its marks at {pos}");
                     }
-                    if blaze_rng::mix(seed ^ u64::from(super::branch_index(pos))) % 3 == 0 {
+                    if blaze_int::splitmix::mix(seed ^ u64::from(super::branch_index(pos))) % 3 == 0 {
                         assert!(path.branch_load(2).is_ok());
                     }
                     let point = rng.index(path.pos());

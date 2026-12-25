@@ -373,7 +373,7 @@ fn fingerprint_file_into(
                 let _previous = active.insert((binding.word, id), ());
             }
             norm_ids.clear();
-            let mut hasher = blaze_blake3::Hasher::new_derive_key("blaze-lint dup alpha 2");
+            let mut hasher = blake3::Hasher::new_derive_key("blaze-lint dup alpha 2");
             let mut depth = 0usize;
             for j in open + 1..close {
                 let tok = toks[j];
@@ -419,7 +419,7 @@ fn fingerprint_file_into(
                 }
                 norm_ids.push(mix64(code));
             }
-            let full = hasher.finalize();
+            let full = *hasher.finalize().as_bytes();
             let mut exact_hash = [0u8; 16];
             exact_hash.copy_from_slice(&full[..16]);
 

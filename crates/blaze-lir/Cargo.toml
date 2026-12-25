@@ -15,7 +15,7 @@ doctest = false
 
 [dependencies]
 # BLAKE3 digests for symbolic proof-carrying translation validation certificates.
-blaze-blake3.workspace = true
+blake3.workspace = true
 # Optional certificates for translation validation; also used by this crate's tests.
 blaze-cert = { workspace = true, optional = true }
 # The record a kept LIR is (`persist`), and `SpanRef`, the position-free span its locations name.

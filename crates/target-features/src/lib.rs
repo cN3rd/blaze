@@ -2,7 +2,7 @@
 //!
 //! Every name of rustc's per-arch tables below is a [`TargetFeature`], a `u16` index into
 //! [`NAMES`]; a set of them is a [`TargetFeatureSet`], one bit each. Name bytes find their
-//! feature by a perfect hash built by `const fn`, and what each feature implies, transitively,
+//! feature by a sorted name table, and what each feature implies, transitively,
 //! is a `const`-built bitset per entry of each arch's table, found through a `u16` per feature
 //! and arch: a feature implies what its target's table says, as in rustc (`aes` is `neon` on
 //! AArch64 and `sse2` on x86). Nothing is interned, hashed or allocated to ask whether a
@@ -66,11 +66,10 @@ impl TargetFeature {
     pub const RELAXED_SIMD: Self = TargetFeature::named("relaxed-simd");
     pub const SIMD128: Self = TargetFeature::named("simd128");
 
-    /// The feature named `name`, if a table has it: one hash of its bytes, two loads and one
-    /// compare.
+    /// The feature named `name`, if a table has it.
     #[inline]
     pub fn from_name(name: &str) -> Option<Self> {
-        BY_NAME_TABLE.get(name).and_then(Self::from_bit)
+        NAMES.binary_search(&name).ok().and_then(Self::from_bit)
     }
 
     /// A raw mask position may be in the unused tail of the last word.
@@ -80,7 +79,7 @@ impl TargetFeature {
 
     /// Reject misspelled names when evaluating the constant tables.
     const fn named(name: &str) -> Self {
-        let feature = match BY_NAME.index_const(name.as_bytes()) {
+        let feature = match const_name_index(name.as_bytes()) {
             Some(at) => Self(table_index(at)),
             None => Self(NO_ENTRY),
         };
@@ -395,10 +394,28 @@ const WORDS: usize = words_for(COUNT);
 
 const _: () = assert!(COUNT <= index_from_le_bytes(u16::MAX.to_le_bytes()));
 
-type ByName = blaze_phf::Phf<{ blaze_phf::slots(COUNT) }, { blaze_phf::buckets(COUNT) }>;
-/// For building the tables below in `const`; run time reads [`BY_NAME_TABLE`].
-const BY_NAME: ByName = ByName::new(NAMES);
-static BY_NAME_TABLE: ByName = BY_NAME;
+/// Search the sorted static table during const evaluation.
+const fn const_name_index(name: &[u8]) -> Option<usize> {
+    let mut lo = 0;
+    let mut hi = NAMES.len();
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        let candidate = NAMES[mid].as_bytes();
+        let mut i = 0;
+        while i < name.len() && i < candidate.len() && name[i] == candidate[i] {
+            i += 1;
+        }
+        if i == candidate.len() && i == name.len() {
+            return Some(mid);
+        }
+        if i == candidate.len() || (i < name.len() && candidate[i] < name[i]) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    None
+}
 
 const ARCHES: usize = TARGET_FEATURE_IMPLICATIONS_RAW.len();
 const NO_ENTRY: u16 = u16::MAX;

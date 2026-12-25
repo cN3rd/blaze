@@ -317,7 +317,7 @@ impl<'a> PureBlazeEval<'a> {
                     };
                     let dot = DotfileSpec {
                         rel_path,
-                        content_blake3: Digest32::from_bytes(blaze_blake3::hash(content.as_bytes())),
+                        content_blake3: Digest32::from_bytes(*blake3::hash(content.as_bytes()).as_bytes()),
                         mode,
                     };
                     let updated = core::mem::take(home).with_dotfile(dot)?;
@@ -339,7 +339,7 @@ impl<'a> PureBlazeEval<'a> {
                     let svc = ServiceSpec {
                         name,
                         exec_path,
-                        args_hash: Digest32::from_bytes(blaze_blake3::hash(exec_path.as_bytes())),
+                        args_hash: Digest32::from_bytes(*blake3::hash(exec_path.as_bytes()).as_bytes()),
                         cap_profile: CapProfile::Workspace,
                         auto_start: true,
                     };
@@ -389,7 +389,7 @@ impl<'a> PureBlazeEval<'a> {
                     let svc = ServiceSpec {
                         name,
                         exec_path,
-                        args_hash: Digest32::from_bytes(blaze_blake3::hash(exec_path.as_bytes())),
+                        args_hash: Digest32::from_bytes(*blake3::hash(exec_path.as_bytes()).as_bytes()),
                         cap_profile: CapProfile::Full,
                         auto_start: true,
                     };

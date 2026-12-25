@@ -168,7 +168,7 @@ impl<A: Allocator + Clone> RibbonFilter<A> {
                 row = row.checked_shr(shift).unwrap_or(0);
             }
         }
-        let mut seed = blaze_ids::b3::Hasher::new_derive_key("blaze homogeneous ribbon free variables 1");
+        let mut seed = blake3::Hasher::new_derive_key("blaze homogeneous ribbon free variables 1");
         keys.iter().for_each(|key| { seed.update(key); });
         seed.finalize_xof().fill(planes);
         let width = usize::from(width.bits());

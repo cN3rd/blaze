@@ -31,7 +31,7 @@ impl DigestSink for Hasher {
     }
 }
 
-impl DigestSink for blaze_blake3::Hasher {
+impl DigestSink for blake3::Hasher {
     fn feed(&mut self, bytes: &[u8]) {
         self.update(bytes);
     }

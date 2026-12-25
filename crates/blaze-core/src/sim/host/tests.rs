@@ -3,6 +3,7 @@
 //! control per oracle that plants a bug in the simulation ([`Plant`]) and asserts some seed
 //! catches it. A failing seed replays exactly: run its scenario with that seed.
 
+use blaze_int::splitmix::SplitMixExt;
 use std::{
     collections::{BTreeMap, BTreeSet},
     net::SocketAddr,

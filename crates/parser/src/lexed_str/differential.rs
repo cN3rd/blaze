@@ -3,13 +3,14 @@
 //! edition, on every `.rs` file of the pinned library, `crates/` and `harness/`, and on texts
 //! a mutation fuzzer makes from them.
 
+use blaze_int::splitmix::SplitMixExt;
 use std::{
     fs,
     path::{Path, PathBuf},
     sync::atomic::{AtomicUsize, Ordering},
 };
 
-use blaze_ids::rng::SplitMix64;
+use rand_xoshiro::SplitMix64;
 
 use super::LexedStr;
 use crate::Edition;
@@ -270,7 +271,7 @@ fn assert_alike(edition: Edition, text: &str, what: &str) {
 
 /// Panics unless [`LexedStr::new_hashed`] lexes `text` as `fast` did (the tokens, checkpoints,
 /// long tokens and errors) and hashes each name as the interner does: one
-/// [`blaze_phf::name_hash`] for each token [`LexedStr::has_name_hash`] is true of, in order,
+/// [`blaze_ids::names::name_hash`] for each token [`LexedStr::has_name_hash`] is true of, in order,
 /// of its text without a raw identifier's `r#`, read back from the text.
 fn assert_hashed(edition: Edition, text: &str, fast: &LexedStr<'_>, what: &str) {
     let hashed = LexedStr::new_hashed(edition, text);
@@ -294,7 +295,7 @@ fn assert_hashed(edition: Edition, text: &str, fast: &LexedStr<'_>, what: &str) 
             });
             assert_eq!(
                 *hash,
-                blaze_phf::name_hash(name.as_bytes()),
+                blaze_ids::names::name_hash(name.as_bytes()),
                 "{what} ({edition:?}): token {i}, {token:?}"
             );
         }

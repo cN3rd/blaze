@@ -10,6 +10,7 @@
 //! Sources: blaze-sim's search and shrinker (crates/blaze-sim/src/search.rs, shrink.rs) and
 //! `seeds::one`'s restarts (crates/blaze-core/src/sim/seeds.rs), as they are in this tree.
 
+use blaze_int::splitmix::SplitMixExt;
 use core::cell::Cell;
 
 use blaze_core::sim::seeds::{Ended, Fault, Given as SeedsGiven, Seeds, World};
@@ -146,7 +147,7 @@ fn a_restart_draws_what_the_first_start_drew() {
     };
     let starts = |again: Again, seed: u64| -> (Ended, Ended) {
         first.set(None);
-        let tape = Tape::new(&[], Tail::Seeded(blaze_rng::SplitMix64::new(seed)), Tape::MOST_CHOICES);
+        let tape = Tape::new(&[], Tail::Seeded(rand_xoshiro::SplitMix64::new(seed)), Tape::MOST_CHOICES);
         let case = Case {
             tape: &tape,
             replay: Tape::new(&[], Tail::Calm, Tape::MOST_CHOICES),

@@ -34,11 +34,12 @@
 //!
 //! [`bstd::block::Block`]: ../../../blaze_std/block/struct.Block.html
 
+use blaze_int::splitmix::SplitMixExt;
 use core::alloc::Allocator;
 use core::fmt;
 
 use blaze_own::LenIdx as _;
-use blaze_rng::SplitMix64;
+use rand_xoshiro::SplitMix64;
 
 use crate::planted::{Planted, Plants};
 use crate::wide_len;

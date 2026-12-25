@@ -428,7 +428,7 @@ impl LauncherGeometry {
         buf[56..60].copy_from_slice(&self.page_size.to_le_bytes());
         // 60..64 reserved zero
         buf[64..96].copy_from_slice(&self.launcher_digest);
-        let mac = blaze_blake3::hash(&buf[0..96]);
+        let mac = *blake3::hash(&buf[0..96]).as_bytes();
         buf[96..128].copy_from_slice(&mac);
         buf
     }
@@ -438,7 +438,7 @@ impl LauncherGeometry {
         if bytes.len() != GEOM_BYTES || bytes.get(0..8) != Some(GEOM_MAGIC.as_slice()) {
             return None;
         }
-        let expected = blaze_blake3::hash(bytes.get(0..96)?);
+        let expected = *blake3::hash(bytes.get(0..96)?).as_bytes();
         if bytes.get(96..128) != Some(expected.as_slice()) {
             return None;
         }
@@ -572,7 +572,7 @@ pub enum OutputProbe {
 
 impl<'a> ExpectedLauncher<'a> {
     pub fn new(bytes: &'a [u8]) -> Self {
-        Self { bytes, digest: blaze_blake3::hash(bytes) }
+        Self { bytes, digest: *blake3::hash(bytes).as_bytes() }
     }
 
     #[cfg(unix)]
@@ -589,7 +589,7 @@ impl<'a> ExpectedLauncher<'a> {
         if st.st_mode & required != required {
             return Ok(OutputProbe::NotExecutable);
         }
-        let mut hasher = blaze_blake3::Hasher::new();
+        let mut hasher = blake3::Hasher::new();
         let mut scratch = [0u8; 64 * 1024];
         let mut at = 0u64;
         for chunk in self.bytes.chunks(scratch.len()) {
@@ -599,7 +599,7 @@ impl<'a> ExpectedLauncher<'a> {
             at = at.checked_add(u64::try_from(chunk.len()).map_err(|_| blaze_sys::Errno::Io)?)
                 .ok_or(blaze_sys::Errno::Io)?;
         }
-        if hasher.finalize() == self.digest {
+        if *hasher.finalize().as_bytes() == self.digest {
             Ok(OutputProbe::Identical)
         } else {
             Ok(OutputProbe::Different)
@@ -644,7 +644,7 @@ impl<'a> ExpectedLauncher<'a> {
         if bytes.len() != self.bytes.len() {
             return Ok(OutputProbe::MissingOrResized);
         }
-        if blaze_blake3::hash(&bytes) == self.digest {
+        if *blake3::hash(&bytes).as_bytes() == self.digest {
             return Ok(OutputProbe::Identical);
         }
         let off = usize::try_from(slot_off).map_err(|_| ReadFileError::Os(blaze_sys::Errno::Inval))?;

@@ -214,7 +214,7 @@ struct Log<'c> {
     /// Each chunk it claimed and what it made of it, in claim order.
     pieces: Vec<(usize, Piece), SharedAlloc<'c>>,
     /// Each task it ran, in order: its time and what it used on the worker (D169).
-    ran: Vec<(u64, Result<blaze_meter::Used, blaze_meter::Unpaired>), SharedAlloc<'c>>,
+    ran: Vec<(u64, Result<blaze_mem::meter::Used, blaze_mem::meter::Unpaired>), SharedAlloc<'c>>,
     /// Its tasks' times summed, and the longest.
     busy: u64,
     longest: u64,
@@ -322,10 +322,10 @@ pub(crate) struct Workers<'c, S: Schedule = Chosen> {
     times: Vec<u64, SharedAlloc<'c>>,
     /// What each task of the last phase used on its worker (D169): beside `times`, by task; a
     /// task whose two snapshots were refused (it moved threads between them) says why.
-    used: Vec<Result<blaze_meter::Used, blaze_meter::Unpaired>, SharedAlloc<'c>>,
+    used: Vec<Result<blaze_mem::meter::Used, blaze_mem::meter::Unpaired>, SharedAlloc<'c>>,
     /// Every task's use over every phase this pool ran, all on its workers' threads, none on
     /// the command's: what the profile's reconciliation counts beside the command's phases.
-    used_all: blaze_meter::Spread,
+    used_all: blaze_mem::meter::Spread,
     board: &'c crate::engine_status::Board<'c>,
     /// The request's arena: the claimers' logs.
     alloc: SharedAlloc<'c>,
@@ -368,7 +368,7 @@ impl<'c, S: Schedule> Workers<'c, S> {
             failed: None,
             times: Vec::new_in(opts.alloc),
             used: Vec::new_in(opts.alloc),
-            used_all: blaze_meter::Spread::NONE,
+            used_all: blaze_mem::meter::Spread::NONE,
             board: opts.board,
             alloc: opts.alloc,
             logs: Vec::new_in(opts.alloc),
@@ -384,12 +384,12 @@ impl<'c, S: Schedule> Workers<'c, S> {
 
     /// What each task used on its worker in the last [`Pool::run`], in the order of its tasks
     /// (D169): beside [`Workers::times`].
-    pub(crate) fn used(&self) -> &[Result<blaze_meter::Used, blaze_meter::Unpaired>] {
+    pub(crate) fn used(&self) -> &[Result<blaze_mem::meter::Used, blaze_mem::meter::Unpaired>] {
         &self.used
     }
 
     /// Every task's use over every [`Pool::run`] so far: its sum, each counter's most, how many.
-    pub(crate) fn used_all(&self) -> blaze_meter::Spread {
+    pub(crate) fn used_all(&self) -> blaze_mem::meter::Spread {
         self.used_all
     }
 
@@ -452,7 +452,7 @@ impl<'a, S: Schedule> Pool<'a> for Workers<'_, S> {
         let claims = Claims::new(&starts);
         let claimers = S::claimers(workers, buffers.len(), claims.chunks());
         self.times.resize(tasks.len(), 0);
-        self.used.resize(tasks.len(), Ok(blaze_meter::Used::ZERO));
+        self.used.resize(tasks.len(), Ok(blaze_mem::meter::Used::ZERO));
         while self.logs.len() < claimers {
             self.logs.push(Log::new_in(self.alloc));
         }
@@ -487,7 +487,7 @@ impl<'a, S: Schedule> Pool<'a> for Workers<'_, S> {
                         };
                         // The meter's two snapshots bracket the clock's two reads: the task's
                         // `Used` is its work and its two clock reads, on this worker (D169).
-                        let metered = blaze_meter::Meter::now();
+                        let metered = blaze_mem::meter::Meter::now();
                         let task_began = clock.now();
                         work(cx, task, buffer);
                         let time = clock.now().since(task_began).map_or(0, crate::engine_times::ns);

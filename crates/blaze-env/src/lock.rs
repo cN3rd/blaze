@@ -300,7 +300,7 @@ impl<'a> VerifiedEnvLock<'a> {
     }
 }
 
-struct Seal(blaze_blake3::Hasher);
+struct Seal(blake3::Hasher);
 
 impl Put for Seal {
     fn put_str(&mut self, text: &str) {
@@ -310,9 +310,9 @@ impl Put for Seal {
 
 /// Computes the domain-separated BLAKE3 integrity digest of a canonical `BLZENV01` body.
 fn compute_lock_body_digest(write: impl FnOnce(&mut Seal)) -> LockDigest {
-    let mut seal = Seal(blaze_blake3::Hasher::new_derive_key("blaze-env BLZENV01 seal v1"));
+    let mut seal = Seal(blake3::Hasher::new_derive_key("blaze-env BLZENV01 seal v1"));
     write(&mut seal);
-    LockDigest::from_bytes(seal.0.finalize())
+    LockDigest::from_bytes(*seal.0.finalize().as_bytes())
 }
 
 // Both sealing and encoding use the same writer. Sealing never materializes a second body.

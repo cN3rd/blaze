@@ -32,7 +32,7 @@ pub fn algebraic_law_cert_digest(
     identity_const: Option<u64>,
     witness_digest: [u8; 32],
 ) -> [u8; 32] {
-    let mut hasher = blaze_blake3::Hasher::new_derive_key(ALGEBRAIC_LAW_CERT_DOMAIN);
+    let mut hasher = blake3::Hasher::new_derive_key(ALGEBRAIC_LAW_CERT_DOMAIN);
     hasher.update(&callee.0);
     hasher.update(&[laws.bits()]);
     if let Some(value) = identity_const {
@@ -42,7 +42,7 @@ pub fn algebraic_law_cert_digest(
         hasher.update(&[0]);
     }
     hasher.update(&witness_digest);
-    hasher.finalize()
+    *hasher.finalize().as_bytes()
 }
 
 /// Evidence for one verified function and the exact identity bit pattern.

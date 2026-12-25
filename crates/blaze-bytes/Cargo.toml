@@ -17,6 +17,8 @@ doctest = false
 blaze-mem.workspace = true
 
 [dev-dependencies]
+rand_xoshiro.workspace = true
+blaze-int.workspace = true
 blaze-alloc-count.workspace = true
 blaze-ids.workspace = true
 

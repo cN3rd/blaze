@@ -1758,7 +1758,7 @@ pub(crate) mod converge {
             let needs = json::list(p.needs.iter().map(|name| json::text(name)));
             serde_json::json!({"name": p.name, "dir": p.dir, "needs": needs})
         }));
-        const_hex::display(&blaze_blake3::hash(json::to_string(&graph).as_bytes())).to_string()
+        const_hex::display(&*blake3::hash(json::to_string(&graph).as_bytes()).as_bytes()).to_string()
     }
 
     #[derive(Default)]

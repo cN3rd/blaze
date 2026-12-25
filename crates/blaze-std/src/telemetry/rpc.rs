@@ -11,7 +11,7 @@ use minicbor::{Decoder, data::Type};
 use crate::cbor_wire::{EncodeError, Error as CborError, Writer};
 use crate::int::{Cast, idx};
 use crate::safety::IntNarrowExt;
-use blaze_meter::{Bytes, Grouped, Ns};
+use blaze_mem::meter::{Bytes, Grouped, Ns};
 use blaze_own::{String, Vec, format_in};
 
 use super::{
@@ -1778,7 +1778,7 @@ impl<A: Allocator + Copy> RpcAgent<A> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_meter::{Call, Tally};
+    use blaze_mem::meter::{Call, Tally};
 
     use super::*;
     use crate::telemetry::{Brief, Cell, CellOpts, Exit, ReportOpts, SpanPath, Target, TelemetryPlant, WaitRec};

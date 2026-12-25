@@ -2138,18 +2138,17 @@ fn allowed_statics_by_crate_and_name() {
     // The table is sorted by crate then name, one row per (crate, name).
     assert!(ALLOWED_STATICS.windows(2).all(|w| (w[0].krate, w[0].name) < (w[1].krate, w[1].name)));
     let core = FILE.with_file_facts(OwnHeads::NONE, statics_of_path("crates/blaze-core/src/run_signals.rs"));
-    let trace = FILE.with_file_facts(OwnHeads::NONE, statics_of_path("crates/blaze-trace/src/record.rs"));
+    let other = FILE.with_file_facts(OwnHeads::NONE, statics_of_path("crates/other/src/record.rs"));
     let cli = FILE.with_file_facts(OwnHeads::NONE, statics_of_path("crates/blaze-cli/src/main.rs"));
     let none = [];
-    // One of the three, in its crate: no finding.
+    // A named exception, in its crate: no finding.
     assert_eq!(found(&only, "static ASKED: Requests = Requests::new();\nstatic HELD: AtomicBool = AtomicBool::new(false);", core), none);
-    assert_eq!(found(&only, "pub static PROFILE: Profile = Profile::new();", trace), none);
     assert_eq!(found(&only, "#[global_allocator]\nstatic HEAP: Counted<AtomicU64> = Counted::new();", cli), none);
     // A `thread_local!` whose every static is a row is none either (the rule reads names).
     assert_eq!(found(&only, "std::thread_local! {\n    static HEAP: Cell<u8> = const { Cell::new(0) };\n}", cli), none);
     // A fourth in the same crate, or a row's name in another crate, is refused.
     assert_eq!(found(&only, "static SPARE: AtomicU64 = AtomicU64::new(0);", core), [("static-state", "static SPARE: AtomicU64")]);
-    assert_eq!(found(&only, "static HELD: AtomicBool = AtomicBool::new(false);", trace), [("static-state", "static HELD: AtomicBool")]);
+    assert_eq!(found(&only, "static HELD: AtomicBool = AtomicBool::new(false);", other), [("static-state", "static HELD: AtomicBool")]);
     assert_eq!(
         found(&only, "thread_local! {\n    static HEAP: Cell<u8> = Cell::new(0);\n    static MORE: Cell<u8> = Cell::new(0);\n}", cli),
         [("thread-local", "thread_local!"), ("static-state", "static MORE: Cell")]

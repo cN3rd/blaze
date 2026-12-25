@@ -724,9 +724,9 @@ impl CapProfile {
             CapProfile::Custom => return CapManifestDigest::ZERO,
             CapProfile::ReadOnly | CapProfile::Workspace | CapProfile::Net | CapProfile::Full => {}
         }
-        let mut h = blaze_blake3::Hasher::new_derive_key("blaze-env cap-profile v1");
+        let mut h = blake3::Hasher::new_derive_key("blaze-env cap-profile v1");
         h.update(self.as_str().as_bytes());
-        CapManifestDigest::from_bytes(h.finalize())
+        CapManifestDigest::from_bytes(*h.finalize().as_bytes())
     }
 }
 

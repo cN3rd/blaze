@@ -1713,7 +1713,7 @@ impl RootFiles for OutDir<'_> {
                 hasher.update(buf.get(..n).ok_or_else(|| self.refused(FilesOp::ListOutput, None))?);
             }
             crate::include_reads::verify_unchanged(&opened, &meta).map_err(failed)?;
-            each(path, Digest(hasher.finalize()), meta.len())?;
+            each(path, Digest(*hasher.finalize().as_bytes()), meta.len())?;
         }
         Ok(())
     }

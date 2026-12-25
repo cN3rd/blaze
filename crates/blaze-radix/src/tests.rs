@@ -1,12 +1,13 @@
 #![expect(unsafe_code, reason = "Test pools implement the Workers join and exclusivity contract")]
 
+use blaze_int::splitmix::SplitMixExt;
 use std::{
     mem::MaybeUninit,
     panic::{AssertUnwindSafe, catch_unwind},
     sync::atomic::{AtomicU64, AtomicUsize, Ordering},
 };
 
-use blaze_rng::SplitMix64 as Rng;
+use rand_xoshiro::SplitMix64 as Rng;
 
 use super::{
     Key, MAX_DIGITS, PARALLEL, Plan, Radix, RadixError, SMALL, STACK_COUNTERS, Serial, WIDE,

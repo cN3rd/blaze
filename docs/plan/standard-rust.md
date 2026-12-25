@@ -65,7 +65,7 @@ elaboration, linear checks, `using` inference). Under rustc it is manual memory 
 |---|---|
 | blaze-hash, blaze-swiss, blaze-hashcons | `hashbrown`, `foldhash`; `indexmap` for ordered maps (fixed seeds for anything that keys the store) |
 | blaze-base64, blaze-hex, blaze-url, blaze-bitflags, blaze-phf, blaze-leb128 | `base64`, `hex`, `url`, `bitflags`, `phf`, `leb128` |
-| blaze-rng | `rand`/`rand_chacha` |
+| blaze-rng | `rand_xoshiro::SplitMix64` and `rand`; preserved seeded sampling in `blaze_int::splitmix` |
 | blaze-unicode | `unicode-ident`, `unicode-width`, `unicode-segmentation` |
 | blaze-spin, blaze-lock | `parking_lot`, `spin` |
 | blaze-queue | `crossbeam-queue` (`ArrayQueue` and `SegQueue`; swapped) |
@@ -76,7 +76,10 @@ elaboration, linear checks, `using` inference). Under rustc it is manual memory 
 | blaze-blake3, blaze-ed25519, blaze-pqc | `blake3`, `ed25519-dalek`, `ml-kem`/`ml-dsa` |
 | blaze-git, blaze-git-fetch | `gix` |
 | blaze-native-object (linker-specific relocation mapping) | `object` |
-| blaze-cli-spec, blaze-trace/meter, REPL line editing, blaze-mcp, blaze-sys | `clap`, `tracing`, `reedline`, `rmcp`, `rustix`/`libc` |
+| blaze-cli-spec, blaze-trace, REPL line editing, blaze-mcp, blaze-sys | `clap`, `tracing`, `reedline`, `rmcp`, `rustix`/`libc` |
+
+`blaze-meter`'s measured counters remain in `blaze_mem::meter` because `--stats` and
+telemetry read them programmatically. Event-only spans use `tracing`.
 
 Each swap keeps the in-house tests that still apply as differential tests, because edge cases
 differ.

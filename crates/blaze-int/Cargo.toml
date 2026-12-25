@@ -13,8 +13,10 @@ repository.workspace = true
 [lib]
 doctest = false
 
-# Nothing: `core` only. Every crate's integer conversions go through this one.
+# Core-only integer conversions and shared deterministic simulation sampling.
 [dependencies]
+rand.workspace = true
+rand_xoshiro.workspace = true
 
 [lints]
 workspace = true

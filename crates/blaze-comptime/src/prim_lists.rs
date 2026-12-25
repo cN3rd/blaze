@@ -7,7 +7,7 @@
 
 #![blaze::sans_io]
 
-use blaze_blake3::Hasher;
+use blake3::Hasher;
 
 use crate::types::PrimType;
 
@@ -228,7 +228,7 @@ impl PrimListKind {
             h.update(&u64::try_from(s.len()).unwrap_or(u64::MAX).to_le_bytes());
             h.update(s.as_bytes());
         }
-        h.finalize()
+        *h.finalize().as_bytes()
     }
 }
 

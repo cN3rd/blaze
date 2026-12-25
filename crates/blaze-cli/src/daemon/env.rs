@@ -114,11 +114,11 @@ fn snapshot(kind: EnvKind, entries: impl IntoIterator<Item = (OsString, OsString
         EnvKind::Compiler => (ENV_ID, "blazed semantic environment v2"),
         EnvKind::Guest => (GUEST_ENV_ID, "blazed guest environment v1"),
     };
-    let mut hash = blaze_blake3::Hasher::new_derive_key(domain);
+    let mut hash = blake3::Hasher::new_derive_key(domain);
     for (key, value) in &fixed {
         hash.update(key.as_bytes()).update(&[0]).update(value.as_bytes()).update(&[0]);
     }
-    let trailer = (id.into(), hex(&hash.finalize()));
+    let trailer = (id.into(), hex(&*hash.finalize().as_bytes()));
     Ok(Snapshot { fixed, overlay, trailer, fixed_bytes })
 }
 

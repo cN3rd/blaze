@@ -615,7 +615,7 @@ mod parallel {
     fn overlap_request(seed: u64, workers: u32, order: Order) -> (&'static SlowScript, Result<AnswerBytes, CliError>) {
         let io = ten_script_free(seed);
         let mut costs = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
-        io.with_sim(|sim| sim.rng().shuffle(&mut costs)).expect("a simulation");
+        io.with_sim(|sim| bstd::rng::SplitMixExt::shuffle(sim.rng(), &mut costs)).expect("a simulation");
         let runner = leak_runner(SlowScript {
             outputs: Double { runs: AtomicU32::new(0), prints: Prints::Fixed, plant: ReadsPlant::None, declared: b"" },
             order,

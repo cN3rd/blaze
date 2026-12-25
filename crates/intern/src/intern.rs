@@ -245,6 +245,7 @@ pub use crate::_impl_internable as impl_internable;
 
 #[cfg(test)]
 mod tests {
+    use blaze_int::splitmix::SplitMixExt;
     use blaze_own::testing::TestHeap;
 
     use super::*;
@@ -385,7 +386,7 @@ mod tests {
     /// handle of its own, and every handle reads its value.
     #[test]
     fn interning_agrees_with_a_map_model() {
-        let mut rng = blaze_ids::rng::SplitMix64::new(0x1a7e);
+        let mut rng = rand_xoshiro::SplitMix64::new(0x1a7e);
         let mut model: blaze_hash::Map<Vec<u8>, *const Keyed, blaze_hash::FixedState, TestHeap> =
             blaze_hash::Map::new(blaze_hash::MapOpts {
                 hasher: blaze_hash::FixedState,

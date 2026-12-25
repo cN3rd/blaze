@@ -129,7 +129,7 @@ impl Joiner {
 impl LexedStr<'_> {
     pub fn to_input(&self, edition: Edition) -> crate::Input {
         #[cfg(feature = "trace")]
-        let _p = blaze_trace::info_span!(target: "blaze", "LexedStr::to_input").entered();
+        let _p = tracing::info_span!(target: "blaze", "LexedStr::to_input").entered();
         let mut res = crate::Input::with_capacity(self.len());
         self.push_input(&mut res, &mut Joiner::new(), edition);
         res

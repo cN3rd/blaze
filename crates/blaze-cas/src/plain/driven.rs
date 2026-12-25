@@ -587,7 +587,7 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
                 return Ok(());
             }
             for name in holed.iter() {
-                blaze_trace::warn!(target: "blaze_cas::plain", root = %name, "a root reached a record lost in a power cut: dropped before any reader saw it (D200); what it named is made again as on a first run");
+                tracing::warn!(target: "blaze_cas::plain", root = %name, "a root reached a record lost in a power cut: dropped before any reader saw it (D200); what it named is made again as on a first run");
                 self.core.unroot(name);
             }
         }
@@ -616,7 +616,7 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
     }
 
     fn run_with_par<P: Par>(&mut self, what: &'static str, batches: &[&Batch], records: &[LentRecord<'_>], par: &P) -> Result<(), StoreError> {
-        let _span = blaze_trace::info_span!("plain.wait", what).entered();
+        let _span = tracing::info_span!("plain.wait", what).entered();
         let mut since = self.driver.now();
         #[cfg(test)]
         let flipped_from = self.core.generation();
@@ -685,7 +685,7 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
             Done::Mapped(map) => self.core.restore_extents(map.bytes(), from),
             Done::Failed(error) => {
                 // A store that has never admitted an extent has no directory.
-                blaze_trace::debug!(target: "blaze_cas::plain", file = %file, "extent directory unavailable, using BLPS indexes: {error}");
+                tracing::debug!(target: "blaze_cas::plain", file = %file, "extent directory unavailable, using BLPS indexes: {error}");
             }
             other => return Err(extent_write::extent_io(doing, &file, other)),
         }
@@ -865,7 +865,7 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
             return;
         }
         for lost in lost.iter().skip(from) {
-            blaze_trace::warn!(target: "blaze_cas::plain", file = %lost.file, records = ?lost.records, "lost in a power cut: {}", lost.why);
+            tracing::warn!(target: "blaze_cas::plain", file = %lost.file, records = ?lost.records, "lost in a power cut: {}", lost.why);
         }
         self.core.handed();
     }
@@ -1018,7 +1018,7 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
         }
         // Not settled within bounded targeted rounds: fall back to whole map, counted and traced.
         self.unsettled_root_maps = self.unsettled_root_maps.saturating_add(1);
-        let _span = blaze_trace::info_span!("plain.commit_roots_unsettled", rounds = rounds).entered();
+        let _span = tracing::info_span!("plain.commit_roots_unsettled", rounds = rounds).entered();
         self.map_all_par_for_maintenance(par)
     }
 
@@ -1628,7 +1628,7 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
             }
             if !self.effects.is_empty() {
                 if let Err(cleanup) = self.run("discarding fetched segments") {
-                    blaze_trace::warn!(target: "blaze_cas::plain", "fetch staging failed ({why}), discarding fetched segments failed: {cleanup}");
+                    tracing::warn!(target: "blaze_cas::plain", "fetch staging failed ({why}), discarding fetched segments failed: {cleanup}");
                 }
             }
             return Err(why);

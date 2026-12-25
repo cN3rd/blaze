@@ -164,7 +164,7 @@ fn seen_fs(root: u16, rel: &str) -> Fs {
 
 fn seen_of(fs: &Fs) -> Seen {
     match fs {
-        Fs::File(bytes) => Seen::File { digest: Digest(blaze_blake3::hash(bytes)), len: u64::try_from(bytes.len()).unwrap() },
+        Fs::File(bytes) => Seen::File { digest: Digest(*blake3::hash(bytes).as_bytes()), len: u64::try_from(bytes.len()).unwrap() },
         Fs::Dir(names) => Seen::Listing { digest: listing_digest(names.iter().map(String::as_str)).unwrap() },
         Fs::Absent => Seen::Absent,
     }
@@ -707,7 +707,7 @@ fn comptime_case(tape: &Tape, plant: impl Planted<HostPlant>) -> Result<(), Brok
     let is_macro = case.is_macro;
 
     // Every answer against the model; the random stream against the seed's.
-    let mut xof = blaze_blake3::Hasher::new_keyed(&Seed::of(CallKey(case.key)).0).finalize_xof();
+    let mut xof = blake3::Hasher::new_keyed(&Seed::of(CallKey(case.key)).0).finalize_xof();
     let mut expected_reads: StdVec<(u16, String, Seen)> = StdVec::new();
     let mut expected_findings = StdVec::new();
     for (at, answer) in &log.answers {
@@ -1109,7 +1109,7 @@ fn rejected_bulk_answers_leave_the_seed_stream_untouched() {
         assert_eq!(exchange(&mut host, &mut guest, Nanos(1), &call).unwrap(), Some(Ans::Error(SysError::TooLarge)));
     }
     let mut expected = vec![0; 5];
-    blaze_blake3::Hasher::new_keyed(&grants.seed.0).finalize_xof().fill(&mut expected);
+    blake3::Hasher::new_keyed(&grants.seed.0).finalize_xof().fill(&mut expected);
     assert_eq!(exchange(&mut host, &mut guest, Nanos(2), &Call::Random { len: 5 }).unwrap(), Some(Ans::Random(expected)));
 }
 

@@ -13,9 +13,9 @@ repository.workspace = true
 [lib]
 doctest = false
 
-# The bottom crates only. blaze-blake3 derives each variable's stable key from its name.
+# The bottom crates only. blake3 derives each variable's stable key from its name.
 [dependencies]
-blaze-blake3.workspace = true
+blake3.workspace = true
 blaze-int.workspace = true
 blaze-own.workspace = true
 

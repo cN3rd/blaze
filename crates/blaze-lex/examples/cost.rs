@@ -30,8 +30,7 @@ use rustc_lexer::TokenKind;
 fn widest() -> Cpu {
     #[cfg(target_arch = "x86_64")]
     {
-        use blaze_blake3::cpu;
-        if cpu::has(cpu::Feature::Avx2) {
+        if std::is_x86_feature_detected!("avx2") {
             // SAFETY: has checks AVX2 and OS support for saving YMM registers. As with
             // the process-wide detector, we rely on a uniform ISA across worker CPUs.
             return unsafe { Cpu::avx2_unchecked() };

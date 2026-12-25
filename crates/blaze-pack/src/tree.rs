@@ -210,12 +210,12 @@ pub(crate) struct VerifiedTree<'e, 'p>(&'e [TreeEntry<'p>]);
 
 impl VerifiedTree<'_, '_> {
     pub(crate) fn digest(&self) -> [u8; 32] {
-        let mut listing = blaze_ids::b3::Hasher::new();
+        let mut listing = blake3::Hasher::new();
         listing.update(HEADER.as_bytes());
         for entry in self.0 {
             hash_entry(&mut listing, entry);
         }
-        listing.finalize()
+        *listing.finalize().as_bytes()
     }
 }
 
@@ -335,7 +335,7 @@ fn with_entry_parts<R>(entry: &TreeEntry<'_>, emit: impl FnOnce([&str; 8]) -> R)
     emit([entry.kind.name(), " ", hex.as_str(), " ", len.as_str(), " ", entry.path, "\n"])
 }
 
-pub(crate) fn hash_entry(hasher: &mut blaze_ids::b3::Hasher, entry: &TreeEntry<'_>) {
+pub(crate) fn hash_entry(hasher: &mut blake3::Hasher, entry: &TreeEntry<'_>) {
     with_entry_parts(entry, |parts| {
         for part in parts {
             hasher.update(part.as_bytes());

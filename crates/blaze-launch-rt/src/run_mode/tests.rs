@@ -336,7 +336,7 @@ fn scenario(plant: Plant) -> Seen {
     let alloc = blaze_own::testing::heap().alloc();
     let bytes = record(alloc);
     let source = One {
-        id: RecordId(blaze_blake3::hash(bytes.as_slice())),
+        id: RecordId(*blake3::hash(bytes.as_slice()).as_bytes()),
         bytes,
     };
     let mut memory = Sim::new(alloc);
@@ -496,7 +496,7 @@ fn x86_64_bzcode10_run_mode_relocates_gotpc32_pc32_abs64_and_eh_and_refuses_over
     }
     declare(&mut e, &BasicDeclares).expect("declare x86_64 record");
     let bytes = { encoded_record(&seal(e).expect("seal x86_64 record"), alloc) };
-    let id = RecordId(blaze_blake3::hash(bytes.as_slice()));
+    let id = RecordId(*blake3::hash(bytes.as_slice()).as_bytes());
     let source = One {
         id,
         bytes,

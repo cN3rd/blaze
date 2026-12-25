@@ -815,10 +815,10 @@ impl<'a, S: Sink> Builder<'a, S> {
             dst.copy_from_slice(field);
             rest = rest.get_mut(field.len()..).ok_or(PackRefused::Form { why: "short header" })?;
         }
-        let mut digest = blaze_ids::b3::Hasher::new();
+        let mut digest = blake3::Hasher::new();
         digest.update(&header);
         digest.update(self.out.bytes().get(HEADER..).ok_or(PackRefused::Form { why: "short record" })?);
-        self.out.extend(&digest.finalize())?;
+        self.out.extend(digest.finalize().as_bytes())?;
         if self.out.len() != total {
             return Err(PackRefused::Form { why: "inconsistent record length" });
         }
@@ -1167,7 +1167,7 @@ impl<'b> VerifiedPackHeader<'b> {
         // Bit k records whether the first k bytes of the last path are a file.
         // Row path lengths are u16, so all possible prefixes fit in 8 KiB.
         let mut files = [0u8; 8192];
-        let mut listing = blaze_ids::b3::Hasher::new();
+        let mut listing = blake3::Hasher::new();
         listing.update(tree::HEADER.as_bytes());
         // The path and data streams advance together in archive order. Fingerprint
         // their paired starts minus ends, cancelling adjacent boundaries directly.
@@ -1251,7 +1251,7 @@ impl<'b> VerifiedPackHeader<'b> {
         if !balance.is_zero() {
             return Err(PackRefused::Form { why: "path and data ranges do not form one archive" });
         }
-        if Blake3(listing.finalize()) != Blake3(*self.tree) {
+        if Blake3(*listing.finalize().as_bytes()) != Blake3(*self.tree) {
             return Err(PackRefused::Digest);
         }
         Ok(VerifiedRowTable { header: self })

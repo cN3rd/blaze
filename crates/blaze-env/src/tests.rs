@@ -44,9 +44,9 @@ fn make_verified<'a>(
     cap: CapProfile,
     arena: Arena<'a>,
 ) -> VerifiedArtifact<'a> {
-    let b3 = ArtifactBlake3::from_bytes(blaze_blake3::hash(payload));
+    let b3 = ArtifactBlake3::from_bytes(*blake3::hash(payload).as_bytes());
     let sha = ArtifactSha256::from_bytes(<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(payload)));
-    let slsa = SlsaAttestationDigest::from_bytes(blaze_blake3::derive_key(
+    let slsa = SlsaAttestationDigest::from_bytes(blake3::derive_key(
         "test-slsa-oidc",
         payload,
     ));
@@ -227,11 +227,11 @@ fn pure_blaze_dsl_evaluates_platform_branching_and_rejects_impure_effects() {
     // Deterministic content-addressed eval cache key changes with target or ReadOnlyTree inputs.
     let tree_a = [ReadOnlyTree {
         root: "pins",
-        content_digest: Digest32::from_bytes(blaze_blake3::hash(b"v1")),
+        content_digest: Digest32::from_bytes(*blake3::hash(b"v1").as_bytes()),
     }];
     let tree_b = [ReadOnlyTree {
         root: "pins",
-        content_digest: Digest32::from_bytes(blaze_blake3::hash(b"v2")),
+        content_digest: Digest32::from_bytes(*blake3::hash(b"v2").as_bytes()),
     }];
     let key1 = compute_eval_cache_key(src, Target::DARWIN_AARCH64, &tree_a);
     let key2 = compute_eval_cache_key(src, Target::DARWIN_AARCH64, &tree_a);
@@ -293,7 +293,7 @@ fn direnv_entering_and_leaving_repo_switches_path_and_restores_global_env() {
     let global_lock = make_lock_for_manifest(
         LayerKind::Home,
         HostPlatform::DarwinAarch64,
-        ManifestDigest::from_bytes(blaze_blake3::hash(b"global-manifest")),
+        ManifestDigest::from_bytes(*blake3::hash(b"global-manifest").as_bytes()),
         "0.20261201.0",
         b"blaze-global-0.20261201.0",
         &[global_pkg.as_locked()],
@@ -315,7 +315,7 @@ fn direnv_entering_and_leaving_repo_switches_path_and_restores_global_env() {
     let repo_lock = make_lock_for_manifest(
         LayerKind::Repo,
         HostPlatform::DarwinAarch64,
-        ManifestDigest::from_bytes(blaze_blake3::hash(b"repo-manifest")),
+        ManifestDigest::from_bytes(*blake3::hash(b"repo-manifest").as_bytes()),
         "0.20261203.0",
         b"blaze-repo-0.20261203.0",
         &[repo_pkg.as_locked()],
@@ -561,7 +561,7 @@ fn lockfile_canonical_round_trip_and_tampered_digest_refusal() {
     let sealed = make_lock_for_manifest(
         LayerKind::Repo,
         HostPlatform::DarwinAarch64,
-        ManifestDigest::from_bytes(blaze_blake3::hash(b"manifest-roundtrip")),
+        ManifestDigest::from_bytes(*blake3::hash(b"manifest-roundtrip").as_bytes()),
         "0.20261203.0",
         b"blaze-binary-bytes",
         &[pkg.as_locked()],
@@ -616,9 +616,9 @@ fn update_planner_verifies_sha256_blake3_slsa_and_refuses_tampering() {
         name: "blaze",
         exact_version: "0.20261204.0",
         target: HostPlatform::DarwinAarch64,
-        expected_blake3: ArtifactBlake3::from_bytes(blaze_blake3::hash(good_bytes)),
+        expected_blake3: ArtifactBlake3::from_bytes(*blake3::hash(good_bytes).as_bytes()),
         expected_sha256: ArtifactSha256::from_bytes(<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(good_bytes))),
-        slsa_attestation_digest: SlsaAttestationDigest::from_bytes(blaze_blake3::hash(b"slsa")),
+        slsa_attestation_digest: SlsaAttestationDigest::from_bytes(*blake3::hash(b"slsa").as_bytes()),
         cap_manifest_digest: CapProfile::Workspace.default_manifest_digest(),
     };
     assert!(matches!(
@@ -991,7 +991,7 @@ fn atomic_generation_switch_and_o1_rollback_with_unverified_abort() {
             ServiceSpec {
                 name: "blaze-store",
                 exec_path: "/opt/blaze/store-v1",
-                args_hash: Digest32::from_bytes(blaze_blake3::hash(b"v1")),
+                args_hash: Digest32::from_bytes(*blake3::hash(b"v1").as_bytes()),
                 cap_profile: CapProfile::Full,
                 auto_start: true,
             },
@@ -1040,7 +1040,7 @@ fn atomic_generation_switch_and_o1_rollback_with_unverified_abort() {
             ServiceSpec {
                 name: "blaze-store",
                 exec_path: "/opt/blaze/store-v2",
-                args_hash: Digest32::from_bytes(blaze_blake3::hash(b"v2")),
+                args_hash: Digest32::from_bytes(*blake3::hash(b"v2").as_bytes()),
                 cap_profile: CapProfile::Full,
                 auto_start: true,
             },

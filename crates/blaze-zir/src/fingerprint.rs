@@ -2,7 +2,8 @@
 //! The crate's no_std and sans-IO attributes apply to this module.
 
 use blaze_own::cap::VecCompat;
-use blaze_blake3::Hasher;
+use blake3::Hasher;
+use blake3::hazmat::HasherExt;
 use blaze_expand::HoleOf;
 use blaze_ids::Domain;
 use blaze_own::{Alloc, DropWith, cap::Vec};
@@ -743,7 +744,7 @@ pub fn normalized_token_hash(text: &str, edition: Edition, domain: &str) -> [u8;
     // The lexer stores u32 offsets. Give oversized text a separate raw framing.
     if text.len() >= wide(u32::MAX) {
         hash.update(b"\xff\xffoversized").update(text.as_bytes());
-        return hash.finalize();
+        return *hash.finalize().as_bytes();
     }
     let mut previous: Option<(K, core::ops::Range<usize>)> = None;
     let mut tracker = MacroTtTracker::default();
@@ -764,7 +765,7 @@ pub fn normalized_token_hash(text: &str, edition: Edition, domain: &str) -> [u8;
     if let Some((kind, bytes)) = previous {
         if let Some(token) = text.get(bytes) { hash_token(&mut hash, kind, token, false); }
     }
-    hash.finalize()
+    *hash.finalize().as_bytes()
 }
 
 // Context numbers are local to an expansion. Roots precede nodes in Ctx numbering,
@@ -778,11 +779,11 @@ fn context_digests<'a>(view: ZirView<'_>, alloc: Alloc<'a>) -> Vec<[u8; 32]> {
     let roots = blaze_surface::Edition::ALL;
     let capacity = roots.len().saturating_add(view.hygiene.len()).min(INITIAL_ROWS);
     let mut digests = Vec::<[u8; 32]>::with_capacity(capacity);
-    let key = blaze_blake3::context_key("blaze ZIR expansion context 1");
+    let key = blake3::hazmat::hash_derive_key_context("blaze ZIR expansion context 1");
     for edition in roots {
         let mut hash = Hasher::new_from_context_key(&key);
         hash.update(&[0, edition.byte()]);
-        digests.push(hash.finalize());
+        digests.push(*hash.finalize().as_bytes());
     }
     for row in view.hygiene {
         let crate::CtxNode { parent, mark } = row.node();
@@ -799,7 +800,7 @@ fn context_digests<'a>(view: ZirView<'_>, alloc: Alloc<'a>) -> Vec<[u8; 32]> {
             None => hash.update(&[0]),
             Some(module) => hash.update(&[1]).update(&module.0.0),
         };
-        digests.push(hash.finalize());
+        digests.push(*hash.finalize().as_bytes());
     }
     digests
 }
@@ -827,8 +828,8 @@ impl<'a> HashKeys {
         Self {
             contexts: context_digests(view, alloc),
             owner_generic,
-            signature: blaze_blake3::context_key(signature),
-            body: blaze_blake3::context_key(body),
+            signature: blake3::hazmat::hash_derive_key_context(signature),
+            body: blake3::hazmat::hash_derive_key_context(body),
         }
     }
 }
@@ -868,7 +869,7 @@ fn hash_item<P: FingerprintPolicy>(
     } else {
         hash_normalized_tokens([&mut body_hash], view, body, preserve_adjacency, contexts);
     }
-    (ItemSigHash(sig_hash.finalize()), ItemBodyHash(body_hash.finalize()))
+    (ItemSigHash(*sig_hash.finalize().as_bytes()), ItemBodyHash(*body_hash.finalize().as_bytes()))
 }
 
 pub(crate) fn item_fingerprint(view: ZirView<'_>, item: usize) -> ItemFingerprint {
@@ -949,7 +950,7 @@ pub fn item_identity_key(view: ZirView<'_>, item: usize) -> ItemIdentityKey {
         hash.update(&ordinal.to_le_bytes());
         let Some(&parent) = view.item_parent.get(step) else { return ItemIdentityKey::default() };
         if parent == NONE {
-            return ItemIdentityKey(hash.finalize());
+            return ItemIdentityKey(*hash.finalize().as_bytes());
         }
         let parent = wide(parent);
         if parent >= step { return ItemIdentityKey::default(); }
@@ -1700,7 +1701,7 @@ mod tests {
                 view.token_contexts = &ROOTS[..view.raw_tokens.len()];
                 let mut hash = Hasher::new_derive_key("test");
                 hash_normalized_tokens([&mut hash], view, range, false, &[[0; 32]]);
-                hash.finalize()
+                *hash.finalize().as_bytes()
             };
             assert_eq!(
                 expanded(first.view(), first.item_sig_tokens[0]),

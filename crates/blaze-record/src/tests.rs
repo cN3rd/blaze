@@ -5,15 +5,16 @@
 //! The work of the model reads as real work does: what it reads next depends on what it read,
 //! so its read-lists change between runs, and a read that found nothing sends it elsewhere.
 //! blaze-core's `sim::Sim` simulates files, sockets and a clock; this core has none of them,
-//! so the simulation is the seeded generator that one uses (`blaze_rng`) over a store in
+//! so the simulation is the seeded generator that one uses (`rand_xoshiro`) over a store in
 //! memory.
 
+use blaze_int::splitmix::SplitMixExt;
 use core::cell::{Cell, RefCell};
 use alloc::{collections::BTreeMap, format, string::String, vec, vec::Vec};
 
 use blaze_ids::ContentId;
 use blaze_own::{Alloc, DropWith, LinearGuard, cap};
-use blaze_rng::SplitMix64;
+use rand_xoshiro::SplitMix64;
 
 /// The test's root allocator capability (D102).
 fn heap() -> Alloc<'static> {

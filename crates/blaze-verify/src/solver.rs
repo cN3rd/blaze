@@ -48,9 +48,9 @@ pub struct ProofDigest(pub [u8; 32]);
 impl ProofDigest {
     /// The same standalone goal commitment is used at proof creation and replay.
     pub(crate) fn predicate(ir: &VerifyIr<'_>, pred: PredId) -> Result<Self, VerifyError> {
-        let mut hasher = blaze_blake3::Hasher::new_derive_key(DOMAIN_PROOF_DIGEST);
+        let mut hasher = blake3::Hasher::new_derive_key(DOMAIN_PROOF_DIGEST);
         ir.hash_pred_into(pred, &mut hasher, 0)?;
-        Ok(Self(hasher.finalize()))
+        Ok(Self(*hasher.finalize().as_bytes()))
     }
 
     /// Returns the raw 32-byte digest.
@@ -259,12 +259,12 @@ pub struct SpecVerdict<'id> {
 
 impl<'id> SpecVerdict<'id> {
     fn commitment(proof: &VerifiedProof, definitions: &[SpecDigest]) -> ProofDigest {
-        let mut hash = blaze_blake3::Hasher::new_derive_key("blaze-verify v1 contract discharge");
+        let mut hash = blake3::Hasher::new_derive_key("blaze-verify v1 contract discharge");
         hash.update(proof.digest().as_bytes());
         for digest in definitions {
             hash.update(digest.as_bytes());
         }
-        ProofDigest(hash.finalize())
+        ProofDigest(*hash.finalize().as_bytes())
     }
 
     pub(crate) fn checked_contract(&self) -> Option<(SpecDigest, &VerifiedProof)> {
@@ -526,7 +526,7 @@ fn discharge_vcs<'id>(
 
     let mut total_steps = vcs_guard.steps_used();
     let mut total_prune = PruneStats::ZERO;
-    let mut hasher = blaze_blake3::Hasher::new_derive_key("blaze-verify v2 VC discharge");
+    let mut hasher = blake3::Hasher::new_derive_key("blaze-verify v2 VC discharge");
     let binding = if let Some(contract) = contract {
         let signature = SpecDigest::from_ir_contract(ir, contract.requires, contract.ensures)?;
         hasher.update(b"contract");
@@ -625,7 +625,7 @@ fn discharge_vcs<'id>(
         return Ok(Verdict::Unknown { failing_vc: Some(ob), reason, hint, steps_used: total_steps });
     }
 
-    let digest = ProofDigest(hasher.finalize());
+    let digest = ProofDigest(*hasher.finalize().as_bytes());
     let mut proof = VerifiedProof::mint(digest, obligation_count, total_steps, total_prune);
     proof.binding = binding;
     Ok(Verdict::Proved(proof))

@@ -18,6 +18,7 @@ doctest = false
 const-hex.workspace = true
 # Record keys (`Hasher`, `ContentId`), BLAKE3 hashing, and git commit object ids (`git_oid::Oid`).
 blaze-ids = { path = "../blaze-ids", default-features = false }
+blake3.workspace = true
 # Lock file reader (`Lock`, `LockId`, `LockSource`, `Checksum`) for `plan`.
 blaze-manifest = { workspace = true, default-features = false }
 # Explicit allocator handles and owning containers (`Alloc`, `Bump`, `Vec`, `String`, `FixedString`).

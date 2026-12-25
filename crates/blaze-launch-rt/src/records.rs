@@ -431,7 +431,7 @@ fn image_frame(data: &[u8], entry: usize, fde: usize, start: u64, len: u64) -> O
 
 impl Records for Loaded {
     fn record(&mut self, id: RecordId, bytes: &[u8]) -> Result<(), String> {
-        let hash = blaze_blake3::hash(bytes);
+        let hash = *blake3::hash(bytes).as_bytes();
         if hash != id.0 {
             // alloc: an error
             return Err(format!(
@@ -826,7 +826,7 @@ mod tests {
                 unwind: None,
                 name: "bad entry",
             }.encode(&mut (&mut encoded, alloc));
-            let record = RecordId(blaze_blake3::hash(encoded.as_slice()));
+            let record = RecordId(*blake3::hash(encoded.as_slice()).as_bytes());
             loaded.record(record, encoded.as_slice()).expect("record");
             let bind = wire::Bind {
                 slot: Slot(0),
@@ -864,7 +864,7 @@ mod tests {
             name: "sparse",
         }.encode(&mut (&mut bytes, alloc));
         let bytes = bytes.as_slice();
-        let record = RecordId(blaze_blake3::hash(bytes));
+        let record = RecordId(*blake3::hash(bytes).as_bytes());
         loaded.record(record, bytes).expect("record");
         let def = wire::StaticDef { number: u32::MAX, record, refs: wire::List::of(&[]) };
         let place = Place { at: 0, words: 0, thunks: 0, slots: 0 };
@@ -878,7 +878,7 @@ mod tests {
         zero.size = 1024;
         let mut zero_bytes = cap::Vec::new();
         zero.encode(&mut (&mut zero_bytes, alloc));
-        let id = RecordId(blaze_blake3::hash(zero_bytes.as_slice()));
+        let id = RecordId(*blake3::hash(zero_bytes.as_slice()).as_bytes());
         loaded.record(id, zero_bytes.as_slice()).expect("zero record");
         loaded.statics(&[wire::StaticDef { number: 1, record: id, ..def }], place).expect("zero static");
         assert_eq!(loaded.scratch.as_slice(), &[42]);

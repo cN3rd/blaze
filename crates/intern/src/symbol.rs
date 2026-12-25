@@ -137,11 +137,11 @@ impl Symbol {
         Self::intern_at(s, symbols::COMPILED.get(s))
     }
 
-    /// [`Symbol::intern`] of `s` whose [`blaze_phf::name_hash`] is `hash`, from a caller that
+    /// [`Symbol::intern`] of `s` whose [`blaze_ids::names::name_hash`] is `hash`, from a caller that
     /// hashed it while its bytes were in registers. A compiled-in text ([`symbols::TEXTS`]: the
     /// declared symbols, the common names among them, each list's) is its fixed symbol from
-    /// [`symbols::COMPILED`], one lookup under `hash` with no probe of the table and no hash
-    /// of `s`. Any other is looked up in the table, which places values by SipHash under keys
+    /// [`symbols::COMPILED`], one binary search under `hash` with no probe of the overlay and
+    /// no rehash of `s`. Any other is looked up in the table, which places values by SipHash under keys
     /// of its own, never by `name_hash`: that hash is fixed and inverts step by step, so a source
     /// could pick thousands of names with one (`crate::table`'s doc).
     /// Returns `None` for oversized names or a lookup miss with a stale hash.
@@ -159,7 +159,7 @@ impl Symbol {
         let index = symbols::COMPILED.index_by_name_hash(hash, s.as_bytes());
         // Hits already compared the bytes. A false miss would give a compiled-in
         // name a second ID in the overlay, breaking pointer-free symbol equality.
-        if index.is_none() && hash != blaze_phf::name_hash(s.as_bytes()) {
+        if index.is_none() && hash != blaze_ids::names::name_hash(s.as_bytes()) {
             return None;
         }
         Some(index)
@@ -182,7 +182,7 @@ impl Symbol {
         Self::find_at(s, symbols::COMPILED.get(s))
     }
 
-    /// [`Symbol::find`] of `s` whose [`blaze_phf::name_hash`] is `hash`, as
+    /// [`Symbol::find`] of `s` whose [`blaze_ids::names::name_hash`] is `hash`, as
     /// [`Symbol::intern_hashed`].
     #[inline]
     pub fn find_hashed(s: &str, hash: u64) -> Option<Symbol> {
@@ -333,6 +333,7 @@ impl KnownNames {
 
 #[cfg(test)]
 mod tests {
+    use blaze_int::splitmix::SplitMixExt;
     use super::*;
     use crate::sym;
 
@@ -420,7 +421,7 @@ mod tests {
             let bytes = text.str.as_bytes();
             assert_eq!(symbols::COMPILED.get(text.str), Some(at), "{:?}", text.str);
             assert_eq!(
-                symbols::COMPILED.index_by_name_hash(blaze_phf::name_hash(bytes), bytes),
+                symbols::COMPILED.index_by_name_hash(blaze_ids::names::name_hash(bytes), bytes),
                 Some(at)
             );
         }
@@ -428,7 +429,7 @@ mod tests {
         {
             let bytes = other.as_bytes();
             assert_eq!(
-                symbols::COMPILED.index_by_name_hash(blaze_phf::name_hash(bytes), bytes),
+                symbols::COMPILED.index_by_name_hash(blaze_ids::names::name_hash(bytes), bytes),
                 None,
                 "{other:?}"
             );
@@ -455,7 +456,7 @@ mod tests {
         // A stale hash can still hit the right slot. Exercise a definite false miss.
         let stale = symbols::TEXTS
             .iter()
-            .map(|text| blaze_phf::name_hash(text.str.as_bytes()))
+            .map(|text| blaze_ids::names::name_hash(text.str.as_bytes()))
             .find(|&hash| symbols::COMPILED.index_by_name_hash(hash, b"self").is_none())
             .expect("a hash that misses self");
         assert_eq!(Symbol::find_hashed("self", stale), None);
@@ -471,7 +472,7 @@ mod tests {
         names.extend((0..500).map(|n| format!("hashed name {n}")));
         names.extend(["", "x_", "ünïcödé", "a much longer name than one word"].map(String::from));
         for name in &names {
-            let hash = blaze_phf::name_hash(name.as_bytes());
+            let hash = blaze_ids::names::name_hash(name.as_bytes());
             assert_eq!(Symbol::intern_hashed(name, hash), Some(Symbol::intern(name)), "{name:?}");
             assert_eq!(Symbol::find_hashed(name, hash), Symbol::find(name), "{name:?}");
             assert_eq!(Symbol::find_hashed(name, hash), Some(Symbol::intern(name)), "{name:?}");
@@ -479,7 +480,7 @@ mod tests {
         assert_eq!(
             Symbol::find_hashed(
                 "never interned by any test",
-                blaze_phf::name_hash(b"never interned by any test")
+                blaze_ids::names::name_hash(b"never interned by any test")
             ),
             None
         );
@@ -608,7 +609,7 @@ mod tests {
 
     #[test]
     fn cmp_order_matches_str_order_on_random_names() {
-        let mut rng = blaze_ids::rng::SplitMix64::new(0x5eed_0f0d_e5);
+        let mut rng = rand_xoshiro::SplitMix64::new(0x5eed_0f0d_e5);
         // Few letters and lengths around 8 so that many names share an order key.
         let alphabet = ['\0', 'a', 'b', 'é', '_'];
         let names: Vec<String> = (0..400)

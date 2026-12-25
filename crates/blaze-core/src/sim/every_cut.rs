@@ -96,6 +96,7 @@
 //! code (it is a test driver; its row in the ratchet does not rise: this file names no `std`
 //! or `alloc` path, it takes `Global` from `super`).
 
+use blaze_int::splitmix::SplitMixExt;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
@@ -1069,6 +1070,7 @@ fn enumerate(moment: &Moment) -> Result<Vec<(CrashPoint, AfterCrash)>, Refused> 
 
 #[cfg(test)]
 mod tests {
+    use blaze_int::splitmix::SplitMixExt;
     use blaze_sim::{Broke, Config, check};
 
     use super::{

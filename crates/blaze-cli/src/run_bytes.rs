@@ -210,7 +210,7 @@ pub(crate) fn admit_code<'s, F: Front>(
     let unread = |why| ParentError::Entry { symbol: row.symbol.0, why };
     let entry = DecodedEntry::read(front, store, under, entry).map_err(unread)?;
     let bytes = entry.record(front).map_err(unread)?;
-    if blaze_blake3::hash(bytes) != row.record.0 {
+    if *blake3::hash(bytes).as_bytes() != row.record.0 {
         if target.is_some() {
             return Ok(Some(BootImageMissReason::MovedCode));
         }
@@ -259,7 +259,7 @@ pub(crate) fn admit_record<F: Front>(
     if let Some(under) = store.pointed(pointer(RECORD_OF, &record.0)).map_err(stored)? {
         if let Some(entry) = store.get(under).map_err(stored)? {
             let bytes = front.record_of(entry).map_err(unread)?;
-            if blaze_blake3::hash(bytes) != record.0 {
+            if *blake3::hash(bytes).as_bytes() != record.0 {
                 return Err(mismatch(under));
             }
             accept(bytes, Kept::Static { under })?;
@@ -283,7 +283,7 @@ pub(crate) fn admit_record<F: Front>(
                 if !siblings.symbols.insert(name.0) {
                     return Err(unread(EntryError::VtablesOrder));
                 }
-                let digest = blaze_blake3::hash(bytes);
+                let digest = *blake3::hash(bytes).as_bytes();
                 let held = siblings.records.try_get_or_insert_with(&digest, |id| (*id, { Scratch::new(alloc) }))
                     .map_err(|_| no_room(bytes.len()))?;
                 if held.is_empty() {
@@ -569,7 +569,7 @@ impl<'a> RunBytes<'a> {
 
 impl Folder for RunBytes<'_> {
     fn canonical_record(&mut self, record: &[u8]) -> Result<RecordId, ParentError> {
-        Ok(RecordId(blaze_blake3::hash(record)))
+        Ok(RecordId(*blake3::hash(record).as_bytes()))
     }
 
     fn begin(&mut self) {
@@ -582,7 +582,7 @@ impl Folder for RunBytes<'_> {
     }
 
     fn file(&mut self, record: &[u8]) -> Result<RecordId, ParentError> {
-        let id = blaze_blake3::hash(record);
+        let id = *blake3::hash(record).as_bytes();
         self.queue(id, record)?;
         Ok(RecordId(id))
     }
@@ -592,7 +592,7 @@ impl Folder for RunBytes<'_> {
             self.queue(cached.0, record)?;
             return Ok(cached);
         }
-        let id = RecordId(blaze_blake3::hash(record));
+        let id = RecordId(*blake3::hash(record).as_bytes());
         if let Some(key) = key {
             self.seed_key_record(key, id);
         }
@@ -682,7 +682,7 @@ impl Folder for RunBytes<'_> {
         };
         let unread = |why| refused(SentWhy::Entry(why));
         let bytes = DecodedEntry::read(front, store, under, entry).map_err(unread)?.record(front).map_err(unread)?;
-        if blaze_blake3::hash(bytes) != record.0 {
+        if *blake3::hash(bytes).as_bytes() != record.0 {
             return Err(refused(SentWhy::Store(StoreError::Failed {
                 key: under, what: "crash record digest disagrees with the published code",
             })));

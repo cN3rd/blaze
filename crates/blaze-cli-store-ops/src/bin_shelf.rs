@@ -168,7 +168,7 @@ pub(crate) fn read_optional(path: &Path) -> Result<Option<Vec<u8>>, BinShelfErro
 
 pub(crate) fn digest(bytes: &[u8]) -> [u8; 64] {
     let mut digits = [0u8; 64];
-    const_hex::encode_to_slice(blaze_blake3::hash(bytes), &mut digits)
+    const_hex::encode_to_slice(*blake3::hash(bytes).as_bytes(), &mut digits)
         .expect("32 bytes take 64 hex digits");
     digits
 }

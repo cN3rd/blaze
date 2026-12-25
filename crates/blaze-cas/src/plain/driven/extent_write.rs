@@ -228,7 +228,7 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, A>
             Ok(other) => extent_io(doing, &temp, other),
             Err(error) => error,
         };
-        blaze_trace::warn!(target: "blaze_cas::plain", file = %temp, "extent admission failed ({why}), staging cleanup failed: {cleanup}");
+        tracing::warn!(target: "blaze_cas::plain", file = %temp, "extent admission failed ({why}), staging cleanup failed: {cleanup}");
         Err(why)
     }
 

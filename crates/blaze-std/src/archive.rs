@@ -2140,7 +2140,7 @@ fn compute_digest64(flags: u16, root_offset: u32, payload_len: u32, payload: &[u
     hasher.update(&root_offset.to_le_bytes());
     hasher.update(&payload_len.to_le_bytes());
     hasher.update(payload);
-    let full = hasher.finalize();
+    let full = *hasher.finalize().as_bytes();
     u64::from_le_bytes([
         full[0], full[1], full[2], full[3], full[4], full[5], full[6], full[7],
     ])

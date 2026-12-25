@@ -349,7 +349,7 @@ impl TypeBorrowCert {
         alias_edges: &[AliasEdge],
         alloc: Alloc<'_>,
     ) -> Self {
-        let body_blake3 = blaze_blake3::hash(function_name.as_bytes());
+        let body_blake3 = *blake3::hash(function_name.as_bytes()).as_bytes();
         Self::seal_for_body(function_name, body_blake3, regions, locals, steps, alias_edges, alloc)
     }
 
@@ -625,7 +625,7 @@ impl fmt::Display for CertViolation {
 /// Compute the canonical 32-byte BLAKE3 digest covering every field of `cert` (except
 /// `cert.blake3_digest` itself).
 pub fn compute_type_borrow_cert_digest(cert: &TypeBorrowCert) -> [u8; 32] {
-    let mut h = blaze_blake3::Hasher::new();
+    let mut h = blake3::Hasher::new();
     h.update(DIGEST_DOMAIN);
     h.update(&cert.magic);
     h.update(&cert.version.to_le_bytes());
@@ -675,10 +675,10 @@ pub fn compute_type_borrow_cert_digest(cert: &TypeBorrowCert) -> [u8; 32] {
         h.update(&e.mask_b.0.to_le_bytes());
     }
 
-    h.finalize()
+    *h.finalize().as_bytes()
 }
 
-fn hash_step(h: &mut blaze_blake3::Hasher, step: CertStep) {
+fn hash_step(h: &mut blake3::Hasher, step: CertStep) {
     match step {
         CertStep::TypingCheck { local, expected_ty, rule } => {
             h.update(&[1, rule.code()]);

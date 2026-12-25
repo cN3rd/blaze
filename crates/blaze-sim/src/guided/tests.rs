@@ -95,11 +95,11 @@ fn drive(
             Next::Run(proposal) => proposal,
         };
         for &value in proposal.prefix {
-            digest = blaze_rng::mix(digest ^ value);
+            digest = blaze_int::splitmix::mix(digest ^ value);
         }
-        digest = blaze_rng::mix(match &proposal.tail {
+        digest = blaze_int::splitmix::mix(match &proposal.tail {
             Tail::Calm => digest,
-            Tail::Seeded(stream) => digest ^ stream.state() ^ 1,
+            Tail::Seeded(stream) => digest ^ u64::from_le_bytes(stream.state()) ^ 1,
         });
         tape.reset(proposal.prefix, proposal.tail);
         coverage.fill(0);

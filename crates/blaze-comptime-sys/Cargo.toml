@@ -27,7 +27,7 @@ blaze-own.workspace = true
 # The protocol: `Call`, `Answer`, `Guest`, `SysError`.
 blaze-comptime.workspace = true
 # The inode numbers' digest.
-blaze-blake3.workspace = true
+blake3.workspace = true
 
 [dev-dependencies]
 # The simulation: drawn C call sequences against a model, planted-bug controls.

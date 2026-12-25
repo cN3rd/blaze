@@ -139,20 +139,20 @@ pub(crate) fn timed<R>(kind: Kind, call: impl FnOnce() -> R) -> R {
     counter.max_ns.fetch_max(ns, Ordering::Relaxed);
     // The thread's meter (D169): the same call, by the meter's kind, on the thread that made it.
     let metered = kind.metered();
-    blaze_meter::call(metered);
-    blaze_meter::call_took(metered, ns);
+    crate::meter::call(metered);
+    crate::meter::call_took(metered, ns);
     got
 }
 
 impl Kind {
     /// The meter's kind of this call: the maps, unmaps and protects by name, the advice as
-    /// [`blaze_meter::Call::Other`].
-    pub const fn metered(self) -> blaze_meter::Call {
+    /// [`crate::meter::Call::Other`].
+    pub const fn metered(self) -> crate::meter::Call {
         match self {
-            Kind::Reserve | Kind::MapFixed => blaze_meter::Call::Mmap,
-            Kind::Munmap => blaze_meter::Call::Munmap,
-            Kind::Mprotect => blaze_meter::Call::Mprotect,
-            Kind::Purge | Kind::Reuse | Kind::Populate | Kind::Advise => blaze_meter::Call::Other,
+            Kind::Reserve | Kind::MapFixed => crate::meter::Call::Mmap,
+            Kind::Munmap => crate::meter::Call::Munmap,
+            Kind::Mprotect => crate::meter::Call::Mprotect,
+            Kind::Purge | Kind::Reuse | Kind::Populate | Kind::Advise => crate::meter::Call::Other,
         }
     }
 }

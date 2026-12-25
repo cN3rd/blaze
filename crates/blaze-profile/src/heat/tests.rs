@@ -44,7 +44,7 @@ fn shortest_prefix_at_95_percent() {
 #[test]
 fn cap_only_binds_when_the_target_is_missed() {
     let empty = select(&[], ParetoConfig::DEFAULT.with_max_symbols(0));
-    assert_eq!(empty.stats().root_digest, blaze_blake3::hash(&[0]));
+    assert_eq!(empty.stats().root_digest, *blake3::hash(&[0]).as_bytes());
     assert!(!empty.stats().budget_capped);
     for (limit, count, sum, cutoff, capped) in [
         (0, 0, 0, 0, true),

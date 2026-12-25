@@ -186,14 +186,14 @@ struct Reporting {
     at: AtExit,
     world: Io,
     began_ns: u64,
-    begun: blaze_meter::Process,
+    begun: blaze_mem::meter::Process,
     armed: bool,
 }
 
 impl Reporting {
     fn new(at: AtExit, world: &Io) -> Reporting {
         // clone: the world kept to gather its workers' cells at the end.
-        Reporting { at, world: world.clone(), began_ns: ns_of(world.now()), begun: blaze_meter::Process::now(), armed: true }
+        Reporting { at, world: world.clone(), began_ns: ns_of(world.now()), begun: blaze_mem::meter::Process::now(), armed: true }
     }
 
     /// Gathers every worker's cell (each stopped at now) into one report, finishes it as
@@ -223,7 +223,7 @@ impl Reporting {
             .map_err(|busy| alloc::format!("bstd::rt: a worker's cell was held at the run's end: {busy:?}"))?;
         merged.map_err(|error| error.to_string())?;
         report.finish(exit).map_err(|error| error.to_string())?;
-        report.reconcile(now.saturating_sub(self.began_ns), &self.begun, &blaze_meter::Process::now()).map_err(|error| error.to_string())?;
+        report.reconcile(now.saturating_sub(self.began_ns), &self.begun, &blaze_mem::meter::Process::now()).map_err(|error| error.to_string())?;
         let mut text = blaze_own::Vec::new_in(self.at.alloc);
         crate::telemetry::text_into(&report, &mut text).map_err(|error| error.to_string())?;
         write_out(crate::out::Stream::Err, &[&text[..]])

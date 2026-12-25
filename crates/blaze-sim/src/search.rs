@@ -9,8 +9,9 @@
 
 #![blaze::sans_io]
 
+use blaze_int::splitmix::SplitMixExt;
 use blaze_own::{DropWith, cap::Vec as CapVec, replace_linear};
-use blaze_rng::SplitMix64;
+use rand_xoshiro::SplitMix64;
 
 use crate::board::u64_of;
 #[cfg(test)]

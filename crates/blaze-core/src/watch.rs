@@ -1299,6 +1299,7 @@ pub(crate) const BUFFER: usize = 64 << 10;
 
 #[cfg(test)]
 mod tests {
+    use blaze_int::splitmix::SplitMixExt;
     use std::os::unix::ffi::OsStrExt as _;
 
     use super::{

@@ -69,7 +69,7 @@ pub struct LexedStr<'a> {
     // so the next lex takes each buffer back for the same column.
     checkpoints: Lent<Vec<u32>>,
     tokens: Lent<Vec<Token>>,
-    /// With [`LexedStr::new_hashed`], the [`blaze_phf::name_hash`] of each token
+    /// With [`LexedStr::new_hashed`], the [`blaze_ids::names::name_hash`] of each token
     /// [`LexedStr::has_name_hash`] is true of, in order: the worker's `u64` scratch.
     names: Option<Lent<Vec<u64>>>,
     long: Vec<(usize, usize)>,
@@ -150,7 +150,7 @@ impl<'a> LexedStr<'a> {
         kind == IDENT || kind == UNDERSCORE || crate::syntax_kind::keywords::is_strict_kind(kind)
     }
 
-    /// The [`blaze_phf::name_hash`] of each token [`LexedStr::has_name_hash`] is true of, in
+    /// The [`blaze_ids::names::name_hash`] of each token [`LexedStr::has_name_hash`] is true of, in
     /// token order; empty unless lexed by [`LexedStr::new_hashed`].
     pub fn name_hashes(&self) -> &[u64] {
         self.names.as_deref().map_or(&[], Vec::as_slice)
@@ -184,7 +184,7 @@ impl<'a> LexedStr<'a> {
     ) -> LexedStr<'a> {
         const { assert!(FAST || !OUTLINE, "an outline lex reads the byte classes") };
         #[cfg(feature = "trace")]
-        let _p = blaze_trace::info_span!(target: "blaze", "LexedStr::new").entered();
+        let _p = tracing::info_span!(target: "blaze", "LexedStr::new").entered();
         if !source_len_fits(text.len()) {
             // The source end cannot fit in rustc_lexer offsets or checkpoints.
             // Preserve the full text in one long error token without preallocating columns.
@@ -343,7 +343,7 @@ impl<'a> LexedStr<'a> {
             // An identifier `scan::simple` did not lex: raw, non-ASCII, or split by an edition.
             let text = &self.text[start..start + len];
             let name = text.strip_prefix("r#").unwrap_or(text);
-            names.push(blaze_phf::name_hash(name.as_bytes()));
+            names.push(blaze_ids::names::name_hash(name.as_bytes()));
         }
         let at = self.tokens.len();
         if at % CHECKPOINT == 0 {

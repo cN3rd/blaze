@@ -298,7 +298,7 @@ fn phys_footprint() -> u64 {
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn discard_after_drops_footprint_with_zero_map_fixed_and_zero_mprotect() {
-    use blaze_meter::{Call, Meter};
+    use crate::meter::{Call, Meter};
     #[cfg(target_os = "macos")]
     use crate::syscalls::{Kind, snapshot};
 
@@ -396,7 +396,7 @@ fn discard_after_drops_footprint_with_zero_map_fixed_and_zero_mprotect() {
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn purge_batch_coalesces_adjacent_ranges() {
-    use blaze_meter::{Call, Meter};
+    use crate::meter::{Call, Meter};
     use std::sync::atomic::Ordering;
 
     let page = crate::page_size();
@@ -485,7 +485,7 @@ fn purge_batch_counts_each_page_once_across_flushes() {
 /// `decommit_after` still zeroes bytes on recommit, and regrow issues 0 `mprotect`.
 #[test]
 fn decommit_after_still_zeroes_bytes() {
-    use blaze_meter::{Call, Meter};
+    use crate::meter::{Call, Meter};
 
     let mut region = ok(Region::reserve(16 << 20, Tag::Other));
     ok(region.ensure(4 << 20));
@@ -518,7 +518,7 @@ fn decommit_after_still_zeroes_bytes() {
 /// `MAP_FIXED`) on Linux.
 #[test]
 fn decommit_zeroed_zeroes_edges_and_pages() {
-    use blaze_meter::{Call, Meter};
+    use crate::meter::{Call, Meter};
 
     let page = crate::page_size();
     let len = 4 * page;

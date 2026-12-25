@@ -80,13 +80,13 @@ pub struct CacheKey([u8; 64]);
 
 impl CacheKey {
     pub fn derive(hashes: CacheIdentity, key_bytes: &[u8]) -> Self {
-        let mut h = b3::Hasher::new_derive_key("blaze.cache.key.v1");
+        let mut h = blake3::Hasher::new_derive_key("blaze.cache.key.v1");
         h.update(&hashes.code_hash);
         h.update(&hashes.key_schema_hash);
         h.update(&hashes.val_schema_hash);
         h.update(key_bytes);
         let mut digits = [0u8; 64];
-        const_hex::encode_to_slice(h.finalize(), &mut digits).expect("32 bytes take 64 hex digits");
+        const_hex::encode_to_slice(h.finalize().as_bytes(), &mut digits).expect("32 bytes take 64 hex digits");
         Self(digits)
     }
 

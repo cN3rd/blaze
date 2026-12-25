@@ -130,7 +130,7 @@ fn restricted_launcher_runs_the_parent_entry_without_a_sidecar() {
     main.unwind_frame = Some(Frame::PLAIN);
     let mut record = blaze_own::Vec::new_in(alloc);
     encode(&seal(main).expect("seal entry"), &mut record);
-    let id = blaze_blake3::hash(&record);
+    let id = *blake3::hash(&record).as_bytes();
     let store = TestStore::new("restricted");
     store.write_record(&id, &record);
     let symbol = [0x23; 32];
@@ -364,7 +364,7 @@ fn real_launcher_emits_zero_touch_spans_and_alloc_telemetry_over_shared_memory()
     work_rec.unwind_frame = Some(Frame::PLAIN);
     let mut work_bytes = blaze_own::Vec::new_in(alloc);
     encode(&seal(work_rec).expect("work seals"), &mut work_bytes);
-    let work_id = blaze_blake3::hash(&work_bytes);
+    let work_id = *blake3::hash(&work_bytes).as_bytes();
 
     // `main`: calls `work()` twice, then `malloc(256)` and `free(ptr)`
     let mut main_rec = Emitted::new_in(alloc);
@@ -403,7 +403,7 @@ fn real_launcher_emits_zero_touch_spans_and_alloc_telemetry_over_shared_memory()
     declare(&mut main_rec, &BasicDeclares).expect("main declares");
     let mut main_bytes = blaze_own::Vec::new_in(alloc);
     encode(&seal(main_rec).expect("main seals"), &mut main_bytes);
-    let main_id = blaze_blake3::hash(&main_bytes);
+    let main_id = *blake3::hash(&main_bytes).as_bytes();
 
     let store = TestStore::new("telem");
     store.write_record(&work_id, &work_bytes);
@@ -651,7 +651,7 @@ fn real_launcher_resolves_linux_libm_math_symbols() {
     main_rec.unwind_frame = Some(Frame::PLAIN);
     let mut main_bytes = blaze_own::Vec::new_in(alloc);
     encode(&seal(main_rec).expect("main seals"), &mut main_bytes);
-    let main_id = blaze_blake3::hash(&main_bytes);
+    let main_id = *blake3::hash(&main_bytes).as_bytes();
 
     let store = TestStore::new("libm");
     store.write_record(&main_id, &main_bytes);
@@ -723,7 +723,7 @@ fn linux_teardown_with_concurrent_publishes_never_corrupts_heap() {
     rec.unwind_frame = Some(Frame::PLAIN);
     let mut rec_bytes = blaze_own::Vec::new_in(alloc);
     encode(&seal(rec).expect("rec seals"), &mut rec_bytes);
-    let rec_id = blaze_blake3::hash(&rec_bytes);
+    let rec_id = *blake3::hash(&rec_bytes).as_bytes();
 
     let store = TestStore::new("teardown-race");
     store.write_record(&rec_id, &rec_bytes);
@@ -860,7 +860,7 @@ fn linux_guest_atexit_resolves_lazy_jit_slot_before_quiesce() {
     cb_rec.unwind_frame = Some(Frame::PLAIN);
     let mut cb_bytes = blaze_own::Vec::new_in(alloc);
     encode(&seal(cb_rec).expect("cb seals"), &mut cb_bytes);
-    let cb_id = blaze_blake3::hash(&cb_bytes);
+    let cb_id = *blake3::hash(&cb_bytes).as_bytes();
 
     // `main`: loads `cb`'s entry thunk address from `address_word` into `x0`, calls `atexit(x0)`,
     // and returns 0. `cb` is NOT published before `main` returns, so its lazy stub MUST fire
@@ -888,7 +888,7 @@ fn linux_guest_atexit_resolves_lazy_jit_slot_before_quiesce() {
     declare(&mut main_rec, &BasicDeclares).expect("main declares");
     let mut main_bytes = blaze_own::Vec::new_in(alloc);
     encode(&seal(main_rec).expect("main seals"), &mut main_bytes);
-    let main_id = blaze_blake3::hash(&main_bytes);
+    let main_id = *blake3::hash(&main_bytes).as_bytes();
 
     let store = TestStore::new("atexit-lazy");
     store.write_record(&cb_id, &cb_bytes);
@@ -1017,7 +1017,7 @@ fn linux_aarch64_hosted_thread_local_runs_across_threads_without_exit_125() {
     tls_datum.bytes.extend_from_slice(&INIT_VAL.to_le_bytes());
     let mut tls_datum_bytes = blaze_own::Vec::new_in(alloc);
     tls_datum.seal().expect("tls datum seals").encode(&mut tls_datum_bytes);
-    let tls_datum_id = blaze_blake3::hash(&tls_datum_bytes);
+    let tls_datum_id = *blake3::hash(&tls_datum_bytes).as_bytes();
 
     // 2. `tls_ender(x0 = table)`: clears `*table.root_at`, frees `table.slots[0]` and `table`.
     let mut ender_rec = Emitted::new_in(alloc);
@@ -1040,7 +1040,7 @@ fn linux_aarch64_hosted_thread_local_runs_across_threads_without_exit_125() {
     ender_rec.unwind_frame = Some(Frame::PLAIN);
     let mut ender_bytes = blaze_own::Vec::new_in(alloc);
     encode(&seal(ender_rec).expect("ender seals"), &mut ender_bytes);
-    let ender_id = blaze_blake3::hash(&ender_bytes);
+    let ender_id = *blake3::hash(&ender_bytes).as_bytes();
 
     // 3. `tls_getter(x0 = desc, x1 = index, x2 = root_at) -> x0 = copy`:
     //    verifies `desc.root & ROOT_OWN != 0`, allocates table (40B) + copy (8B), copies template
@@ -1103,7 +1103,7 @@ fn linux_aarch64_hosted_thread_local_runs_across_threads_without_exit_125() {
     getter_rec.unwind_frame = Some(Frame::PLAIN);
     let mut getter_bytes = blaze_own::Vec::new_in(alloc);
     encode(&seal(getter_rec).expect("getter seals"), &mut getter_bytes);
-    let getter_id = blaze_blake3::hash(&getter_bytes);
+    let getter_id = *blake3::hash(&getter_bytes).as_bytes();
 
     // 4. `tls_access() -> *mut u64`: the EXACT `blaze-emit` `tls_addr_indexed` sequence on Linux AArch64.
     let mut access_rec = Emitted::new_in(alloc);
@@ -1139,7 +1139,7 @@ fn linux_aarch64_hosted_thread_local_runs_across_threads_without_exit_125() {
     declare(&mut access_rec, &BasicDeclares).expect("access declares");
     let mut access_bytes = blaze_own::Vec::new_in(alloc);
     encode(&seal(access_rec).expect("access seals"), &mut access_bytes);
-    let access_id = blaze_blake3::hash(&access_bytes);
+    let access_id = *blake3::hash(&access_bytes).as_bytes();
 
     // 5. `worker(_arg) -> *mut c_void`: verifies fresh `INIT_VAL`, mutates to `WORKER_VAL`,
     //    verifies fast-path returns same pointer & `WORKER_VAL`, returns 0 on success.
@@ -1185,7 +1185,7 @@ fn linux_aarch64_hosted_thread_local_runs_across_threads_without_exit_125() {
     declare(&mut worker_rec, &BasicDeclares).expect("worker declares");
     let mut worker_bytes = blaze_own::Vec::new_in(alloc);
     encode(&seal(worker_rec).expect("worker seals"), &mut worker_bytes);
-    let worker_id = blaze_blake3::hash(&worker_bytes);
+    let worker_id = *blake3::hash(&worker_bytes).as_bytes();
 
     // 6. `main() -> i32`:
     //    - touches TLS (sees `INIT_VAL`, writes `MAIN_VAL`, verifies fast-path)
@@ -1271,7 +1271,7 @@ fn linux_aarch64_hosted_thread_local_runs_across_threads_without_exit_125() {
     declare(&mut main_rec, &BasicDeclares).expect("main declares");
     let mut main_bytes = blaze_own::Vec::new_in(alloc);
     encode(&seal(main_rec).expect("main seals"), &mut main_bytes);
-    let main_id = blaze_blake3::hash(&main_bytes);
+    let main_id = *blake3::hash(&main_bytes).as_bytes();
 
     let store = TestStore::new("tls-3161");
     store.write_record(&tls_datum_id, &tls_datum_bytes);

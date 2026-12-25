@@ -29,6 +29,7 @@ sha2.workspace = true
 ed25519-dalek.workspace = true
 # Record keys (`Hasher`, `ContentId`) and BLAKE3 of files and listings.
 blaze-ids.workspace = true
+blake3.workspace = true
 # Hex for pins and tree listings: the one home.
 const-hex.workspace = true
 # gzip and tar: a `.crate`, inflated and read under the limits given, every path checked.

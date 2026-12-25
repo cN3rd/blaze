@@ -119,7 +119,7 @@ pub enum SnapshotError {
 impl SnapshotError {
     // The CLI matches Alloc by its exact fields. Trace the underlying allocator error here.
     fn allocation(segments: usize, why: impl fmt::Display) -> Self {
-        blaze_trace::warn!(target: "blaze_cas::plain", "snapshot allocation for {segments} segments failed: {why}");
+        tracing::warn!(target: "blaze_cas::plain", "snapshot allocation for {segments} segments failed: {why}");
         Self::Alloc { segments }
     }
 }

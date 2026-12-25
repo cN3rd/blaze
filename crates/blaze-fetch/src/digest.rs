@@ -247,7 +247,7 @@ pub use blaze_pack::Blake3;
 /// the pin is in. A blake3 pin is one hasher, the store's.
 pub struct Hashing {
     other: Other,
-    blake3: blaze_ids::b3::Hasher,
+    blake3: blake3::Hasher,
     len: u64,
 }
 
@@ -282,7 +282,7 @@ impl Hashing {
             Algo::Sha512 => Other::Sha512(sha2::Sha512::new()),
             Algo::Blake3 => Other::None,
         };
-        Hashing { other, blake3: blaze_ids::b3::Hasher::new(), len: 0 }
+        Hashing { other, blake3: blake3::Hasher::new(), len: 0 }
     }
 
     pub fn update(&mut self, bytes: &[u8]) {
@@ -298,7 +298,7 @@ impl Hashing {
     }
 
     pub fn finish(self) -> Hashed {
-        let blake3 = Blake3(self.blake3.finalize());
+        let blake3 = Blake3(*self.blake3.finalize().as_bytes());
         let short = |algo, hash: [u8; 32]| {
             let mut bytes = [0; 64];
             for (slot, byte) in bytes.iter_mut().zip(hash) {

@@ -79,6 +79,7 @@
 //! on some seeds: a watch that is ending is still told some of the changes made meanwhile, as a
 //! system that queued them before it saw the unwatch.
 
+use blaze_int::splitmix::SplitMixExt;
 use blaze_own::cap::VecCompat;
 pub mod block;
 mod every_cut;
@@ -215,7 +216,7 @@ struct End {
 }
 
 /// The simulation's random numbers: blaze's one seeded SplitMix64.
-pub use blaze_rng::SplitMix64 as Rng;
+pub use rand_xoshiro::SplitMix64 as Rng;
 
 /// How unkind the simulated machine is, at random. The faults a test aims at one place
 /// ([`Sim::fail_syncs`], [`Sim::fill`] and the rest in the module's docs) are the [`Sim`]'s.
@@ -4436,6 +4437,7 @@ impl Sim {
 
 #[cfg(test)]
 mod tests {
+    use blaze_int::splitmix::SplitMixExt;
     use std::collections::BTreeMap;
 
     use super::{

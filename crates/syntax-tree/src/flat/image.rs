@@ -704,10 +704,11 @@ impl Record<'_> {
 
 #[cfg(test)]
 mod tests {
-    use std::{sync::Arc, vec, vec::Vec};
+    use blaze_int::splitmix::SplitMixExt;
+        use std::{sync::Arc, vec, vec::Vec};
 
     use blaze_bytes::Bytes;
-    use blaze_ids::rng::SplitMix64;
+    use rand_xoshiro::SplitMix64;
 
     use super::{super::tests as flat, FlatTree, ImageError, HEAD, MAGIC};
 

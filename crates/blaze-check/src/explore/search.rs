@@ -76,6 +76,7 @@
 //! so a budget is the same on any machine.
 
 use core::fmt;
+use blaze_int::splitmix::SplitMixExt;
 
 use super::{Builder, MODELS, Rc, Uninstall, execute, installed, report};
 use crate::{

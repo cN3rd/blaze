@@ -82,7 +82,7 @@ pub fn parser_identity() -> [u8; 32] {
     h.update(PARSER_ID_DOMAIN);
     h.update(include_bytes!("landlock.rs"));
     h.update(include_bytes!("inode_record.rs"));
-    h.finalize()
+    *h.finalize().as_bytes()
 }
 
 /// Typed corruption reason reported loudly (`EBADMSG`, code 74) whenever an existing on-disk ELF
@@ -199,7 +199,7 @@ impl InodeStamp {
         h.update(&self.ctime_sec.to_le_bytes());
         h.update(&self.ctime_nsec.to_le_bytes());
         let mut digits = [0u8; 64];
-        const_hex::encode_to_slice(h.finalize(), &mut digits).expect("32 bytes take 64 hex digits");
+        const_hex::encode_to_slice(h.finalize().as_bytes(), &mut digits).expect("32 bytes take 64 hex digits");
         digits
     }
 }
@@ -348,7 +348,7 @@ pub fn encode_record_with_parser(
     seal.update(RECORD_SEAL_DOMAIN);
     seal.update(parser_id);
     seal.update(out.as_slice());
-    let checksum = seal.finalize();
+    let checksum = *seal.finalize().as_bytes();
     out.extend_from_slice(&checksum);
     Some(out)
 }

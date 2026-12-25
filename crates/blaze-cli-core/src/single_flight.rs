@@ -59,7 +59,7 @@ impl FlightKey {
     }
 
     fn handoff_digest(self, payload: &[u8]) -> [u8; 32] {
-        let mut hash = blaze_blake3::Hasher::new();
+        let mut hash = blake3::Hasher::new();
         hash.update(HANDOFF_MAGIC);
         hash.update(&[match self.kind {
             FlightKind::CodeKey => 0,
@@ -68,7 +68,7 @@ impl FlightKey {
         }]);
         hash.update(&self.digest);
         hash.update(payload);
-        hash.finalize()
+        *hash.finalize().as_bytes()
     }
 }
 

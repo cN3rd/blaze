@@ -527,7 +527,7 @@ mod tests {
             "fn f(h: &mut Hasher) { read_dir(p).expect(msg).filter(|e| keep(e)).flatten(); }",
             "fn f() { let mut it = std::fs::read_dir(p)?; it.into_iter().flatten(); digest(); }",
             "fn f() -> ContentId { let it = read_dir(p)?; it.flatten() }",
-            "fn f() { read_dir(p).unwrap().flatten(); blaze_blake3::Hasher::new(); }",
+            "fn f() { read_dir(p).unwrap().flatten(); blake3::Hasher::new(); }",
             "fn digest() { (fs::read_dir(p)?).flatten(); }",
             "fn digest() { let it = read_dir(p).unwrap(); let next = it; next.flatten(); }",
             "fn digest() { let it = read_dir(p)?; { let it = xs; it.flatten(); } it.flatten(); }",

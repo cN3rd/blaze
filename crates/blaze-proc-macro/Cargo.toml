@@ -67,7 +67,7 @@ blaze-mem.workspace = true
 # The bridge's byte cursor (`wire.rs`).
 blaze-format = { workspace = true, optional = true }
 # The span a worker opens while waiting on a module load (`host.rs`).
-blaze-trace.workspace = true
+tracing.workspace = true
 # `script_unit.rs`: a unit graph's build-script units, run for the units they serve.
 blaze-unit-graph = { workspace = true, optional = true }
 # `module.rs`: a module key's lock closure walks the lock blaze-manifest's one reader read
@@ -77,7 +77,7 @@ blaze-manifest = { workspace = true, features = ["native"] }
 # closure names the row's digest, so the module key changes when the row does.
 blaze-fetch.workspace = true
 # `native_script.rs` (D177): a native script's hermetic spec names its roots, mounts and
-# read paths (blaze-roots: blaze-own and blaze-blake3 only, already below blaze-std).
+# read paths (blaze-roots: blaze-own and blake3 only, already below blaze-std).
 blaze-roots.workspace = true
 # `comptime_script.rs`, `host.rs`: host-side `blaze_comptime::Host` traced build-script and
 # in-process proc-macro execution over `blaze-roots` grants.

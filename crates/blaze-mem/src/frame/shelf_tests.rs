@@ -3,6 +3,7 @@
 //! process's pool of spans stays under its bound. Each case on threads of its own, whose shelves
 //! start empty.
 
+use blaze_int::splitmix::SplitMixExt;
 use std::thread;
 
 use super::{CHUNK, SHELF, SPAN_POOL, SPAN_WARM, SPANS, ShelfSize, WARM, WARM_ALL, pooled_span_bytes, size_shelf, spare_bytes, task, trim_spare};
@@ -163,10 +164,10 @@ fn warm_frame_trim_reuses_chunks_with_zero_purges_under_cap() {
                     assert_eq!(slice[(1 << 20) - 1], pat);
                 }
                 assert!(frame.committed() >= 4 * CHUNK);
-                let before = blaze_meter::Meter::now();
+                let before = crate::meter::Meter::now();
                 frame.reset();
                 frame.trim(CHUNK);
-                trim_other_calls += ok(before.used()).calls(blaze_meter::Call::Other).0;
+                trim_other_calls += ok(before.used()).calls(crate::meter::Call::Other).0;
                 assert_eq!(frame.committed(), CHUNK);
 
                 // Cycle B: allocate 4 chunks, then reset + `Frame::trim(0)` (releases `current` warm too).
@@ -177,10 +178,10 @@ fn warm_frame_trim_reuses_chunks_with_zero_purges_under_cap() {
                     assert_eq!(slice[(1 << 20) - 1], pat);
                 }
                 assert!(frame.committed() >= 4 * CHUNK);
-                let before = blaze_meter::Meter::now();
+                let before = crate::meter::Meter::now();
                 frame.reset();
                 frame.trim(0);
-                trim_other_calls += ok(before.used()).calls(blaze_meter::Call::Other).0;
+                trim_other_calls += ok(before.used()).calls(crate::meter::Call::Other).0;
                 assert_eq!(frame.committed(), 0);
             }
         });
@@ -251,7 +252,7 @@ fn deterministic_chunk_magazine_conservation_under_concurrent_load() {
     let handles: Vec<_> = (0..16usize)
         .map(|tid| {
             thread::spawn(move || {
-                let mut rng = blaze_rng::SplitMix64::new(0xfeed_face_0000_0000 ^ crate::tag::as_u64(tid));
+                let mut rng = rand_xoshiro::SplitMix64::new(0xfeed_face_0000_0000 ^ crate::tag::as_u64(tid));
                 let mut frame = ok(Frame::with_reserve(32 << 20, Tag::Other));
                 for round in 0..24usize {
                     let blocks = 1 + ok(usize::try_from(rng.next_u64() % 10));
@@ -366,10 +367,10 @@ fn settle_spare_cools_only_calling_thread_span_shard_without_map_fixed() {
             assert_ne!(my_shard, other_shard, "two workers get distinct round-robin span shards");
 
             // Single-shard cool releases unused capacity without touching thread B's shard.
-            let before = blaze_meter::Meter::now();
+            let before = crate::meter::Meter::now();
             cool_span_pool_shard(my_shard);
             assert_eq!(
-                ok(before.used()).calls(blaze_meter::Call::Mmap).0, 0,
+                ok(before.used()).calls(crate::meter::Call::Mmap).0, 0,
                 "discard_after cooling must issue 0 MAP_FIXED/mmap syscalls"
             );
             let a_after = pooled_span_bytes_shard(my_shard);

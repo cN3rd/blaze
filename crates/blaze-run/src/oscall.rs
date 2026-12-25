@@ -106,10 +106,10 @@ impl ReadKind {
 
     /// Computes the canonical, machine-free [`ReadName`] for `(self, name)`.
     pub fn read_name(self, name: &str) -> ReadName {
-        let mut hasher = blaze_blake3::Hasher::new_derive_key(READ_NAME_DOMAIN);
+        let mut hasher = blake3::Hasher::new_derive_key(READ_NAME_DOMAIN);
         hasher.update(&[self.hash_tag()]);
         hasher.update(name.as_bytes());
-        ReadName(hasher.finalize())
+        ReadName(*hasher.finalize().as_bytes())
     }
 }
 

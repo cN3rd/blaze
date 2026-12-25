@@ -472,7 +472,7 @@ pub(super) fn strict_in(
 
 /// The identifier `text[start..start + len]` (`len` 1 to 8) as one word, its bytes
 /// little-endian and zero above them: the window the strict keywords' hash reads, which the
-/// lexer also hashes for the interner ([`blaze_phf::name_hash`] of one word).
+/// lexer also hashes for the interner ([`blaze_ids::names::name_hash`] of one word).
 #[inline(always)]
 pub(crate) fn ident_window(text: &[u8], start: usize, len: usize) -> u64 {
     debug_assert!((1..=8).contains(&len));

@@ -2184,7 +2184,7 @@ impl RuleSet {
     /// the wrong width (rule 21).
     pub fn id(&self) -> [u8; 32] {
         // Shared token and suppression semantics affect partial rule sets too.
-        let mut hasher = blaze_blake3::Hasher::new_derive_key("blaze-lint rule set 56");
+        let mut hasher = blake3::Hasher::new_derive_key("blaze-lint rule set 56");
         hasher.update(&low_u32(Rule::COUNT).to_le_bytes());
         for rule in Rule::ALL {
             if self.runs(rule) {
@@ -2199,7 +2199,7 @@ impl RuleSet {
                 hasher.update(part.as_bytes());
             }
         }
-        hasher.finalize()
+        *hasher.finalize().as_bytes()
     }
 }
 

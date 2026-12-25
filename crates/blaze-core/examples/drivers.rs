@@ -13,13 +13,14 @@
 #![feature(register_tool)]
 #![register_tool(blaze)]
 
+use blaze_int::splitmix::SplitMixExt;
 use std::{io::Write, time::Instant};
 
 use blaze_core::{
     Completion, Done, Driver, Effect, FileName, Tag, run_until_idle, threads::Threads,
 };
 use blaze_own::Share;
-use blaze_rng::SplitMix64;
+use rand_xoshiro::SplitMix64;
 
 fn percentile(values: &mut [f64], p: usize) -> f64 {
     values.sort_by(f64::total_cmp);

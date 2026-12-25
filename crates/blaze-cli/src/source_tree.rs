@@ -83,12 +83,12 @@ type Digest = [u8; 32];
 const CONTRIBUTION_DOMAIN: &str = "blaze-source-tree contribution v1";
 
 pub(crate) fn file_contribution(path: &str, bytes: &[u8], rust: bool) -> Digest {
-    let mut hash = blaze_blake3::Hasher::new_derive_key(CONTRIBUTION_DOMAIN);
+    let mut hash = blake3::Hasher::new_derive_key(CONTRIBUTION_DOMAIN);
     hash.update(&[u8::from(rust)]);
     hash.update(&(bstd::int::Cast::<usize, u64>::widen(path.len())).to_le_bytes());
     hash.update(path.as_bytes());
     hash.update(bytes);
-    hash.finalize()
+    *hash.finalize().as_bytes()
 }
 
 #[derive(Clone, Copy)]

@@ -191,6 +191,7 @@ pub(crate) mod tagged {
 
     #[cfg(test)]
     mod tests {
+        use blaze_int::splitmix::SplitMixExt;
         use blaze_hash::{FixedState, Map, MapOpts};
         use std::alloc::Global;
 

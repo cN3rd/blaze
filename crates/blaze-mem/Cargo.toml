@@ -18,10 +18,12 @@ doctest = false
 # `AsRef<OsStr>` and `AsRef<Path>`.
 blaze-own = { workspace = true, features = ["std"] }
 blaze-reclaim.workspace = true
-# D169's meter: the allocator's, the frames' and the memory layer's calls add to its
-# thread-local cells (counted.rs, tag.rs, syscalls.rs).
-blaze-meter.workspace = true
+# Shared measured counters: allocator, frames, hashing and system calls add to
+# thread-local cells here; stats and telemetry read the same snapshots.
 # `blaze_mem::swiss`, re-exported.
+
+[features]
+testing = []
 
 [target.'cfg(unix)'.dependencies]
 blaze-sys.workspace = true
@@ -36,7 +38,8 @@ blaze-check.workspace = true
 blaze-alloc-count.workspace = true
 # `testing::heap()`: the general allocator a test holds up against a frame's arena flag.
 blaze-own = { workspace = true, features = ["std", "testing"] }
-blaze-rng.workspace = true
+rand_xoshiro.workspace = true
+blaze-int.workspace = true
 blaze-sim.workspace = true
 
 # Random reads over 1 GiB on base, transparent and reserved huge pages, in page walks per read

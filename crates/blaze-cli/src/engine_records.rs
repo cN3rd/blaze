@@ -157,9 +157,9 @@ fn payload_of<'r>(name: Name, record: Aligned16<'r>) -> Result<(Aligned16<'r>, s
 /// The meter (D169): one record of `bytes` asked of the store and read in place: an ask, a key
 /// that reached the store, its bytes.
 fn store_read(bytes: usize) {
-    blaze_meter::add(blaze_meter::Count::StoreGets, 1);
-    blaze_meter::add(blaze_meter::Count::StoreKeys, 1);
-    blaze_meter::add(blaze_meter::Count::StoreRead, bytes.widen_to::<u64>());
+    blaze_mem::meter::add(blaze_mem::meter::Count::StoreGets, 1);
+    blaze_mem::meter::add(blaze_mem::meter::Count::StoreKeys, 1);
+    blaze_mem::meter::add(blaze_mem::meter::Count::StoreRead, bytes.widen_to::<u64>());
 }
 
 /// The `CrateScope` record `record` of `name`, crate `key`'s, opened by route `R`: its payload
@@ -264,7 +264,7 @@ impl<'r> EngineRecords<'r> {
             self.counts.hits += 1;
             // The meter (D169): an ask answered from the read list, no key reached the store:
             // a repeat ask, D168's floor 0 (gets minus keys).
-            blaze_meter::add(blaze_meter::Count::StoreGets, 1);
+            blaze_mem::meter::add(blaze_mem::meter::Count::StoreGets, 1);
             return Ok(*records);
         }
         let cx = cx.span("engine: a crate's records read in place");

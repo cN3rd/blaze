@@ -347,7 +347,7 @@ impl<'s> StepTools<'s, '_> {
         if !ran && sdk.is_none() {
             return ToolsPart { id: None };
         }
-        let mut hasher = blaze_blake3::Hasher::new_derive_key(PART_DOMAIN);
+        let mut hasher = blake3::Hasher::new_derive_key(PART_DOMAIN);
         hasher.update(&[u8::from(ran)]);
         if ran {
             hasher.update(&set.key_part());
@@ -357,7 +357,7 @@ impl<'s> StepTools<'s, '_> {
                 hasher.update(bytes);
             });
         }
-        ToolsPart { id: Some(hasher.finalize()) }
+        ToolsPart { id: Some(*hasher.finalize().as_bytes()) }
     }
 
     /// The step failed and keeps no record, so no key is made for it.

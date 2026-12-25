@@ -88,6 +88,8 @@ pub mod hardened;
 pub mod host;
 pub mod huge;
 pub mod lexical_region;
+/// Shared thread-local measurements consumed by the compiler's statistics and telemetry.
+pub mod meter;
 mod os;
 pub mod pool;
 pub mod racy;

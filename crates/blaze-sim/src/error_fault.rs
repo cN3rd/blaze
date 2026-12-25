@@ -250,7 +250,8 @@ impl<const N: usize> UnionFaultCoverage<N> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_rng::SplitMix64;
+    use blaze_int::splitmix::SplitMixExt;
+    use rand_xoshiro::SplitMix64;
 
     use super::{
         ErrorVariantSet, FaultSiteId, UnionFaultCoverage, UnionFaultSpec, inject_union_error,

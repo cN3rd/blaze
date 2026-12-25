@@ -35,7 +35,7 @@ pub const MAX_RULES_PER_SECTION: usize = crate::policy::MAX_POLICY_RULES_PER_SEC
 /// Fixed header byte size: magic(8) + version(2) + flags(2) + limits(8+8+4=20) + 8 counts(16) = 48.
 const HEADER_LEN: usize = 48;
 /// BLAKE3 trailer byte length.
-const TRAILER_LEN: usize = blaze_blake3::OUT_LEN;
+const TRAILER_LEN: usize = blake3::OUT_LEN;
 
 const FLAG_ALLOW_ALL: u16 = 1 << 0;
 const FLAG_ENFORCE_BUILTIN_DENIES: u16 = 1 << 1;
@@ -305,7 +305,7 @@ fn write_manifest(policy: &CapabilityPolicy<'_>, out: &mut Vec<u8>, alloc: Alloc
     if out.len() + TRAILER_LEN > MAX_MANIFEST_BYTES {
         return Err(ManifestError::TooLarge);
     }
-    let digest = blaze_blake3::hash(out.as_slice());
+    let digest = *blake3::hash(out.as_slice()).as_bytes();
     out.try_extend_from_slice(&digest)?;
     Ok(())
 }
@@ -334,7 +334,7 @@ pub fn decode_blzcap_planted<'id, A: Allocator>(
     let payload = bytes.get(..payload_len).ok_or(ManifestError::Truncated)?;
     let trailer = bytes.get(payload_len..).ok_or(ManifestError::Truncated)?;
 
-    let computed = blaze_blake3::hash(payload);
+    let computed = *blake3::hash(payload).as_bytes();
     if !plant.active(CapPlant::SkipManifestTrailerVerify) && trailer != computed {
         return Err(ManifestError::DigestMismatch);
     }

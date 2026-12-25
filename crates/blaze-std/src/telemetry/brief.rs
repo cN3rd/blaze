@@ -1,7 +1,7 @@
 //! [`Brief`]: the projection of a `Used` a span row keeps (20 numbers, 160 bytes, against a
 //! `Used`'s 1.5 KB), each a monotone counter so a stretch is the difference of two.
 
-use blaze_meter::{Cells, Count, Meter, Reading, System, Tally, Waited};
+use blaze_mem::meter::{Cells, Count, Meter, Reading, System, Tally, Waited};
 
 /// One number of a [`Brief`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -166,7 +166,7 @@ impl Brief {
 
     /// `Spans`' snapshot: the thread's cells and the worker's `tally`, no system call.
     pub fn now(tally: &Tally) -> Brief {
-        Brief::of(&blaze_meter::cells().plus(tally.cells()), tally.waits(), None)
+        Brief::of(&blaze_mem::meter::cells().plus(tally.cells()), tally.waits(), None)
     }
 
     /// `Detail`'s snapshot: [`Meter::now_with`], the system read too.

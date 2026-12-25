@@ -573,7 +573,7 @@ impl<'a> Sys<'a> {
 }
 
 fn ino_of(path: &[u8]) -> u64 {
-    let digest = blaze_blake3::derive_key("blaze comptime-sys inode", path);
+    let digest = blake3::derive_key("blaze comptime-sys inode", path);
     // Never 0, which `readdir` callers read as a deleted entry.
     u64::from_le_bytes([digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6], digest[7]]) | 1
 }

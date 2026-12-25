@@ -434,9 +434,10 @@ mod model {
     reason = "the tests' values are `u64`s written and read through the store's raw pointers"
 )]
 mod tests {
+    use blaze_int::splitmix::SplitMixExt;
     use std::collections::HashMap;
 
-    use blaze_ids::rng::SplitMix64;
+    use rand_xoshiro::SplitMix64;
 
     use super::*;
 

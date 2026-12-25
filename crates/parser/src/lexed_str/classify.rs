@@ -904,7 +904,8 @@ mod arm {
 
 #[cfg(test)]
 mod tests {
-    use blaze_ids::rng::SplitMix64;
+    use blaze_int::splitmix::SplitMixExt;
+    use rand_xoshiro::SplitMix64;
 
     use super::{
         CLASS, Classes, NEWLINE, QUOTE, SIMPLE_PUNCT, SLASH_STAR, SPECIAL, START, kernels,

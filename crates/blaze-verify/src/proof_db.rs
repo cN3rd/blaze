@@ -1396,13 +1396,13 @@ impl<'id> ProofDb<'id> {
 // ============================================================================
 
 pub(crate) struct TaggedHasher {
-    inner: blaze_blake3::Hasher,
+    inner: blake3::Hasher,
 }
 
 impl TaggedHasher {
     #[inline]
     pub(crate) fn new(domain: &str) -> TaggedHasher {
-        TaggedHasher { inner: blaze_blake3::Hasher::new_derive_key(domain) }
+        TaggedHasher { inner: blake3::Hasher::new_derive_key(domain) }
     }
 
     #[inline]
@@ -1486,7 +1486,7 @@ impl TaggedHasher {
 
     #[inline]
     pub(crate) fn finish(self) -> [u8; 32] {
-        self.inner.finalize()
+        *self.inner.finalize().as_bytes()
     }
 }
 

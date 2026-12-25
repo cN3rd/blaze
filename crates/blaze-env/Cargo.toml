@@ -19,7 +19,7 @@ default = ["commands"]
 commands = ["dep:blaze-lex", "dep:sha2"]
 
 [dependencies]
-blaze-blake3.workspace = true
+blake3.workspace = true
 const-hex.workspace = true
 blaze-lex = { workspace = true, optional = true }
 blaze-own.workspace = true

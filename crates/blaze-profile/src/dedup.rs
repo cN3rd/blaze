@@ -20,7 +20,7 @@ use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::hash::{Hash, Hasher as CoreHasher};
 
-use blaze_blake3::{Engine, Hasher as Blake3Hasher, Mode};
+use blake3::Hasher as Blake3Hasher;
 use blaze_hash::{BuildKeyHasher, Map};
 use blaze_ids::extent::{ExtentEntry, ExtentGraphManifest, ExtentId, ExtentKind, ExtentRef, ManifestError, STORE_EXTENT_ALIGNMENT};
 use blaze_own::{
@@ -196,10 +196,10 @@ fn hash_bytes(h: &mut Blake3Hasher, bytes: &[u8]) {
 /// Computes a deterministic [`DefHash`] from canonical function definition bytes.
 #[must_use]
 pub fn compute_def_hash(def_bytes: &[u8]) -> DefHash {
-    let mut h = Blake3Hasher::on(Engine::SCALAR, Mode::Hash);
+    let mut h = Blake3Hasher::new();
     hash_bytes(&mut h, DOMAIN_DEF_HASH);
     hash_bytes(&mut h, def_bytes);
-    DefHash(h.finalize())
+    DefHash(*h.finalize().as_bytes())
 }
 
 /// Producer-supplied compilation contract. The three digests commit to canonical
@@ -230,7 +230,7 @@ pub fn compute_code_record_hash(identity: CodeRecordIdentity<'_>) -> CodeRecordH
     let CodeRecordContext {
         abi_version, cpu_features, layout_digest, producer_semantics, opt_assumptions,
     } = context;
-    let mut h = Blake3Hasher::on(Engine::SCALAR, Mode::Hash);
+    let mut h = Blake3Hasher::new();
     hash_bytes(&mut h, DOMAIN_CODE_RECORD_KEY);
     hash_bytes(&mut h, def_hash.as_bytes());
     hash_bytes(&mut h, mono_args);
@@ -240,7 +240,7 @@ pub fn compute_code_record_hash(identity: CodeRecordIdentity<'_>) -> CodeRecordH
     hash_bytes(&mut h, &layout_digest);
     hash_bytes(&mut h, &producer_semantics.to_le_bytes());
     hash_bytes(&mut h, &opt_assumptions);
-    CodeRecordHash(h.finalize())
+    CodeRecordHash(*h.finalize().as_bytes())
 }
 
 // The authenticated producer tag must agree with the kind in its extent descriptor.

@@ -1060,6 +1060,7 @@ impl<const N: usize> Space<N> {
 /// coalesced batched purging on isolated spaces without cross-test interference.
 #[cfg(all(test, not(blaze_check)))]
 pub(crate) mod test_support {
+    use blaze_int::splitmix::SplitMixExt;
     use super::{
         AtomicBool, AtomicU32, ChunkMagazine, Int, LinkTable, MAG_BATCH, MAG_CAP, MemError,
         Ordering, Padded, Segments, Space, Stack, Tag,
@@ -1088,7 +1089,7 @@ pub(crate) mod test_support {
         };
         let mags = [const { ChunkMagazine::empty() }; WORKERS];
         let mut held: [Vec<u32>; WORKERS] = core::array::from_fn(|_| Vec::new());
-        let mut rng = blaze_rng::SplitMix64::new(seed);
+        let mut rng = rand_xoshiro::SplitMix64::new(seed);
 
         let check_counts = |mags: &[ChunkMagazine; WORKERS], held: &[Vec<u32>; WORKERS]| {
             let held_n: usize = held.iter().map(Vec::len).sum();
@@ -1221,9 +1222,9 @@ pub(crate) mod test_support {
         // down to `keep = 4` in a single batch (`24 - 4 = 20` chunks purged).
         let mut rest = taken[12..].to_vec();
         rest.reverse();
-        let before = blaze_meter::Meter::now();
+        let before = crate::meter::Meter::now();
         space.give(&rest);
-        let (purge_calls, _) = ok(before.used()).calls(blaze_meter::Call::Other);
+        let (purge_calls, _) = ok(before.used()).calls(crate::meter::Call::Other);
         assert_eq!(space.warm_count.0.load(Ordering::Relaxed), 4);
         assert_eq!(space.cold_count.0.load(Ordering::Relaxed), CHUNKS - 4);
         // 20 contiguous chunks sorted and coalesced into at most a couple of purge syscalls

@@ -38,7 +38,7 @@ impl Hasher for FingerprintHasher {
     }
 
     fn finish(&self) -> u64 {
-        let [a, b, c, d, e, f, g, h, ..] = self.0.finalize();
+        let [a, b, c, d, e, f, g, h, ..] = *self.0.finalize().as_bytes();
         u64::from_le_bytes([a, b, c, d, e, f, g, h])
     }
 }
@@ -46,7 +46,7 @@ impl Hasher for FingerprintHasher {
 pub fn fingerprint<T: Hash + ?Sized>(value: &T) -> Fingerprint {
     let mut hasher = FingerprintHasher(Blake3::new_derive_key("bstd::memo::fingerprint::v1"));
     value.hash(&mut hasher);
-    Fingerprint(hasher.0.finalize())
+    Fingerprint(*hasher.0.finalize().as_bytes())
 }
 
 pub const QUERY_KEY_DOMAIN: &str = "bstd::memo::query_key::v1";
@@ -60,7 +60,7 @@ impl QueryKey {
     pub fn derive(code: CodeDigest, input: Fingerprint) -> Self {
         let mut hash = Blake3::new_derive_key(QUERY_KEY_DOMAIN);
         hash.update(code.as_bytes()).update(input.as_bytes());
-        Self(hash.finalize())
+        Self(*hash.finalize().as_bytes())
     }
 
     pub const fn from_bytes(bytes: [u8; 32]) -> Self {

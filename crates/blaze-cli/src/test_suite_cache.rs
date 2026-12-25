@@ -671,7 +671,7 @@ impl<'h> SuiteCache<'h> {
                     .map_err(|why| ParentError::Walk { symbol: symbol.0, why })?;
                 {  declares.push(Symbol(self.walk.symbol(callee).0)); }
             }
-            let record_id = RecordId(blaze_blake3::hash(record));
+            let record_id = RecordId(*blake3::hash(record).as_bytes());
             let bytes = { let alloc = self.tables; copy_bytes(record, alloc) };
             let (purity, purity_detail) = match check_record_purity_detail(record) {
                 Ok(()) => (Ok(()), None),
@@ -727,7 +727,7 @@ impl<'h> SuiteCache<'h> {
             Stepped::Found(k) | Stepped::Made(k) => k,
             Stepped::Unkeyed(_) => content_key(entry),
         };
-        let record_id = RecordId(blaze_blake3::hash(record));
+        let record_id = RecordId(*blake3::hash(record).as_bytes());
         let bytes = { let alloc = self.tables; copy_bytes(record, alloc) };
 
         let mut declares = { let alloc = self.tables; CapScratch::new(alloc) };
@@ -790,7 +790,7 @@ impl<'h> SuiteCache<'h> {
             let s_stepped = item.stepped;
             let s_entry = item.entry.as_slice();
             let s_datum = entry_record(s_entry).map_err(|why| ParentError::Entry { symbol: static_sym, why })?;
-            let s_record = RecordId(blaze_blake3::hash(s_datum));
+            let s_record = RecordId(*blake3::hash(s_datum).as_bytes());
             let s_bytes = { let alloc = self.tables; copy_bytes(s_datum, alloc) };
 
             let mut s_declares = { let alloc = self.tables; CapScratch::new(alloc) };
@@ -917,7 +917,7 @@ impl<'h> SuiteCache<'h> {
                 if datums.contains_key(&vtable.0) {
                     return Ok(());
                 }
-                let record = RecordId(blaze_blake3::hash(vdatum));
+                let record = RecordId(*blake3::hash(vdatum).as_bytes());
                 let bytes = { let alloc = tables; copy_bytes(vdatum, alloc) };
                 let mut declares = { let alloc = tables; CapScratch::new(alloc) };
                 let mut named = { let alloc = tables; CapScratch::new(alloc) };
@@ -1992,7 +1992,7 @@ fn encode_boot_frontier(
     }
 
     let payload = out.get(start + BOOT_FRONTIER_HEADER_LEN..).unwrap_or(&[]);
-    let digest = blaze_blake3::hash(payload);
+    let digest = *blake3::hash(payload).as_bytes();
     if let Some(dst) = out.get_mut(start + 12..start + 44) {
         dst.copy_from_slice(&digest);
     }
@@ -2013,7 +2013,7 @@ fn decode_boot_frontier<'b, 'a>(bytes: &'b [u8], alloc: Alloc<'a>) -> Option<Cap
     if count > payload.len() / 24 {
         return None;
     }
-    let computed = blaze_blake3::hash(payload);
+    let computed = *blake3::hash(payload).as_bytes();
     if stored_digest != computed.as_slice() {
         return None;
     }

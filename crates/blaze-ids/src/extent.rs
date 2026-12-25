@@ -2,6 +2,7 @@
 //! Physical offsets, compression and transport chunking do not enter an extent ID.
 
 use blaze_int::Int;
+use blake3::hazmat::HasherExt;
 
 use crate::{Domain, Hasher};
 
@@ -111,13 +112,8 @@ impl ExtentRef {
         let len = bytes.len().widen_to::<u64>();
         let header = ExtentId::header(kind, alignment, len);
         let key = EXTENT.key();
-        let digest = match crate::b3::tree(Some(key), &header, bytes) {
-            Some(digest) => digest,
-            None => {
-                let mut hash = crate::b3::Hasher::new_from_context_key(key);
-                hash.update(&header).update(bytes).finalize()
-            }
-        };
+        let mut hash = blake3::Hasher::new_from_context_key(key);
+        let digest = *hash.update(&header).update(bytes).finalize().as_bytes();
         crate::hashed(header.len() + bytes.len(), 1);
         Self { id: ExtentId(digest), kind, alignment, len }
     }
@@ -452,7 +448,6 @@ mod tests {
 
     #[test]
     fn batched_extent_ids_match_scalar_framing_and_streams() {
-        use blaze_blake3::{Engine, Mode};
 
         let bytes: Vec<u8> = (0..65537usize).map(|i| (i ^ (i >> 9)).truncate_to::<u8>()).collect();
         let kind = ExtentKind::ReadOnly;
@@ -460,10 +455,10 @@ mod tests {
         for n in [0, 1, 63, 64, 65, 1024, 1025, 2048, 4079, 4096, 8175, 8192, 16367, 16384, 65536] {
             let payload = &bytes[1..1 + n];
             let extent = ExtentRef::new(kind, alignment, payload);
-            let mut scalar = blaze_blake3::Hasher::on(Engine::SCALAR, Mode::DeriveKey(*EXTENT.key()));
+            let mut scalar = blake3::Hasher::new_derive_key(EXTENT.name());
             scalar.update(&[kind.tag()]).update(&alignment.to_le_bytes())
                 .update(&n.widen_to::<u64>().to_le_bytes()).update(payload);
-            assert_eq!(extent.id.0, scalar.finalize(), "{n} bytes");
+            assert_eq!(extent.id.0, *scalar.finalize().as_bytes(), "{n} bytes");
             let mut stream = ExtentId::hasher(kind, alignment, n.widen_to::<u64>());
             for part in payload.chunks(997) {
                 stream.update(part);

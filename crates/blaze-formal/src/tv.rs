@@ -17,7 +17,7 @@ use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;
 use core::num::NonZeroU32;
 
-use blaze_blake3::Hasher;
+use blake3::Hasher;
 use blaze_own::cap::{BTreeMap, CompactVec};
 use blaze_own::planted::{NoPlant, Planted};
 use blaze_own::{Alloc, DropWith, LinearGuard};
@@ -1520,7 +1520,7 @@ pub fn digest_ir(ir: &FuncIr<'_>) -> ProofDigest {
             }
         }
     }
-    ProofDigest(h.finalize())
+    ProofDigest(*h.finalize().as_bytes())
 }
 
 fn hash_op(h: &mut Hasher, op: IrOp) {
@@ -1620,5 +1620,5 @@ fn seal_tv_proof(before: ProofDigest, after: ProofDigest) -> ProofDigest {
     let mut h = Hasher::new_derive_key(DOMAIN_TV_PROOF);
     h.update(before.as_bytes());
     h.update(after.as_bytes());
-    ProofDigest(h.finalize())
+    ProofDigest(*h.finalize().as_bytes())
 }

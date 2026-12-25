@@ -12,7 +12,7 @@
 #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
-use blaze_blake3::Hasher;
+use blake3::Hasher;
 use blaze_own::planted::{NoPlant, Planted};
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::CompactVec};
 use blaze_text::{Put, Show, Writes};
@@ -501,5 +501,5 @@ fn seal_sct_proof(
             h.update(&[c.tag()]);
         }
     }
-    Ok(ProofDigest(h.finalize()))
+    Ok(ProofDigest(*h.finalize().as_bytes()))
 }

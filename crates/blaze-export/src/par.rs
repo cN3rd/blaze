@@ -611,7 +611,7 @@ pub(crate) fn parallel_blake3_seeded<R: ExportRunner>(
     }
     let ctx_key = b3::context_key(domain);
     let num_stripes = total / STRIPE_BYTES + usize::from(total % STRIPE_BYTES != 0);
-    let cvs = blaze_own::cap::try_from_elem([0u32; 8], num_stripes)
+    let cvs = blaze_own::cap::try_from_elem([0u8; 32], num_stripes)
         .map_err(|cause| ExportError::Allocation { what: "BLAKE3 image subtrees", cause })?;
     let mut cvs = cvs;
     let invalid = AtomicBool::new(false);
@@ -673,7 +673,7 @@ fn parallel_blake3_seeded_from_reader<R: ExportRunner, W: BulkSliceWriter + ?Siz
     }
     let key = b3::context_key(domain);
     let count = total / STRIPE_BYTES + usize::from(total % STRIPE_BYTES != 0);
-    let mut outcomes = <Vec::<Option<Result<[u32; 8], EmitError<W::Error>>>> as blaze_own::cap::TryAlloc>::try_reserved(count)
+    let mut outcomes = <Vec::<Option<Result<[u8; 32], EmitError<W::Error>>>> as blaze_own::cap::TryAlloc>::try_reserved(count)
         .map_err(|cause| ExportError::Allocation { what: "BLAKE3 read outcomes", cause: cause.into() })?;
     for _ in 0..count {
         outcomes.push(None);

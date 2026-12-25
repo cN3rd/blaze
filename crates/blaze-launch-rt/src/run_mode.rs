@@ -1228,7 +1228,7 @@ impl<'a> TierUpRecords<'a> {
         if self.held.contains_key(&record.0) {
             return Ok(());
         }
-        let got = blaze_blake3::hash(bytes);
+        let got = *blake3::hash(bytes).as_bytes();
         if got != record.0 {
             return Err(RunModeError::Sent { record, why: SentRefused::Digest { got } });
         }
@@ -3478,7 +3478,7 @@ impl RecordSource for Folder<'_> {
             use std::io::Read as _;
             file.read_exact(scratch.as_mut_slice()).map_err(io_error)?;
         }
-        let got = blaze_blake3::hash(scratch.as_slice());
+        let got = *blake3::hash(scratch.as_slice()).as_bytes();
         if got != id.0 {
             return Err(RunModeError::Hash { record: id, got });
         }
@@ -6254,7 +6254,7 @@ mod position_tests {
         code.position_slots.push(PositionRow { part: PositionPart::Relro, at: 0, item: 91, site: 17, field: PositionField::Line });
         declare(&mut code, &BasicDeclares).unwrap();
         let encoded = encoded(&seal(code).unwrap(), alloc);
-        let record = RecordId(blaze_blake3::hash(encoded.as_slice()));
+        let record = RecordId(*blake3::hash(encoded.as_slice()).as_bytes());
         let source = Source { record, bytes: encoded.as_slice() };
 
         let mut mode = RunMode::new(alloc);
@@ -7629,7 +7629,7 @@ mod boot_image_rt_tests {
         let trailer = Trailer {
             payload_offset: 1,
             payload_len: crate::wide(bytes.as_slice().len()),
-            digest_prefix: blaze_blake3::hash(bytes.as_slice()).as_chunks::<8>().0[0],
+            digest_prefix: blake3::hash(bytes.as_slice()).as_bytes().as_chunks::<8>().0[0].to_owned(),
         };
         let path = std::env::temp_dir().join(format!("blaze-bundle-proof-{}", std::process::id()));
         let file = std::fs::OpenOptions::new().read(true).write(true).create_new(true)
@@ -9019,7 +9019,7 @@ mod tier_up_tests {
         rec.code.extend_from_slice(&tag_inst.to_le_bytes());
         rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes());
         let out = encoded(&seal(rec).expect("seal"), alloc);
-        let id = RecordId(blaze_blake3::hash(out.as_slice()));
+        let id = RecordId(*blake3::hash(out.as_slice()).as_bytes());
         (id, out)
     }
 

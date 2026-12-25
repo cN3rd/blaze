@@ -1054,13 +1054,13 @@ fn lower_convert<'a>(
 /// Computes a deterministic BLAKE3-derived 64-bit certificate fingerprint over `(pass_name,
 /// export_text, solver_fingerprint)`.
 fn cert_fingerprint(pass_name: &str, export_text: &str, solver_fp: u64) -> u64 {
-    let mut hasher = blaze_blake3::Hasher::new();
+    let mut hasher = blake3::Hasher::new();
     hasher.update(b"blaze-lir-cert-v1:");
     hasher.update(pass_name.as_bytes());
     hasher.update(b":");
     hasher.update(export_text.as_bytes());
     hasher.update(&solver_fp.to_le_bytes());
-    let digest = hasher.finalize();
+    let digest = *hasher.finalize().as_bytes();
     let [a, b, c, d, e, f, g, h, ..] = digest;
     u64::from_le_bytes([a, b, c, d, e, f, g, h])
 }

@@ -95,7 +95,7 @@ impl Feed for ByBytes {
 }
 
 /// The inputs hashed in one call at most: enough that the lanes left idle at the end of a call
-/// (a lane waits for no other, `blaze_blake3::many`) are few beside the steps of the call.
+/// (a lane waits for no other, `blake3::many`) are few beside the steps of the call.
 pub(crate) const BATCH: usize = 64;
 
 /// The message bytes one call copies at most: they stay in the second-level cache.

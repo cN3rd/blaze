@@ -387,12 +387,12 @@ impl core::error::Error for PoolError {}
 struct Capture {
     tail: GuardedVec<u8>,
     total: u64,
-    hasher: blaze_blake3::Hasher,
+    hasher: blake3::Hasher,
 }
 
 impl<'a> Capture {
     fn new(alloc: Alloc<'a>) -> Capture {
-        Capture { tail: GuardedVec::new_in(alloc), total: 0, hasher: blaze_blake3::Hasher::new() }
+        Capture { tail: GuardedVec::new_in(alloc), total: 0, hasher: blake3::Hasher::new() }
     }
 
     fn take(&mut self, bytes: &[u8]) {
@@ -761,7 +761,7 @@ impl<'a> Pool<'a> {
         };
         live.capture.cut();
         finished.total = live.capture.total;
-        finished.digest = live.capture.hasher.finalize();
+        finished.digest = *live.capture.hasher.finalize().as_bytes();
         finished.tail.extend_from_slice(live.capture.tail.as_slice());
         self.done.0.push_back(finished, alloc);
     }

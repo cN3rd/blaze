@@ -21,7 +21,7 @@ fetch = ["dep:ureq", "blaze-proc-macro/clang-fetch"]
 parking_lot.workspace = true
 ureq = { workspace = true, optional = true }
 blaze-apple-sdk.workspace = true
-blaze-blake3.workspace = true
+blake3.workspace = true
 blaze-build-script.workspace = true
 blaze-cli-core.workspace = true
 blaze-core.workspace = true

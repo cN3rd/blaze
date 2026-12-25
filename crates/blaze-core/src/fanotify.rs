@@ -1098,6 +1098,7 @@ fn named(error: &io::Error, what: &str) -> io::Error {
 
 #[cfg(test)]
 mod tests {
+    use blaze_int::splitmix::SplitMixExt;
     use std::{
         alloc::Global,
         collections::{BTreeMap, BTreeSet},

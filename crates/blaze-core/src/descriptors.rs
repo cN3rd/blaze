@@ -374,7 +374,7 @@ impl Descriptors {
         .map_err(|error| io::Error::new(error.kind(), format!("{name}: {error}")))?;
         // The meter (D169): an open, on the thread that ran the read that needed it (the
         // asker's for an inline call, an IO thread's for a queued one).
-        blaze_meter::call(blaze_meter::Call::Open);
+        blaze_mem::meter::call(blaze_mem::meter::Call::Open);
         // alloc: on refusal the moved File closes before any table hold exists.
         Arc::try_new(opened).map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))
     }

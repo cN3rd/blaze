@@ -12,7 +12,7 @@
 //! [`crate::tag::Snapshot::heap_committed`] (`malloc_zone_statistics`), so the gap between what
 //! live blocks hold and what the zones keep is seen too.
 //!
-//! The thread's counts are the meter's (blaze-meter, D169; rule 30, one counter of a thread's
+//! The thread's counts are in [`crate::meter`] (one counter of a thread's
 //! heap): an allocation adds its size class's count and its bytes to the meter's cells, a free
 //! its count and bytes, and a `realloc` is a free of the old size and an allocation of the new
 //! (the allocator's own two acts: a block given back, a block handed out). This file keeps only
@@ -36,7 +36,7 @@ pub const BATCH: i64 = 256 << 10;
 /// The system allocator, every call counted ([module docs](self)).
 pub struct Counted;
 
-/// The meter's heap totals of this thread ([`blaze_meter::heap_totals`]) when last folded.
+/// The meter's heap totals of this thread ([`crate::meter::heap_totals`]) when last folded.
 struct Local {
     allocated: Cell<u64>,
     freed: Cell<u64>,
@@ -51,14 +51,14 @@ std::thread_local! {
 /// `bytes` handed out on this thread.
 #[inline(always)]
 fn allocated(bytes: usize) {
-    blaze_meter::heap_allocated(bytes);
+    crate::meter::heap_allocated(bytes);
     moved();
 }
 
 /// `bytes` taken back on this thread.
 #[inline(always)]
 fn freed(bytes: usize) {
-    blaze_meter::heap_freed(bytes);
+    crate::meter::heap_freed(bytes);
     moved();
 }
 
@@ -67,7 +67,7 @@ fn freed(bytes: usize) {
 // A stuck hook registration can panic. The non-unwinding ABI stops that panic
 // (or a TLS access failure) before it can escape a GlobalAlloc method.
 extern "C" fn moved() {
-    let (allocated, freed) = blaze_meter::heap_totals();
+    let (allocated, freed) = crate::meter::heap_totals();
     LOCAL.with(|local| {
         let into = allocated.wrapping_sub(local.allocated.get());
         let out = freed.wrapping_sub(local.freed.get());
@@ -163,7 +163,7 @@ unsafe impl GlobalAlloc for Counted {
         // SAFETY: the caller upholds `realloc`'s contract for `ptr`, `layout` and `new_size`.
         let new = unsafe { System.realloc(ptr, layout, new_size) };
         if !new.is_null() {
-            blaze_meter::heap_freed(layout.size());
+            crate::meter::heap_freed(layout.size());
             allocated(new_size);
         }
         new

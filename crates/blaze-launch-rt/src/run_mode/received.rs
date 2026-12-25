@@ -167,7 +167,7 @@ impl<'a> Received<'a> {
         // Within the capacity reserved: `at + part.len() <= total`, so no reallocation.
         { open.bytes.extend_from_slice(part); }
         if let Some(whole) = self.open.take_if(|open| crate::wide(open.bytes.len()) == open.total) {
-            let got = blaze_blake3::hash(whole.bytes.as_slice());
+            let got = *blake3::hash(whole.bytes.as_slice()).as_bytes();
             if got != record.0 {
                 return Err(refused(SentRefused::Digest { got }));
             }

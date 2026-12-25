@@ -4365,7 +4365,7 @@ version = \"0.1.0\"
                     "expected path_root `{want_root}`"
                 );
             }
-            (source, blaze_blake3::hash(made.record.as_slice()), made.record.as_slice().len())
+            (source, *blake3::hash(made.record.as_slice()).as_bytes(), made.record.as_slice().len())
         };
 
         // Both WITH and WITHOUT Cargo.lock resolve all 4 packages cleanly, and different checkout

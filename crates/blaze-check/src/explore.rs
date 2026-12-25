@@ -3,6 +3,7 @@
 //! and stops at the first finding with the seed and the schedule that replay it.
 
 use core::{any::Any, str::FromStr};
+use blaze_int::splitmix::SplitMixExt;
 use std::{env, rc::Rc};
 
 

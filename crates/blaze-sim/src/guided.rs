@@ -39,7 +39,8 @@
 
 #![blaze::sans_io]
 
-use blaze_rng::SplitMix64;
+use blaze_int::splitmix::SplitMixExt;
+use rand_xoshiro::SplitMix64;
 
 use crate::board::{at as words, u64_of as count_of};
 #[cfg(test)]

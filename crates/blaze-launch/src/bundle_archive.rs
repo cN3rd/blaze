@@ -419,7 +419,7 @@ pub fn encode_into(
         let mut word_cursor: usize = 0;
         let mut payload_cursor: usize = payloads_offset;
         for entry in natives {
-            let digest = blaze_blake3::hash(entry.payload);
+            let digest = *blake3::hash(entry.payload).as_bytes();
             let name_off = to_u32(str_cursor, "name_off")?;
             let name_len = to_u32(entry.name.len(), "name_len")?;
             str_cursor = str_cursor.checked_add(entry.name.len()).ok_or(BundleArchiveError::SizeBounds)?;
@@ -561,9 +561,9 @@ impl<'a> NativeArtifactView<'a> {
         self.payload
     }
 
-    /// Verifies that `blaze_blake3::hash(self.payload()) == self.content_digest()`.
+    /// Verifies that `blake3::hash(self.payload()) == self.content_digest()`.
     pub fn verify_digest(&self) -> Result<(), BundleArchiveError> {
-        if blaze_blake3::hash(self.payload) != self.content_digest {
+        if *blake3::hash(self.payload).as_bytes() != self.content_digest {
             return Err(BundleArchiveError::NativeDigestMismatch { index: self.index });
         }
         Ok(())
@@ -900,7 +900,7 @@ mod tests {
 
         let e0 = view.native(0).expect("entry 0");
         assert_eq!(e0.record_id(), [0xaa; 32]);
-        assert_eq!(e0.content_digest(), blaze_blake3::hash(bnl2_payload));
+        assert_eq!(e0.content_digest(), *blake3::hash(bnl2_payload).as_bytes());
         assert_eq!(e0.kind(), NativeArtifactKind::Bnl2Dylib);
         assert!(e0.eager());
         assert_eq!(e0.name(), "libblaze_native_aabbcc.dylib");

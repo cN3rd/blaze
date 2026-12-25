@@ -168,7 +168,7 @@ impl TopEntryPoint {
         sink: &mut S,
     ) -> bool {
         #[cfg(feature = "trace")]
-        let _p = blaze_trace::info_span!(target: "blaze", "TopEntryPoint::parse_into_tree", ?self, outline).entered();
+        let _p = tracing::info_span!(target: "blaze", "TopEntryPoint::parse_into_tree", ?self, outline).entered();
         let input = input.into();
         if *self == Self::SourceFile && input.len() >= split::TARGET {
             return drive_tree(lexed, sink, |drive| {
@@ -219,7 +219,7 @@ impl TopEntryPoint {
     ) -> Output {
         #[cfg(feature = "trace")]
         let _p =
-            blaze_trace::info_span!(target: "blaze", "TopEntryPoint::parse", ?self, outline).entered();
+            tracing::info_span!(target: "blaze", "TopEntryPoint::parse", ?self, outline).entered();
         let res = if *self == Self::SourceFile && (par.is_some() || input.len() >= target) {
             let mut output = Output::with_event_capacity(input.len().saturating_mul(3));
             split::source(input, outline, target, par, &mut output);

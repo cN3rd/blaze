@@ -486,7 +486,7 @@ fn output_keeps_its_last_bytes_and_counts_all() {
     assert!(finished.ended(Failure::NoReport { code: 0 }).is_err());
     assert_eq!(captured.total, Cast::<usize, u64>::widen(all.len()));
     assert_eq!(captured.tail, &all[all.len() - OUTPUT_CAP..]);
-    assert_eq!(captured.digest, blaze_blake3::hash(&all));
+    assert_eq!(captured.digest, *blake3::hash(&all).as_bytes());
 }
 
 #[test]

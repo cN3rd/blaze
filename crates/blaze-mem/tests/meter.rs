@@ -12,7 +12,7 @@
 use std::alloc::{GlobalAlloc, Layout};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use blaze_meter::{Count, Meter, Used};
+use blaze_mem::meter::{Count, Meter, Used};
 
 struct Planted;
 
@@ -26,7 +26,7 @@ const PLANTED_SIZE: usize = 777;
 unsafe impl GlobalAlloc for Planted {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         if layout.size() == PLANTED_SIZE && PLANT.load(Ordering::Relaxed) {
-            blaze_meter::heap_allocated(1);
+            blaze_mem::meter::heap_allocated(1);
         }
         // SAFETY: GlobalAlloc requires a nonzero layout, forwarded unchanged to Counted.
         unsafe { blaze_mem::counted::Counted.alloc(layout) }

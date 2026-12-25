@@ -14,7 +14,7 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
-blaze-blake3.workspace = true
+blake3.workspace = true
 blaze-own.workspace = true
 blaze-text.workspace = true
 

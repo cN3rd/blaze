@@ -183,7 +183,7 @@ impl Uuid {
         hasher.update(data);
         let digest = hasher.finalize();
         let mut b = [0u8; 16];
-        if let Some(prefix) = digest.get(..16) {
+        if let Some(prefix) = digest.as_bytes().get(..16) {
             b.copy_from_slice(prefix);
         }
         let [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15] = b;

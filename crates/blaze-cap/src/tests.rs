@@ -513,8 +513,8 @@ fn blzcap_manifest_canonical_round_trip_and_validation() {
                 == ManifestError::DigestMismatch
         );
         // Recompute digest over bad magic -> caught as InvalidMagic.
-        let plen = bytes1.as_slice().len() - blaze_blake3::OUT_LEN;
-        let bad_digest = blaze_blake3::hash(&bytes1.as_slice()[..plen]);
+        let plen = bytes1.as_slice().len() - blake3::OUT_LEN;
+        let bad_digest = *blake3::hash(&bytes1.as_slice()[..plen]).as_bytes();
         bytes1.as_mut_slice()[plen..].copy_from_slice(&bad_digest);
         assert!(
             must_err_manifest(decode_blzcap(bytes1.as_slice(), alloc), alloc)

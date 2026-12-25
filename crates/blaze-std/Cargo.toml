@@ -22,10 +22,9 @@ blaze-machine.workspace = true
 blaze-mem.workspace = true
 # D169's meter: every effect counted by kind where it is stamped, its time where `Io::call`
 # waits for it (io/fast.rs, io.rs).
-blaze-meter.workspace = true
-blaze-rng.workspace = true
+rand_xoshiro.workspace = true
 # D177's hermetic run (procs/hermetic): its roots, mounts and checked read list. blaze-roots sits
-# on blaze-own and blaze-blake3 alone, neither of which depends on bstd.
+# on blaze-own and blake3 alone, neither of which depends on bstd.
 blaze-roots.workspace = true
 # Typed comptime structural type construction (`Type::struct_from`) and `comptime for` impl expansion.
 blaze-comptime.workspace = true
@@ -42,6 +41,7 @@ blaze-hash.workspace = true
 # crate turns on in its [dev-dependencies]: a build without tests never compiles it.
 blaze-sim = { workspace = true, optional = true }
 blaze-ids.workspace = true
+blake3.workspace = true
 # The run spec (`spec`): a strict data model, and JSON with sorted keys.
 serde_json.workspace = true
 blaze-json-check.workspace = true
@@ -56,7 +56,6 @@ blaze-kit.workspace = true
 leb128.workspace = true
 # `out::Held` is a `blaze_text::Put`: `Out::line_with` takes a chain of typed writers.
 blaze-text.workspace = true
-blaze-phf.workspace = true
 blaze-radix.workspace = true
 blaze-reclaim.workspace = true
 regex.workspace = true
@@ -87,7 +86,7 @@ memchr.workspace = true
 semver.workspace = true
 blaze-tab.workspace = true
 # `error::ignored` records each ignored error (why, file, line) on the profile ring.
-blaze-trace.workspace = true
+tracing.workspace = true
 unicode-normalization.workspace = true
 unicode-width.workspace = true
 

@@ -7,10 +7,11 @@
     reason = "a test's failure message shows the values it compared as they are"
 )]
 
+use blaze_int::splitmix::SplitMixExt;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use blaze_rng::SplitMix64;
+use rand_xoshiro::SplitMix64;
 
 use crate::{Config, Record, Tail, Tape, Verdict, check, search};
 

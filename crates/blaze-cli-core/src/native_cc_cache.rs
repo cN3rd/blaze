@@ -530,13 +530,13 @@ fn transfer(
     source: &mut impl Read,
     output: &mut impl Write,
 ) -> io::Result<[u8; 32]> {
-    let mut hash = blaze_blake3::Hasher::new();
+    let mut hash = blake3::Hasher::new();
     hash.update(&key.0);
     let mut buffer = [0; 64 * 1024];
     loop {
         let count = source.read(&mut buffer)?;
         if count == 0 {
-            return Ok(hash.finalize());
+            return Ok(*hash.finalize().as_bytes());
         }
         let bytes = &buffer[..count];
         hash.update(bytes);

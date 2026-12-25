@@ -4,7 +4,7 @@
 #[cfg(feature = "edge-first")]
 mod edge_first {
     use blaze_own::{DropWith, testing::heap};
-    use blaze_rng::SplitMix64;
+    use rand_xoshiro::SplitMix64;
 
     use crate::search::{Broke, Config, Origin, Verdict};
     use crate::shape::{Elements, Repetition, Swarm, vec_shaped};
@@ -362,3 +362,4 @@ mod today {
         assert_eq!((record.choices.len(), record.clamped, record.unused), (6, 1, 1));
     }
 }
+use blaze_int::splitmix::SplitMixExt;

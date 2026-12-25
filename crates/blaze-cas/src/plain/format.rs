@@ -771,7 +771,7 @@ fn hash_segment_stripes<P: Par, A: core::alloc::Allocator + Copy>(
     digest_len: u64,
     par: &P,
     alloc: A,
-    hash: impl Fn(&blaze_ids::b3::ContextKey, u64, u64, u64) -> [u32; 8] + Sync,
+    hash: impl Fn(&blaze_ids::b3::ContextKey, u64, u64, u64) -> [u8; 32] + Sync,
 ) -> ContentId {
     let chunk_u64 = blaze_ids::b3::CHUNK_LEN.widen_to::<u64>();
     let stripe_chunks = choose_stripe_chunks(digest_len, par.workers());

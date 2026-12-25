@@ -31,12 +31,12 @@ std = []
 testing = ["std"]
 
 # The model checker's atomics for `SharedSegs`, in a model build only (`--cfg blaze_check`);
-# it depends on blaze-rng and libc, neither on this crate.
+# it depends on rand_xoshiro and libc, neither on this crate.
 [target.'cfg(blaze_check)'.dependencies]
 blaze-check.workspace = true
 
 [dev-dependencies]
-# The tree's property engine; itself depends only on blaze-rng, which depends on nothing.
+# The tree's property engine uses rand_xoshiro via blaze-int, with no cycle back here.
 blaze-sim.workspace = true
 
 [lints]

@@ -290,7 +290,7 @@ impl<'a> Checked<'a> {
     /// The list's identity: each entry's root, path and sight, in canonical order. Two runs
     /// that saw the same things have the same digest whatever order they saw them in.
     pub fn digest(&self) -> Digest {
-        let mut h = blaze_blake3::Hasher::new_derive_key("blaze-roots read list 1");
+        let mut h = blake3::Hasher::new_derive_key("blaze-roots read list 1");
         h.update(&wide(self.list.len()).to_le_bytes());
         for entry in self.entries() {
             h.update(&entry.root.0.to_le_bytes());
@@ -300,7 +300,7 @@ impl<'a> Checked<'a> {
             h.update(&digest);
             h.update(&len.to_le_bytes());
         }
-        Digest(h.finalize())
+        Digest(*h.finalize().as_bytes())
     }
 
     /// Gives the list back (to add to it and check again).

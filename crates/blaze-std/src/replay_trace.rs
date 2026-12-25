@@ -219,7 +219,7 @@ pub fn hash_capability_input(domain: &[u8], input: &[u8]) -> [u8; 32] {
     h.update(domain);
     h.update(&input_len.to_le_bytes());
     h.update(input);
-    h.finalize()
+    *h.finalize().as_bytes()
 }
 
 fn compute_trace_blake3(code_id: &[u8; 32], event_count: u64, body: &[u8]) -> [u8; 32] {
@@ -229,7 +229,7 @@ fn compute_trace_blake3(code_id: &[u8; 32], event_count: u64, body: &[u8]) -> [u
     h.update(code_id);
     h.update(&event_count.to_le_bytes());
     h.update(body);
-    h.finalize()
+    *h.finalize().as_bytes()
 }
 
 #[inline]

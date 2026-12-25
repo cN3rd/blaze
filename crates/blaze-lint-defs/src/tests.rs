@@ -1,3 +1,4 @@
+use blaze_int::splitmix::SplitMixExt;
 use alloc::{
     borrow::ToOwned,
     collections::BTreeSet,
@@ -81,8 +82,6 @@ fn blaze_is_a_tool_with_its_lints_and_group() {
     assert_eq!(blaze_lints().len(), 346);
     assert_eq!(index::LINT_COUNT, 1459);
     assert_eq!(core::mem::size_of::<LintSet>(), 24 * 8);
-    assert_eq!(blaze_phf::slots(index::LINT_COUNT), 4096);
-    assert_eq!(blaze_phf::buckets(index::LINT_COUNT), 365);
     assert_eq!(groups().len(), 32);
     assert_eq!(crate::lint("blaze::duplicate_container").map(|it| it.default_level), Some(Level::Allow));
     assert_eq!(crate::lint("blaze::chained_str_match").map(|it| it.default_level), Some(Level::Warn));
@@ -1099,7 +1098,7 @@ fn bit_index_cannot_forge_an_unregistered_lint_id() {
 
 #[test]
 fn lint_sets_are_as_sets() {
-    let mut rng = blaze_ids::rng::SplitMix64::new(0x6c69_6e74_7365_74);
+    let mut rng = rand_xoshiro::SplitMix64::new(0x6c69_6e74_7365_74);
     let mut set = LintSet::EMPTY;
     let mut reference = BTreeSet::new();
     for _ in 0..10_000 {

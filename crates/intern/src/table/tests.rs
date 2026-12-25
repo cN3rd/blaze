@@ -1,7 +1,8 @@
+use blaze_int::splitmix::SplitMixExt;
 use blaze_own::testing::TestHeap;
 use std::{collections::HashMap, panic::AssertUnwindSafe};
 
-use blaze_ids::rng::SplitMix64;
+use rand_xoshiro::SplitMix64;
 
 use super::*;
 use crate::order_key;
@@ -149,11 +150,11 @@ fn interning_agrees_with_a_map_model() {
     }
 }
 
-/// `n` distinct 24-byte ASCII names with one [`blaze_phf::name_hash`], as review finding S5
+/// `n` distinct 24-byte ASCII names with one [`blaze_ids::names::name_hash`], as review finding S5
 /// made them: every step of that hash inverts, so after two free words the third is solved for
 /// a fixed state before the finish; about one try in 256 solves to ASCII.
 fn names_with_one_name_hash(n: usize) -> Vec<String> {
-    use blaze_phf::{NAME_K, name_hash_start, name_hash_word};
+    use blaze_ids::names::{NAME_K, name_hash_start, name_hash_word};
     const STATE: u64 = 0x0123_4567_89ab_cdef;
     // NAME_K's inverse mod 2^64, by Newton's iteration: each step doubles the bits that hold.
     let mut inverse = NAME_K;
@@ -196,8 +197,8 @@ fn names_with_one_name_hash(n: usize) -> Vec<String> {
 fn names_with_one_name_hash_take_bounded_probes() {
     const N: usize = 10_000;
     let names = names_with_one_name_hash(N);
-    let hash = blaze_phf::name_hash(names[0].as_bytes());
-    assert!(names.iter().all(|name| blaze_phf::name_hash(name.as_bytes()) == hash));
+    let hash = blaze_ids::names::name_hash(names[0].as_bytes());
+    assert!(names.iter().all(|name| blaze_ids::names::name_hash(name.as_bytes()) == hash));
     assert_eq!(names.iter().collect::<std::collections::BTreeSet<_>>().len(), N, "distinct names");
 
     let table = Table::new(shape());

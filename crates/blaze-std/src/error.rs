@@ -12,9 +12,8 @@
 //!   is not there is no answer", where `.ok()` was "any failure is no answer" (the stat read as
 //!   mtime 0 that let gc delete a live run's files).
 //! - [`ignored`]: the one place an error is dropped on purpose. It takes a reason of the crate's
-//!   own [`Why`] enum and records one event on the profile ring (blaze-trace, target
-//!   [`TARGET`], fields `why`, `file`, `line`), so every ignored error is in the run's profile
-//!   by reason and place, and `rg 'ignored\('` lists every one in the tree.
+//!   own [`Why`] enum and emits a tracing event (target [`TARGET`], fields `why`, `file`,
+//!   `line`) for any installed subscriber. `rg 'ignored\('` lists every one in the tree.
 //!
 //! Start a trail on a raw result with [`TrailResultExt::with_trail_lazy`].
 //! Append to a traced result with [`TracedResultExt::note`] or use [`with_scope`]
@@ -70,7 +69,7 @@ pub trait Why: Copy {
 
 pub fn ignored<E, W: Why>(err: E, why: W) {
     let at = Location::caller();
-    blaze_trace::info!(target: TARGET, why = why.id(), file = at.file(), line = at.line(), "an error was ignored");
+    tracing::info!(target: TARGET, why = why.id(), file = at.file(), line = at.line(), "an error was ignored");
     drop(err);
 }
 

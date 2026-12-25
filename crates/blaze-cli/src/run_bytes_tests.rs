@@ -70,7 +70,7 @@ fn inline(out: &[u8]) -> Result<Inline, std::string::String> {
                     return Err(std::format!("record {}: {} bytes, past its total {want}", short(&id), got.len()));
                 }
                 if bstd::int::Cast::<usize, u64>::widen(got.len()) == want {
-                    if blaze_blake3::hash(&got) != id {
+                    if *blake3::hash(&got).as_bytes() != id {
                         return Err(std::format!("record {}: its bytes are not its digest's", short(&id)));
                     }
                     bytes.insert(id, got);
@@ -323,7 +323,7 @@ fn an_inline_replay_finds_a_vtables_datum_through_its_carrier() {
     let mut store = MemoryStore::new_in(alloc);
     let (first, lines, head) = first_inline(&cx, toy(), &mut store, &inbox, alloc);
     let datum = W.to_le_bytes();
-    let id = blaze_blake3::hash(&datum);
+    let id = *blake3::hash(&datum).as_bytes();
     let one = inline(&first).unwrap_or_else(|why| panic!("run 1: {why}; {:?}", frames(&first)));
     assert_eq!(one.bytes.get(&id).map(std::vec::Vec::as_slice), Some(&datum[..]), "the vtable's datum was not sent inline");
     let mut list = { crate::guarded::Scratch::new(alloc) };
@@ -376,7 +376,7 @@ fn datum_pointer_keys_isolate_entry_forms() {
     let toy = || ToyFront { calls: &calls, starts: &starts, clean: true, root: DYN };
     let mut store = MemoryStore::new_in(alloc);
     let datum = W.to_le_bytes();
-    let id = blaze_blake3::hash(&datum);
+    let id = *blake3::hash(&datum).as_bytes();
     let other_form_target = CodeKey(blaze_ids::ContentId::of("other-form entry", b"bogus"));
     store.put(CodeClass::Program, other_form_target, b"not-a-valid-entry").expect("put");
     for domain in [crate::run_bytes::RECORD_OF, crate::run_bytes::VTABLE_OF] {

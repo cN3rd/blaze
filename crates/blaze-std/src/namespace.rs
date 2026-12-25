@@ -50,7 +50,7 @@ fn synthetic_ino(domain: &[u8], path: VfsPath<'_>) -> u64 {
     h.update(path.as_str().as_bytes());
     let digest = h.finalize();
     let mut raw = [0u8; 8];
-    if let Some(head) = digest.get(..8) {
+    if let Some(head) = digest.as_bytes().get(..8) {
         raw.copy_from_slice(head);
     }
     let ino = u64::from_le_bytes(raw);

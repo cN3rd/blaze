@@ -52,7 +52,7 @@ fn record<'a>(n: u8, len: usize, alloc: Alloc<'a>) -> cap::Vec<u8> {
 }
 
 fn id_of(bytes: &[u8]) -> RecordId {
-    RecordId(blaze_blake3::hash(bytes))
+    RecordId(*blake3::hash(bytes).as_bytes())
 }
 
 /// `bytes` sent as record `record` in parts of `part` bytes.

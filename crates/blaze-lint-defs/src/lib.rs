@@ -16,8 +16,8 @@
 //! (`get_cmd_lint_options`), of rust-lang/rust 16d1ffac17ad8b739e32483ac2e65fe7e1804977 (MIT
 //! or Apache-2.0); the pinned nightly is `nightly-2026-10-27`.
 //!
-//! Every lint knows its [`LintId`], and every name is found by a perfect hash built as blaze
-//! is: see `index`. Nothing is built at run time but the groups' lists of lints, once. The
+//! Every lint knows its [`LintId`], and every name is found by a sorted index built once:
+//! see `index`. The
 //! tables are hand-ported `const` data (`lints`, `names`) against the pinned nightly's
 //! `declare_lint!`s, `register_builtins` and `register_internals`; `tests` holds their counts
 //! and hashes to rustc's.
@@ -102,7 +102,7 @@ impl Level {
     /// The level an attribute named `name` sets: rustc's `Level::from_symbol`, by one perfect
     /// hash.
     pub fn of_attr(name: &str) -> Option<Level> {
-        ATTR_LEVELS.get(LEVEL_ATTRS.get(name)?).copied()
+        LEVEL_ATTRS.get(name).copied()
     }
 
     /// The level `--cap-lints` names: rustc's `Level::from_str`, which has no `expect` nor
@@ -133,15 +133,13 @@ impl Level {
     }
 }
 
-/// The attributes that set a level, at the indices of their levels in [`ATTR_LEVELS`].
-const LEVEL_ATTR_NAMES: &[&str] = &["allow", "expect", "warn", "deny", "forbid"];
-const ATTR_LEVELS: [Level; 5] =
-    [Level::Allow, Level::Expect, Level::Warn, Level::Deny, Level::Forbid];
-
-static LEVEL_ATTRS: blaze_phf::Phf<
-    { blaze_phf::slots(LEVEL_ATTR_NAMES.len()) },
-    { blaze_phf::buckets(LEVEL_ATTR_NAMES.len()) },
-> = blaze_phf::Phf::new(LEVEL_ATTR_NAMES);
+static LEVEL_ATTRS: phf::Map<&'static str, Level> = phf::phf_map! {
+    "allow" => Level::Allow,
+    "expect" => Level::Expect,
+    "warn" => Level::Warn,
+    "deny" => Level::Deny,
+    "forbid" => Level::Forbid,
+};
 
 /// Why a lint is future-incompatible: rustc's `FutureIncompatibilityReason`, with its issue or
 /// the edition guide's page.

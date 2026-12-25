@@ -60,6 +60,131 @@
 
 use core::{fmt, marker::PhantomData};
 
+/// Sampling methods preserving the historical seeded simulator stream.
+pub mod splitmix {
+    use rand::{Rng, SeedableRng};
+    use rand_xoshiro::SplitMix64;
+
+    pub const GAMMA: u64 = 0x9e37_79b9_7f4a_7c15;
+
+    pub const fn mix(z: u64) -> u64 {
+        let z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        let z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^ (z >> 31)
+    }
+
+    pub trait SplitMixExt {
+        fn new(seed: u64) -> Self;
+        fn next_u64(&mut self) -> u64;
+        fn next_u32(&mut self) -> u32;
+        fn below(&mut self, n: u64) -> u64;
+        fn index(&mut self, len: usize) -> usize;
+        fn range(&mut self, range: core::ops::Range<u64>) -> u64;
+        fn one_in(&mut self, n: u64) -> bool;
+        fn chance(&mut self, p: f64) -> bool;
+        fn coin(&mut self) -> bool;
+        fn unit_f64(&mut self) -> f64;
+        fn pick<'a, T>(&mut self, items: &'a [T]) -> Option<&'a T>;
+        fn fill(&mut self, out: &mut [u8]);
+        fn shuffle<T>(&mut self, items: &mut [T]);
+        fn choose_open(&mut self, open: &[bool]) -> Option<usize>;
+        fn choose_from<T: Copy>(&mut self, arms: &[(bool, T)]) -> Option<T>;
+        fn choose_or<T>(&mut self, open: &[bool], fallback: T, run: impl FnMut(usize) -> T) -> T;
+    }
+
+    impl SplitMixExt for SplitMix64 {
+        fn new(seed: u64) -> Self { Self::seed_from_u64(seed) }
+        fn next_u64(&mut self) -> u64 { Rng::next_u64(self) }
+        fn next_u32(&mut self) -> u32 { (Rng::next_u64(self) >> 32) as u32 }
+        fn below(&mut self, n: u64) -> u64 {
+            let mut draw = Rng::next_u64(self);
+            if n == 0 { return 0; }
+            if draw < n {
+                let threshold = n.wrapping_neg() % n;
+                while draw < threshold { draw = Rng::next_u64(self); }
+            }
+            draw % n
+        }
+        fn index(&mut self, len: usize) -> usize { self.below(len as u64) as usize }
+        fn range(&mut self, range: core::ops::Range<u64>) -> u64 {
+            range.start + self.below(range.end.saturating_sub(range.start))
+        }
+        fn one_in(&mut self, n: u64) -> bool { n != 0 && self.below(n) == 0 }
+        fn chance(&mut self, p: f64) -> bool {
+            if p <= 0.0 { false } else if p >= 1.0 { true } else { self.unit_f64() < p }
+        }
+        fn coin(&mut self) -> bool { Rng::next_u64(self) & 1 == 1 }
+        fn unit_f64(&mut self) -> f64 {
+            let [a, b, c, d, e, f, g, h] = Rng::next_u64(self).to_le_bytes();
+            let hi = u32::from_le_bytes([e, f, g, h]);
+            let lo = u32::from_le_bytes([a, b, c, d]) >> 11;
+            f64::from(hi) * (1.0 / 4_294_967_296.0) + f64::from(lo) * (1.0 / 9_007_199_254_740_992.0)
+        }
+        fn pick<'a, T>(&mut self, items: &'a [T]) -> Option<&'a T> {
+            if items.is_empty() { None } else { items.get(self.index(items.len())) }
+        }
+        fn fill(&mut self, out: &mut [u8]) {
+            for chunk in out.chunks_mut(8) {
+                for (dest, byte) in chunk.iter_mut().zip(Rng::next_u64(self).to_le_bytes()) {
+                    *dest = byte;
+                }
+            }
+        }
+        fn shuffle<T>(&mut self, items: &mut [T]) {
+            for at in (1..items.len()).rev() {
+                items.swap(at, self.index(at + 1));
+            }
+        }
+        fn choose_open(&mut self, open: &[bool]) -> Option<usize> {
+            self.choose_enabled(open.iter().enumerate().filter_map(|(i, &enabled)| enabled.then_some(i)))
+        }
+        fn choose_from<T: Copy>(&mut self, arms: &[(bool, T)]) -> Option<T> {
+            self.choose_enabled(arms.iter().filter_map(|&(enabled, value)| enabled.then_some(value)))
+        }
+        fn choose_or<T>(&mut self, open: &[bool], fallback: T, run: impl FnMut(usize) -> T) -> T {
+            self.choose_open(open).map_or(fallback, run)
+        }
+    }
+
+    trait ChooseEnabled {
+        fn choose_enabled<T>(&mut self, enabled: impl Iterator<Item = T> + Clone) -> Option<T>;
+    }
+    impl ChooseEnabled for SplitMix64 {
+        fn choose_enabled<T>(&mut self, mut enabled: impl Iterator<Item = T> + Clone) -> Option<T> {
+            let at = self.index(enabled.clone().count());
+            enabled.nth(at)
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::{SplitMix64, SplitMixExt};
+
+        #[test]
+        fn seeded_stream_and_sampling_match_persisted_tapes() {
+            let mut rng = SplitMix64::new(0);
+            assert_eq!(rng.next_u64(), 0xe220_a839_7b1d_cdaf);
+            assert_eq!(rng.next_u64(), 0x6e78_9e6a_a1b9_65f4);
+            assert_eq!(rng.next_u64(), 0x06c4_5d18_8009_454f);
+            let mut rng = SplitMix64::new(0);
+            assert_eq!(rng.next_u32(), 0xe220_a839);
+            assert_eq!(rng.next_u64(), 0x6e78_9e6a_a1b9_65f4);
+            assert_eq!(rng.below(0), 0);
+            assert_eq!(u64::from_le_bytes(rng.state()), super::GAMMA.wrapping_mul(3));
+        }
+
+        #[test]
+        fn fill_uses_little_endian_words_and_one_draw_for_tail() {
+            let mut rng = SplitMix64::new(0);
+            let mut bytes = [0; 9];
+            rng.fill(&mut bytes);
+            assert_eq!(&bytes[..8], &0xe220_a839_7b1d_cdafu64.to_le_bytes());
+            assert_eq!(bytes[8], 0xf4);
+            assert_eq!(u64::from_le_bytes(rng.state()), super::GAMMA.wrapping_mul(2));
+        }
+    }
+}
+
 mod narrow;
 mod truncate;
 mod widen;

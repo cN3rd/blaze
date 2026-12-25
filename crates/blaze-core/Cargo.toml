@@ -23,14 +23,14 @@ blaze-machine.workspace = true
 blaze-mem.workspace = true
 # D169's meter: an effect's kind (`Effect::metered`), opens (descriptors.rs), lock waits
 # (lock.rs) and parks (wait.rs) add to the thread's cells.
-blaze-meter.workspace = true
 # `SortedTexts`: a listing's names as one buffer and its ends (`listing`). Already under
 # blaze-mem, so no new crate in the graph.
 blaze-own.workspace = true
 # The channel's queues (`chan`), and the queues the drivers hand work through.
 crossbeam-queue.workspace = true
 blaze-radix.workspace = true
-blaze-rng.workspace = true
+rand_xoshiro.workspace = true
+blaze-int.workspace = true
 # `trust::pem`: the PEM bundles of the machine's TLS roots (portable; only reading the system's
 # store is per-OS).
 base64.workspace = true

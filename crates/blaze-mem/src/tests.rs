@@ -3,6 +3,7 @@
 //! reuse), and its allocation budget with `blaze-alloc-count`: warm, none of them calls the
 //! global allocator.
 
+use blaze_int::splitmix::SplitMixExt;
 use std::{
     alloc::Layout,
     cell::Cell,
@@ -13,7 +14,7 @@ use std::{
 };
 
 use blaze_alloc_count::measure;
-use blaze_rng::SplitMix64;
+use rand_xoshiro::SplitMix64;
 
 use crate::{
     AppendVec, Arena, Block, Built, Column, Frame, HUGE_PAGE, Handle, MemError, Pool, Region,
