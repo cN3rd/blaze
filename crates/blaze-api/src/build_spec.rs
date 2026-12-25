@@ -627,7 +627,6 @@ pub struct CheckSpec<A: Allocator> {
     pub packages: Vec<String<A>, A>,
     pub targets: Vec<String<A>, A>,
     pub workers: Option<u32>,
-    pub verify: Option<bool>,
     /// Opt-in certifying compilation (`--certify`; default `false`, 0 ms overhead when off).
     pub certify: bool,
     /// `#[cfg]` check matrix mode (`Default` vs `AllCfgs` / `--all-cfgs`).
@@ -648,7 +647,6 @@ impl<A: Allocator> CheckSpec<A> {
         Self {
             packages: Vec::new_in(alloc.clone()),
             targets: Vec::new_in(alloc),
-            verify: None,
             certify: false,
             matrix: CfgMatrixMode::Default,
             allow_unsafe: false,
@@ -669,11 +667,6 @@ impl<A: Allocator> CheckSpec<A> {
         for target in self.targets.iter() {
             push_s(&mut argv, "--target", &alloc);
             push_s(&mut argv, target.as_str(), &alloc);
-        }
-        match self.verify {
-            Some(true) => push_s(&mut argv, "--verify", &alloc),
-            Some(false) => push_s(&mut argv, "--no-verify", &alloc),
-            None => {}
         }
         if self.certify {
             push_s(&mut argv, "--certify", &alloc);
@@ -698,7 +691,6 @@ impl<A: Allocator + Clone> Clone for CheckSpec<A> {
         Self {
             packages: self.packages.clone(),
             targets: self.targets.clone(),
-            verify: self.verify,
             certify: self.certify,
             matrix: self.matrix,
             allow_unsafe: self.allow_unsafe,
@@ -712,7 +704,6 @@ impl<A: Allocator, B: Allocator> PartialEq<CheckSpec<B>> for CheckSpec<A> {
     fn eq(&self, other: &CheckSpec<B>) -> bool {
         self.packages == other.packages
             && self.targets == other.targets
-            && self.verify == other.verify
             && self.certify == other.certify
             && self.matrix == other.matrix
             && self.allow_unsafe == other.allow_unsafe
@@ -728,7 +719,6 @@ impl<A: Allocator> fmt::Debug for CheckSpec<A> {
         f.debug_struct("CheckSpec")
             .field("packages", &self.packages)
             .field("targets", &self.targets)
-            .field("verify", &self.verify)
             .field("certify", &self.certify)
             .field("matrix", &self.matrix)
             .field("allow_unsafe", &self.allow_unsafe)
@@ -1152,7 +1142,6 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for CheckS
             let alloc = c.alloc().clone();
             let packages = take_packages(f, alloc.clone())?;
             let targets = take_targets(f, alloc)?;
-            let verify = f.take_opt("verify")?;
             let certify = take_bool_or_false(f, "certify")?;
             let matrix = match f.cursor_opt("matrix")? {
                 Some(mc) => mc.get::<CfgMatrixMode>()?,
@@ -1164,7 +1153,6 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for CheckS
             Ok(CheckSpec {
                 packages,
                 targets,
-                verify,
                 certify,
                 matrix,
                 allow_unsafe,
@@ -1181,9 +1169,6 @@ impl<A: Allocator, B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B
         put(&mut map, "packages", &self.packages, &alloc);
         if !self.targets.is_empty() {
             put(&mut map, "targets", &self.targets, &alloc);
-        }
-        if let Some(verify) = &self.verify {
-            put(&mut map, "verify", verify, &alloc);
         }
         if self.certify {
             put(&mut map, "certify", &self.certify, &alloc);

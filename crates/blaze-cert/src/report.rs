@@ -23,7 +23,6 @@ pub(crate) fn lookup_bv(ce: &BvCounterexample, name: &str) -> Option<u64> {
     ce.bv_values.as_slice().iter().find(|entry| entry.0.as_str() == name).map(|entry| entry.2)
 }
 
-// These strings move directly into the report fields consumed by blaze-tool-prove.
 pub(crate) fn format_counterexample<'a>(
     counterexample: &BvCounterexample,
     alloc: Alloc<'a>,

@@ -384,12 +384,10 @@ mod tests {
     }
 
     #[test]
-    fn prove_options_and_target_remain_borrowed() {
-        let words = ["prove", "--seed=37", "--fuel", "1", "src/lib.rs"];
-        let parsed = parse(&words).unwrap();
-        assert_eq!(parsed.opt("seed"), Some("37"));
-        assert_eq!(parsed.opt("fuel"), Some("1"));
-        assert_eq!(parsed.positionals(), &["src/lib.rs"]);
+    fn check_rejects_removed_verification_flags() {
+        assert!(parse(&["prove"]).is_err());
+        assert!(parse(&["check", "--verify"]).is_err());
+        assert!(parse(&["check", "--no-verify"]).is_err());
         assert!(parse(&["check", "--"]).is_err());
     }
 }

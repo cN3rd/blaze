@@ -1038,7 +1038,7 @@ fn test_check_and_run_specs_round_trip_and_validate() {
 
     let check_spec: CheckSpec<_> = must_ok(
         decode_check_spec_json(
-            r#"{"packages":["blaze-api"],"verify":true,"allow_unsafe":false}"#,
+            r#"{"packages":["blaze-api"],"allow_unsafe":false}"#,
             a,
         ),
         "check spec",
@@ -1125,6 +1125,7 @@ fn check_spec_certify_and_cfg_matrix_defaults_codecs_and_argv() {
     // Invalid matrix variant is strictly refused.
     assert!(decode_check_spec_json(r#"{"matrix":"everything"}"#, a).is_err());
     // Unknown field on CheckSpec is strictly refused.
+    assert!(decode_check_spec_json(r#"{"verify":true}"#, a).is_err());
     let err = must_err(
         decode_check_spec_json(r#"{"certify":true,"unknown_flag":1}"#, a),
         "unknown field must be refused",

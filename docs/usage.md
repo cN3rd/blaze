@@ -30,7 +30,7 @@ blaze's home (docs/plan/design/bottom.md, "The commands"). No `cargo build` and 
 - `blaze build` writes a JIT-on-call executable; `--release` a standalone PGO-optimized one.
 
 The others: `ci` (the checks with structured reporting), `doctor` (local diagnostics),
-`prove` (the sibling verifier), `why` (why a file or item was rechecked), `explain`
+`why` (why a file or item was rechecked), `explain`
 (a diagnostic, lint or exit code), `clean`, `gc`, `toolchain`, `warm-toolchain`,
 `store`, `rpc`, `self` (including a local source build via `self upgrade`), and
 `version`. `env`, `home`, `os`, `update`, `completions`, and `man` use sibling

@@ -11,8 +11,7 @@ use std::process::{Command, Stdio};
 use blaze_cli_core::env::{EnvError, blaze_home, env_var, format_usage_text, user_home};
 use blaze_own::fixed::FixedString;
 use blaze_own::{Alloc, Heap};
-use blaze_report::frame::{Caps, Choice};
-use blaze_report::frame::plain::View;
+use blaze_report::frame::Caps;
 pub use blaze_tool_rt::sibling::{
     Forwarding, MissingTool, SiblingTool, forwarded_args, render_missing_tool_fix_box,
     resolve_external_with, resolve_tool_with, valid_subcommand,
@@ -221,95 +220,6 @@ fn exec_or_spawn_inherited(
     }
 }
 
-/// Runs the post-`blaze check` verification hook through sibling `blaze-prove --check-hook`.
-///
-/// - When `explicit_verify` is `true` (`blaze check --verify`), a missing `blaze-prove` binary
-///   fails loudly with a `FixBox` build command (Rule 3).
-/// - When `explicit_verify` is `false` (default lean `blaze check`), a missing `blaze-prove`
-///   binary returns `Ok(Status::OK)` so lean core `blaze check` runs without optional tools.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "post-check hook forwards checked scope and rendering capabilities to sibling blaze-prove"
-)]
-pub fn run_check_verify_hook(
-    cx: &Cx,
-    env: Option<&Env>,
-    dir: Option<&str>,
-    manifest_path: Option<&str>,
-    packages: &[&str],
-    explicit_verify: bool,
-    view: Option<View>,
-    color: Choice,
-    stats: bool,
-    err: &Out,
-    heap: &'static Heap,
-) -> Result<Status, ToolDispatchError> {
-    if cx.is_simulated() {
-        return Ok(Status::OK);
-    }
-
-    let alloc = heap.alloc();
-    let mut cmd = match ToolSearch::read(env)?.known(SiblingTool::Prove, alloc)? {
-        Ok(cmd) => cmd,
-        Err(missing) => {
-            if explicit_verify {
-                emit_missing_tool(cx, err, &missing, alloc)?;
-                return Ok(Status::FAILED);
-            }
-            return Ok(Status::OK);
-        }
-    };
-
-    cmd.arg("--check-hook");
-    if let Some(d) = dir {
-        cmd.arg("--dir").arg(d);
-    }
-    if let Some(mp) = manifest_path {
-        cmd.arg("--manifest-path").arg(mp);
-    }
-    for &pkg in packages {
-        cmd.arg("-p").arg(pkg);
-    }
-    if explicit_verify {
-        cmd.arg("--explicit");
-    }
-    if let Some(v) = view {
-        cmd.arg("--view").arg(match v {
-            View::Person => "person",
-            View::Agent => "agent",
-            View::Json => "json",
-        });
-    }
-    cmd.arg("--color").arg(match color {
-        Choice::Auto => "auto",
-        Choice::Always => "always",
-        Choice::Never => "never",
-    });
-    if stats {
-        cmd.arg("--stats");
-    }
-
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::inherit())
-        .stderr(Stdio::inherit());
-    match cmd.status() {
-        Ok(status) => {
-            let code = status.code().unwrap_or(1);
-            Ok(Status(u8::try_from(code.clamp(0, 255)).unwrap_or(1)))
-        }
-        Err(spawn_err) => {
-            err.line(
-                cx,
-                format_args!(
-                    "error: failed to launch sibling `{}` for verification: {spawn_err}",
-                    cmd.get_program().to_string_lossy()
-                ),
-            )?;
-            Ok(Status::FAILED)
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::{
@@ -323,34 +233,34 @@ mod tests {
     fn resolves_sibling_binary_path_and_prefers_current_exe_dir() -> Result<(), MissingTool> {
         let alloc = blaze_own::testing::heap().alloc();
         let resolved = resolve_tool_with(
-            SiblingTool::Prove,
+            SiblingTool::Env,
             Some("/opt/blaze/bin/blaze"),
             Some("/var/blaze-home"),
             Some("/Users/dev"),
             Some("/opt/blaze/bin:/other"),
             "",
-            |p| p == "/opt/blaze/bin/blaze-prove" || p == "/var/blaze-home/bin/blaze-prove",
+            |p| p == "/opt/blaze/bin/blaze-env" || p == "/var/blaze-home/bin/blaze-env",
             alloc,
         )?;
-        assert_eq!(resolved.as_str(), "/opt/blaze/bin/blaze-prove");
+        assert_eq!(resolved.as_str(), "/opt/blaze/bin/blaze-env");
 
         let from_home = resolve_tool_with(
-            SiblingTool::Prove,
+            SiblingTool::Env,
             Some("/opt/blaze/bin/blaze"),
             Some("/var/blaze-home"),
             Some("/Users/dev"),
             Some("/opt/blaze/bin:/other"),
             "",
-            |p| p == "/var/blaze-home/bin/blaze-prove" || p == "/other/blaze-prove",
+            |p| p == "/var/blaze-home/bin/blaze-env" || p == "/other/blaze-env",
             alloc,
         )?;
-        assert_eq!(from_home.as_str(), "/var/blaze-home/bin/blaze-prove");
+        assert_eq!(from_home.as_str(), "/var/blaze-home/bin/blaze-env");
 
         let from_path = resolve_tool_with(
-            SiblingTool::Prove, Some("/out/blaze"), None, Some("/home"), Some("/other:/last"), "",
-            |p| p == "/other/blaze-prove" || p == "/last/blaze-prove", alloc,
+            SiblingTool::Env, Some("/out/blaze"), None, Some("/home"), Some("/other:/last"), "",
+            |p| p == "/other/blaze-env" || p == "/last/blaze-env", alloc,
         )?;
-        assert_eq!(from_path.as_str(), "/other/blaze-prove");
+        assert_eq!(from_path.as_str(), "/other/blaze-env");
         Ok(())
     }
 
@@ -358,9 +268,9 @@ mod tests {
     fn preserves_all_forwarded_args_verbatim() {
         let raw = [
             "blaze",
-            "prove",
-            "--fuel",
-            "4096",
+            "env",
+            "--help",
+            "PATH",
             "--view=json",
             "crates/foo/src/lib.rs",
             "--",
@@ -466,7 +376,7 @@ mod tests {
 
     #[test]
     fn maps_every_split_subcommand_and_leaves_core_commands_in_process() {
-        assert_eq!(SiblingTool::from_subcommand("prove"), Some(SiblingTool::Prove));
+        assert_eq!(SiblingTool::from_subcommand("prove"), None);
 
         for core_cmd in ["check", "build", "run", "test", "gc", "self", "store", "why", "explain", "profile", "jit-exec", "rpc"] {
             assert_eq!(SiblingTool::from_subcommand(core_cmd), None, "`{core_cmd}` must remain in core blaze");

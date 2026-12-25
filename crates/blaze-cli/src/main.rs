@@ -591,10 +591,6 @@ pub(crate) struct Flags<'a> {
     view: Option<View>,
     /// `--fix <selector>...`: the arguments that are its selectors, `start..end` of the list.
     fix: Option<(usize, usize)>,
-    /// `--verify`: explicit verification flag (on by default during `blaze check`).
-    verify: bool,
-    /// `--no-verify`: opt out of automatic proof-carrying verification during `blaze check`.
-    no_verify: bool,
     pub(crate) no_reflect_patches: bool,
     /// Canonical subcommand parsed from argv (`"check"`, `"build"`, `"run"`, `"test"`, ...).
     pub(crate) subcommand: &'a str,
@@ -713,8 +709,6 @@ impl<'a> Flags<'a> {
         Flags {
             view: None,
             fix: None,
-            verify: false,
-            no_verify: false,
             no_reflect_patches: false,
             dir: None,
             manifest_path: None,
@@ -1102,12 +1096,6 @@ fn parse_command_words<'a>(
         // The matcher receives `&argv[1..]` (omitting `argv[0]`), while `flags.fix`
         // indexes into `args` (which includes `argv[0]`).
         flags.fix = Some((start + 1, end + 1));
-    }
-    if parsed.flag("verify") {
-        flags.verify = true;
-    }
-    if parsed.flag("no-verify") {
-        flags.no_verify = true;
     }
     if parsed.flag("no-reflect-patches") || parsed.flag("no-patches") {
         flags.no_reflect_patches = true;

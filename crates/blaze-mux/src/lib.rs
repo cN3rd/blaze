@@ -42,7 +42,6 @@ pub enum CoreCommand {
 pub enum SubcommandBin {
     Ctx,
     Lint,
-    Prove,
     Env,
     Home,
     Os,
@@ -153,7 +152,6 @@ pub fn classify_argv(argv: &[OsString]) -> Result<Route, MuxError> {
         "--help" | "-h" | "help" => Route::Core(Core::Help),
         "ctx" => Route::Subcommand(Bin::Ctx),
         "lint" => Route::Subcommand(Bin::Lint),
-        "prove" => Route::Subcommand(Bin::Prove),
         "env" => Route::Subcommand(Bin::Env),
         "home" => Route::Subcommand(Bin::Home),
         "os" => Route::Subcommand(Bin::Os),
@@ -201,7 +199,6 @@ impl Route {
             ) => &["blaze"],
             Self::Subcommand(Bin::Ctx) => &["blaze-ctx"],
             Self::Subcommand(Bin::Lint) => &["blaze-lint"],
-            Self::Subcommand(Bin::Prove) => &["blaze-prove"],
             Self::Subcommand(Bin::Env) => &["blaze-env"],
             Self::Subcommand(Bin::Home) => &["blaze-home"],
             Self::Subcommand(Bin::Os) => &["blaze-os"],
@@ -358,7 +355,6 @@ mod tests {
         for (word, bin, name) in [
             ("ctx", SubcommandBin::Ctx, "blaze-ctx"),
             ("lint", SubcommandBin::Lint, "blaze-lint"),
-            ("prove", SubcommandBin::Prove, "blaze-prove"),
             ("env", SubcommandBin::Env, "blaze-env"),
             ("home", SubcommandBin::Home, "blaze-home"),
             ("os", SubcommandBin::Os, "blaze-os"),

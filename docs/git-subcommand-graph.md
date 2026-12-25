@@ -82,7 +82,6 @@ The root workspace already includes `crates/*`. Each executable below has its ow
 | `blaze-inspect` | [`crates/blaze-tool-inspect`](../crates/blaze-tool-inspect/Cargo.toml) | Added |
 | `blaze-mcp` | [`crates/blaze-tool-mcp`](../crates/blaze-tool-mcp/Cargo.toml) | Existing |
 | `blaze-prof` | [`crates/blaze-tool-prof`](../crates/blaze-tool-prof/Cargo.toml) | Added |
-| `blaze-prove` | [`crates/blaze-tool-prove`](../crates/blaze-tool-prove/Cargo.toml) | Existing |
 | `blaze-query`, `blaze-login`, `blaze-logout` | [`crates/blaze-tool-query`](../crates/blaze-tool-query/Cargo.toml) | Added |
 | `blaze-repl` | [`crates/blaze-tool-repl`](../crates/blaze-tool-repl/Cargo.toml) | Existing |
 | `blaze-replay` | [`crates/blaze-tool-replay`](../crates/blaze-tool-replay/Cargo.toml) | Added |

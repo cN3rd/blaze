@@ -13,7 +13,6 @@ use crate::guarded::{Scratch, format_scratch};
 /// Optional commands dispatched to known workspace binaries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SiblingTool {
-    Prove,
     Env,
     Home,
     Os,
@@ -32,7 +31,6 @@ struct ToolSpec {
 
 impl SiblingTool {
     pub const ALL: &'static [Self] = &[
-        Self::Prove,
         Self::Env,
         Self::Home,
         Self::Os,
@@ -48,11 +46,6 @@ impl SiblingTool {
     // Keep the static strings together for callers that need const access.
     const fn spec(self) -> ToolSpec {
         match self {
-            Self::Prove => ToolSpec {
-                command: "prove", binary: "blaze-prove", package: "blaze-tool-prove",
-                build: "blaze build -p blaze-tool-prove",
-                fix: "Build the `blaze-prove` sibling binary for `blaze prove`",
-            },
             Self::Env => ToolSpec {
                 command: "env", binary: "blaze-env", package: "blaze-tool-env",
                 build: "blaze build -p blaze-tool-env --bin blaze-env",
@@ -375,8 +368,7 @@ pub fn forwarded_args<'a>(
     })
 }
 
-/// Normalizes a sibling binary's own argv so BOTH direct invocation (`blaze-prove --fuel 100`)
-/// and transparent dispatch (`blaze prove --fuel 100` -> `blaze-prove prove --fuel 100`) yield
+/// Normalizes a sibling binary's own argv so both direct invocation and transparent dispatch yield
 /// canonical `["blaze", "<subcmd>", ...]` suitable for the shared clap command tree.
 pub fn normalize_tool_argv<'a, 'b>(
     default_sub: &'a str,
@@ -412,16 +404,16 @@ mod tests {
     fn resolves_sibling_beside_current_exe_before_blaze_home() {
         let alloc = blaze_own::testing::heap().alloc();
         let Ok(resolved) = resolve_tool_with(
-            SiblingTool::Prove,
+            SiblingTool::Env,
             Some("/opt/blaze/bin/blaze"),
             None,
             Some("/Users/dev"),
             None,
             "",
-            |path| path == "/opt/blaze/bin/blaze-prove" || path == "/Users/dev/.blaze/bin/blaze-prove",
+            |path| path == "/opt/blaze/bin/blaze-env" || path == "/Users/dev/.blaze/bin/blaze-env",
             alloc,
         ) else { panic!("should resolve beside current_exe") };
-        assert!(resolved.as_str() == "/opt/blaze/bin/blaze-prove");
+        assert!(resolved.as_str() == "/opt/blaze/bin/blaze-env");
     }
 
     #[test]
@@ -444,7 +436,7 @@ mod tests {
     fn returns_typed_missing_tool_with_build_command_and_fix_box() {
         let alloc = blaze_own::testing::heap().alloc();
         let Err(err) = resolve_tool_with(
-            SiblingTool::Prove,
+            SiblingTool::Env,
             Some("/usr/local/bin/blaze"),
             None,
             Some("/Users/dev"),
@@ -454,17 +446,17 @@ mod tests {
             alloc,
         ) else { panic!("absent tool must return MissingTool") };
 
-        assert!(err.tool == SiblingTool::Prove);
-        assert!(err.binary_name() == "blaze-prove");
-        assert!(err.package_name() == "blaze-tool-prove");
-        assert!(err.build_command() == "blaze build -p blaze-tool-prove");
+        assert!(err.tool == SiblingTool::Env);
+        assert!(err.binary_name() == "blaze-env");
+        assert!(err.package_name() == "blaze-tool-env");
+        assert!(err.build_command() == "blaze build -p blaze-tool-env --bin blaze-env");
         assert!(err.searched.len() == 2);
-        assert!(err.searched.as_slice().first().is_some_and(|path| path.as_str() == "/usr/local/bin/blaze-prove"));
-        assert!(err.searched.as_slice().get(1).is_some_and(|path| path.as_str() == "/Users/dev/.blaze/bin/blaze-prove"));
+        assert!(err.searched.as_slice().first().is_some_and(|path| path.as_str() == "/usr/local/bin/blaze-env"));
+        assert!(err.searched.as_slice().get(1).is_some_and(|path| path.as_str() == "/Users/dev/.blaze/bin/blaze-env"));
 
         let rendered = render_missing_tool_fix_box(&err, Caps::LINES, alloc);
         assert!(
-            rendered.as_str().contains("blaze build -p blaze-tool-prove"),
+            rendered.as_str().contains("blaze build -p blaze-tool-env --bin blaze-env"),
             "FixBox must name exact build command:\n{}",
             rendered.as_str()
         );
@@ -480,10 +472,6 @@ mod tests {
         let from_dispatch =
             normalize_tool_argv("repl", &["repl", "eval"], &["blaze-repl", "eval", "-e", "1 + 1"], alloc);
         assert!(from_dispatch.as_slice() == &["blaze", "eval", "-e", "1 + 1"]);
-
-        let direct =
-            normalize_tool_argv("prove", &["prove"], &["blaze-prove", "--fuel", "100", "src/lib.rs"], alloc);
-        assert!(direct.as_slice() == &["blaze", "prove", "--fuel", "100", "src/lib.rs"]);
 
         let empty = normalize_tool_argv("query", &["query"], &[], alloc);
         assert!(empty.as_slice() == &["blaze", "query"]);
