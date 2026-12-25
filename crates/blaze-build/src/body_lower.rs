@@ -2323,7 +2323,10 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
     }
 
     fn assign(&mut self, dest: PlaceId, value: Value, span: Span) -> Result<(), BuildError> {
-        if let Value::Use(Operand::Move(source)) = value {
+        // AIR also marks grounded nominal Copy values as Move without a trait-level Copy answer.
+        if let Value::Use(Operand::Move(source)) = value
+            && self.place_needs_drop(source)?
+        {
             self.validate_move_place(source)?;
         }
         self.emit(StmtKind::Assign { dest, value }, span)
