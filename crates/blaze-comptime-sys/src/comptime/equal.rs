@@ -7,7 +7,7 @@
 //! script's output), then its diagnostics, then the read list, then the facts. Each side is
 //! given in one canonical form: tokens and diagnostics in the bridge's wire as the token server
 //! renders them (blaze-proc-macro wire.rs), the read list as checked entries (blaze-roots,
-//! sorted), the facts sorted ([`crate::Facts`]). The wasm side's read list (blaze-proc-macro
+//! sorted), the facts sorted ([`crate::comptime::Facts`]). The wasm side's read list (blaze-proc-macro
 //! table.rs rows `file:`, `dir:`, `stat:`, `env:`) is turned into this form by an adapter in
 //! blaze-proc-macro, outside this crate: a `stat:` row is a [`blaze_roots::Seen::File`] or
 //! [`blaze_roots::Seen::Listing`] here (host.rs keys a stat by content).
@@ -16,7 +16,7 @@
 
 use blaze_roots::Entry;
 
-use crate::host::Fact;
+use crate::comptime::host::Fact;
 
 /// One engine's result of one call, in canonical form.
 #[derive(Clone, Copy, Debug)]

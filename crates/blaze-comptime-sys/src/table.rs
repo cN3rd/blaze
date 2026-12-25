@@ -26,7 +26,7 @@
 
 // #![blaze::sans_io]
 
-use blaze_comptime::CallKind;
+use crate::comptime::CallKind;
 
 use crate::errno::{Errno, Os};
 

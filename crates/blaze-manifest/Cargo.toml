@@ -18,12 +18,14 @@ doctest = false
 # pin JSON decoder (`blaze-c`, `serde_json`). Opt-in so minimal/bootstrap graphs
 # (including per-crate Stage-1 `mblaze --lib --workspace` compilation) shed `blaze-c` + JSON.
 default = []
-native = ["dep:blaze-c", "dep:serde_json", "dep:blaze-json-check", "dep:serde"]
+native = ["dep:blaze-c", "dep:serde_json", "dep:blaze-json-check"]
 
 [dependencies]
 blaze-own.workspace = true
 # Cargo.toml and Cargo.lock, read with every key's byte range (`layout`, `lock`, `rustflags`).
 toml_edit.workspace = true
+toml.workspace = true
+serde.workspace = true
 # `rustflags`: a `--cfg` spec read as one cfg atom, and a `target.'cfg(..)'` table matched, by
 # the one cfg grammar and evaluator (rustflags.rs).
 blaze-cond.workspace = true
@@ -40,7 +42,6 @@ unicode-ident.workspace = true
 # JSON. The layout test's `expected.json` reads with them too.
 serde_json = { workspace = true, optional = true }
 blaze-json-check = { workspace = true, optional = true }
-serde = { workspace = true, optional = true }
 # The safety mode shared by package-native declarations and the C frontend.
 blaze-c = { workspace = true, optional = true }
 

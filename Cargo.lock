@@ -219,7 +219,7 @@ dependencies = [
 name = "blaze-air"
 version = "0.0.0"
 dependencies = [
- "blaze-comptime",
+ "blaze-comptime-sys",
  "blaze-flow",
  "blaze-format",
  "blaze-ids",
@@ -484,7 +484,6 @@ dependencies = [
  "blaze-cli-test-cone",
  "blaze-cli-ui",
  "blaze-code",
- "blaze-comptime",
  "blaze-comptime-sys",
  "blaze-core",
  "blaze-drive",
@@ -892,26 +891,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "blaze-comptime"
+name = "blaze-comptime-sys"
 version = "0.0.0"
 dependencies = [
  "blake3",
- "blaze-comptime",
  "blaze-own",
  "blaze-roots",
  "blaze-sim",
  "minicbor",
  "unicode-ident",
-]
-
-[[package]]
-name = "blaze-comptime-sys"
-version = "0.0.0"
-dependencies = [
- "blake3",
- "blaze-comptime",
- "blaze-own",
- "blaze-sim",
 ]
 
 [[package]]
@@ -932,7 +920,7 @@ version = "0.0.0"
 dependencies = [
  "blaze-air",
  "blaze-build",
- "blaze-comptime",
+ "blaze-comptime-sys",
  "blaze-consteval",
  "blaze-expand",
  "blaze-id",
@@ -1434,7 +1422,6 @@ dependencies = [
  "blake3",
  "blaze-cas",
  "blaze-code",
- "blaze-comptime",
  "blaze-comptime-sys",
  "blaze-core",
  "blaze-export",
@@ -1568,6 +1555,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
+ "toml",
  "toml_edit",
  "unicode-ident",
 ]
@@ -1659,7 +1647,6 @@ dependencies = [
  "blaze-apple-sdk",
  "blaze-base-tools",
  "blaze-build-script",
- "blaze-comptime",
  "blaze-comptime-sys",
  "blaze-core",
  "blaze-expand",
@@ -1890,7 +1877,7 @@ dependencies = [
  "blaze-bytes",
  "blaze-check",
  "blaze-columns",
- "blaze-comptime",
+ "blaze-comptime-sys",
  "blaze-core",
  "blaze-fnv",
  "blaze-format",
@@ -2084,7 +2071,7 @@ name = "blaze-typeck"
 version = "0.0.0"
 dependencies = [
  "blaze-air",
- "blaze-comptime",
+ "blaze-comptime-sys",
  "blaze-expand",
  "blaze-flow",
  "blaze-fnv",
@@ -2176,7 +2163,7 @@ name = "blaze-zir"
 version = "0.0.0"
 dependencies = [
  "blake3",
- "blaze-comptime",
+ "blaze-comptime-sys",
  "blaze-expand",
  "blaze-fnv",
  "blaze-format",

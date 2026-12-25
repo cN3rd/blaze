@@ -17,7 +17,7 @@ doctest = false
 # Running a module: the native host, the bridge server, the hook and confined native build scripts.
 # Without it: a module's identity and key, the module store's lookup and the expansion records'
 # key and lookup (what a command that expands nothing asks).
-runtime = ["dep:blaze-unit-graph", "dep:blaze-format", "dep:blaze-id", "dep:blaze-base-tools", "dep:blaze-comptime", "dep:blaze-fact-shim"]
+runtime = ["dep:blaze-unit-graph", "dep:blaze-format", "dep:blaze-id", "dep:blaze-base-tools", "dep:blaze-fact-shim"]
 # On-demand HTTPS fetch of the pinned clang toolchain archive (`clang_shelf.rs`).
 clang-fetch = ["dep:ureq"]
 default = ["runtime", "clang-fetch"]
@@ -79,9 +79,8 @@ blaze-fetch.workspace = true
 # `native_script.rs` (D177): a native script's hermetic spec names its roots, mounts and
 # read paths (blaze-roots: blaze-own and blake3 only, already below blaze-std).
 blaze-roots.workspace = true
-# `comptime_script.rs`, `host.rs`: host-side `blaze_comptime::Host` traced build-script and
-# in-process proc-macro execution over `blaze-roots` grants.
-blaze-comptime = { workspace = true, optional = true }
+# `comptime_script.rs`, `host.rs`: the host-side traced compile-time protocol.
+blaze-comptime-sys.workspace = true
 # Multi-call native fact shim (`shim_main`, `rpc_ask_rustc_probe`, `load_rpc_ready`).
 blaze-fact-shim = { workspace = true, optional = true }
 # `host.rs`, `jobserver.rs`, `fact_pins.rs`, `native_script.rs`, `sandbox.rs`,
@@ -100,8 +99,6 @@ blaze-lex.workspace = true
 blaze-zir.workspace = true
 # The simulation tests' tapes and planted-bug controls.
 blaze-sim.workspace = true
-# `comptime_script_tests.rs`: guest-side `blaze_comptime_sys::Sys` driven against `Host` in DST.
-blaze-comptime-sys.workspace = true
 # `native_unit`'s test builds a unit graph by hand: a unit's edition.
 edition.workspace = true
 # `tempo_scripts`: the graph of a workspace (blaze-unit-graph, a dependency, over the lock

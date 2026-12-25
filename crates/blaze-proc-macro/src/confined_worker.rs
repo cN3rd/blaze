@@ -745,7 +745,7 @@ impl ConfinedWorkerPool {
                 }
                 WorkerTag::EnvVar => {
                     let mut reply = GuardedVec::new_in(alloc);
-                    if req.len() > crate::wide(blaze_comptime::WireLimits::SHIPPED.most_name) {
+                    if req.len() > crate::wide(blaze_comptime_sys::comptime::WireLimits::SHIPPED.most_name) {
                         call_ctx.stop = Some(Stop(format!("environment variable name of {} bytes exceeds wire limit", req.len())));
                     }
                     if call_ctx.stop.is_none() {
@@ -1447,7 +1447,7 @@ unsafe extern "C" fn worker_cb_env_var(
     if ctx.aborted {
         return -1;
     }
-    if len > crate::wide(blaze_comptime::WireLimits::SHIPPED.most_name) {
+    if len > crate::wide(blaze_comptime_sys::comptime::WireLimits::SHIPPED.most_name) {
         ctx.aborted = true;
         return -1;
     }

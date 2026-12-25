@@ -1,8 +1,8 @@
 //! THE FIRST RUNG OF D175 in the world-run family (world_run.rs): `#[derive(Hello)]`
-//! (crates/blaze-comptime/rungs/derive-hello) expanded NATIVELY, from the macro's code records
+//! (crates/blaze-cli/tests/fixtures/derive-hello) expanded NATIVELY, from the macro's code records
 //! run under the launcher's `comptime:` form with its C names bound through blaze-comptime-sys's
 //! table, and compared with the expansion the rung states (`expected.rs`) by
-//! `blaze_comptime::first_difference`. With Wasmtime deleted (D175) the other side is the
+//! `blaze_comptime_sys::comptime::first_difference`. With Wasmtime deleted (D175) the other side is the
 //! rung's stated expansion, rendered as the token server renders a stream.
 //!
 //! The rung's test is `#[ignore]`d naming its blockers ([`Blocker`]); run with `--ignored` it
@@ -12,16 +12,16 @@
 
 use core::fmt;
 
-use blaze_comptime::{Difference, Outcome, first_difference};
+use blaze_comptime_sys::comptime::{Difference, Outcome, first_difference};
 
 use super::world_run::World;
 
 /// The rung's macro crate, as the rung keeps it.
-const RUNG_MANIFEST: &str = include_str!("../../../blaze-comptime/rungs/derive-hello/Cargo.toml");
-const RUNG_LIB: &str = include_str!("../../../blaze-comptime/rungs/derive-hello/src/lib.rs");
+const RUNG_MANIFEST: &str = include_str!("../../../blaze-cli/tests/fixtures/derive-hello/Cargo.toml");
+const RUNG_LIB: &str = include_str!("../../../blaze-cli/tests/fixtures/derive-hello/src/lib.rs");
 /// The item the derive is on, and the expansion the rung states.
-const INPUT: &str = include_str!("../../../blaze-comptime/rungs/derive-hello/input.rs");
-const EXPECTED: &str = include_str!("../../../blaze-comptime/rungs/derive-hello/expected.rs");
+const INPUT: &str = include_str!("../../../blaze-cli/tests/fixtures/derive-hello/input.rs");
+const EXPECTED: &str = include_str!("../../../blaze-cli/tests/fixtures/derive-hello/expected.rs");
 
 /// The crate that uses the derive: the rung's input as its library.
 const USER_MANIFEST: &str = "[package]\nname = \"greeter\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nderive-hello = { path = \"derive-hello\" }\n";

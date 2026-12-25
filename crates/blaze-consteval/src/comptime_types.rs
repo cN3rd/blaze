@@ -12,7 +12,7 @@ pub use blaze_air::consteval_host::{
 };
 pub use blaze_air::consteval_host::{ComptimeArgVal as ConstVal, StructTransformKind as StructTransform};
 pub use blaze_typeck::comptime_types::AirComptimeEvaluatorHook as ConstevalTypeHook;
-use blaze_comptime::{
+use blaze_comptime_sys::comptime::{
     ComptimeType, ComptimeTypeArena, EnumDesc, EnumRepr, EnumVariantDesc, FieldDesc, FieldVis,
     MAX_CYCLE_DEPTH, MAX_CYCLE_VISITS, MAX_SYNTHESIZED_FIELDS,
     StructDesc, StructRepr, SynthesizedEnumKey, SynthesizedStructKey, TypeExprKind, TypeKey,
@@ -889,7 +889,7 @@ mod tests {
         TypeKey, TypeSynthesisError, comptime_invocation_key, comptime_type_record_key,
         hash_comptime_type_args, key_of_fn_key,
     };
-    use blaze_comptime::PrimType;
+    use blaze_comptime_sys::comptime::PrimType;
     use blaze_typeck::comptime_types::{
         self as tc, ComptimeEvalFailure as Failure, ComptimeTypeEvaluatorHook,
     };

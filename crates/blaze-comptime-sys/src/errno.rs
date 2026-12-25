@@ -5,7 +5,7 @@
 
 // #![blaze::sans_io]
 
-use blaze_comptime::SysError;
+use crate::comptime::SysError;
 
 /// The system the child's code was built for: a value, never read from the host (rule 75).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

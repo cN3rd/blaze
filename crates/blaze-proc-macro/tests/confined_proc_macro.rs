@@ -17,7 +17,7 @@ use std::{
     sync::Arc,
 };
 
-use blaze_comptime::{Call as ComptimeCall, Want as ComptimeWant, WireLimits, wire::write_call};
+use blaze_comptime_sys::comptime::{Call as ComptimeCall, Want as ComptimeWant, WireLimits, wire::write_call};
 use blaze_expand::{CallPath, Edition, ProcCall, ProcKind, ReadKind, lex};
 use blaze_own::{DropWith, LinearGuard, cap};
 use blaze_proc_macro::{

@@ -3,7 +3,7 @@
 
 use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;
-use blaze_comptime::{
+use blaze_comptime_sys::comptime::{
     ComptimeType, ComptimeTypeArena, EnumDesc, EnumRepr, EnumVariantDesc, FieldDesc, FieldVis,
     MAX_CYCLE_DEPTH, MAX_CYCLE_VISITS, MAX_SYNTHESIZED_FIELDS, StructDesc, StructRepr, TypeKey,
     SynthesizedEnumKey, SynthesizedStructKey, TypeSynthesisError,
@@ -312,7 +312,7 @@ impl Value<'_> {
 
 mod body_digest {
     use blaze_own::cap::BTreeSetCompat;
-use blaze_comptime::{ComptimeType, TypeExprKind as Kind};
+use blaze_comptime_sys::comptime::{ComptimeType, TypeExprKind as Kind};
     use blaze_own::cap::BTreeSet;
     use super::{
         Alloc, Cast, ComptimeTypeArena, ConstEvalHost, DropWith, Error, Expr, Hasher,
@@ -898,7 +898,7 @@ mod tests {
         StructTransformKind, TypeKey, TypeSynthesisError, Value, comptime_invocation_key,
         eval_comptime_type_fn, eval_comptime_type_only, hash_comptime_type_args,
     };
-    use blaze_comptime::PrimType;
+    use blaze_comptime_sys::comptime::PrimType;
     use blaze_own::testing::heap;
 
     const A: TypeKey = TypeKey([1; 32]);

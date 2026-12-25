@@ -23,8 +23,8 @@ use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
 use blaze_roots::{Digest, Glob, Mount, Mounts, Root, RootId, RootKind, Roots, Seen, listing_digest};
 use blaze_sim::{Broken, Config, Planted, Tape, check, controls};
 
-use crate::wire::split_frame;
-use crate::{
+use crate::comptime::wire::split_frame;
+use crate::comptime::{
     Answer, BuildScriptOpts, Call, CallKey, ClockKind, Deadline, Done, Effect, Ended, EnvGrant, EnvValue, Event,
     FileKind, Found, Fuel, Grant, Grants, Guest, GuestEffect, GuestEvent, GuestOpts, Host, HostOpts, HostPlant, Nanos,
     ProcMacroOpts, Seed, Stream, SysError, Want, Words,
@@ -467,7 +467,7 @@ fn pump<P: Planted<HostPlant>>(host: &mut Host<'_, '_, P>, now: Nanos) -> Result
 }
 
 fn body(frame: &[u8]) -> Result<&[u8], Broken<CompBroken>> {
-    match split_frame(frame, crate::WireLimits::SHIPPED).map_err(harness)? {
+    match split_frame(frame, crate::comptime::WireLimits::SHIPPED).map_err(harness)? {
         Some((body, used)) if used == frame.len() => Ok(body),
         other => Err(Broken::Harness(format!("not one whole frame: {other:?}"))),
     }
@@ -544,7 +544,7 @@ fn run_protocol(case: &Case, plant: impl Planted<HostPlant>, t0: u64, alloc: All
     let mut guest = Guest::new(GuestOpts { alloc, .. });
     let mut now = t0;
     let mut answers = StdVec::new();
-    let mut live = exchange(&mut host, &mut guest, Nanos(now), &Call::Hello { protocol: crate::PROTOCOL })?.is_some();
+    let mut live = exchange(&mut host, &mut guest, Nanos(now), &Call::Hello { protocol: crate::comptime::PROTOCOL })?.is_some();
     for (at, g) in case.calls.iter().enumerate() {
         if !live {
             break;
@@ -590,8 +590,8 @@ fn run_protocol(case: &Case, plant: impl Planted<HostPlant>, t0: u64, alloc: All
         Ok(done) => (EndSeen::Finished, Some(done_seen(&done))),
         Err(Ended::Fuel { .. }) => (EndSeen::Fuel, None),
         Err(Ended::Deadline { .. }) => (EndSeen::Deadline, None),
-        Err(Ended::Crashed(crate::Crash::Wire(_))) => (EndSeen::Wire, None),
-        Err(Ended::Crashed(crate::Crash::Gone)) => (EndSeen::Gone, None),
+        Err(Ended::Crashed(crate::comptime::Crash::Wire(_))) => (EndSeen::Wire, None),
+        Err(Ended::Crashed(crate::comptime::Crash::Gone)) => (EndSeen::Gone, None),
         Err(other) => (EndSeen::Other(format!("{other:?}")), None),
     };
     Ok(Log { answers, findings, end, done })
@@ -823,8 +823,8 @@ fn every_host_plant_is_caught_by_its_invariant() {
 
 #[test]
 fn every_call_and_answer_round_trips_the_wire() {
-    use crate::wire::{read_answer, read_call, write_answer, write_call};
-    let limits = crate::WireLimits::SHIPPED;
+    use crate::comptime::wire::{read_answer, read_call, write_answer, write_call};
+    let limits = crate::comptime::WireLimits::SHIPPED;
     let calls = [
         Call::Hello { protocol: 1 },
         Call::Look { path: b"src/lib.rs", want: Want::List },
@@ -879,12 +879,12 @@ fn every_call_and_answer_round_trips_the_wire() {
         assert_eq!(read_answer(body, limits), Ok(answer));
     }
     // Every length is capped before anything is sized by it.
-    let small = crate::WireLimits { most_name: 3, ..limits };
+    let small = crate::comptime::WireLimits { most_name: 3, ..limits };
     out.clear();
     {  write_call(&Call::Env { name: b"LONG" }, &mut out, limits).unwrap(); }
     let (body, _) = split_frame(&out, limits).unwrap().unwrap();
-    assert!(matches!(read_call(body, small), Err(crate::WireError::Cbor(_))));
-    assert!(matches!(split_frame(&[0xff, 0xff, 0xff, 0xff], limits), Err(crate::WireError::Frame { .. })));
+    assert!(matches!(read_call(body, small), Err(crate::comptime::WireError::Cbor(_))));
+    assert!(matches!(split_frame(&[0xff, 0xff, 0xff, 0xff], limits), Err(crate::comptime::WireError::Frame { .. })));
 }
 
 #[test]
@@ -901,22 +901,22 @@ fn the_two_constructors_hold_the_two_kinds_of_run() {
     fn script(roots: Roots<'_>) -> BuildScriptOpts<'_> {
         BuildScriptOpts { key: CallKey([1; 32]), roots, mounts: Mounts::NONE, env: &[], .. }
     }
-    assert_eq!(Grants::proc_macro(macro_opts(with_out, &[])).err(), Some(crate::GrantsError::MacroOutput));
-    assert_eq!(Grants::proc_macro(macro_opts(without, &env)).err(), Some(crate::GrantsError::EnvOrder { at: 1 }));
+    assert_eq!(Grants::proc_macro(macro_opts(with_out, &[])).err(), Some(crate::comptime::GrantsError::MacroOutput));
+    assert_eq!(Grants::proc_macro(macro_opts(without, &env)).err(), Some(crate::comptime::GrantsError::EnvOrder { at: 1 }));
     let grants = Grants::proc_macro(macro_opts(without, &env[1..])).unwrap();
-    assert_eq!((grants.clock, grants.spawns, grants.args.len()), (crate::Clock::FIXED, crate::Spawns::None, 0));
+    assert_eq!((grants.clock, grants.spawns, grants.args.len()), (crate::comptime::Clock::FIXED, crate::comptime::Spawns::None, 0));
     assert_eq!(grants.seed, Seed::of(key));
-    assert_eq!(Grants::build_script(script(without)).err(), Some(crate::GrantsError::NoOutput));
+    assert_eq!(Grants::build_script(script(without)).err(), Some(crate::comptime::GrantsError::NoOutput));
     let grants = Grants::build_script(script(with_out)).unwrap();
-    assert_eq!((grants.spawns, grants.args), (crate::Spawns::CMode, &[&b"build-script-build"[..]][..]));
-    assert_eq!(grants.kind, crate::RunKind::BuildScript);
+    assert_eq!((grants.spawns, grants.args), (crate::comptime::Spawns::CMode, &[&b"build-script-build"[..]][..]));
+    assert_eq!(grants.kind, crate::comptime::RunKind::BuildScript);
 }
 
 #[test]
 fn guest_fits_accepts_too_large_on_bulk_calls_and_wire_caps_random() {
-    use crate::CallKind as K;
-    use crate::guest::fits;
-    use crate::wire::{read_answer, write_answer};
+    use crate::comptime::CallKind as K;
+    use crate::comptime::guest::fits;
+    use crate::comptime::wire::{read_answer, write_answer};
 
     for kind in [K::EnvAll, K::Args, K::Cwd, K::Random] {
         assert!(fits(kind, &Answer::Error(SysError::TooLarge)), "{kind:?} must accept TooLarge");
@@ -925,12 +925,12 @@ fn guest_fits_accepts_too_large_on_bulk_calls_and_wire_caps_random() {
     assert!(!fits(K::Hello, &Answer::Error(SysError::TooLarge)));
     assert!(!fits(K::Clock, &Answer::Error(SysError::TooLarge)));
 
-    let big = crate::WireLimits::SHIPPED;
-    let small_rand = crate::WireLimits { most_random: 4, ..big };
+    let big = crate::comptime::WireLimits::SHIPPED;
+    let small_rand = crate::comptime::WireLimits { most_random: 4, ..big };
     let mut out = Vec::new();
     {  write_answer(&Answer::Random { bytes: b"12345" }, &mut out, big).unwrap(); }
     let (body, _) = split_frame(&out, big).unwrap().unwrap();
-    assert!(matches!(read_answer(body, small_rand), Err(crate::WireError::Cbor(_))));
+    assert!(matches!(read_answer(body, small_rand), Err(crate::comptime::WireError::Cbor(_))));
     assert_eq!(read_answer(body, big), Ok(Answer::Random { bytes: b"12345" }));
 }
 
@@ -940,12 +940,12 @@ fn nospace_does_not_leak_ghost_output_file() {
     let list = [Root { name: "pkg", kind: RootKind::Package { globs: &globs } }, Root { name: "out", kind: RootKind::Output }];
     let roots = Roots::new(&list).unwrap();
     let mounts = Mounts::new(&[Mount { spelling: b"/pkg", root: RootId(0) }, Mount { spelling: b"/out", root: RootId(1) }], Some(b"/pkg"), &roots).unwrap();
-    let output = crate::OutputCaps { most_file_bytes: 4, most_files: 4, ..crate::OutputCaps::SCRIPT };
+    let output = crate::comptime::OutputCaps { most_file_bytes: 4, most_files: 4, ..crate::comptime::OutputCaps::SCRIPT };
     let grants = Grants::build_script(BuildScriptOpts { key: CallKey([7; 32]), roots, mounts, env: &[], output, .. }).unwrap();
 
     let mut host = Host::new(HostOpts { grants, alloc: heap(), .. });
     let mut guest = Guest::new(GuestOpts { alloc: heap(), .. });
-    assert_eq!(exchange(&mut host, &mut guest, Nanos(0), &Call::Hello { protocol: crate::PROTOCOL }).unwrap(), Some(Ans::Hello));
+    assert_eq!(exchange(&mut host, &mut guest, Nanos(0), &Call::Hello { protocol: crate::comptime::PROTOCOL }).unwrap(), Some(Ans::Hello));
 
     // WriteFile exceeding most_file_bytes returns NoSpace and must NOT create a ghost 0-byte file.
     assert_eq!(
@@ -988,7 +988,7 @@ fn rename_outside_output_root_records_finding_and_spawn_fact_key_has_no_nul_coll
 
     let mut host = Host::new(HostOpts { grants, alloc: heap(), .. });
     let mut guest = Guest::new(GuestOpts { alloc: heap(), .. });
-    exchange(&mut host, &mut guest, Nanos(0), &Call::Hello { protocol: crate::PROTOCOL }).unwrap();
+    exchange(&mut host, &mut guest, Nanos(0), &Call::Hello { protocol: crate::comptime::PROTOCOL }).unwrap();
 
     // Create `/out/a`, attempt to rename into `/pkg/x` (outside output root): must record Finding.
     assert_eq!(exchange(&mut host, &mut guest, Nanos(1), &Call::WriteFile { path: b"/out/a", at: 0, bytes: b"hi" }).unwrap(), Some(Ans::Done));
@@ -997,7 +997,7 @@ fn rename_outside_output_root_records_finding_and_spawn_fact_key_has_no_nul_coll
         Some(Ans::Error(SysError::ReadOnly)),
     );
     let findings: StdVec<_> = host.findings().map(|f| (f.call, f.name.to_vec(), f.grant)).collect();
-    assert_eq!(findings, vec![(crate::CallKind::Rename, b"/pkg/x".to_vec(), Grant::Write)]);
+    assert_eq!(findings, vec![(crate::comptime::CallKind::Rename, b"/pkg/x".to_vec(), Grant::Write)]);
 
     // Two spawns that would collide under NUL-only concatenation must produce distinct FactKind::Spawn entries.
     let s1 = Call::Spawn { program: b"a", args: Words(b"b\0"), env: Words::EMPTY, cwd: b"/pkg" };
@@ -1007,7 +1007,7 @@ fn rename_outside_output_root_records_finding_and_spawn_fact_key_has_no_nul_coll
 
     exchange(&mut host, &mut guest, Nanos(5), &Call::Exit { code: 0 }).unwrap();
     let done = host.finish().unwrap();
-    let spawns: StdVec<_> = done.facts.iter().filter(|f| f.kind == crate::FactKind::Spawn).collect();
+    let spawns: StdVec<_> = done.facts.iter().filter(|f| f.kind == crate::comptime::FactKind::Spawn).collect();
     assert_eq!(spawns.len(), 2, "length-prefixed spawn keys must not collide");
     assert_ne!(spawns[0].name, spawns[1].name);
 }
@@ -1018,13 +1018,13 @@ fn stderr_cap_and_facts_findings_caps_and_sorted_output_root() {
     let list = [Root { name: "pkg", kind: RootKind::Package { globs: &globs } }, Root { name: "out", kind: RootKind::Output }];
     let roots = Roots::new(&list).unwrap();
     let mounts = Mounts::new(&[Mount { spelling: b"/pkg", root: RootId(0) }, Mount { spelling: b"/out", root: RootId(1) }], Some(b"/pkg"), &roots).unwrap();
-    let output = crate::OutputCaps { most_log: 8, most_file_bytes: 16, most_files: 16, ..crate::OutputCaps::SCRIPT };
+    let output = crate::comptime::OutputCaps { most_log: 8, most_file_bytes: 16, most_files: 16, ..crate::comptime::OutputCaps::SCRIPT };
     let limits = blaze_roots::Limits { most_entries: 2, most_path: 64, most_text: 64 };
     let grants = Grants::build_script(BuildScriptOpts { key: CallKey([9; 32]), roots, mounts, env: &[], output, limits, .. }).unwrap();
 
     let mut host = Host::new(HostOpts { grants, alloc: heap(), .. });
     let mut guest = Guest::new(GuestOpts { alloc: heap(), .. });
-    exchange(&mut host, &mut guest, Nanos(0), &Call::Hello { protocol: crate::PROTOCOL }).unwrap();
+    exchange(&mut host, &mut guest, Nanos(0), &Call::Hello { protocol: crate::comptime::PROTOCOL }).unwrap();
 
     // Stream::Err large write slices down to `most_log = 8` without allocating oversized buffer.
     let big: StdVec<u8> = (b'a'..=b'z').cycle().take(1024).collect();
@@ -1101,10 +1101,10 @@ fn rejected_bulk_answers_leave_the_seed_stream_untouched() {
     let grants = Grants::build_script(BuildScriptOpts {
         key: CallKey([3; 32]), roots, mounts: Mounts::NONE, env: &[], ..
     }).unwrap();
-    let wire = crate::WireLimits { most_frame: 8, most_words: 2, ..crate::WireLimits::SHIPPED };
+    let wire = crate::comptime::WireLimits { most_frame: 8, most_words: 2, ..crate::comptime::WireLimits::SHIPPED };
     let mut host = Host::new(HostOpts { grants, wire, alloc: heap() });
     let mut guest = Guest::new(GuestOpts { wire, alloc: heap() });
-    exchange(&mut host, &mut guest, Nanos(0), &Call::Hello { protocol: crate::PROTOCOL }).unwrap();
+    exchange(&mut host, &mut guest, Nanos(0), &Call::Hello { protocol: crate::comptime::PROTOCOL }).unwrap();
     for call in [Call::Args, Call::Random { len: 6 }] {
         assert_eq!(exchange(&mut host, &mut guest, Nanos(1), &call).unwrap(), Some(Ans::Error(SysError::TooLarge)));
     }
@@ -1120,11 +1120,11 @@ fn unrepresentable_file_and_overlong_subtree_leave_output_intact() {
     let grants = Grants::build_script(BuildScriptOpts {
         key: CallKey([1; 32]), roots, mounts, env: &[],
         limits: blaze_roots::Limits { most_path: 3, ..blaze_roots::Limits::SHIPPED },
-        output: crate::OutputCaps { most_file_bytes: u64::MAX, ..crate::OutputCaps::SCRIPT }, ..
+        output: crate::comptime::OutputCaps { most_file_bytes: u64::MAX, ..crate::comptime::OutputCaps::SCRIPT }, ..
     }).unwrap();
     let mut host = Host::new(HostOpts { grants, alloc: heap(), .. });
     let mut guest = Guest::new(GuestOpts { alloc: heap(), .. });
-    exchange(&mut host, &mut guest, Nanos(0), &Call::Hello { protocol: crate::PROTOCOL }).unwrap();
+    exchange(&mut host, &mut guest, Nanos(0), &Call::Hello { protocol: crate::comptime::PROTOCOL }).unwrap();
     assert_eq!(exchange(&mut host, &mut guest, Nanos(1), &Call::SetLen { path: b"/out/b", len: u64::MAX }).unwrap(),
         Some(Ans::Error(SysError::NoSpace)));
     for call in [Call::CreateDir { path: b"/out/a" }, Call::CreateDir { path: b"/out/aa" },
@@ -1146,7 +1146,7 @@ fn rename_moves_only_the_subtree_across_longer_and_shorter_prefixes() {
     let grants = Grants::build_script(BuildScriptOpts { key: CallKey([1; 32]), roots, mounts, env: &[], .. }).unwrap();
     let mut host = Host::new(HostOpts { grants, alloc: heap(), .. });
     let mut guest = Guest::new(GuestOpts { alloc: heap(), .. });
-    exchange(&mut host, &mut guest, Nanos(0), &Call::Hello { protocol: crate::PROTOCOL }).unwrap();
+    exchange(&mut host, &mut guest, Nanos(0), &Call::Hello { protocol: crate::comptime::PROTOCOL }).unwrap();
     for call in [
         Call::CreateDir { path: b"/out/a" },
         Call::CreateDir { path: b"/out/aa" },
@@ -1172,7 +1172,7 @@ fn argument_with_embedded_nul_cannot_become_two_arguments() {
     }).unwrap();
     let mut host = Host::new(HostOpts { grants, alloc: heap(), .. });
     let mut guest = Guest::new(GuestOpts { alloc: heap(), .. });
-    exchange(&mut host, &mut guest, Nanos(0), &Call::Hello { protocol: crate::PROTOCOL }).unwrap();
+    exchange(&mut host, &mut guest, Nanos(0), &Call::Hello { protocol: crate::comptime::PROTOCOL }).unwrap();
     assert_eq!(exchange(&mut host, &mut guest, Nanos(1), &Call::Args).unwrap(), Some(Ans::Error(SysError::Invalid)));
 }
 
@@ -1183,12 +1183,12 @@ fn oversized_clock_answer_is_a_wire_crash() {
         mounts: Mounts::NONE, env: &[], ..
     }).unwrap();
     grants.clock.wall_ns = u64::MAX;
-    let wire = crate::WireLimits { most_frame: 3, ..crate::WireLimits::SHIPPED };
+    let wire = crate::comptime::WireLimits { most_frame: 3, ..crate::comptime::WireLimits::SHIPPED };
     let mut host = Host::new(HostOpts { grants, wire, alloc: heap() });
     let mut guest = Guest::new(GuestOpts { wire, alloc: heap() });
-    exchange(&mut host, &mut guest, Nanos(0), &Call::Hello { protocol: crate::PROTOCOL }).unwrap();
+    exchange(&mut host, &mut guest, Nanos(0), &Call::Hello { protocol: crate::comptime::PROTOCOL }).unwrap();
     assert_eq!(exchange(&mut host, &mut guest, Nanos(1), &Call::Clock { which: ClockKind::Wall }).unwrap(), None);
-    assert!(matches!(host.finish(), Err(Ended::Crashed(crate::Crash::Wire(crate::WireError::Frame { .. })))));
+    assert!(matches!(host.finish(), Err(Ended::Crashed(crate::comptime::Crash::Wire(crate::comptime::WireError::Frame { .. })))));
 }
 
 #[test]
@@ -1196,15 +1196,15 @@ fn stdout_cap_is_cumulative_and_failure_discards_output() {
     let roots = Roots::new(&[Root { name: "out", kind: RootKind::Output }]).unwrap();
     let grants = Grants::build_script(BuildScriptOpts {
         key: CallKey([0; 32]), roots, mounts: Mounts::NONE, env: &[],
-        output: crate::OutputCaps { most_out: 2, ..crate::OutputCaps::SCRIPT }, ..
+        output: crate::comptime::OutputCaps { most_out: 2, ..crate::comptime::OutputCaps::SCRIPT }, ..
     }).unwrap();
     let mut host = Host::new(HostOpts { grants, alloc: heap(), .. });
     let mut guest = Guest::new(GuestOpts { alloc: heap(), .. });
-    exchange(&mut host, &mut guest, Nanos(0), &Call::Hello { protocol: crate::PROTOCOL }).unwrap();
+    exchange(&mut host, &mut guest, Nanos(0), &Call::Hello { protocol: crate::comptime::PROTOCOL }).unwrap();
     let call = Call::Write { stream: Stream::Out, bytes: b"ab" };
     assert_eq!(exchange(&mut host, &mut guest, Nanos(1), &call).unwrap(), Some(Ans::Done));
     assert_eq!(exchange(&mut host, &mut guest, Nanos(2), &call).unwrap(), None);
-    assert!(matches!(host.finish(), Err(Ended::Crashed(crate::Crash::Output { most: 2 }))));
+    assert!(matches!(host.finish(), Err(Ended::Crashed(crate::comptime::Crash::Output { most: 2 }))));
 }
 
 #[test]
@@ -1224,10 +1224,10 @@ fn oversized_word_replies_still_record_every_input() {
     let grants = Grants::build_script(BuildScriptOpts {
         key: CallKey([7; 32]), roots, mounts, env: &env, ..
     }).unwrap();
-    let wire = crate::WireLimits { most_words: 6, ..crate::WireLimits::SHIPPED };
+    let wire = crate::comptime::WireLimits { most_words: 6, ..crate::comptime::WireLimits::SHIPPED };
     let mut host = Host::new(HostOpts { grants, wire, alloc: heap() });
     let mut guest = Guest::new(GuestOpts { wire, alloc: heap() });
-    exchange(&mut host, &mut guest, Nanos(0), &Call::Hello { protocol: crate::PROTOCOL }).unwrap();
+    exchange(&mut host, &mut guest, Nanos(0), &Call::Hello { protocol: crate::comptime::PROTOCOL }).unwrap();
     for path in [&b"/out/abcdef"[..], &b"/out/abcdef/ghijkl"[..]] {
         assert_eq!(exchange(&mut host, &mut guest, Nanos(1), &Call::CreateDir { path }).unwrap(), Some(Ans::Done));
     }

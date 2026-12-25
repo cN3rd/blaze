@@ -1,6 +1,6 @@
 [package]
 name = "blaze-comptime-sys"
-description = "The system layer of a compile-time child (D175): the table every outside C name of a proc macro's or build script's code records is bound to (the process's own definition for memory, strings and unwinding; the layer's answer from its own state; a blaze-comptime protocol call; or a refusal with the real errno and a finding), the sans-IO core that holds the child's descriptors, directory streams, environment, working directory and spawned commands, and, under the `child` feature, the C functions the launcher binds; no_std, the allocator passed in"
+description = "Compile-time type synthesis and the minicbor host/guest protocol, plus the system layer of a compile-time child and its C bindings"
 publish = false
 
 version.workspace = true
@@ -14,9 +14,11 @@ repository.workspace = true
 doctest = false
 
 [features]
+default = ["protocol"]
+protocol = ["dep:minicbor", "dep:blaze-roots"]
 # The C functions themselves (child.rs), linked into the launcher only: the one place this
 # crate holds `unsafe` and the process's one layer.
-child = []
+child = ["protocol"]
 # Opt-in static C-ABI export (c_export.rs), linked ONLY into VerifiedSafe native build.rs and
 # proc-macro binaries compiled by blaze (NEVER in default features or normal blaze builds).
 export-c-abi = ["child"]
@@ -24,10 +26,11 @@ export-c-abi = ["child"]
 [dependencies]
 # `Vec` in the caller's allocator; the plant seam.
 blaze-own.workspace = true
-# The protocol: `Call`, `Answer`, `Guest`, `SysError`.
-blaze-comptime.workspace = true
-# The inode numbers' digest.
+# The protocol, type synthesis, and compile-time machines share this home.
+minicbor = { workspace = true, optional = true }
+blaze-roots = { workspace = true, optional = true }
 blake3.workspace = true
+unicode-ident.workspace = true
 
 [dev-dependencies]
 # The simulation: drawn C call sequences against a model, planted-bug controls.

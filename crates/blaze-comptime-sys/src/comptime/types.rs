@@ -13,7 +13,7 @@ use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
-use crate::{len64, wide};
+use crate::comptime::{len64, wide};
 
 use blake3::Hasher;
 use blaze_own::cap::{BTreeMap, Vec as CapVec};
@@ -79,7 +79,7 @@ impl TypeKey {
         Self(*h.finalize().as_bytes())
     }
 
-    /// Deterministic key for a named item or comptime function path (e.g. `"crate::User"`,
+    /// Deterministic key for a named item or comptime function path (e.g. `"crate::comptime::User"`,
     /// `"blaze::comptime::Partial"`).
     pub fn of_named(canonical_path: &str) -> Self {
         let mut h = Hasher::new_derive_key(TYPE_KEY_DOMAIN);
@@ -1371,7 +1371,7 @@ impl ComptimeTypeArena {
         self.push_type(TypeExprKind::Primitive(prim), prim.type_key(), alloc)
     }
 
-    /// Interns a named type by canonical path (`"crate::User"`, `"bstd::text::String"`, ...),
+    /// Interns a named type by canonical path (`"crate::comptime::User"`, `"bstd::text::String"`, ...),
     /// deduplicating identical `(key, name)` entries without duplicating string pool bytes.
     pub fn named(
         &mut self,

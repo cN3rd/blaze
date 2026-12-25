@@ -1176,7 +1176,7 @@ pub fn source_outputs<'a>(
             deps: &dep_mount::DepViews::none(),
             target: inputs.target, host: inputs.host, c_mode: inputs.c_mode,
             pins: inputs.spawn.pins.as_ref(), table: &[], probes: None,
-            limits: RunLimits::STANDARD, deadline: inputs.deadline, fuel: blaze_comptime::Fuel::SCRIPT,
+            limits: RunLimits::STANDARD, deadline: inputs.deadline, fuel: blaze_comptime_sys::comptime::Fuel::SCRIPT,
         },
         alloc,
     )
@@ -1409,7 +1409,7 @@ pub(crate) fn native_outputs_in<'a>(
                 probes: setting.probes.as_ref(),
                 limits: RunLimits::STANDARD,
                 deadline: native.deadline,
-                fuel: blaze_comptime::Fuel::SCRIPT,
+                fuel: blaze_comptime_sys::comptime::Fuel::SCRIPT,
             };
             return if tier == BuildScriptExecTier::InProcVerifiedSafe {
                 let inproc_lib = format!("{module}/{}", crate::comptime_script::INPROC_SCRIPT_LIB_FILE);

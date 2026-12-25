@@ -48,8 +48,8 @@ impl Clock {
 /// child's RETIRED INSTRUCTIONS where the kernel gives them (macOS: `proc_pid_rusage(V4)`'s
 /// `ri_instructions`, which blaze-meter os.rs reads for a process; Linux: a counting
 /// `perf_event_open` on the child where permitted) and delivers them as
-/// [`crate::Event::Retired`]; where it cannot, the child's CPU time as the kernel accounts it
-/// ([`crate::Event::Cpu`]; the kernel's `RLIMIT_CPU` one second above it as the hard wall).
+/// [`crate::comptime::Event::Retired`]; where it cannot, the child's CPU time as the kernel accounts it
+/// ([`crate::comptime::Event::Cpu`]; the kernel's `RLIMIT_CPU` one second above it as the hard wall).
 /// Either one past its cap stops the run, as does the count of calls; the wall deadline is
 /// [`Deadline`]. Fuel is a bound and never part of a key or a record: a stop by fuel is a typed
 /// end, so the meter's inexactness decides only whether a run near its budget finishes, never

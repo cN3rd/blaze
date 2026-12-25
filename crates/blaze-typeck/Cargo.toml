@@ -32,7 +32,7 @@ blaze-ty.workspace = true
 blaze-solve.workspace = true
 blaze-id.workspace = true
 blaze-ids = { path = "../blaze-ids", default-features = false }
-blaze-comptime = { path = "../blaze-comptime", default-features = false }
+blaze-comptime-sys = { path = "../blaze-comptime-sys", default-features = false }
 blaze-zir.workspace = true
 blaze-surface.workspace = true
 blaze-format-core.workspace = true

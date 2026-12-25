@@ -9,7 +9,7 @@
 
 use blake3::Hasher;
 
-use crate::types::PrimType;
+use crate::comptime::types::PrimType;
 
 /// Domain separator for [`PrimListKind::content_key`].
 pub const PRIM_LIST_DOMAIN: &str = "blaze.comptime.prim_list.v1";
@@ -181,7 +181,7 @@ impl PrimListKind {
     }
 
     /// Resolves a bare or standard-qualified constant path (e.g. `"PRIM_TYPES"`,
-    /// `"bstd::comptime::PRIM_TYPES"`, `"blaze_comptime::prim_lists::INT_TYPES"`) to its
+    /// `"bstd::comptime::PRIM_TYPES"`, `"blaze_comptime_sys::comptime::INT_TYPES"`) to its
     /// [`PrimListKind`]. Returns `None` for any unknown constant or non-standard module path.
     pub fn from_name(raw: &str) -> Option<Self> {
         let trimmed = raw.trim();
@@ -246,16 +246,17 @@ fn is_standard_prim_list_prefix(prefix: &str) -> bool {
         len += 1;
     }
     match len {
-        1 => matches!(segs[0], "comptime" | "prim_lists" | "blaze_comptime"),
+        1 => matches!(segs[0], "comptime" | "prim_lists"),
         2 => matches!(
             (segs[0], segs[1]),
             ("bstd" | "std" | "core" | "blaze", "comptime")
-                | ("blaze_comptime", "prim_lists")
+                | ("blaze_comptime_sys", "comptime")
                 | ("comptime", "prim_lists")
         ),
         3 => matches!(
             (segs[0], segs[1], segs[2]),
             ("bstd" | "std" | "core" | "blaze", "comptime", "prim_lists")
+                | ("blaze_comptime_sys", "comptime", "prim_lists")
         ),
         _ => false,
     }
@@ -313,12 +314,12 @@ mod tests {
             Some(PrimListKind::IntTypes)
         );
         assert_eq!(
-            PrimListKind::from_name("blaze_comptime::prim_lists::FLOAT_TYPES"),
+            PrimListKind::from_name("blaze_comptime_sys::comptime::prim_lists::FLOAT_TYPES"),
             Some(PrimListKind::FloatTypes)
         );
 
         assert_eq!(PrimListKind::from_name("UNKNOWN_TYPES"), None);
-        assert_eq!(PrimListKind::from_name("other_crate::PRIM_TYPES"), None);
+        assert_eq!(PrimListKind::from_name("other_crate::comptime::PRIM_TYPES"), None);
         assert_eq!(PrimListKind::from_name(""), None);
         assert_eq!(lookup_prim_list_names("PRIM_TYPES").map(<[&str]>::len), Some(17));
         assert_eq!(lookup_prim_list("BOGUS"), None);

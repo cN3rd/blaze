@@ -2,7 +2,7 @@
 //! expansion (single canonical home shared across `blaze-zir` and `blaze-ladder/front2`; Rule 30).
 //!
 //! Reuses the exact same `FOR_EXPR` syntax node as `impl`-level `comptime for` (Track U14) and
-//! canonical primitive type lists from [`blaze_comptime::prim_lists`] (`UINT_TYPES`, `SINT_TYPES`,
+//! canonical primitive type lists from [`blaze_comptime_sys::comptime::prim_lists`] (`UINT_TYPES`, `SINT_TYPES`,
 //! `INT_TYPES`, `FLOAT_TYPES`, `NUMERIC_TYPES`, `PRIM_TYPES`).
 //!
 //! Every expansion:
@@ -24,8 +24,8 @@ use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blake3::Hasher;
-use blaze_comptime::prim_lists::PrimListKind;
-use blaze_comptime::{strip_raw_ident, validate_ident};
+use blaze_comptime_sys::comptime::prim_lists::PrimListKind;
+use blaze_comptime_sys::comptime::{strip_raw_ident, validate_ident};
 use blaze_own::cap::{Box as CapBox, BrandedVec, String as CapString, Vec as CapVec};
 use blaze_own::{Alloc, AllocFailure, BrandedAlloc, DropWith, TextHead};
 use parser::{
@@ -1577,7 +1577,7 @@ fn parse_error_to_item_for_error(err: ParseError) -> ItemComptimeForError {
 
 #[cfg(test)]
 mod tests {
-    use blaze_comptime::prim_lists::PRIM_TYPE_NAMES;
+    use blaze_comptime_sys::comptime::prim_lists::PRIM_TYPE_NAMES;
 
     use super::{
         Alloc, CapString, DropWith, Edition, ExpandedFileItemFors, ItemComptimeForError,

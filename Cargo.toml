@@ -324,7 +324,6 @@ blaze-cli-ui = { path = "crates/blaze-cli-ui" }
 blaze-code = { path = "crates/blaze-code" }
 blaze-codesign = { path = "crates/blaze-codesign" }
 blaze-columns = { path = "crates/blaze-columns" }
-blaze-comptime = { path = "crates/blaze-comptime", features = ["protocol"] }
 blaze-comptime-sys = { path = "crates/blaze-comptime-sys" }
 blaze-cond = { path = "crates/blaze-cond" }
 blaze-consteval = { path = "crates/blaze-consteval" }

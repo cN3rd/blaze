@@ -39,8 +39,8 @@ use core::ffi::{c_char, c_int, c_long, c_uint, c_void};
 use core::ptr::NonNull;
 use core::sync::atomic::{AtomicBool, Ordering};
 
-use blaze_comptime::wire::split_frame;
-use blaze_comptime::{Nanos, WireLimits};
+use crate::comptime::wire::split_frame;
+use crate::comptime::{Nanos, WireLimits};
 use blaze_own::{Alloc, DropWith, Erased, LinearGuard, cap::Vec};
 
 use crate::child::{self, ChildFault, InstallError, Real, Transport, TransportError, TransportSlot};

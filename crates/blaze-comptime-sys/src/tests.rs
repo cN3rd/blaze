@@ -14,8 +14,8 @@
 use core::fmt;
 use std::{format, string::String, vec, vec::Vec as StdVec};
 
-use blaze_comptime::wire::{read_call, split_frame, write_answer};
-use blaze_comptime::{Answer, Call, FileKind, GuestEffect, GuestEvent, Nanos, SysError, Want, WireLimits, Words};
+use crate::comptime::wire::{read_call, split_frame, write_answer};
+use crate::comptime::{Answer, Call, FileKind, GuestEffect, GuestEvent, Nanos, SysError, Want, WireLimits, Words};
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
 use blaze_own::planted::Planted;
 use blaze_sim::{Broken, Config, Tape, check, controls};
@@ -101,7 +101,7 @@ impl Host {
         let listing: StdVec<u8>;
         let answer = match call {
             Call::Hello { protocol } => {
-                if protocol != blaze_comptime::PROTOCOL {
+                if protocol != crate::comptime::PROTOCOL {
                     return Err(harness(call));
                 }
                 Answer::Hello { protocol }
@@ -745,8 +745,8 @@ pub(crate) mod child_transport_tests {
     use core::cell::Cell;
     use core::ffi::{CStr, c_char, c_int, c_void};
 
-    use blaze_comptime::wire::split_frame;
-    use blaze_comptime::{Nanos, WireLimits};
+    use crate::comptime::wire::split_frame;
+    use crate::comptime::{Nanos, WireLimits};
     use blaze_own::{Alloc, LinearGuard, cap::Vec};
 
     use super::{Host, Reply, heap};
@@ -1182,7 +1182,7 @@ fn oversized_hello_preserves_the_wire_fault_without_sending() {
     });
     assert_eq!(sys.state(), SysState::Broken);
     assert!(sys.next_effect().is_none());
-    assert!(matches!(sys.result(), Err(crate::Fault::Guest(blaze_comptime::GuestError::Wire(_)))));
+    assert!(matches!(sys.result(), Err(crate::Fault::Guest(crate::comptime::GuestError::Wire(_)))));
 }
 
 #[test]

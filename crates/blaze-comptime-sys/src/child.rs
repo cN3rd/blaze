@@ -28,7 +28,7 @@ use core::cell::UnsafeCell;
 use core::sync::atomic::{AtomicBool, Ordering};
 use core::ffi::{CStr, c_char, c_int, c_long, c_uint, c_void};
 
-use blaze_comptime::{GuestEffect, GuestEvent, Nanos};
+use crate::comptime::{GuestEffect, GuestEvent, Nanos};
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
 
 use crate::errno::{Errno, Os};

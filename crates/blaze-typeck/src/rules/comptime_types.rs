@@ -23,7 +23,7 @@ use blaze_air::comptime_type::{
     SynthStructDef, SynthTypeError, SynthTypeId, SynthVariant, SynthVariantFields, SynthVisibility,
 };
 use blaze_ids::{ContentId, Hasher};
-use blaze_comptime::{
+use blaze_comptime_sys::comptime::{
     AssocItemTemplate, ComptimeType, ComptimeTypeArena, EnumRepr, ExpandedAssocList, ImplForError,
     StructRepr, SynthesizedEnumKey, SynthesizedStructKey, TextSpan, TypeKey, TypeSynthesisError,
     expand_impl_for_into, recompute_expansion_digest, synthesize_archived, synthesize_borrowed,
@@ -193,7 +193,7 @@ impl<H: ConstEvalHost> ComptimeTypeEvaluatorHook for AirComptimeEvaluatorHook<'_
         // Charge the already evaluated outer arguments once at this boundary.
         let limits = ComptimeEvalLimits {
             fuel: limits.fuel.checked_sub(args.len()).ok_or(Failure::FuelExhausted)?,
-            max_depth: limits.max_depth.min(blaze_comptime::MAX_CYCLE_DEPTH),
+            max_depth: limits.max_depth.min(blaze_comptime_sys::comptime::MAX_CYCLE_DEPTH),
         };
         ({
             consteval_host::eval_comptime_type_only(self.host, arena, function, args, limits, alloc)
@@ -889,10 +889,10 @@ impl ComptimeTypeResolver {
             fields.try_reserve(source.len()).map_err(blaze_own::AllocFailure::from)?;
             for field in source {
                 let visibility = match field.vis {
-                    blaze_comptime::FieldVis::Private => SynthVisibility::Private,
-                    blaze_comptime::FieldVis::Pub => SynthVisibility::Pub,
-                    blaze_comptime::FieldVis::PubCrate => SynthVisibility::PubCrate,
-                    blaze_comptime::FieldVis::PubSuper => SynthVisibility::PubSuper,
+                    blaze_comptime_sys::comptime::FieldVis::Private => SynthVisibility::Private,
+                    blaze_comptime_sys::comptime::FieldVis::Pub => SynthVisibility::Pub,
+                    blaze_comptime_sys::comptime::FieldVis::PubCrate => SynthVisibility::PubCrate,
+                    blaze_comptime_sys::comptime::FieldVis::PubSuper => SynthVisibility::PubSuper,
                 };
                 fields.push(SynthField {
                     name: self.arena.str_at(field.name),
@@ -971,7 +971,7 @@ impl ComptimeTypeResolver {
         let key = comptime_call_key(&self.arena, function, args).map_err(ComptimeTypeError::Evaluation)?;
         // Match consteval's recursion ceiling even for custom evaluator hooks.
         let limits = ComptimeEvalLimits {
-            max_depth: limits.max_depth.min(blaze_comptime::MAX_CYCLE_DEPTH),
+            max_depth: limits.max_depth.min(blaze_comptime_sys::comptime::MAX_CYCLE_DEPTH),
             ..limits
         };
         if limits.max_depth == 0 {
@@ -1838,9 +1838,9 @@ impl ComptimeTypeResolver {
                 if active.get(&item).is_some() {
                     return Err(ComptimeTypeError::AliasCycle { name: TextHead::of(name) });
                 }
-                if active.len() == blaze_comptime::MAX_CYCLE_DEPTH {
+                if active.len() == blaze_comptime_sys::comptime::MAX_CYCLE_DEPTH {
                     return Err(TypeSynthesisError::DepthLimitExceeded {
-                        max_depth: blaze_comptime::MAX_CYCLE_DEPTH,
+                        max_depth: blaze_comptime_sys::comptime::MAX_CYCLE_DEPTH,
                     }.into());
                 }
                 if item != root {
@@ -2439,7 +2439,7 @@ fn alias_operand<'a, 'id>(
     mut visit_transform: impl FnMut(usize, &str),
 ) -> Result<&'a str, ComptimeTypeError> {
     let mut target = expr.trim();
-    let max_depth = MAX_TYPE_EXPR_DEPTH.min(blaze_comptime::MAX_CYCLE_DEPTH);
+    let max_depth = MAX_TYPE_EXPR_DEPTH.min(blaze_comptime_sys::comptime::MAX_CYCLE_DEPTH);
     for depth in 0..=max_depth {
         if let Some((base, _)) = split_indexed_access(target) {
             target = base.trim();
@@ -2665,7 +2665,7 @@ fn split_type_app(expr: &str) -> Option<(&str, &str)> {
 mod tests {
     use crate::tests::failure;
     use blaze_air::consteval_host::ComptimeTypeExpr as Expr;
-    use blaze_comptime::{FieldDesc, IdentError, ImplForError, PrimType, StructRepr, TypeExprKind};
+    use blaze_comptime_sys::comptime::{FieldDesc, IdentError, ImplForError, PrimType, StructRepr, TypeExprKind};
     use blaze_zir::lower_file;
     use edition::Edition;
 
@@ -2727,7 +2727,7 @@ mod tests {
     fn invocation_cannot_change_direct_type_or_switch_result_kind() -> Result<(), ComptimeTypeError> {
         let alloc = test_alloc();
         let function = TypeKey::of_named("app::Select");
-        let fields = [("value", Expr::Arg(0), blaze_comptime::FieldVis::Pub)];
+        let fields = [("value", Expr::Arg(0), blaze_comptime_sys::comptime::FieldVis::Pub)];
         let nominal = Expr::BuildStruct { repr: StructRepr::Rust, fields: &fields };
         let edition = Edition::Edition2024;
         let ext = Extensions::ALL_BLAZE;
@@ -2763,7 +2763,7 @@ mod tests {
 
     #[test]
     fn nominal_hit_requires_the_same_returned_type_even_for_equal_layouts() -> Result<(), ComptimeTypeError> {
-        use blaze_comptime::{EnumDesc, EnumVariantDesc, StructDesc};
+        use blaze_comptime_sys::comptime::{EnumDesc, EnumVariantDesc, StructDesc};
         let alloc = test_alloc();
         let function = TypeKey::of_named("app::Select");
         let a = TypeKey::of_named("app::A");
@@ -3102,7 +3102,7 @@ mod tests {
             limits: ComptimeEvalLimits,
             alloc: Alloc<'_>,
         ) -> Result<ComptimeType, ComptimeEvalFailure> {
-            use blaze_comptime::{EnumDesc, EnumVariantDesc, StructDesc};
+            use blaze_comptime_sys::comptime::{EnumDesc, EnumVariantDesc, StructDesc};
             use ComptimeEvalFailure as Failure;
             if limits.max_depth < 2 {
                 return Err(Failure::DepthExceeded { max_depth: limits.max_depth });
@@ -3266,11 +3266,11 @@ mod tests {
             )?;
             let args = comptime_args_digest(target, &[]);
             let partial = ComptimeTypeKey {
-                def_id: ContentId(blaze_comptime::partial_fn_key().0),
+                def_id: ContentId(blaze_comptime_sys::comptime::partial_fn_key().0),
                 comptime_args_digest: args,
             };
             let keys = ComptimeTypeKey {
-                def_id: ContentId(blaze_comptime::key_of_fn_key().0),
+                def_id: ContentId(blaze_comptime_sys::comptime::key_of_fn_key().0),
                 ..partial
             };
             let _patch = resolver.eval_type_expr("Patch", "Partial<User>", edition, ext, alloc)?;

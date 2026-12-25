@@ -105,7 +105,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "blaze-comptime"
+name = "blaze-comptime-sys"
 version = "0.0.0"
 dependencies = [
  "blake3",
@@ -303,7 +303,7 @@ dependencies = [
  "blaze-bytes",
  "blaze-check",
  "blaze-columns",
- "blaze-comptime",
+ "blaze-comptime-sys",
  "blaze-core",
  "blaze-fnv",
  "blaze-format",

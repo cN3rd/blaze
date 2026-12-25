@@ -198,7 +198,6 @@ blaze-cli-lint = { workspace = true, features = ["test-support"] }
 blaze-cli-store-ops = { workspace = true, features = ["test-support"] }
 blaze-cli-test-cone = { workspace = true, features = ["test-support"] }
 # native_module_compile.rs compares the exported C names with the runtime.
-blaze-comptime-sys.workspace = true
 # `blaze_mem::meter::testing::stop`: readers off for byte-equality tests.
 blaze-mem = { workspace = true, features = ["testing"] }
 # The names fixture runs a real worker pool over its simulated filesystem.
@@ -212,7 +211,7 @@ flate2.workspace = true
 # world_run.rs: a program's LIR run on the reference evaluator, with fuel.
 blaze-lir = { workspace = true, features = ["eval"] }
 # world_comptime.rs: the D175 rung compared by `first_difference`.
-blaze-comptime.workspace = true
+blaze-comptime-sys.workspace = true
 # engine_check_tests.rs: a check's stack high water (`posix::thread::stack_high_water`, macOS).
 blaze-sys.workspace = true
 

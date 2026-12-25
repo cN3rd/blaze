@@ -34,7 +34,7 @@
 // #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
-use blaze_comptime::{
+use crate::comptime::{
     Answer, Call, ClockKind, FileKind, Guest, GuestEffect, GuestError, GuestEvent, GuestOpts, Nanos, Stream, SysError, Want,
     WireLimits, Words,
 };
@@ -648,7 +648,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
             sys.buffers.0.fds.push(Some(at));
         }
         // Even Hello can exceed a caller-supplied frame limit.
-        if let Err(error) = sys.guest.call(&Call::Hello { protocol: blaze_comptime::PROTOCOL }) {
+        if let Err(error) = sys.guest.call(&Call::Hello { protocol: crate::comptime::PROTOCOL }) {
             sys.broke(Fault::Guest(error));
         }
         sys
@@ -945,7 +945,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
     fn advance(&mut self, got: Got, alloc: Alloc<'_>) -> Result<(), Fault> {
         let errno = |error: SysError| Errno::of(error);
         match (self.pending, got) {
-            (Pending::Hello, Got::Hello(protocol)) if protocol == blaze_comptime::PROTOCOL => {
+            (Pending::Hello, Got::Hello(protocol)) if protocol == crate::comptime::PROTOCOL => {
                 self.ask(&Call::Cwd, Pending::Cwd)?;
                 self.state = SysState::Starting;
                 Ok(())
@@ -1209,7 +1209,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                 self.finish(Ok(Ret::Int(i64::from(pid))))
             }
             // Cwd is part of startup. There is no caller to consume an errno here.
-            (Pending::Cwd, Got::Error(_)) => Err(self.broke(Fault::Guest(GuestError::Mismatch { on: blaze_comptime::CallKind::Cwd }))),
+            (Pending::Cwd, Got::Error(_)) => Err(self.broke(Fault::Guest(GuestError::Mismatch { on: crate::comptime::CallKind::Cwd }))),
             (_, Got::Error(error)) => self.finish(Err(errno(error))),
             (pending, _) => Err(self.broke(Fault::Guest(GuestError::Mismatch { on: pending_kind(pending) }))),
         }
@@ -2155,7 +2155,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
     /// The bridge's reply to the last [`Sys::call`], read from the guest's frame.
     pub fn bridge_reply(&self) -> Result<&[u8], Fault> {
         let Answer::Bridge { reply } = self.guest.answer()? else {
-            return Err(Fault::Guest(GuestError::Mismatch { on: blaze_comptime::CallKind::Bridge }));
+            return Err(Fault::Guest(GuestError::Mismatch { on: crate::comptime::CallKind::Bridge }));
         };
         Ok(reply)
     }
@@ -2489,8 +2489,8 @@ enum Got {
     Error(SysError),
 }
 
-fn pending_kind(pending: Pending) -> blaze_comptime::CallKind {
-    use blaze_comptime::CallKind as K;
+fn pending_kind(pending: Pending) -> crate::comptime::CallKind {
+    use crate::comptime::CallKind as K;
     match pending {
         Pending::None | Pending::Done { .. } => K::Write,
         Pending::Hello => K::Hello,

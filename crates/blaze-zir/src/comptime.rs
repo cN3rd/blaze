@@ -16,7 +16,7 @@
 
 use blaze_own::cap::VecCompat;
 use blake3::Hasher;
-use blaze_comptime::{
+use blaze_comptime_sys::comptime::{
     AssocItemKind, ComptimeTypeArena, ExistingAssocItem, ExpandedAssocList, FieldVis, StructRepr,
     SynthesizedStructEntry,
 };
@@ -852,7 +852,7 @@ fn derive_child_hash(
 
 #[cfg(test)]
 mod tests {
-    use blaze_comptime::{
+    use blaze_comptime_sys::comptime::{
         AssocItemTemplate, ComptimeTypeArena, FieldDesc, PrimType, StructRepr, TypeKey,
         expand_impl_for, synthesize_partial, synthesize_soa_columns,
     };

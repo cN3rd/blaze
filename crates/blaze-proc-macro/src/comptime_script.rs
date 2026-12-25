@@ -6,9 +6,9 @@
 //! Landlock + seccomp `Filter { processes: false }` + `Rlimit`s, defense in depth) and an
 //! inherited Unix `socketpair` on FD 4. Every file lookup (`open`, `stat`, `read_dir`),
 //! environment read (`getenv`), working-directory query (`getcwd`), `OUT_DIR` write, stdout/stderr
-//! write, and subprocess spawn (`Command::spawn`) crosses FD 4 into [`blaze_comptime::Host`],
+//! write, and subprocess spawn (`Command::spawn`) crosses FD 4 into [`blaze_comptime_sys::comptime::Host`],
 //! producing an exact, minimal, checked read-list ([`blaze_roots::Checked`]) and fact list
-//! ([`blaze_comptime::Facts`]) without staging temporary package copies, without double-running
+//! ([`blaze_comptime_sys::comptime::Facts`]) without staging temporary package copies, without double-running
 //! `certify_member_reads`, and without ever falling back to hashing the whole workspace.
 
 use blaze_own::cap::VecCompat;
@@ -42,7 +42,7 @@ use blaze_build_script::{
     probe::{self, Row, Table},
     probe_ask::{self, Ask, Snippet, Verdict},
 };
-use blaze_comptime::{
+use blaze_comptime_sys::comptime::{
     BuildScriptOpts, Call, CallKey, Crash, Deadline as ComptimeDeadline, Done, Effect, Ended, EnvGrant, EnvValue,
     Event, Found, Fuel, Grants, GrantsError, Host, HostError, HostOpts, HostState, Nanos, OutputCaps, Spawns,
     WireError, WireLimits, Words,
@@ -493,7 +493,7 @@ impl<'g, 'a> TracedGrantSlices<'g> {
     }
 }
 
-/// Sans-IO effect handler for a `blaze_comptime::Host` driving a `VerifiedSafe` build script.
+/// Sans-IO effect handler for a `blaze_comptime_sys::comptime::Host` driving a `VerifiedSafe` build script.
 ///
 /// Used by [`run_traced`] (over a live Unix `socketpair`), [`run_traced_inproc`] /
 /// [`run_traced_inproc_fn`] (in-process over [`InprocFrameFn`]), and the deterministic simulation
@@ -915,7 +915,7 @@ impl<'s, P: Planted<ComptimePlant>> TracedDriver<'s, P> {
 
     /// Processes every pending effect on `host`, delivering any outgoing [`Effect::Send`] frame to
     /// `send_frame`. Returns `Ok(true)` if [`Effect::Kill`] was observed.
-    pub fn drain_effects<HP: Planted<blaze_comptime::HostPlant>>(
+    pub fn drain_effects<HP: Planted<blaze_comptime_sys::comptime::HostPlant>>(
         &mut self,
         host: &mut Host<'_, '_, HP>,
         now: Nanos,
@@ -1207,14 +1207,14 @@ pub fn map_ended(package: &str, ended: Ended<'_>, stderr: String) -> ComptimeScr
         },
         Ended::NotEnded { state } => ComptimeScriptError::HostProtocol {
             package: package.to_owned(),
-            error: HostError::Unexpected { state, event: blaze_comptime::EventKind::Gone },
+            error: HostError::Unexpected { state, event: blaze_comptime_sys::comptime::EventKind::Gone },
         },
     }
 }
 
 /// Runs a compiled `VerifiedSafe` native build script under zero ambient filesystem roots with
 /// every OS call intercepted over inherited Unix `socketpair` FD 4 and served by
-/// [`blaze_comptime::Host`].
+/// [`blaze_comptime_sys::comptime::Host`].
 #[cfg(unix)]
 pub fn run_traced<'a>(script: &TracedScript<'_>, alloc: Alloc<'a>) -> Result<ScriptRun<'a>, ComptimeScriptError> {
     let shown_out = script
@@ -1477,7 +1477,7 @@ struct SourceHost<'h, 'g, 'a, 's> {
 }
 
 impl InprocScriptContext<'_, '_, '_, '_, NoPlant> {
-    fn exchange(&mut self, call: Call<'_>) -> Result<Option<blaze_comptime::Answer<'_>>, BailReason> {
+    fn exchange(&mut self, call: Call<'_>) -> Result<Option<blaze_comptime_sys::comptime::Answer<'_>>, BailReason> {
         let limits = WireLimits::SHIPPED;
         let request = {
             let mut request = Scratch::new(self.alloc);
@@ -1499,7 +1499,7 @@ impl InprocScriptContext<'_, '_, '_, '_, NoPlant> {
         if used != reply.len() {
             return Err(BailReason::Host);
         }
-        blaze_comptime::wire::read_answer(body, limits).map(Some).map_err(BailReason::Wire)
+        blaze_comptime_sys::comptime::wire::read_answer(body, limits).map(Some).map_err(BailReason::Wire)
     }
 }
 
@@ -1527,7 +1527,7 @@ impl inproc_eval::Host for SourceHost<'_, '_, '_, '_> {
         if self.vars.len() >= 4096 {
             return Err(BailReason::Host);
         }
-        let Some(blaze_comptime::Answer::Value { value }) = self.context.exchange(Call::Env { name: key.as_bytes() })? else {
+        let Some(blaze_comptime_sys::comptime::Answer::Value { value }) = self.context.exchange(Call::Env { name: key.as_bytes() })? else {
             return Err(BailReason::Host);
         };
         let value = value.map(core::str::from_utf8).transpose().map_err(BailReason::Utf8)?.map(str::to_owned);
@@ -1590,7 +1590,7 @@ impl inproc_eval::Host for SourceHost<'_, '_, '_, '_> {
             return Err(BailReason::Command);
         }
         if self.environ.is_none() {
-            let Some(blaze_comptime::Answer::Words { words }) = self.context.exchange(Call::EnvAll)? else {
+            let Some(blaze_comptime_sys::comptime::Answer::Words { words }) = self.context.exchange(Call::EnvAll)? else {
                 return Err(BailReason::Host);
             };
             // Sys::environ puts previously read variables last in first-read order. The
@@ -1623,7 +1623,7 @@ impl inproc_eval::Host for SourceHost<'_, '_, '_, '_> {
             env: Words::new(self.environ.as_deref().ok_or(BailReason::Host)?).ok_or(BailReason::Host)?,
             cwd: folder.as_bytes(),
         };
-        let Some(blaze_comptime::Answer::Spawned { status, stdout, .. }) = self.context.exchange(call)? else {
+        let Some(blaze_comptime_sys::comptime::Answer::Spawned { status, stdout, .. }) = self.context.exchange(call)? else {
             return Err(BailReason::Command);
         };
         Ok((status, stdout.into()))
@@ -1648,13 +1648,13 @@ pub(crate) fn evaluate_source_observed<'a>(
     has_build_deps: bool,
     script: &TracedScript<'_>,
     alloc: Alloc<'a>,
-    observe: impl FnOnce(&blaze_comptime::Facts<'_>),
+    observe: impl FnOnce(&blaze_comptime_sys::comptime::Facts<'_>),
 ) -> InprocOutcome<ScriptRun<'a>> {
     if has_build_deps || !script.deps.is_empty() {
         return InprocOutcome::Bail(BailReason::BuildDependencies);
     }
     let run = || -> Result<ScriptRun<'a>, BailReason> {
-        use blaze_comptime::{Answer, PROTOCOL, Stream};
+        use blaze_comptime_sys::comptime::{Answer, PROTOCOL, Stream};
 
         let shown_out = script.env.get("OUT_DIR").ok_or(BailReason::Host)?;
         let backing = TracedGrantBacking::prepare(script.package, script.root, script.env, script.deps, alloc)

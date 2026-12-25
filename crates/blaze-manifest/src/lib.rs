@@ -30,7 +30,6 @@
 #![forbid(unsafe_code)]
 #![feature(btreemap_alloc)]
 
-#[cfg(test)]
 extern crate alloc;
 
 pub mod layout;

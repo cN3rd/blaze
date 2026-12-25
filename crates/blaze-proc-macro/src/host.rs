@@ -1186,7 +1186,7 @@ unsafe extern "C" fn host_env_var(ctx_ptr: *mut u8, name: *const u8, len: usize,
         if ctx.stop.is_some() {
             return -1;
         }
-        if len > crate::wide(blaze_comptime::WireLimits::SHIPPED.most_name) {
+        if len > crate::wide(blaze_comptime_sys::comptime::WireLimits::SHIPPED.most_name) {
             ctx.stop = Some(Stop(format!("environment variable name of {len} bytes exceeds wire limit")));
             return -1;
         }
@@ -1243,10 +1243,10 @@ unsafe extern "C" fn host_current_dir(ctx_ptr: *mut u8, into: *mut u8, capacity:
 }
 
 /// Encodes `answer` into `ctx.comptime_reply` as a length-prefixed `blaze-comptime` wire frame.
-fn write_comptime_answer(ctx: &mut CallContext, answer: &blaze_comptime::Answer<'_>) -> Result<(), ()> {
+fn write_comptime_answer(ctx: &mut CallContext, answer: &blaze_comptime_sys::comptime::Answer<'_>) -> Result<(), ()> {
     ctx.comptime_reply.clear();
     let encoded = { 
-        blaze_comptime::wire::write_answer(answer, &mut ctx.comptime_reply, blaze_comptime::WireLimits::SHIPPED)
+        blaze_comptime_sys::comptime::wire::write_answer(answer, &mut ctx.comptime_reply, blaze_comptime_sys::comptime::WireLimits::SHIPPED)
     };
     if let Err(err) = encoded {
         ctx.stop.get_or_insert_with(|| Stop(format!("failed to encode comptime reply frame: {err:?}")));
@@ -1263,7 +1263,7 @@ fn write_comptime_answer(ctx: &mut CallContext, answer: &blaze_comptime::Answer<
 /// On return `0`, the encoded reply frame (if any) sits in `ctx.comptime_reply`. On `-1`, the
 /// frame was refused and any fatal stop is recorded in `ctx.stop` / `ctx.sandbox`.
 pub(crate) fn handle_comptime_frame(ctx: &mut CallContext, req: &[u8]) -> core::ffi::c_int {
-    use blaze_comptime::{
+    use blaze_comptime_sys::comptime::{
         Answer, Call, FileKind, PROTOCOL, SysError, Want, WireLimits, Words,
         wire::{read_call, split_frame},
     };

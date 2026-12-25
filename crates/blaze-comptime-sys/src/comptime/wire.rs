@@ -2,7 +2,7 @@
 //! 4-byte big-endian length then one deterministic CBOR array `[tag, fields..]` (minicbor:
 //! shortest heads, definite lengths), every length capped by [`WireLimits`] before anything is
 //! sized by it. The tags are the variants' order in call.rs; a new variant is a new tag at the
-//! end and a new [`crate::PROTOCOL`].
+//! end and a new [`crate::comptime::PROTOCOL`].
 //!
 //! The same length prefix as the launcher's run wire (blaze-launch wire.rs), so one reader of
 //! frames serves both; the caps are this protocol's own, since a file answer or a macro's
@@ -13,8 +13,8 @@
 use minicbor::{Decoder, Encoder};
 use blaze_own::{Alloc, cap::Vec};
 
-use crate::call::{Answer, Call, ClockKind, FileKind, Stream, SysError, Want, Words};
-use crate::{len64, wide};
+use crate::comptime::call::{Answer, Call, ClockKind, FileKind, Stream, SysError, Want, Words};
+use crate::comptime::{len64, wide};
 
 const CBOR_UNSIGNED: u8 = 0;
 const CBOR_ARRAY: u8 = 4;
@@ -798,6 +798,19 @@ pub fn read_answer(body: &[u8], limits: WireLimits) -> Result<Answer<'_>, WireEr
 mod tests {
     use super::*;
     use blaze_own::{DropWith, LinearGuard};
+
+    #[test]
+    fn minicbor_frames_keep_the_protocol_bytes() {
+        let mut out = Vec::new();
+        write_call(&Call::Hello { protocol: 3 }, &mut out, WireLimits::SHIPPED).unwrap();
+        assert_eq!(&out, &[0, 0, 0, 3, 0x82, 0, 3]);
+        let body = split_frame(&out, WireLimits::SHIPPED).unwrap().unwrap().0;
+        assert_eq!(read_call(body, WireLimits::SHIPPED), Ok(Call::Hello { protocol: 3 }));
+
+        out.clear();
+        write_answer(&Answer::Value { value: Some(b"ok") }, &mut out, WireLimits::SHIPPED).unwrap();
+        assert_eq!(&out, &[0, 0, 0, 6, 0x82, 4, 0x81, 0x42, b'o', b'k']);
+    }
 
     #[test]
     fn direct_reads_cap_the_whole_body_and_reject_malformed_cbor() {

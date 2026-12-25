@@ -3,7 +3,7 @@
 //! and `bstd::reflect`).
 //!
 //! Validates every interpolated identifier (`{f.name}`, `set_{f.name}`, `with_{f.name}_opt`,
-//! `get_{f.snake}`, ...) against Rust's identifier rules via [`crate::types::validate_ident`] and
+//! `get_{f.snake}`, ...) against Rust's identifier rules via [`crate::comptime::types::validate_ident`] and
 //! rejects any colliding generated or pre-existing associated item name with a typed diagnostic
 //! naming both the field and the colliding item.
 
@@ -13,13 +13,13 @@ use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
-use crate::{len64, wide};
+use crate::comptime::{len64, wide};
 
 use blake3::Hasher;
 use blaze_own::cap::{BTreeMap, Vec as CapVec};
 use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, TextHead};
 
-use crate::types::{
+use crate::comptime::types::{
     ComptimeType, ComptimeTypeArena, FieldVis, IdentError, TextSpan, TypeKey, strip_raw_ident,
     validate_ident,
 };
@@ -344,7 +344,7 @@ fn append_ident(
                 push_separated_case(raw_name, b'_', true, out_bytes)?;
             }
             IdentSegment::FieldProp(FieldInterpProp::Index) => {
-                crate::types::push_u64_decimal(len64(field_index), out_bytes)?;
+                crate::comptime::types::push_u64_decimal(len64(field_index), out_bytes)?;
             }
         }
     }
@@ -713,7 +713,7 @@ fn push_separated_case(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::{FieldDesc, PrimType, StructRepr};
+    use crate::comptime::types::{FieldDesc, PrimType, StructRepr};
 
     fn test_alloc() -> Alloc<'static> {
         blaze_own::testing::heap().alloc()

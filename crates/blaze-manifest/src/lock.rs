@@ -1,6 +1,7 @@
-//! `Cargo.lock`, read sans-IO: the one reader of it (moved here from blaze-audit's
-//! `cargo_lock.rs`, rule 30). Each package's name, version, source, checksum and the packages it
-//! depends on, by index; the file's format version.
+//! `Cargo.lock`, read sans-IO through `toml_edit` and a Serde package schema. Each package's
+//! name, version, source, checksum and the packages it depends on, by index; the file's format
+//! version. The semantic checks retain source selectors, legacy metadata checksums, strict
+//! refusal and original line spans, which a plain `cargo-lock::Lockfile` would not expose.
 //!
 //! `Cargo.lock` is a file blaze did not write, so its size is bounded before it is decoded, its
 //! package count before the packages are read, and every dependency entry must name exactly one
@@ -19,12 +20,29 @@
 //! `[patch]` and `[replace]` need no reading of their own: the lock already holds the package a
 //! patch chose, under the source it came from, and the dependency entries name it.
 
+use alloc::{string::{String as StdString, ToString}, vec::Vec as StdVec};
 use core::fmt;
 
 use blaze_own::cap::Vec as CapVec;
 use blaze_own::{Alloc, AllocFailure, DropWith, String, Vec, replace_linear};
 use semver::Version;
+use serde::Deserialize;
 use toml_edit::{Document, Item};
+
+#[derive(Deserialize)]
+struct LockRows {
+    #[serde(default)]
+    package: StdVec<toml::Spanned<LockRow>>,
+}
+
+#[derive(Deserialize)]
+struct LockRow {
+    name: Option<StdString>,
+    version: Option<StdString>,
+    source: Option<StdString>,
+    checksum: Option<StdString>,
+    dependencies: Option<StdVec<StdString>>,
+}
 
 /// Text in the caller's allocator.
 pub type Text<'a> = String<Alloc<'a>>;
@@ -228,6 +246,15 @@ impl<'a> Lock<'a> {
             if count > MOST_PACKAGES {
                 return Err(LockRefused::TooMany { packages: count });
             }
+            if let Some(item) = listed {
+                if item.as_array_of_tables().is_none() {
+                    return Err(bad(line_of(text, item.span()), "", "`package` is not an array of tables", "", alloc));
+                }
+            }
+            let metadata = root.get("metadata").cloned();
+            let rows = LockRows::deserialize(toml_edit::de::Deserializer::from(doc)).map_err(|error: toml_edit::de::Error| {
+                bad(line_of(text, error.span()), "", "has an invalid lockfile field", &error.to_string(), alloc)
+            })?;
             let text_in = |s: &str| String::from_str_in(s, alloc);
             // Consumers use a checksum in place of hashing path files or pinning a git commit.
             let checksum_for = |source: &LockSource<'_>, sum: &str, line: usize, name: &str| {
@@ -255,49 +282,31 @@ impl<'a> Lock<'a> {
             by_name.try_reserve_exact(count).map_err(blaze_own::AllocFailure::from).map_err(allocation)?;
             // Count forward through packages and then metadata. A line_col per table was quadratic.
             let mut lines = Lines { at: 0, line: 1 };
-            if let Some(listed) = listed {
-                let Some(tables) = listed.as_array_of_tables() else {
-                    let line = line_of(text, listed.span());
-                    return Err(bad(line, "", "`package` is not an array of tables", "", alloc));
-                };
-                for table in tables.iter() {
-                    let line = lines.at(text, table.span().map_or(0, |span| span.start));
-                    let field = |key: &str| table.get(key).and_then(|it| it.as_str());
-                    let Some(name) = field("name") else { return Err(bad(line, "", "has no `name`", "", alloc)) };
+            {
+                for row in &rows.package {
+                    let line = lines.at(text, row.span().start);
+                    let row = row.get_ref();
+                    let Some(name) = row.name.as_deref() else { return Err(bad(line, "", "has no `name`", "", alloc)) };
                     // A lock selector splits on spaces. Invalid names could alias its
                     // version field or make an otherwise unreferenced package invisible.
                     if crate::names::package_name(name).is_err() {
                         return Err(bad(line, name, "has an invalid package name", "", alloc));
                     }
-                    let Some(spelling) = field("version") else { return Err(bad(line, name, "has no `version`", "", alloc)) };
+                    let Some(spelling) = row.version.as_deref() else { return Err(bad(line, name, "has no `version`", "", alloc)) };
                     let version = match Version::parse(spelling) {
                         Ok(version) => version,
                         Err(_) => return Err(bad(line, name, "has a version that is not semver", spelling, alloc)),
                     };
-                    let source_text = match table.get("source") {
+                    let source_text = match row.source.as_deref() {
                         None => "",
-                        Some(item) => item.as_str().filter(|s| !s.is_empty())
+                        Some(source) => (!source.is_empty()).then_some(source)
                             .ok_or_else(|| bad(line, name, "expected a nonempty source string", "", alloc))?,
                     };
                     let source = source_of(source_text, format, alloc).ok_or_else(|| bad(line, name, "has a source that is no registry, sparse or git source", source_text, alloc))?;
-                    let checksum = match table.get("checksum") {
-                        Some(item) => {
-                            let sum = item.as_str().ok_or_else(|| bad(line, name, "expected a checksum string", "", alloc))?;
-                            checksum_for(&source, sum, line, name)?
-                        }
+                    let checksum = match row.checksum.as_deref() {
+                        Some(sum) => checksum_for(&source, sum, line, name)?,
                         None => Checksum::Absent,
                     };
-                    // Validate in file order, before duplicate and metadata checks.
-                    if let Some(list) = table.get("dependencies") {
-                        let Some(items) = list.as_array() else {
-                            return Err(bad(line, name, "has `dependencies` that is not an array", "", alloc));
-                        };
-                        for dep in items.iter() {
-                            if dep.as_str().is_none() {
-                                return Err(bad(line, name, "has a dependency that is not a string", "", alloc));
-                            }
-                        }
-                    }
                     // Strict parsing guarantees the spelling equals Version's display, including build metadata.
                     let entry = EntryKey {
                         id: LockId(narrow(packages.len())),
@@ -340,7 +349,7 @@ impl<'a> Lock<'a> {
             });
             let mut lock = Lock { format, packages, index };
             // Legacy checksums may fill a missing value only for a unique package.
-            if let Some(metadata) = root.get("metadata") {
+            if let Some(metadata) = metadata.as_ref() {
                 let Some(table) = metadata.as_table() else {
                     return Err(bad(line_of(text, metadata.span()), "", "expected a metadata table", "", alloc));
                 };
@@ -373,17 +382,12 @@ impl<'a> Lock<'a> {
                     }
                 }
             }
-            // The parsed document still owns every selector. Walk its tables in package
-            // order again now that the indexes are complete, without copying the lists.
-            for (at, table) in listed.and_then(Item::as_array_of_tables).into_iter().flat_map(|list| list.iter()).enumerate() {
-                let Some(entries) = table.get("dependencies") else { continue };
-                let Some(entries) = entries.as_array() else { continue };
+            // Resolve the typed selectors only after the complete package index exists.
+            for (at, row) in rows.package.iter().enumerate() {
+                let Some(entries) = row.get_ref().dependencies.as_ref() else { continue };
                 let mut found = Vec::with_capacity_in(entries.len().min(crate::MAX_INITIAL_CAPACITY), alloc);
                 for dep in entries.iter() {
-                    let Some(entry) = dep.as_str() else {
-                        let package = lock.packages.get(at).ok_or_else(|| bad(1, "", "invalid dependency owner", "", alloc))?;
-                        return Err(bad(line_of(text, table.span()), package.name.as_str(), "has a dependency that is not a string", "", alloc));
-                    };
+                    let entry = dep.as_str();
                     match lock.entry(entry) {
                         Some(id) => found.push(id),
                         None => {

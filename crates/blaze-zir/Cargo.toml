@@ -21,7 +21,7 @@ foldhash.workspace = true
 hashbrown.workspace = true
 parser = { path = "../parser", default-features = false }
 blake3.workspace = true
-blaze-comptime = { path = "../blaze-comptime", default-features = false }
+blaze-comptime-sys = { path = "../blaze-comptime-sys", default-features = false }
 blaze-expand = { path = "../blaze-expand", default-features = false }
 blaze-format.workspace = true
 blaze-ids = { path = "../blaze-ids", default-features = false }

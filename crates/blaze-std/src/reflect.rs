@@ -242,10 +242,10 @@ pub use metadata::{FieldDesc, FieldDesc as FieldInfo, ReflectType, TypeReflect, 
 
 /// Single-home typed comptime structural type construction (`Type::struct_from`, `StructDesc`,
 /// `FieldVis`, `StructRepr`, `SynthesizedStructKey`) and checked `comptime for` impl expansion
-/// (Rule 30: re-exported directly from [`blaze_comptime`], zero duplicate reflection subsystems).
-pub use blaze_comptime::impl_for;
-pub use blaze_comptime::types as meta;
-pub use blaze_comptime::types::{
+/// (Rule 30: re-exported directly from [`blaze_comptime_sys::comptime`], zero duplicate reflection subsystems).
+pub use blaze_comptime_sys::comptime::impl_for;
+pub use blaze_comptime_sys::comptime::types as meta;
+pub use blaze_comptime_sys::comptime::types::{
     ComptimeType, ComptimeTypeArena, FieldDesc as StructFieldDesc, FieldVis, IdentError, PrimType,
     SourceStructEntry, StructDesc, StructRepr, SynthesizedField, SynthesizedStructEntry,
     SynthesizedStructKey, Type, TypeExprKind, TypeKey, TypeSynthesisError, diff_fn_key, is_rust_keyword,

@@ -9,9 +9,9 @@
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, DropWith};
 
-use crate::call::{Answer, Call, CallKind, SysError, Want};
-use crate::host::{Guard, Nanos, guard};
-use crate::wire::{WireError, WireLimits, read_answer, write_call};
+use crate::comptime::call::{Answer, Call, CallKind, SysError, Want};
+use crate::comptime::host::{Guard, Nanos, guard};
+use crate::comptime::wire::{WireError, WireLimits, read_answer, write_call};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum GuestState {
@@ -230,7 +230,7 @@ pub fn fits(on: CallKind, answer: &Answer<'_>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wire::{split_frame, write_answer};
+    use crate::comptime::wire::{split_frame, write_answer};
 
     fn reply(guest: &mut Guest<'_>, answer: Answer<'_>) -> Result<(), GuestError> {
         let mut frame = Vec::new();
@@ -242,8 +242,8 @@ mod tests {
     #[test]
     fn only_a_sent_request_can_be_answered() {
         let mut guest = Guest::new(GuestOpts { alloc: blaze_own::testing::heap().alloc(), .. });
-        let hello = Call::Hello { protocol: crate::PROTOCOL };
-        let accepted = Answer::Hello { protocol: crate::PROTOCOL };
+        let hello = Call::Hello { protocol: crate::comptime::PROTOCOL };
+        let accepted = Answer::Hello { protocol: crate::comptime::PROTOCOL };
         assert_eq!(guest.call(&Call::Args), Err(GuestError::Mismatch { on: CallKind::Args }));
         guest.call(&hello).unwrap();
         assert_eq!(reply(&mut guest, accepted), Err(GuestError::Unasked));
@@ -266,9 +266,9 @@ mod tests {
     #[test]
     fn reply_must_match_requested_lookup_and_random_length() {
         let mut guest = Guest::new(GuestOpts { alloc: blaze_own::testing::heap().alloc(), .. });
-        guest.call(&Call::Hello { protocol: crate::PROTOCOL }).unwrap();
+        guest.call(&Call::Hello { protocol: crate::comptime::PROTOCOL }).unwrap();
         assert!(guest.next_effect().is_some());
-        reply(&mut guest, Answer::Hello { protocol: crate::PROTOCOL }).unwrap();
+        reply(&mut guest, Answer::Hello { protocol: crate::comptime::PROTOCOL }).unwrap();
         guest.call(&Call::Look { path: b"/file", want: Want::Stat }).unwrap();
         assert!(guest.next_effect().is_some());
         assert_eq!(reply(&mut guest, Answer::File { bytes: b"" }), Err(GuestError::Mismatch { on: CallKind::Look }));

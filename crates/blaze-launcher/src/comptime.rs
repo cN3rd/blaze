@@ -20,8 +20,8 @@ use blaze_own::cap::VecCompat;
 use core::ffi::{c_char, c_int};
 use core::time::Duration;
 
-use blaze_comptime::wire::split_frame;
-use blaze_comptime::{Nanos, WireLimits};
+use blaze_comptime_sys::comptime::wire::split_frame;
+use blaze_comptime_sys::comptime::{Nanos, WireLimits};
 use blaze_comptime_sys::child::{self, Binding, ChildFault, ChildOpts, InstallError, Real, Transport, TransportError};
 use blaze_comptime_sys::{Limits, Os};
 use blaze_own::{Alloc, cap::Vec};
@@ -108,7 +108,7 @@ fn io(errno: Errno) -> TransportError {
 
 // The child transport carries only a category or errno. Report the underlying
 // failure here, before it crosses that boundary.
-fn malformed_frame(why: blaze_comptime::wire::WireError) -> TransportError {
+fn malformed_frame(why: blaze_comptime_sys::comptime::wire::WireError) -> TransportError {
     crate::write_stderr_line("blaze: invalid compile-time host frame: ", &format_args!("{why:?}"));
     TransportError::Frame
 }

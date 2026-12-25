@@ -86,7 +86,7 @@ fn possible_ident_start(c: char) -> bool {
 fn macro_name(word: &str) -> bool {
     word.starts_with("r#")
         || (word != "_" && word.starts_with(possible_ident_start)
-            && (!blaze_comptime::is_rust_keyword(word)
+            && (!blaze_comptime_sys::comptime::is_rust_keyword(word)
                 || matches!(word, "async" | "await" | "dyn" | "try" | "gen" | "abstract" | "final"
                     | "macro" | "override" | "priv" | "typeof" | "unsized" | "virtual")))
 }

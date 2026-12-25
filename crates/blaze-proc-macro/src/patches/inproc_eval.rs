@@ -18,7 +18,7 @@ pub enum InprocOutcome<T> {
 pub enum BailReason {
     Traced(String),
     InvalidOutput(blaze_build_script::instr::OutputError),
-    Wire(blaze_comptime::WireError),
+    Wire(blaze_comptime_sys::comptime::WireError),
     Integer(core::num::ParseIntError),
     Utf8(core::str::Utf8Error),
     ByteOutOfRange(u64),
@@ -575,7 +575,7 @@ mod tests {
     use blaze_build_script::{
         Env, git, guarded::GuardedVec, instr::LinkTo, key::{CMode, RunLimits},
     };
-    use blaze_comptime::Fuel;
+    use blaze_comptime_sys::comptime::Fuel;
     use blaze_ids::ContentId;
     use blaze_own::Alloc;
 
@@ -702,7 +702,7 @@ fn set_git_revision_hash() {
         ] {
             with_script(os, abi, target, |script, alloc| {
                 let attempt = crate::comptime_script::evaluate_source_observed(RIPGREP, false, script, alloc, |facts| {
-                    use blaze_comptime::FactKind;
+                    use blaze_comptime_sys::comptime::FactKind;
                     for name in ["CARGO_CFG_TARGET_OS", "CARGO_CFG_TARGET_ENV"] {
                         assert!(facts.iter().any(|f| f.kind == FactKind::Env && f.name == name.as_bytes() && f.value.is_some()));
                     }

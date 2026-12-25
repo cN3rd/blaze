@@ -23,7 +23,7 @@ blaze-air.workspace = true
 blaze-typeck = { path = "../blaze-typeck", default-features = false }
 blaze-ty.workspace = true
 # Typed comptime structural type construction (`Type::struct_from`, `SynthesizedStructKey`).
-blaze-comptime = { path = "../blaze-comptime", default-features = false }
+blaze-comptime-sys = { path = "../blaze-comptime-sys", default-features = false }
 # `ground` (a type of another table at an instance's arguments) and `InstanceKey` (a fn
 # pointer's target in a record): the one home of both.
 blaze-build = { path = "../blaze-build", default-features = false }

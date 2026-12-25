@@ -73,7 +73,7 @@ pub enum Want {
 /// directory); the host maps them through the grants' mounts.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Call<'f> {
-    /// The first frame: the guest's protocol version ([`crate::PROTOCOL`]).
+    /// The first frame: the guest's protocol version ([`crate::comptime::PROTOCOL`]).
     Hello { protocol: u32 },
     /// A file or directory looked up (`path_open`, `fd_read`, `path_filestat_get`, `fd_readdir`).
     Look { path: &'f [u8], want: Want },

@@ -15,17 +15,12 @@
 //! Nothing here runs a process, reads a file or reads a clock: the drivers do, and step the
 //! machines with what they saw.
 
-#![no_std]
-#![feature(default_field_values)]
 // #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 // #![deny(blaze::std_use)]
 // #![deny(blaze::implicit_allocator)]
 // #![deny(blaze::process_static)]
-#![forbid(unsafe_code)]
 
-#[cfg(test)]
-extern crate std;
 
 #[cfg(feature = "protocol")]
 mod call;

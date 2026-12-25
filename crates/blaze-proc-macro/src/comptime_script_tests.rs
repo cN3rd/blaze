@@ -15,7 +15,7 @@ use blaze_build_script::{
     Env,
     key::{CMode, RunLimits},
 };
-use blaze_comptime::{
+use blaze_comptime_sys::comptime::{
     Answer, Call, Crash, Event, Fuel, GuestEffect, GuestEvent, Host, HostOpts, Nanos, PROTOCOL, Want, WireError,
     WireLimits,
     wire::{read_answer, split_frame, write_call},
@@ -978,7 +978,7 @@ unsafe extern "C-unwind" fn fake_comptime_macro_ok(
     // SAFETY: `cb` is valid for this synchronous call.
     let raw = unsafe { send_inproc_call(cb, &Call::Look { path: b"src/missing.json", want: Want::Stat }, alloc) }.required("stat");
     let (body, _) = split_frame(&raw, WireLimits::SHIPPED).required("split").required("frame");
-    assert_eq!(read_answer(body, WireLimits::SHIPPED), Ok(Answer::Error(blaze_comptime::SysError::NotFound)));
+    assert_eq!(read_answer(body, WireLimits::SHIPPED), Ok(Answer::Error(blaze_comptime_sys::comptime::SysError::NotFound)));
 
     // 6. Look(List, "src")
     // SAFETY: `cb` is valid for this synchronous call.

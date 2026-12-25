@@ -30,11 +30,11 @@ use blaze_own::cap::Vec;
 use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard};
 use blaze_roots::{Checked, Digest, Full, ReadList, ReadListOpts, Refused, RelPath, RootId, RootKind, Seen, listing_digest};
 
-use crate::call::{Answer, Call, CallKind, ClockKind, FileKind, Stream, SysError, Want, Words};
-use crate::grant::{EnvValue, Grants, Spawns};
-use crate::plant::HostPlant;
-use crate::wire::{WireError, WireLimits, read_call, write_answer};
-use crate::{len64, wide};
+use crate::comptime::call::{Answer, Call, CallKind, ClockKind, FileKind, Stream, SysError, Want, Words};
+use crate::comptime::grant::{EnvValue, Grants, Spawns};
+use crate::comptime::plant::HostPlant;
+use crate::comptime::wire::{WireError, WireLimits, read_call, write_answer};
+use crate::comptime::{len64, wide};
 
 /// A time on the request clock, in nanoseconds.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -141,7 +141,7 @@ pub enum Found<'e> {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Event<'e> {
-    /// One frame's body from the guest ([`crate::wire::split_frame`] cut it).
+    /// One frame's body from the guest ([`crate::comptime::wire::split_frame`] cut it).
     Frame(&'e [u8]),
     Looked(Found<'e>),
     Bridged { reply: &'e [u8] },
@@ -658,7 +658,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
         };
         if self.state == HostState::Starting {
             return match call {
-                Call::Hello { protocol } if protocol == crate::PROTOCOL => self.reply(Answer::Hello { protocol }),
+                Call::Hello { protocol } if protocol == crate::comptime::PROTOCOL => self.reply(Answer::Hello { protocol }),
                 Call::Hello { protocol } => self.crashed(Crash::Protocol { protocol }),
                 other => self.crashed(Crash::Order { got: other.kind() }),
             };
@@ -732,7 +732,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
             }
             Call::Random { len } => {
                 // Rejected requests consume neither stream bytes nor scratch space.
-                if len > self.wire.most_random || !crate::wire::byte_reply_fits(len, self.wire) {
+                if len > self.wire.most_random || !crate::comptime::wire::byte_reply_fits(len, self.wire) {
                     return self.reply(Answer::Error(SysError::TooLarge));
                 }
                 let Some(end) = self.random_at.checked_add(u64::from(len)) else {
@@ -1130,7 +1130,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
 
     /// Checks caps and returns the file at `at` (creating it only once every cap passes, so
     /// `NoSpace` never leaks a ghost 0-byte file).
-    fn prepare_write(&mut self, at: Option<usize>, target_len: u64, grow_only: bool, caps: crate::grant::OutputCaps, alloc: Alloc<'_>) -> Result<usize, SysError> {
+    fn prepare_write(&mut self, at: Option<usize>, target_len: u64, grow_only: bool, caps: crate::comptime::grant::OutputCaps, alloc: Alloc<'_>) -> Result<usize, SysError> {
         let Ok(target) = usize::try_from(target_len) else {
             return Err(SysError::NoSpace);
         };
@@ -1167,7 +1167,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
         }
     }
 
-    fn create(&mut self, dir: bool, caps: crate::grant::OutputCaps, alloc: Alloc<'_>) -> Result<usize, SysError> {
+    fn create(&mut self, dir: bool, caps: crate::comptime::grant::OutputCaps, alloc: Alloc<'_>) -> Result<usize, SysError> {
         if !self.parent_is_dir(&self.work.0.scratch) {
             return Err(SysError::NotFound);
         }
@@ -1350,7 +1350,7 @@ fn append_word(out: &mut Vec<u8>, wire: WireLimits, parts: &[&[u8]]) -> bool {
         let Some(left) = room.checked_sub(part.len()) else { return false };
         room = left;
     }
-    if !crate::wire::byte_reply_fits(len32(most - room), wire) {
+    if !crate::comptime::wire::byte_reply_fits(len32(most - room), wire) {
         return false;
     }
     for part in parts {
@@ -1397,10 +1397,10 @@ mod tests {
 
     #[test]
     fn maximum_call_budget_still_stops_the_next_frame() {
-        let grants = Grants::proc_macro(crate::ProcMacroOpts {
-            key: crate::CallKey([0; 32]), name: b"m", input: b"", attr: None,
+        let grants = Grants::proc_macro(crate::comptime::ProcMacroOpts {
+            key: crate::comptime::CallKey([0; 32]), name: b"m", input: b"", attr: None,
             roots: blaze_roots::Roots::new(&[]).unwrap(), mounts: blaze_roots::Mounts::NONE, env: &[],
-            fuel: crate::Fuel { calls: u32::MAX, ..crate::Fuel::MACRO }, ..
+            fuel: crate::comptime::Fuel { calls: u32::MAX, ..crate::comptime::Fuel::MACRO }, ..
         }).unwrap();
         let mut host = Host::new(HostOpts { grants, alloc: blaze_own::testing::heap().alloc(), .. });
         host.calls = u32::MAX;

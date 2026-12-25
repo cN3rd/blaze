@@ -11,7 +11,7 @@ use blaze_build_script::guarded::{GuardedString, GuardedVec};
 use blaze_build_script::key::CMode;
 use blaze_build_script::probe_check::fake::{FakeChecker, FakeRow, FakeVerdict};
 use blaze_build_script::probe_check::{CheckerId, ProbeAnswer, ProbeChecker, ProbeKey, Question};
-use blaze_comptime::{Call, Effect, Event, Fuel, Host, HostOpts, Nanos, WireLimits, Words};
+use blaze_comptime_sys::comptime::{Call, Effect, Event, Fuel, Host, HostOpts, Nanos, WireLimits, Words};
 use blaze_ids::ContentId;
 use blaze_mem::{Frame, Tag};
 use blaze_own::{Alloc, Erased};
@@ -244,15 +244,15 @@ fn traced_driver_answers_unpinned_probe_via_script_probes_and_caches_it() {
         // Handshake (`Call::Hello`) before sending `Call::Spawn`.
         let hello_buf = {
             let mut hello_buf = crate::guarded::Scratch::new(alloc);
-            blaze_comptime::wire::write_call(
-                &Call::Hello { protocol: blaze_comptime::PROTOCOL },
+            blaze_comptime_sys::comptime::wire::write_call(
+                &Call::Hello { protocol: blaze_comptime_sys::comptime::PROTOCOL },
                 &mut hello_buf,
                 WireLimits::SHIPPED,
             )
             .required("encode hello");
             hello_buf
         };
-        let (hello_body, _) = blaze_comptime::wire::split_frame(&hello_buf, WireLimits::SHIPPED)
+        let (hello_body, _) = blaze_comptime_sys::comptime::wire::split_frame(&hello_buf, WireLimits::SHIPPED)
             .required("split hello")
             .required("hello body");
         host.step(Nanos(1), Event::Frame(hello_body)).required("step hello");
@@ -261,7 +261,7 @@ fn traced_driver_answers_unpinned_probe_via_script_probes_and_caches_it() {
         let args_buf = encode_probe_args_words(probe_file, alloc);
         let frame_buf = {
             let mut frame_buf = crate::guarded::Scratch::new(alloc);
-            blaze_comptime::wire::write_call(
+            blaze_comptime_sys::comptime::wire::write_call(
                 &Call::Spawn {
                     program: b"rustc",
                     args: Words::new(args_buf.as_slice()).required("args words"),
@@ -274,14 +274,14 @@ fn traced_driver_answers_unpinned_probe_via_script_probes_and_caches_it() {
             .required("encode spawn");
             frame_buf
         };
-        let (spawn_body, _) = blaze_comptime::wire::split_frame(&frame_buf, WireLimits::SHIPPED)
+        let (spawn_body, _) = blaze_comptime_sys::comptime::wire::split_frame(&frame_buf, WireLimits::SHIPPED)
             .required("split spawn")
             .required("spawn body");
         host.step(Nanos(3), Event::Frame(spawn_body)).required("step frame");
         let mut reply_status = None;
         driver.drain_effects(&mut host, Nanos(4), alloc, |sent| {
-            if let Ok(Some((body, _))) = blaze_comptime::wire::split_frame(sent, WireLimits::SHIPPED) {
-                if let Ok(blaze_comptime::Answer::Spawned { status, .. }) = blaze_comptime::wire::read_answer(body, WireLimits::SHIPPED) {
+            if let Ok(Some((body, _))) = blaze_comptime_sys::comptime::wire::split_frame(sent, WireLimits::SHIPPED) {
+                if let Ok(blaze_comptime_sys::comptime::Answer::Spawned { status, .. }) = blaze_comptime_sys::comptime::wire::read_answer(body, WireLimits::SHIPPED) {
                     reply_status = Some(status);
                 }
             }

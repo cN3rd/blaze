@@ -30,9 +30,16 @@
 #[cfg(test)]
 extern crate std;
 
+#[path = "comptime/lib.rs"]
+pub mod comptime;
+
+#[cfg(feature = "protocol")]
 mod errno;
+#[cfg(feature = "protocol")]
 mod plant;
+#[cfg(feature = "protocol")]
 mod sys;
+#[cfg(feature = "protocol")]
 mod table;
 
 #[cfg(feature = "child")]
@@ -41,15 +48,19 @@ pub mod child;
 #[cfg(feature = "export-c-abi")]
 pub mod c_export;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "protocol"))]
 mod tests;
 
+#[cfg(feature = "protocol")]
 pub use errno::{Errno, Os};
+#[cfg(feature = "protocol")]
 pub use plant::SysPlant;
+#[cfg(feature = "protocol")]
 pub use sys::{
     Consts, DirEnt, Fault, Fd, Kind, LINUX, Limits, MAC, PROT_READ, PROT_WRITE, Ret, StatOut, Sys, SysOpts, SysState, consts,
     mmap_allowed, mprotect_allowed,
 };
+#[cfg(feature = "protocol")]
 pub use table::{BindRefused, How, NAMES, Name, On, Unbound, find};
 
 /// Every C-ABI function symbol statically exported by `c_export` (feature `export-c-abi`) on
@@ -57,6 +68,7 @@ pub use table::{BindRefused, How, NAMES, Name, On, Unbound, find};
 /// sorted by byte order. Exposed unconditionally (zero `unsafe`, zero exported C symbols) so
 /// `native_module_compile.rs` (`is_overridable_outside_symbol`) and tests can query the closed
 /// set without enabling `export-c-abi` in normal `blaze` builds.
+#[cfg(feature = "protocol")]
 pub const EXPORTED_C_NAMES_MAC: &[&str] = &[
     "CCRandomGenerateBytes",
     "_NSGetArgc",
@@ -211,6 +223,7 @@ pub const EXPORTED_C_NAMES_MAC: &[&str] = &[
 /// Every C-ABI function symbol statically exported by `c_export` (feature `export-c-abi`) on
 /// Linux (`On::Both | On::Linux`, all `Local`/`Asks`/`Refused`/`OwnChecked` rows in [`NAMES`]),
 /// sorted by byte order.
+#[cfg(feature = "protocol")]
 pub const EXPORTED_C_NAMES_LINUX: &[&str] = &[
     "_exit",
     "abort",
@@ -372,33 +385,36 @@ pub const EXPORTED_C_NAMES_LINUX: &[&str] = &[
 ];
 
 /// Every C-ABI function symbol exported by `c_export` for the active host OS, sorted by byte order.
-#[cfg(target_os = "macos")]
+#[cfg(all(feature = "protocol", target_os = "macos"))]
 pub const EXPORTED_C_NAMES: &[&str] = EXPORTED_C_NAMES_MAC;
 
 /// Every C-ABI function symbol exported by `c_export` for the active host OS, sorted by byte order.
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(feature = "protocol", not(target_os = "macos")))]
 pub const EXPORTED_C_NAMES: &[&str] = EXPORTED_C_NAMES_LINUX;
 
 /// Non-[`How::Own`] rows in [`NAMES`] that are intentionally NOT exported as C functions on
 /// macOS, with the reason for each (empty: every non-`Own` macOS row is a callable C function).
+#[cfg(feature = "protocol")]
 pub const UNEXPORTED_NON_OWN_NAMES_MAC: &[(&str, &str)] = &[];
 
 /// Non-[`How::Own`] rows in [`NAMES`] that are intentionally NOT exported as C functions on
 /// Linux, with the reason for each.
+#[cfg(feature = "protocol")]
 pub const UNEXPORTED_NON_OWN_NAMES_LINUX: &[(&str, &str)] = &[(
     "environ",
     "C global data symbol (`How::Data`, `char **environ`), not a callable C function",
 )];
 
 /// Non-[`How::Own`] rows in [`NAMES`] intentionally not exported as C functions on the active host OS.
-#[cfg(target_os = "macos")]
+#[cfg(all(feature = "protocol", target_os = "macos"))]
 pub const UNEXPORTED_NON_OWN_NAMES: &[(&str, &str)] = UNEXPORTED_NON_OWN_NAMES_MAC;
 
 /// Non-[`How::Own`] rows in [`NAMES`] intentionally not exported as C functions on the active host OS.
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(feature = "protocol", not(target_os = "macos")))]
 pub const UNEXPORTED_NON_OWN_NAMES: &[(&str, &str)] = UNEXPORTED_NON_OWN_NAMES_LINUX;
 
 /// The closed set of statically exported C-ABI function names for `os`, sorted by byte order.
+#[cfg(feature = "protocol")]
 pub const fn exported_c_names(os: Os) -> &'static [&'static str] {
     match os {
         Os::Mac => EXPORTED_C_NAMES_MAC,
@@ -407,6 +423,7 @@ pub const fn exported_c_names(os: Os) -> &'static [&'static str] {
 }
 
 /// Returns `true` if `name` is in the closed set of statically exported C-ABI shims for `os`.
+#[cfg(feature = "protocol")]
 pub fn is_exported_c_name(name: &str, os: Os) -> bool {
     exported_c_names(os).binary_search_by(|row| row.as_bytes().cmp(name.as_bytes())).is_ok()
 }
