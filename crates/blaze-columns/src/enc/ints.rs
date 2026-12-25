@@ -19,14 +19,13 @@
 //! A block's scheme is chosen by its exact size: every scheme within the policy's `get` bound
 //! sizes the block in one pass of arithmetic, no bytes written, and the smallest wins, a tie
 //! going to the cheaper `get` ([`Scheme::ALL`]'s order). The dictionary is chosen the same way
-//! against the column of blocks: built (hashing each value once, blaze-kit's [`Dict`]), sized,
+//! against the column of blocks: built (hashing each value once), sized,
 //! kept only when strictly smaller. For blocks of 1,024 an exact plan is a handful of passes
 //! over 8 KiB, cheaper than sampling would be; sampling is where a trial is dear (FSST's
 //! table, in [`super::strs`]).
 
 use blaze_int::Int;
-use blaze_kit::Dict;
-use blaze_own::{Alloc, LinearGuard, cap::Vec};
+use blaze_own::{Alloc, cap::Vec};
 
 use super::bits::{BLOCK, PAD};
 use super::block::{self, ENTRY, Entry, GetCost, Plan, Scheme};
@@ -140,16 +139,11 @@ fn dictionary<'a>(values: &[u64], alloc: Alloc<'a>) -> Result<(
     Vec<u64>,
     Vec<u64>,
 ), EncError> {
-    let mut dict = Dict::<u32, u64, Alloc<'a>>::new_in(alloc);
-    for &v in values {
-        let _ = dict.try_push(v).map_err(|refused| EncError::Alloc(refused.why))?;
-    }
-    let mut distinct = super::scratch(dict.distinct(), alloc)?;
-    distinct.extend_from_slice(dict.values());
-    let mut codes = super::scratch(values.len(), alloc)?;
-    for (row, &code) in dict.codes().iter().enumerate() {
-        let code = u64::from(code);
-        codes.push(if plant::on(Plant::DictCodePlusOne) && row > 0 { code + 1 } else { code });
+    let (distinct, mut codes) = super::dictionary(values, alloc)?;
+    for (row, code) in codes.iter_mut().enumerate() {
+        if plant::on(Plant::DictCodePlusOne) && row > 0 {
+            *code += 1;
+        }
     }
     Ok((distinct, codes))
 }

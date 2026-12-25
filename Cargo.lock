@@ -882,10 +882,11 @@ name = "blaze-columns"
 version = "0.0.0"
 dependencies = [
  "blaze-int",
- "blaze-kit",
  "blaze-own",
  "blaze-sim",
  "flate2",
+ "foldhash",
+ "indexmap",
  "leb128",
  "rustc_lexer",
 ]
@@ -963,7 +964,6 @@ dependencies = [
  "blaze-mem",
  "blaze-own",
  "blaze-paths",
- "blaze-radix",
  "blaze-sim",
  "blaze-sys",
  "const-hex",
@@ -1276,7 +1276,6 @@ dependencies = [
  "blaze-int",
  "blaze-mem",
  "blaze-own",
- "blaze-radix",
  "blaze-roots",
  "blaze-sim",
  "const-hex",
@@ -1324,18 +1323,6 @@ dependencies = [
  "blaze-ids",
  "blaze-sim",
  "const-hex",
-]
-
-[[package]]
-name = "blaze-kit"
-version = "0.0.0"
-dependencies = [
- "blaze-int",
- "blaze-own",
- "blaze-sim",
- "foldhash",
- "hashbrown",
- "leb128",
 ]
 
 [[package]]
@@ -1600,10 +1587,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "blaze-mux"
-version = "0.0.0"
-
-[[package]]
 name = "blaze-native"
 version = "0.0.0"
 dependencies = [
@@ -1739,16 +1722,6 @@ dependencies = [
  "blaze-own",
  "blaze-sim",
  "blaze-tier",
-]
-
-[[package]]
-name = "blaze-radix"
-version = "0.0.0"
-dependencies = [
- "blaze-alloc-count",
- "blaze-int",
- "blaze-sim",
- "rand_xoshiro",
 ]
 
 [[package]]
@@ -1924,13 +1897,11 @@ dependencies = [
  "blaze-ids",
  "blaze-int",
  "blaze-json-check",
- "blaze-kit",
  "blaze-lex",
  "blaze-machine",
  "blaze-mem",
  "blaze-own",
  "blaze-paths",
- "blaze-radix",
  "blaze-reclaim",
  "blaze-report",
  "blaze-roots",

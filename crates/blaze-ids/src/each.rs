@@ -3,7 +3,7 @@
 //!
 //! Both use BLAKE3's context-key hasher under the domain's context key. Each ID is the bytes
 //! [`ContentId::of`] gives that input, whatever the lengths and their order (the tests below
-//! hold it on drawn inputs). With the `radix` feature, `ContentId::of_many_into` gives the
+//! hold it on drawn inputs). `ContentId::of_many_into` gives the
 //! same IDs while reusing `ManyScratch`. These methods keep nothing, so a caller with a
 //! fixed count (two or three sibling digests) or its own slots pays no allocation and needs
 //! no scratch.

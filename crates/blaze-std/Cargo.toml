@@ -53,14 +53,10 @@ serde.workspace = true
 # The hosted wire's escape (`guest::codec`): deterministic CBOR, the tree's strict format.
 # `sync`'s new primitives and `par`: Vec, VecDeque, Box, Arc with an allocator always named.
 blaze-own.workspace = true
-# `id::Table`, `bits::ChunkedBitSet`, `vec::InlineVec` and the rest of the forms (D120). blaze-kit
-# sits on blaze-own, hashbrown, blaze-int and crates.io leb128, none of which depends on bstd.
-blaze-kit.workspace = true
 # `snappy`'s preamble length: LEB128's one home, on blaze-own alone.
 leb128.workspace = true
 # `out::Held` is a `blaze_text::Put`: `Out::line_with` takes a chain of typed writers.
 blaze-text.workspace = true
-blaze-radix.workspace = true
 blaze-reclaim.workspace = true
 regex.workspace = true
 blaze-report.workspace = true
@@ -72,7 +68,7 @@ sha1.workspace = true
 # `bstd::semver`, `bstd::search`, `bstd::bitflags`,
 # `bstd::tab`, `bstd::crypto::ed25519`, `bstd::crypto::pqc`, `bstd::digest::sha512`, `bstd::digest::sha3_256`,
 # `bstd::glob`, `bstd::int`, `bstd::columns`,
-# `bstd::sort` (`blaze-radix`), and `bstd::compress` /
+# `bstd::sort` comparison helpers, and `bstd::compress` /
 # `bstd::digest::{Crc32, Adler32}`.
 base64.workspace = true
 const-hex.workspace = true

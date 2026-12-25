@@ -31,7 +31,6 @@ blaze-mem.workspace = true
 blaze-own.workspace = true
 # The channel's queues (`chan`), and the queues the drivers hand work through.
 crossbeam-queue.workspace = true
-blaze-radix.workspace = true
 rand_xoshiro.workspace = true
 blaze-int.workspace = true
 # `trust::pem`: the PEM bundles of the machine's TLS roots (portable; only reading the system's

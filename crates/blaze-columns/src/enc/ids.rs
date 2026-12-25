@@ -14,7 +14,6 @@
 
 use blaze_own::cap::VecCompat;
 use blaze_int::Int;
-use blaze_kit::Dict;
 use blaze_own::{Alloc, cap::Vec};
 
 use super::ints::{IntPolicy, IntView, encode_ints};
@@ -31,23 +30,20 @@ pub fn encode_ids<const W: usize>(rows: &[[u8; W]],  out: &mut Vec<u8>, alloc: A
         return Err(EncError::TooLong { what: "an id's width", len: W });
     };
     let _ = len32(rows.len(), "an id column")?;
-    let mut dict = Dict::<u32, [u8; W], Alloc<'_>>::new_in(alloc);
-    for &row in rows {
-        let _ = dict.try_push(row).map_err(|refused| EncError::Alloc(refused.why))?;
-    }
+    let (distinct, mut codes) = super::dictionary(rows, alloc)?;
     out.try_extend_from_slice(&[KIND_IDS, width])?;
-    out.try_extend_from_slice(&len32(dict.distinct(), "an id column's table")?.to_le_bytes())?;
-    let bytes = W.checked_mul(dict.distinct()).ok_or(EncError::TooLong {
+    out.try_extend_from_slice(&len32(distinct.len(), "an id column's table")?.to_le_bytes())?;
+    let bytes = W.checked_mul(distinct.len()).ok_or(EncError::TooLong {
         what: "an id column's table bytes", len: usize::MAX,
     })?;
     out.try_reserve(bytes).map_err(blaze_own::AllocFailure::from)?;
-    for id in dict.values() {
+    for id in &distinct {
         out.try_extend_from_slice(id)?;
     }
-    let mut codes = super::scratch(rows.len(), alloc)?;
-    for (row, &code) in dict.codes().iter().enumerate() {
-        let code = u64::from(code);
-        codes.push(if plant::on(Plant::DictCodePlusOne) && row > 0 { code + 1 } else { code });
+    for (row, code) in codes.iter_mut().enumerate() {
+        if plant::on(Plant::DictCodePlusOne) && row > 0 {
+            *code += 1;
+        }
     }
     let _ = encode_ints(&codes, IntPolicy::CONSTANT, out, alloc)?;
     Ok(out.len() - start)

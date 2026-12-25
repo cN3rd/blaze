@@ -17,7 +17,6 @@ use std::{
 
 use blaze_mem::Handle;
 use blaze_own::LenIdx as _;
-use blaze_radix as radix;
 use blaze_sys::{
     Errno, Fd,
     linux::{MsgFlags, OpenFlags, PollEvents},
@@ -698,7 +697,7 @@ impl Uring {
         // alloc: the error path, once.
         let mut spawns: Vec<(u64, Handle<Spawning>)> =
             self.spawns.iter().map(|(id, child)| (child.tag.0, id)).collect();
-        radix::sort_copy_by_key(&mut spawns, |it| it.0);
+        spawns.sort_by_key(|it| it.0);
         for (_, spawn) in spawns {
             let Some(mut spawn) = self.spawns.remove(spawn) else { continue };
             if !spawn.exited {

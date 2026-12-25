@@ -64,8 +64,8 @@
 //! below re-exports one piece's public items under bstd's names, so code imports `bstd::..`
 //! only. Nothing is copied, merged or moved; where two crates offer one concept, the module
 //! says which one it took. Left out on purpose: what reaches state through the thread or the
-//! process (blaze-mem's `frame::current`, blaze-radix's `set_ambient` and its ambient sorts,
-//! blaze-http's `roots` and `proxy_env`, which read the machine). The channel is bstd's own,
+//! process (blaze-mem's `frame::current`, blaze-http's `roots` and `proxy_env`,
+//! which read the machine). The channel is bstd's own,
 //! bounded only ([`sync::Chan`]), not a re-export.
 //!
 //! | module | what | from |
@@ -73,20 +73,20 @@
 //! | [`mem`] | allocators by lifetime, and the handle a function takes ([`mem::Alloc`]) | blaze-mem, blaze-own |
 //! | [`cap`] | canonical zero-stored-allocator `using alloc: Alloc<'_>` collections (`Vec`, `String`, `Map`, `Set`, `Table`, `Soa`, `Lists`, `Buckets`, `BitCol`, `SmallTagCol`, `Box`, `DropWith`) | blaze-own, blaze-hash, new |
 //! | [`arena`], [`brand`] | bump-arena handle (`Arena`), branded allocator handles, `DropWith`, and `LinearGuard` | blaze-own, blaze-text |
-//! | [`vec`], [`boxed`], [`rows`], [`soa`] | the vectors (growable, inline, segmented, packed), one value in a block, rows in two arrays, a struct of arrays | blaze-own, blaze-kit |
+//! | [`vec`], [`boxed`], [`rows`], [`soa`] | the vectors (growable, fixed, segmented, packed), one value in a block, rows in two arrays, a struct of arrays | blaze-own |
 //! | [`bytes`], [`text`] | held bytes and UTF-8 text, lent and never copied; many strings in one buffer | blaze-bytes, blaze-own |
 //! | [`map`], [`set`], [`hash`] | one map and set per need (hashed, by hash, by content, insertion-ordered, flat sorted, B-tree, keyed, shared), and their hashers | blaze-hash, blaze-hashcons, blaze-own |
-//! | [`id`] | content ids, dense indices, the interner; typed ids and the tables they index | blaze-ids, blaze-kit |
-//! | [`bits`], [`paths`] | the bit set and the sparse set of ids; paths as a table | blaze-kit, blaze-own |
+//! | [`id`] | content ids, dense indices and the interner | blaze-ids |
+//! | [`paths`] | paths as a table | blaze-own |
 //! | [`simd`] | allocation-free byte scanning and native byte vectors | blaze-lex / memchr |
 //!
 //! Each form of [`vec`], [`boxed`], [`rows`], [`soa`], [`text`], [`map`], [`set`], [`id`],
-//! [`bits`], [`paths`] and [`mem`] is in a table in its module: what to reach for it instead of,
+//! [`paths`] and [`mem`] is in a table in its module: what to reach for it instead of,
 //! and its cost (D120: one form per need, its cost said, its allocator named).
 //! | [`sync`], [`cell`] | `Shared`, named and ranked locks, `Swap`, `Frozen`, `Flight`, the bounded `Chan`, named atomics, one-thread cells, token cells, reclamation | blaze-core, blaze-own, blaze-reclaim, new |
 //! | [`par`] | `for_each`, `map_into`, `reduce` over disjoint chunks, deterministic in any schedule | new, over [`task::Scope`] |
 //! | [`own`] | ownership properties derived by reflection (`Acyclic`), `Shared` and `Shares` | new |
-//! | [`sort`] | the radix sort | blaze-radix |
+//! | [`sort`] | comparison sorting helpers | local |
 //! | [`digest`] | BLAKE3 and SHA-256 | blaze-ids' `b3`, RustCrypto `sha2` |
 //! | [`rng`] | the seeded generator | rand_xoshiro |
 //! | [`record`] | zero-copy records | blaze-format |
@@ -487,18 +487,16 @@ pub mod text {
     pub use blaze_own::{FixedString, Overflow};
 }
 
-/// The vectors, one per need (blaze-own, blaze-kit); every one is made in an allocator the
+/// The vectors, one per need (blaze-own); every one is made in an allocator the
 /// caller names (`Vec::new_in(cx.frame())`), and none has a `new()` but the inline ones.
 ///
 /// | form | reach for it instead of | cost |
 /// |---|---|---|
 /// | [`vec::Vec`] | `alloc`'s `Vec<T>` on the global heap | one block; index and push O(1), a push past capacity copies every value once; `remove_shift`, `insert_shift` and `scan_for` say they are linear |
 /// | [`vec::FixedVec`] | a `Vec` that never holds more than `N` | `N` values inline, no allocation; a push past `N` is refused with the value handed back ([`vec::Full`]) |
-/// | [`vec::InlineVec`] | `smallvec`, a `Vec` that is short nearly always | `N` values inline, then one block of the allocator |
 /// | [`vec::SharedSegs`], [`vec::Appender`] | a `Vec` behind a lock that readers read while one thread pushes | doubling segments that never move, read without a lock; one appender at a time |
 /// | [`vec::Packed`] | a `Vec` of an enum whose widest variant sets every element's size | each value its own bytes end to end; iterated, not indexed; a seek starts from a checkpoint every `K` values |
 pub mod vec {
-    pub use blaze_kit::InlineVec;
     pub use blaze_own::{Appender, CollectIn, FixedVec, Full, Pack, Packed, Refused, SharedSegs, Vec};
 }
 
@@ -551,20 +549,6 @@ pub mod soa {
         SoaColumnStorage, SoaField, SoaFieldMeta, SoaLayout, SoaPushError, SoaRow, SoaSchema,
         plan_soa_columns,
     };
-}
-
-/// The bit set, one: blaze-kit's [`bits::ChunkedBitSet`], and beside it the sparse set of ids.
-/// Of the three bit sets in the tree, blaze-ids' `Bits` keeps its words in `alloc`'s `Vec<u64>`
-/// on the global heap (no allocator named) and blaze-flow's `Bits` is rows of a dataflow's
-/// matrix above bstd; `ChunkedBitSet` names its allocator and is the one a set copied at every
-/// block entry needs. A plain bit per id of a table is [`id::TableSet`].
-///
-/// | form | reach for it instead of | cost |
-/// |---|---|---|
-/// | [`bits::ChunkedBitSet`] | a bit set copied per block, a `HashSet<u32, foldhash::fast::FixedState>` over a large domain | 8 bytes a uniform chunk of 2,048 ids, 264 a mixed one shared by its copies; `contains` reads one or two lines; a copy costs a word a chunk |
-/// | [`bits::SparseSet`] | a worklist as a `Vec<u32>` beside a `Vec<bool>` of marks | insert, remove and contains O(1), a clear costs its members; a bit and 4 bytes an id of the domain, plus 4 a member |
-pub mod bits {
-    pub use blaze_kit::{ChunkedBitSet, SparseSet};
 }
 
 /// Sealed paths read in place ([`paths::PathsView`]): directories as `(parent, name)` rows and
@@ -679,35 +663,15 @@ pub mod hash {
 /// (blaze-ids). The interner is blaze-ids'; `intern` and `blaze-hashcons` are not merged into it
 /// yet, and are not re-exported.
 ///
-/// Typed ids and the tables they index (blaze-kit): an id of one table cannot index another.
-/// blaze-ids' [`id::Idx`] and blaze-kit's [`id::Id`] are two homes of one concept, to merge
-/// (D120 (2)); both are here until then.
-///
-/// | form | reach for it instead of | cost |
-/// |---|---|---|
-/// | [`id::Id`], [`id!`](id::id!), [`id::NonMax`] | a `usize` or `u32` index into anything | 4 bytes, and an `Option` of an [`id!`](id::id!) type is 4 bytes too |
-/// | [`id::Table`] | a `Vec<T>` indexed by `usize` | one block; a push gives the new id, a read by id is O(1) and indexes only its own table |
-/// | [`id::TableSet`] | a `Vec<bool>` of marks, a `HashSet<u32, foldhash::fast::FixedState>` of dense ids | one bit an id, up to the largest inserted |
-/// | [`id::TableMap`] | a `HashMap<u32, V, foldhash::fast::FixedState>` (or `usize`, `u64`) of dense ids | a slot an id up to the largest inserted: a read is one index, no hash |
+/// Content IDs and dense indices (blaze-ids).
 pub mod id {
     pub use blaze_ids::{
         ContentId, Domain, Fingerprint, Hasher as ContentHasher, Idx, Interner, Sharded, index_key,
     };
-    pub use blaze_kit::table::{Branded, Ix};
-    pub use blaze_kit::{Id, NonMax, Table, TableMap, TableSet, id};
 }
 
-/// Explicit zero-cost newtypes, affine spaces (`ByteOffset` vs `ByteLen` + `ByteSpan`,
-/// `TextOffset` vs `TextLen` + `TextSpan`), [`newtype::Alignment`], [`newtype::Port`] and `newtype!`.
-pub mod newtype;
-
-/// The stable radix sort (blaze-radix), on workers named at the call ([`sort::on`], with
-/// [`sort::Serial`] for the calling thread alone). For ordinary sorting, use slice methods.
+/// Comparison sorting helpers. For ordinary sorting, use slice methods.
 pub mod sort {
-    pub use blaze_radix::{
-        Csr, Key, PARALLEL, Radix, SMALL, Serial, WIDE, Workers, on, pack_32, pack_64, signed_32,
-        signed_64,
-    };
     pub use crate::order::{
         AsciiCaseInsensitiveOrd, ByKeyOrd, EqStrategy, NaturalOrd, OrdStrategy, ReverseOrd,
         WeightedOrd, binary_search_with, is_sorted_with, sort_with,

@@ -59,14 +59,10 @@ pub mod lthash;
 pub use lthash::{LtHash16, LtHashMap, LtHashSet};
 /// Domain shared by target triple identities across compiler and CLI.
 pub const TARGET_TRIPLE_DOMAIN: &str = "blaze target triple 1";
-#[cfg(feature = "radix")]
 mod many;
-#[cfg(feature = "radix")]
 pub use many::ManyScratch;
 pub mod names;
 pub mod producer;
-#[cfg(feature = "radix")]
-pub use blaze_radix as radix;
 mod std_hash;
 mod blake3_hash;
 pub use blake3_hash::{Blake3, Blake3Hasher};
@@ -122,7 +118,6 @@ impl ContentId {
     ///
     /// Requires exactly one output slot per input. A mismatch leaves both buffers
     /// untouched. A warm call with sufficient scratch allocates nothing.
-    #[cfg(feature = "radix")]
     pub fn of_many_into<A: Allocator + Clone>(
         domain: &'static str,
         inputs: &[&[u8]],

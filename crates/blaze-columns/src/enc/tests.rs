@@ -5,7 +5,7 @@
 
 use alloc::{format, string::String, vec, vec::Vec};
 
-use blaze_own::{Alloc, DropWith, LinearGuard, cap};
+use blaze_own::{Alloc, cap};
 use blaze_sim::{Broke, Config, Tape};
 
 use super::bits::{self, BLOCK, PAD};
@@ -167,6 +167,14 @@ fn integer_row_count_must_fit_the_header() {
             Err(super::EncError::TooLong { what: "an integer column", len })
         );
     }
+}
+
+#[test]
+fn dictionary_codes_follow_first_use_not_hash_order() {
+    let rows = [b"z".as_slice(), b"a".as_slice(), b"z".as_slice(), b"".as_slice(), b"a".as_slice()];
+    let (values, codes) = super::dictionary(&rows, global()).unwrap();
+    assert_eq!(values.as_slice(), [b"z".as_slice(), b"a".as_slice(), b"".as_slice()]);
+    assert_eq!(codes.as_slice(), [0, 1, 0, 2, 1]);
 }
 
 #[test]

@@ -21,7 +21,8 @@ blaze-int.workspace = true
 # `enc::front`: the lengths' LEB128, by its one home.
 leb128.workspace = true
 # `enc`: the dictionary builder (distinct values in first-use order) its dictionaries are made by.
-blaze-kit.workspace = true
+indexmap.workspace = true
+foldhash.workspace = true
 
 [dev-dependencies]
 # `enc`'s properties and planted-bug controls.

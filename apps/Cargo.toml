@@ -55,12 +55,10 @@ blaze-cad-print.opt-level = 2
 blaze-math.opt-level = 2
 blaze-sim.opt-level = 2
 blaze-columns.opt-level = 2
-blaze-kit.opt-level = 2
 blaze-cond.opt-level = 2
 blaze-format-core.opt-level = 2
 blaze-int.opt-level = 2
 blaze-core.opt-level = 2
-blaze-radix.opt-level = 2
 blaze-hashcons.opt-level = 2
 blaze-sys.opt-level = 2
 

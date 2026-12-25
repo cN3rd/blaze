@@ -1,10 +1,10 @@
 //! The cost-explicit forms (D120): one test a module of forms ([`crate::vec`], [`crate::boxed`],
 //! [`crate::rows`], [`crate::text`], [`crate::soa`], [`crate::map`], [`crate::set`],
-//! [`crate::id`], [`crate::bits`], [`crate::paths`], [`crate::mem`]'s handle). Each builds its
+//! [`crate::paths`], [`crate::mem`]'s handle). Each builds its
 //! forms by the bstd path its module's table names, in a task's frame from a [`Cx`] or in an
 //! [`Alloc`] over that frame, and runs one operation, so the paths the docs name are the paths
-//! that compile. These are not property tests: the forms' behaviour is tested in blaze-own and
-//! blaze-kit; a wrong export (another type under the name, or none) fails here to build or to
+//! that compile. These are not property tests: the forms' behaviour is tested in blaze-own;
+//! a wrong export (another type under the name, or none) fails here to build or to
 //! give the value asserted. Each passes with the harness's `ok` line and prints nothing else.
 
 use blaze_own::cap::VecInCompat;
@@ -18,11 +18,6 @@ use crate::{
     reflect::TypeTag,
     soa::{SoaField, SoaFieldMeta, SoaLayout, SoaPushError, SoaRow, SoaSchema},
 };
-
-crate::id::id! {
-    /// A row of a test's table.
-    struct Row;
-}
 
 blaze_own::soa! {
     #[derive(Clone, Copy, Debug)]
@@ -63,7 +58,7 @@ fn squares(n: u32, alloc: Alloc<'_>) -> crate::vec::Vec<u32, Alloc<'_>> {
 
 #[test]
 fn the_vectors_are_made_in_a_frame() {
-    use crate::vec::{FixedVec, InlineVec, Packed, SharedSegs, Vec};
+    use crate::vec::{FixedVec, Packed, SharedSegs, Vec};
     let (_io, cx) = task();
 
     let mut grown = Vec::new_in(cx.frame());
@@ -74,10 +69,6 @@ fn the_vectors_are_made_in_a_frame() {
     let mut fixed: FixedVec<u32, 2> = FixedVec::new();
     assert!(fixed.push(1).is_ok() && fixed.push(2).is_ok());
     assert!(fixed.push(3).is_err(), "a FixedVec of 2 took a third value");
-
-    let mut inline: InlineVec<u32, 4, &Frame> = InlineVec::new_in(cx.frame());
-    inline.push(5);
-    assert_eq!(inline.len(), 1);
 
     let shared: SharedSegs<u64, &Frame> = SharedSegs::new_in(cx.frame());
     {
@@ -195,31 +186,6 @@ fn the_ordered_maps_say_which_they_are() {
         flat.free();
         flat_set.free();
     }
-}
-
-#[test]
-fn a_typed_id_indexes_its_own_tables() {
-    use crate::id::{Table, TableMap, TableSet};
-    let (_io, cx) = task();
-    let mut table: Table<Row, &str, &Frame> = Table::new_in(cx.frame());
-    let first = table.push("first");
-    let mut marked: TableSet<Row, &Frame> = TableSet::new_in(cx.frame());
-    marked.insert(first);
-    let mut sizes: TableMap<Row, u32, &Frame> = TableMap::new_in(cx.frame());
-    sizes.insert(first, 5);
-    assert_eq!((table.get(first), marked.contains(first), sizes.get(first)), (Some(&"first"), true, Some(&5)));
-}
-
-#[test]
-fn the_bit_set_and_the_sparse_set() {
-    use crate::bits::{ChunkedBitSet, SparseSet};
-    let (_io, cx) = task();
-    let erased = Erased::new(cx.frame());
-    let mut chunked: ChunkedBitSet<u32, Alloc<'_>> = ChunkedBitSet::new_empty_in(4096, erased.handle());
-    chunked.insert(3000);
-    let mut sparse: SparseSet<u32, &Frame> = SparseSet::new_in(64, cx.frame());
-    sparse.insert(5);
-    assert!(chunked.contains(3000) && !chunked.contains(2999) && sparse.contains(5));
 }
 
 #[test]

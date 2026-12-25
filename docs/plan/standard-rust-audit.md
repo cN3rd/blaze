@@ -42,7 +42,6 @@ paths; confirm each before gating it:
 
 | Package | Rust lines | Used by |
 |---|---|---|
-| `blaze-mux` | 409 | — |
 | `blaze-repl` | 16,943 | `blaze-mcp`, `blaze-tool-repl` |
 | `blaze-mcp` | 2,085 | `blaze-tool-mcp`, `blaze-tool-repl` |
 | `blaze-replay` | 4,080 | `blaze-tool-replay` |

@@ -1058,8 +1058,8 @@ pub fn classify_domain(hint: &str) -> &'static str {
         | "blaze-id" | "blaze-ids" | "blaze-world" | "blaze-unit-graph"
         | "blaze-units" | "blaze-manifest" | "blaze-pins" | "blaze-toolchain" | "blaze-audit"
         | "blaze-new" | "blaze-build-script" => return "storage-and-cache",
-        "blaze-std" | "blaze-own" | "blaze-mem" | "blaze-columns" | "blaze-kit"
-        | "blaze-hash" | "blaze-hashcons" | "blaze-radix" | "blaze-memchr" | "blaze-int"
+        "blaze-std" | "blaze-own" | "blaze-mem" | "blaze-columns"
+        | "blaze-hash" | "blaze-hashcons" | "blaze-memchr" | "blaze-int"
         | "blaze-bytes" | "blaze-ed25519"
         | "blaze-queue" | "blaze-sys" | "blaze-apple-sdk"
         | "blaze-cast" | "blaze-cond" | "blaze-algebra" | "blaze-math"

@@ -363,14 +363,6 @@ pub const BATTERY_REPLACEMENTS: &[BatteryReplacement] = &[
         note: "use `bstd::diff` for Myers O(ND) linear-space and Patience diffing, unified patches, and ANSI highlighting",
     },
     BatteryReplacement {
-        external_crate: "smallvec",
-        bstd_path: "bstd::vec",
-        leaf_crate: "blaze_kit",
-        category: BatteryCategory::Data,
-        std_drop_in: true,
-        note: "use `bstd::vec::FixedVec` for a fixed inline bound or `bstd::vec::InlineVec` to spill into a caller-provided allocator",
-    },
-    BatteryReplacement {
         external_crate: "snap",
         bstd_path: "bstd::snappy",
         leaf_crate: "bstd",

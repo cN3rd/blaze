@@ -72,7 +72,7 @@ const SCRIPT: &str = "lint_ratchet";
 
 const DISCARDED_AT_ZERO: [&str; 1] = ["blaze-cas"];
 
-const RECURSION_NEW_LAYER: [&str; 11] = [
+const RECURSION_NEW_LAYER: [&str; 10] = [
     "blaze-surface",
     "blaze-zir",
     "blaze-scope",
@@ -82,7 +82,6 @@ const RECURSION_NEW_LAYER: [&str; 11] = [
     "blaze-drive",
     "blaze-run",
     "blaze-own",
-    "blaze-kit",
     "blaze-text",
 ];
 

@@ -61,7 +61,7 @@ use std::{
 
 use blaze_ids::{
     bits::{rank_in, words_for, BitSlice, BitSliceMut},
-    radix, Domain,
+    Domain,
 };
 
 use self::block::{Block, Col};
@@ -334,13 +334,10 @@ struct Open {
     cut: bool,
 }
 
-/// Where a tree's columns are finished: its node bits, and room to sort its side tables and
-/// kept nodes in.
+/// Where a tree's columns are finished: its node bits.
 #[derive(Debug)]
 struct Spare {
     nodes: Vec<u64>,
-    pairs: Vec<(u32, u32)>,
-    hashes: Vec<(u32, u128)>,
 }
 
 /// Every buffer a tree is made in before [`FlatTree::pack`] copies it into its block, kept by
@@ -392,7 +389,7 @@ impl Buffers {
             text: String::new(), // alloc: none, an empty string
             opened: Vec::new(),  // alloc: none, an empty vector
             // alloc: none, empty vectors
-            spare: Spare { nodes: Vec::new(), pairs: Vec::new(), hashes: Vec::new() },
+            spare: Spare { nodes: Vec::new() },
             splicing: Splicing {
                 placed: Vec::new(),    // alloc: none, an empty vector
                 ancestors: Vec::new(), // alloc: none, an empty vector
@@ -418,8 +415,6 @@ impl Buffers {
         self.text.clear();
         self.opened.clear();
         self.spare.nodes.clear();
-        self.spare.pairs.clear();
-        self.spare.hashes.clear();
         self.splicing.placed.clear();
         self.splicing.ancestors.clear();
         self.splicing.patches.clear();
@@ -638,9 +633,9 @@ impl Packer {
     }
 
     #[inline]
-    fn sort_big(&mut self, pairs: &mut Vec<(u32, u32)>) {
+    fn sort_big(&mut self) {
         if self.big_unsorted && self.big.len() > 1 {
-            radix::sort_copy_by_key_in(&mut self.big, |it| it.0, pairs);
+            self.big.sort_by_key(|it| it.0);
             self.big_unsorted = false;
         }
     }
@@ -656,7 +651,7 @@ impl Packer {
         lazy: Option<Box<Lazy>>,
         kept: &[(u32, u128)],
     ) -> FlatTree {
-        self.sort_big(&mut spare.pairs);
+        self.sort_big();
         marks_of(&self.words, &self.big, base, marks);
         self.tree(source, marks, spare, lazy, kept)
     }
@@ -685,7 +680,7 @@ impl Packer {
         lazy: Option<Box<Lazy>>,
         kept: &[(u32, u128)],
     ) -> FlatTree {
-        self.sort_big(&mut spare.pairs);
+        self.sort_big();
         let columns: Columns<'_> = Columns {
             words: &self.words,
             nodes: &spare.nodes,
@@ -1477,7 +1472,7 @@ impl FlatTree {
         while let Some(top) = open.pop() {
             close(&top, open, packer, kept, offset);
         }
-        radix::sort_copy_by_key_in(kept, |it| it.0, &mut spare.hashes);
+        kept.sort_by_key(|it| it.0);
         let lazy = self.lazy.as_deref().filter(|_| !lazy_nodes.is_empty()).map(|lazy| {
             // alloc: the copy's lazy nodes, once per copy
             Box::new(Lazy {
@@ -1664,15 +1659,14 @@ impl FlatTree {
     }
 
     /// Pushes to `kept`, empty, the kept nodes, each with its hash or 0, of the tree
-    /// `placed`'s `splices` make, `ancestors` their ancestors; `sorting` is room to sort them
-    /// in. The ancestors are hashed again when asked; every other kept node keeps its hash.
+    /// `placed`'s `splices` make, `ancestors` their ancestors. The ancestors are hashed again
+    /// when asked; every other kept node keeps its hash.
     fn kept_spliced(
         &self,
         placed: &[Placed],
         splices: &[(u32, Splice<'_>)],
         ancestors: &[(u32, u32)],
         kept: &mut Vec<(u32, u128)>,
-        sorting: &mut Vec<(u32, u128)>,
     ) {
         let theirs: usize = splices
             .iter()
@@ -1699,7 +1693,7 @@ impl FlatTree {
                 kept.push((new, 0));
             }
         }
-        radix::sort_copy_by_key_in(kept, |it| it.0, sorting);
+        kept.sort_by_key(|it| it.0);
     }
 
     /// The word of token splice `it` in the tree it makes, its length past the word pushed
@@ -1756,7 +1750,7 @@ impl FlatTree {
             })
         });
         self.ancestors_of(placed, ancestors);
-        self.kept_spliced(placed, splices, ancestors, kept, &mut spare.hashes);
+        self.kept_spliced(placed, splices, ancestors, kept);
         let columns = Columns { big: big.as_slice(), ..self.columns() };
         let mut tree = FlatTree::pack(source, columns, lazy, kept.len(), |n| kept[n]);
         let words = tree.words.as_mut_in(&tree.block);
@@ -1835,8 +1829,8 @@ impl FlatTree {
                 next = spliced.map_or_else(|| self.end(next), |it| it.hi);
             }
         }
-        radix::sort_copy_by_key_in(far, |it| it.0, &mut spare.pairs);
-        radix::sort_copy_by_key_in(big, |it| it.0, &mut spare.pairs);
+        far.sort_by_key(|it| it.0);
+        big.sort_by_key(|it| it.0);
 
         spare.nodes.resize(words_for(wide(len)), 0);
         let mut nodes = BitSliceMut::<usize>::from_words(&mut spare.nodes[..]);
@@ -1896,7 +1890,7 @@ impl FlatTree {
             // alloc: as `nodes` above
             Box::new(Lazy { nodes: nodes.into(), parts: parts.into(), expand, data })
         });
-        self.kept_spliced(placed, splices, ancestors, kept, &mut spare.hashes);
+        self.kept_spliced(placed, splices, ancestors, kept);
 
         // The columns made as they are written: each copy between the splices, then the
         // splice's own, numbered in the new tree.
@@ -2351,7 +2345,7 @@ impl FlatTreeBuilder {
             }
         };
         if self.kept.len() > 1 {
-            radix::sort_copy_by_key_in(&mut self.kept, |it| it.0, &mut self.spare.hashes);
+            self.kept.sort_by_key(|it| it.0);
         }
         let tree =
             self.packer.tree_with_nodes(source, &self.marks, &mut self.spare, lazy, &self.kept);

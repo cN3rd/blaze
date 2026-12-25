@@ -147,12 +147,13 @@ impl Shape {
 
     /// The device's bytes.
     pub const fn bytes(&self) -> u64 {
-        self.blocks.saturating_mul(blaze_radix::pack_32(0, self.logical))
+        self.blocks.saturating_mul(blaze_int::Cast::<u32, u64>::widen(self.logical))
     }
 
     /// The atomic unit's bytes.
     pub const fn unit(&self) -> u64 {
-        blaze_radix::pack_32(0, self.atomic) * blaze_radix::pack_32(0, self.logical)
+        blaze_int::Cast::<u32, u64>::widen(self.atomic)
+            * blaze_int::Cast::<u32, u64>::widen(self.logical)
     }
 
     /// A shape drawn by `below(n)` (a number under `n`): every field over its whole range, the

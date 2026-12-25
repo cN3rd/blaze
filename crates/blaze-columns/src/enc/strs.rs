@@ -26,8 +26,7 @@
 //! tie going to the earlier of [`StrScheme::ALL`]; then only the winner is encoded.
 
 use blaze_int::Int;
-use blaze_kit::Dict;
-use blaze_own::{Alloc, LinearGuard, cap::Vec};
+use blaze_own::{Alloc, cap::Vec};
 
 use super::block::GetCost;
 use super::fsst::{self, Decoder, Table};
@@ -209,30 +208,25 @@ pub fn encode_strs(
     let start = out.len();
     let codes_policy = IntPolicy { max_get: policy.max_get, dict: DictUse::Never, only: None };
     let wants_dict = !matches!(policy.only, Some(StrScheme::Plain | StrScheme::Fsst));
-    let mut dict = Dict::<u32, &[u8], Alloc<'_>>::new_in(alloc);
-    if wants_dict {
-        for &s in strs {
-            let _ = dict.try_push(s).map_err(|refused| EncError::Alloc(refused.why))?;
-        }
-    }
+    let (distinct, row_codes) = if wants_dict {
+        super::dictionary(strs, alloc)?
+    } else {
+        (Vec::new(), Vec::new())
+    };
     // The tables the estimates built, kept for the write.
     let (mut all_table, mut dict_table) = (None, None);
     let scheme = match policy.only {
         Some(only) => only,
         None => {
-            let mut codes = super::scratch(strs.len(), alloc)?;
-            for &c in dict.codes() {
-                codes.push(u64::from(c));
-            }
-            let codes_size = ints_size(&codes, codes_policy, alloc)?.saturating_add(9);
+            let codes_size = ints_size(&row_codes, codes_policy, alloc)?.saturating_add(9);
             let (table, fsst_size) = fsst_estimate(strs, alloc)?;
             all_table = Some(table);
-            let (table, dict_fsst_size) = fsst_estimate(dict.values(), alloc)?;
+            let (table, dict_fsst_size) = fsst_estimate(&distinct, alloc)?;
             dict_table = Some(table);
             let sizes = [
                 plain_size(strs, alloc)?,
                 fsst_size,
-                codes_size.saturating_add(plain_size(dict.values(), alloc)?),
+                codes_size.saturating_add(plain_size(&distinct, alloc)?),
                 codes_size.saturating_add(dict_fsst_size),
             ];
             StrScheme::ALL.into_iter().zip(sizes)
@@ -261,20 +255,16 @@ pub fn encode_strs(
             if scheme == StrScheme::DictFsst {
                 let table = match dict_table {
                     Some(table) => table,
-                    None => fsst_estimate(dict.values(), alloc)?.0,
+                    None => fsst_estimate(&distinct, alloc)?.0,
                 };
                 symbols = table.len();
-                write_fsst(dict.values(), &table, out, alloc)?;
+                write_fsst(&distinct, &table, out, alloc)?;
             } else {
-                write_plain(dict.values(), out, alloc)?;
+                write_plain(&distinct, out, alloc)?;
             }
             let size = len32(out.len() - inner_at, "a dictionary's strings")?;
             patch32(out, size_at, size)?;
-            let mut codes = super::scratch(strs.len(), alloc)?;
-            for &c in dict.codes() {
-                codes.push(u64::from(c));
-            }
-            let _ = encode_ints(&codes, codes_policy, out, alloc)?;
+            let _ = encode_ints(&row_codes, codes_policy, out, alloc)?;
         }
     }
     Ok(StrChoice { scheme, bytes: out.len() - start, symbols })

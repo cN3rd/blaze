@@ -38,14 +38,39 @@ pub mod strs;
 mod tests;
 
 use core::fmt;
+use core::hash::Hash;
 
-use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, cap::Vec};
+use blaze_own::{Alloc, AllocFailure, cap::Vec};
+use foldhash::fast::FixedState;
+use indexmap::IndexMap;
 
 pub use block::{GetCost, Scheme};
 pub use crate::elias_fano::{self, EliasFanoError, EliasFanoView, encode_to as encode_elias_fano};
 pub use ids::{IdView, encode_ids};
 pub use ints::{DictUse, IntChoice, IntPolicy, IntView, encode_ints, ints_size};
 pub use strs::{StrChoice, StrPolicy, StrScheme, StrView, encode_strs};
+
+/// First-use order is part of the column's byte format; hash-table iteration order is not.
+fn dictionary<K: Copy + Eq + Hash>(rows: &[K], alloc: Alloc<'_>) -> Result<(Vec<K>, Vec<u64>), EncError> {
+    let _ = len32(rows.len(), "a dictionary's row count")?;
+    let mut positions = IndexMap::<K, u32, FixedState>::with_hasher(FixedState::default());
+    let mut values = Vec::new();
+    values.try_reserve(rows.len()).map_err(AllocFailure::from)?;
+    let mut codes = scratch(rows.len(), alloc)?;
+    for &row in rows {
+        let code = match positions.entry(row) {
+            indexmap::map::Entry::Occupied(entry) => *entry.get(),
+            indexmap::map::Entry::Vacant(entry) => {
+                let code = len32(values.len(), "a dictionary's distinct values")?;
+                values.push(row);
+                entry.insert(code);
+                code
+            }
+        };
+        codes.push(u64::from(code));
+    }
+    Ok((values, codes))
+}
 
 /// Why a column was not written or not opened.
 #[derive(Clone, Debug, PartialEq, Eq)]
