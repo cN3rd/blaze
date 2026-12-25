@@ -177,7 +177,6 @@ blaze-fetch.opt-level = 2
 blaze-cas.opt-level = 2
 blaze-engine.opt-level = 2
 blaze-drive.opt-level = 2
-blaze-ar.opt-level = 2
 blaze-code.opt-level = 2
 blaze-codesign.opt-level = 2
 blaze-dwarf.opt-level = 2
@@ -289,7 +288,8 @@ blaze-alloc-count = { path = "crates/blaze-alloc-count" }
 blaze-answer = { path = "crates/blaze-answer" }
 blaze-api = { path = "crates/blaze-api" }
 blaze-apple-sdk = { path = "crates/blaze-apple-sdk" }
-blaze-ar = { path = "crates/blaze-ar" }
+object = { version = "0.37.3", default-features = false, features = ["archive", "read_core", "elf", "macho", "unaligned"] }
+gimli = { version = "0.34.1", default-features = false, features = ["read"] }
 arrow-ipc = { version = "60.2.0", default-features = false }
 arrow-array = { version = "60.2.0", default-features = false }
 arrow-schema = { version = "60.2.0", default-features = false }
@@ -332,7 +332,6 @@ blaze-cli-test-cone = { path = "crates/blaze-cli-test-cone" }
 blaze-cli-ui = { path = "crates/blaze-cli-ui" }
 blaze-code = { path = "crates/blaze-code" }
 blaze-codesign = { path = "crates/blaze-codesign" }
-blaze-coff = { path = "crates/blaze-coff" }
 blaze-columns = { path = "crates/blaze-columns" }
 blaze-comptime = { path = "crates/blaze-comptime", features = ["protocol"] }
 blaze-comptime-sys = { path = "crates/blaze-comptime-sys" }

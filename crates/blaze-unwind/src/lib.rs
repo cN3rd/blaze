@@ -37,6 +37,7 @@
 #![forbid(unsafe_code)]
 
 use blaze_own::{Alloc, AllocFailure, Int, blaze_int::idx, cap::Vec};
+use gimli::UnwindSection as _;
 
 /// One function's unwind row, at image-relative addresses (base 0 is the image's header).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -385,6 +386,7 @@ fn skip_encoded_pointer(b: &[u8], at: &mut usize, format: Pointer, error: Unwind
 #[derive(Clone, Copy)]
 struct Cie {
     encoding: u8,
+    upstream_supported: bool,
     // Outer None means no z augmentation. Inner None means no LSDA.
     augmentation: Option<Option<Pointer>>,
 }
@@ -432,7 +434,7 @@ fn read_cie(b: &[u8], cie: usize, error: UnwindInfoError) -> Result<Cie, UnwindI
         let _return_register = frame_leb(b, &mut at, error, |input| leb128::read::unsigned(input))?;
     }
     let Some((&prefix, flags)) = aug.split_first() else {
-        return Ok(Cie { encoding: DW_EH_PE_ABSPTR, augmentation: None });
+        return Ok(Cie { encoding: DW_EH_PE_ABSPTR, upstream_supported: true, augmentation: None });
     };
     if prefix != b'z' {
         return Err(error);
@@ -474,7 +476,7 @@ fn read_cie(b: &[u8], cie: usize, error: UnwindInfoError) -> Result<Cie, UnwindI
         return Err(error);
     }
     pointer_size(encoding).ok_or(error)?;
-    Ok(Cie { encoding, augmentation: Some(lsda) })
+    Ok(Cie { encoding, upstream_supported: flags == b"R", augmentation: Some(lsda) })
 }
 
 /// The FDE's initial location, an image-relative address: its `pc_begin` read by `enc`.
@@ -598,7 +600,15 @@ fn each_fde(eh_frame: &[u8], eh_frame_at: u64, mut fde: impl FnMut(usize, u64) -
             }?;
             let enc = cie.encoding;
             let width = pointer_size(enc).ok_or(error)?;
-            let initial = pc_begin(record, at + 8, enc, eh_frame_at).ok_or(error)?;
+            let initial = if cie.upstream_supported {
+                let section = gimli::EhFrame::new(eh_frame, gimli::LittleEndian);
+                let bases = gimli::BaseAddresses::default().set_eh_frame(eh_frame_at);
+                section.fde_from_offset(&bases, gimli::EhFrameOffset(at), |section, bases, offset| {
+                    section.cie_from_offset(bases, offset)
+                }).map_err(|_| error)?.initial_address()
+            } else {
+                pc_begin(record, at + 8, enc, eh_frame_at).ok_or(error)?
+            };
             let range_at = at + 8 + width;
             // pc_range uses only the format bits, never the application base.
             let range = pc_begin(record, range_at, enc & 0x0f, 0).ok_or(error)?;

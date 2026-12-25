@@ -139,7 +139,6 @@ crates/blaze-cli/src/unused_deps.rs	MEMBER_DEPS_MAGIC	none
 crates/blaze-cli/src/unused_deps.rs	SEMANTIC_DEPS_MAGIC	none
 crates/blaze-code/src/datum.rs	DATUM_MAGIC	none
 crates/blaze-codesign/src/lib.rs	VERSION	none
-crates/blaze-coff/src/lib.rs	IMPORT_OBJECT_VERSION	not persisted: standard PE/COFF import object header version
 crates/blaze-columns/src/elias_fano.rs	MAGIC	none
 crates/blaze-ctx/src/tree.rs	SCHEMA_VERSION	none
 crates/blaze-drive/src/lib.rs	FORMATS	test earlier_answer_formats_are_rejected

@@ -261,13 +261,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "blaze-ar"
-version = "0.0.0"
-dependencies = [
- "blaze-coff",
-]
-
-[[package]]
 name = "blaze-ask"
 version = "0.0.0"
 dependencies = [
@@ -881,13 +874,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "blaze-coff"
-version = "0.0.0"
-dependencies = [
- "blaze-own",
-]
-
-[[package]]
 name = "blaze-columns"
 version = "0.0.0"
 dependencies = [
@@ -1026,6 +1012,7 @@ dependencies = [
  "blaze-code",
  "blaze-mem",
  "blaze-own",
+ "gimli",
  "leb128",
 ]
 
@@ -1608,22 +1595,21 @@ version = "0.0.0"
 name = "blaze-native"
 version = "0.0.0"
 dependencies = [
- "blaze-ar",
  "blaze-code",
- "blaze-coff",
  "blaze-hash",
  "blaze-native-object",
  "blaze-own",
  "blaze-tbd",
  "blaze-unwind",
+ "object",
 ]
 
 [[package]]
 name = "blaze-native-object"
 version = "0.0.0"
 dependencies = [
- "blaze-ar",
  "blaze-own",
+ "object",
 ]
 
 [[package]]
@@ -2161,6 +2147,7 @@ name = "blaze-unwind"
 version = "0.0.0"
 dependencies = [
  "blaze-own",
+ "gimli",
  "leb128",
 ]
 
@@ -2780,6 +2767,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "gimli"
+version = "0.34.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2b83c778dfa203a4d6e56e6669997027f9ff599f84068cb77b1384f4f2a6628b"
+
+[[package]]
 name = "glob"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3163,6 +3156,15 @@ checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
 dependencies = [
  "autocfg",
  "libm",
+]
+
+[[package]]
+name = "object"
+version = "0.37.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ff76201f031d8863c38aa7f905eca4f53abbfa15f609db4277d44cd8938f33fe"
+dependencies = [
+ "memchr",
 ]
 
 [[package]]

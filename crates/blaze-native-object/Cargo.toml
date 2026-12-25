@@ -14,7 +14,7 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
-blaze-ar.workspace = true
+object.workspace = true
 blaze-own.workspace = true
 
 [lints]

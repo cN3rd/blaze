@@ -12,6 +12,7 @@
 
 use blaze_own::cap::VecCompat;
 use core::ops::Range;
+use ::object::Object as _;
 
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, AllocFailure, DropWith};
@@ -201,6 +202,7 @@ pub struct Group<'a> {
 pub enum ReadError {
     /// The magic is not the platform's object format.
     WrongFormat { want: Platform },
+    Upstream(::object::read::Error),
     /// A read at `at` runs past the end (`u32::MAX` when the offset is itself past 4 GiB).
     Truncated { at: u32 },
     /// A field or derived index does not fit its destination integer.
@@ -218,20 +220,36 @@ pub enum ReadError {
 /// Reads one relocatable object for `platform`: the magic must be the platform's format
 /// (Mach-O `MH_MAGIC_64` for macOS, `\x7fELF` for Linux), and the format's reader does the rest.
 pub fn read<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Result<Object<'a>, ReadError> {
-    match platform {
+    let (format, arch) = match platform {
         Platform::MacosArm64 => {
             if !bytes.starts_with(&crate::macho::MAGIC_BYTES) {
                 return Err(ReadError::WrongFormat { want: platform });
             }
-            crate::macho::read(bytes, alloc)
+            (::object::BinaryFormat::MachO, ::object::Architecture::Aarch64)
         }
         Platform::LinuxArm64 | Platform::LinuxX86_64 => {
             if !bytes.starts_with(&crate::elf::MAGIC_BYTES) {
                 return Err(ReadError::WrongFormat { want: platform });
             }
-            crate::elf::read_for(platform, bytes, alloc)
+            (::object::BinaryFormat::Elf, if platform.is_x86_64() {
+                ::object::Architecture::X86_64
+            } else {
+                ::object::Architecture::Aarch64
+            })
         }
+    };
+    fits(bytes)?;
+    let result = match platform {
+        Platform::MacosArm64 => crate::macho::read(bytes, alloc),
+        Platform::LinuxArm64 | Platform::LinuxX86_64 => crate::elf::read_for(platform, bytes, alloc),
+    }?;
+    let upstream = ::object::File::parse(bytes).map_err(ReadError::Upstream)?;
+    if upstream.format() != format || upstream.architecture() != arch
+        || upstream.kind() != ::object::ObjectKind::Relocatable
+    {
+        return Err(ReadError::WrongFormat { want: platform });
     }
+    Ok(result)
 }
 
 // ---- shared reading helpers (both readers) ----
@@ -288,11 +306,30 @@ pub(crate) fn offset(a: usize, b: usize, c: usize, field_at: usize) -> Result<us
     b.checked_mul(c).and_then(|bc| a.checked_add(bc)).ok_or(ReadError::Truncated { at: at32(field_at) })
 }
 
-pub(crate) use crate::ar::Names;
+pub(crate) struct Names<'a> {
+    table: &'a [u8],
+    terminator: u8,
+}
 
-impl From<crate::ar::NameError> for ReadError {
-    fn from(error: crate::ar::NameError) -> Self {
-        Self::Malformed { what: error.what, at: at32(error.at) }
+impl<'a> Names<'a> {
+    pub(crate) fn new(table: &'a [u8], terminator: u8) -> Self {
+        Self { table, terminator }
+    }
+
+    pub(crate) fn at(&self, offset: usize, at: usize) -> Result<&'a [u8], ReadError> {
+        let rest = self.table.get(offset..).ok_or(ReadError::Malformed {
+            what: "a name's offset is outside its string table",
+            at: at32(at),
+        })?;
+        let end = rest.iter().position(|&byte| byte == self.terminator)
+            .ok_or(ReadError::Malformed {
+                what: "a name runs past the end of its string table",
+                at: at32(at),
+            })?;
+        rest.get(..end).ok_or(ReadError::Malformed {
+            what: "invalid name range",
+            at: at32(at),
+        })
     }
 }
 
@@ -384,7 +421,7 @@ pub(crate) mod tests {
                 true
             }
             Err(ReadError::Alloc(why)) => panic!("object fixture allocation failed: {why:?}"),
-            Err(ReadError::WrongFormat { .. } | ReadError::Truncated { .. } | ReadError::Integer { .. }
+            Err(ReadError::Upstream(_) | ReadError::WrongFormat { .. } | ReadError::Truncated { .. } | ReadError::Integer { .. }
                 | ReadError::TruncatedPlace { .. } | ReadError::Unsupported { .. } | ReadError::Malformed { .. }) => false,
         }
     }

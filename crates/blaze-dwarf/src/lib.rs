@@ -70,6 +70,7 @@ pub struct DebugLineProgram<'r> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DwarfError {
+    Gimli(gimli::Error),
     Allocation(blaze_own::AllocFailure),
     Integer { what: &'static str, cause: core::num::TryFromIntError },
     PathEncoding(core::str::Utf8Error),
@@ -97,6 +98,7 @@ impl fmt::Display for LebFault {
 impl fmt::Display for DwarfError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Gimli(cause) => write!(f, "DWARF line table: {cause}"),
             Self::Allocation(cause) => write!(f, "DWARF line table allocation: {cause}"),
             Self::Integer { what, cause } => write!(f, "{what}: {cause}"),
             Self::PathEncoding(cause) => write!(f, "DWARF path is not UTF-8: {cause}"),
@@ -842,7 +844,7 @@ fn decode_unit<'r>(
 }
 
 /// Decode DWARF 4 line units and build an address index in the arena. Path strings borrow the section.
-pub fn decode_debug_line<'r: 'a, 'a>(
+fn validate_debug_line<'r: 'a, 'a>(
     bytes: &'r [u8],
     bump: Bump<'a>,
 ) -> Result<DecodedLineTable<'r, 'a>, DwarfError> {
@@ -878,6 +880,97 @@ pub fn decode_debug_line<'r: 'a, 'a>(
     }
     index(&mut table.ranges).ok_or(DwarfError::Invalid("invalid DWARF line range index"))?;
     Ok(table)
+}
+
+/// Decode line rows with gimli. The format-specific validation above retains the
+/// strict refusal of incomplete sequences and malformed paths used at this boundary.
+pub fn decode_debug_line<'r: 'a, 'a>(
+    bytes: &'r [u8],
+    bump: Bump<'a>,
+) -> Result<DecodedLineTable<'r, 'a>, DwarfError> {
+    let _validated = validate_debug_line(bytes, bump)?;
+    match decode_with_address_size(bytes, 8) {
+        Err(DwarfError::Gimli(gimli::Error::UnexpectedEof(_))) => decode_with_address_size(bytes, 4),
+        result => result,
+    }
+}
+
+fn decode_with_address_size<'r: 'a, 'a>(
+    bytes: &'r [u8],
+    address_size: u8,
+) -> Result<DecodedLineTable<'r, 'a>, DwarfError> {
+    let section = gimli::DebugLine::new(bytes, gimli::LittleEndian);
+    let mut ranges = Vec::new();
+    let mut offset = 0usize;
+    while offset < bytes.len() {
+        let program = section.program(gimli::DebugLineOffset(offset), address_size, None, None)
+            .map_err(DwarfError::Gimli)?;
+        let header = program.header();
+        if header.version() != 4 {
+            return Err(DwarfError::Invalid("expected DWARF version 4 line table"));
+        }
+        let prefix = match header.format() {
+            gimli::Format::Dwarf32 => 4usize,
+            gimli::Format::Dwarf64 => 12usize,
+        };
+        let next = offset.checked_add(prefix).and_then(|n| n.checked_add(header.unit_length()))
+            .filter(|&n| n <= bytes.len())
+            .ok_or(DwarfError::Invalid("DWARF line unit exceeds section"))?;
+        let mut rows = program.rows();
+        let mut previous = None;
+        while let Some((header, row)) = rows.next_row().map_err(DwarfError::Gimli)? {
+            if row.end_sequence() {
+                close_row(&mut ranges, previous.take(), row.address())?;
+                continue;
+            }
+            let file = row.file(header).ok_or(DwarfError::Invalid("DWARF file index out of bounds"))?;
+            let name = match file.path_name() {
+                gimli::AttributeValue::String(value) => core::str::from_utf8(value.slice())
+                    .map_err(DwarfError::PathEncoding)?,
+                _ => return Err(DwarfError::Invalid("unsupported DWARF file name")),
+            };
+            let dir = match file.directory_index() {
+                0 => None,
+                index => match header.directory(index) {
+                    Some(gimli::AttributeValue::String(value)) => Some(core::str::from_utf8(value.slice())
+                        .map_err(DwarfError::PathEncoding)?),
+                    _ => return Err(DwarfError::Invalid("DWARF directory index out of bounds")),
+                },
+            };
+            let column = match row.column() {
+                gimli::ColumnType::LeftEdge => 0,
+                gimli::ColumnType::Column(value) => u32::try_from(value.get())
+                    .map_err(|cause| DwarfError::Integer { what: "DWARF column out of bounds", cause })?,
+            };
+            let line = u32::try_from(row.line().map_or(0, |value| value.get()))
+                .map_err(|cause| DwarfError::Integer { what: "DWARF line out of bounds", cause })?;
+            let resolved = ResolvedLine {
+                address: row.address(), directory: dir, file: name, line, column,
+                is_stmt: row.is_stmt(), basic_block: row.basic_block(),
+                prologue_end: row.prologue_end(), epilogue_begin: row.epilogue_begin(),
+                isa: row.isa(), discriminator: row.discriminator(),
+            };
+            close_row(&mut ranges, previous.replace(resolved), resolved.address)?;
+        }
+        if previous.is_some() {
+            return Err(DwarfError::Invalid("DWARF line sequence missing end_sequence"));
+        }
+        offset = next;
+    }
+    ranges.sort_unstable_by_key(|range| (range.line.address, range.end, range.max_end));
+    fn index(ranges: &mut [LineRange<'_>]) -> Option<u64> {
+        if ranges.is_empty() {
+            return Some(0);
+        }
+        let mid = ranges.len() / 2;
+        let left = index(ranges.get_mut(..mid)?)?;
+        let right = index(ranges.get_mut(mid + 1..)?)?;
+        let root = ranges.get_mut(mid)?;
+        root.max_end = root.end.max(left).max(right);
+        Some(root.max_end)
+    }
+    index(&mut ranges).ok_or(DwarfError::Invalid("invalid DWARF line range index"))?;
+    Ok(DecodedLineTable { ranges, arena: PhantomData })
 }
 
 #[cfg(test)]

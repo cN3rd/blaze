@@ -75,11 +75,27 @@ elaboration, linear checks, `using` inference). Under rustc it is manual memory 
 | blaze-http, blaze-h1, blaze-h2, blaze-quic, blaze-tls | `hyper`/`h2`/`http`, `quinn`, `rustls` |
 | blaze-blake3, blaze-ed25519, blaze-pqc | `blake3`, `ed25519-dalek`, `ml-kem`/`ml-dsa` |
 | blaze-git, blaze-git-fetch | `gix` |
-| blaze-dwarf, blaze-unwind (parsing), blaze-coff, blaze-native-object, blaze-ar | `gimli`, `object` |
+| blaze-native-object (linker-specific relocation mapping) | `object` |
 | blaze-cli-spec, blaze-trace/meter, REPL line editing, blaze-mcp, blaze-sys | `clap`, `tracing`, `reedline`, `rmcp`, `rustix`/`libc` |
 
 Each swap keeps the in-house tests that still apply as differential tests, because edge cases
 differ.
+`blaze-ar` has moved to `object::read::archive` in `blaze-native`, with thin archives,
+malformed member boundaries and names rejected before native symbol resolution.
+`blaze-coff` was an uncalled re-export; it has been deleted. Windows PE export code
+uses its own image writer and does not consume COFF objects or import archives.
+`blaze-dwarf` now decodes line rows with `gimli::read`; it retains its strict
+input validation, address-range index, and the final-placement line writer,
+whose byte-level layout is consumed by the in-house executable exporter.
+`blaze-native-object` uses `object::read` for ELF and Mach-O format, architecture,
+and relocatable-kind validation after the native reader's precise error checks.
+The native linker still needs its index-preserving model of relocations, COMDAT,
+TLS and compact-unwind rows; these format-specific mappings remain local.
+`blaze-unwind` reads standard CIE/FDE initial addresses with `gimli::read`.
+Its existing reader retains `zRN`/`zPLR` and other native augmentation forms
+that gimli does not cover. Mach-O `__unwind_info` and ELF `.eh_frame_hdr`
+index writers remain in-house: neither is emitted by `gimli::write`, and both
+are inserted into already placed image sections by the native linker.
 `blaze-screen` is replaced by `indicatif` for interactive progress and `crossterm` for terminal
 color/size. The status event vocabulary lives in `blaze-cli-core::status`; the full-screen
 dashboard, split-pane PTY, test TUI, theme and live-slot monitor were removed. Piped status is

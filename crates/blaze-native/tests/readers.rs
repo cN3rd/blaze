@@ -54,6 +54,11 @@ fn ar_bsd_and_gnu_members() {
     assert_eq!(archive.members[0].offset, gnu.offsets[2]);
     assert_eq!(archive.members[1].name, &b"b.o"[..]);
     assert_eq!(archive.members[1].bytes, &b"q"[..]);
+
+    let mut bsd = Ar::start();
+    bsd.member(b"file with space", b"abc");
+    let archive = ar::read(&bsd.bytes).expect("BSD short names preserve spaces");
+    assert_eq!(archive.members[0].name, &b"file with space"[..]);
 }
 
 /// The four arm64 objects' forms clang writes, read as `<mach-o/arm64/reloc.h>` and ld64 define
@@ -245,6 +250,27 @@ fn refuses_unknown_reloc() {
 fn refuses_thin() {
     let refused = ar::read(b"!<thin>\n").err().expect("a thin archive is refused");
     assert_eq!(refused, ArError::Thin);
+}
+
+#[test]
+fn archive_refuses_malformed_member_boundaries_and_names() {
+    let mut archive = Ar::start();
+    archive.member(b"odd.o/", b"x");
+    let pad = archive.bytes.len() - 1;
+    archive.bytes[pad] = 0;
+    assert!(matches!(ar::read(&archive.bytes), Err(ArError::Malformed { .. })));
+    archive.bytes[pad] = b'\n';
+    archive.bytes.pop();
+    assert!(matches!(ar::read(&archive.bytes), Err(ArError::Malformed { .. })));
+
+    let mut archive = Ar::start();
+    archive.member(b"#1/4", b"a\0bc");
+    assert!(matches!(ar::read(&archive.bytes), Err(ArError::Malformed { .. })));
+
+    let mut archive = Ar::start();
+    archive.member(b"//", b"x/\ny/\n");
+    archive.member(b"/1", b"obj");
+    assert!(matches!(ar::read(&archive.bytes), Err(ArError::Malformed { .. })));
 }
 
 /// `<mach-o/loader.h>`: `S_LITERAL_POINTERS` (`0x5`, e.g. `__DATA,__objc_selrefs` and

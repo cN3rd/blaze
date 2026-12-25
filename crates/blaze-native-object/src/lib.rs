@@ -10,8 +10,6 @@
 #![deny(blaze::implicit_allocator)]
 #![deny(blaze::process_static)]
 
-use blaze_ar as ar;
-
 pub mod elf;
 pub mod macho;
 pub mod object;

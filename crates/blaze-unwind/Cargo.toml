@@ -14,6 +14,7 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
+gimli.workspace = true
 leb128.workspace = true
 blaze-own.workspace = true
 

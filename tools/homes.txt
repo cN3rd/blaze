@@ -7,7 +7,6 @@ aarch64 instruction encoding	crates/blaze-enc-a64	blaze_enc_a64
 aarch64 layout patching	crates/blaze-code	blaze_code::a64
 aarch64 machine SSA and register allocation	crates/blaze-ra	blaze_ra
 affine dependence and bounds proofs	crates/blaze-lir	blaze_lir::polyhedral
-ar archive reading (BSD and GNU)	crates/blaze-ar	blaze_ar
 arena collections (no stored allocator)	crates/blaze-own	blaze_own::cap::Vec
 hashbrown-backed maps and sets	crates/blaze-hash	blaze_hash::Map
 blake3	crates/blaze-blake3	blaze_blake3::hash
