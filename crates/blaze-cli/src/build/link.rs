@@ -128,7 +128,7 @@ pub(super) enum DeltaLinkReport {
 
 /// Lock-free live progress reporter shared across parallel `blaze_export::export_par` link workers.
 pub(super) struct LinkProgress<'c> {
-    watch: &'c (dyn blaze_screen::Watch + Sync),
+    watch: &'c (dyn blaze_cli_core::status::Watch + Sync),
     clock: &'c bstd::clock::Clock,
     started: bstd::clock::Instant,
     platform_hint: &'static str,
@@ -138,7 +138,7 @@ pub(super) struct LinkProgress<'c> {
 
 impl<'c> LinkProgress<'c> {
     pub(super) fn new(
-        watch: &'c (dyn blaze_screen::Watch + Sync),
+        watch: &'c (dyn blaze_cli_core::status::Watch + Sync),
         clock: &'c bstd::clock::Clock,
         started: bstd::clock::Instant,
         platform: Platform,
@@ -179,7 +179,7 @@ impl<'c> LinkProgress<'c> {
             self.last_emit_ms.store(now_ms, core::sync::atomic::Ordering::Release);
         } else {
             let prev = self.last_emit_ms.load(core::sync::atomic::Ordering::Relaxed);
-            if now_ms < prev.saturating_add(blaze_screen::RUN_EVERY_MS) {
+            if now_ms < prev.saturating_add(blaze_cli_core::status::RUN_EVERY_MS) {
                 return;
             }
             if self
@@ -439,11 +439,11 @@ pub(super) fn link_export_program<'a>(
     link_began: bstd::clock::Instant,
     link_mode: blaze_api::LinkMode,
     phases: &Phases,
-    watch: &(dyn blaze_screen::Watch + Sync),
+    watch: &(dyn blaze_cli_core::status::Watch + Sync),
     frame: &Frame,
     heap: &'static blaze_own::Heap,
 ) -> Result<LinkedExport<'a>, CliError> {
-    watch.see(blaze_screen::Step::Began(blaze_screen::Stage::Linking));
+    watch.see(blaze_cli_core::status::Step::Began(blaze_cli_core::status::Stage::Linking));
     let link_progress = LinkProgress::new(watch, clock, phases.now(), platform);
     link_progress.maybe_emit("layout", 0, program_in.functions.len().max(1), export_workers.max(1), true);
     let export_runner = CliExportRunner {

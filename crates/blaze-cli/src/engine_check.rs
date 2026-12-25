@@ -1166,7 +1166,7 @@ fn serve_target(
                         env,
                         err,
                         flags.color,
-                        blaze_screen::Command::Check,
+                        blaze_cli_core::status::Command::Check,
                         view,
                         flags.status_every.is_some(),
                     )?;
@@ -1174,10 +1174,10 @@ fn serve_target(
                         line.live = false;
                     }
                     let ran = crate::run_line::watched(cx, err, clock, line, |watch, bg| {
-                        watch.see(blaze_screen::Step::Began(blaze_screen::Stage::Checking));
+                        watch.see(blaze_cli_core::status::Step::Began(blaze_cli_core::status::Stage::Checking));
                         let live = line.live.then_some(bg);
                         let res = check_live(cx, fs, host, rng, Some(args), net, root, scoped_opts(), unsafe_policy, &mut shown, phases, out, err, live, Some(&lazy_sdk), None, shared_store, teardown);
-                        watch.see(blaze_screen::Step::Says);
+                        watch.see(blaze_cli_core::status::Step::Says);
                         res
                     }).map_err(CliError::RunLine)??;
                     if let Some(codes) = codes {
@@ -3343,7 +3343,7 @@ pub(crate) fn check_for_start<R>(
     flags: &crate::Flags<'_>,
     quiet_when_clean: bool,
     scope: StartScope<'_>,
-    live: Option<&(dyn blaze_screen::Watch + Sync)>,
+    live: Option<&(dyn blaze_cli_core::status::Watch + Sync)>,
     shared_store: Option<&mut Option<crate::store::Opened>>,
     start: impl for<'r, 'm> FnOnce(Standing<'r, 'm>, &mut Phases, &mut bstd::rng::Rng) -> Result<R, CliError>,
 ) -> Result<R, CliError> {
@@ -4791,7 +4791,7 @@ fn check_and_open<R>(
     heap: &'static blaze_own::Heap,
     flags: &crate::Flags<'_>,
     mode: OpenMode<'_>,
-    live: Option<&(dyn blaze_screen::Watch + Sync)>,
+    live: Option<&(dyn blaze_cli_core::status::Watch + Sync)>,
     shared_store: Option<&mut Option<crate::store::Opened>>,
     then: impl for<'r, 'm, 'f> FnOnce(CiContext<'r, 'm, 'f>, &mut Phases, &mut bstd::rng::Rng) -> Result<R, CliError>,
 ) -> Result<R, CliError> {
@@ -5906,7 +5906,7 @@ fn check_live<'f, 's: 'f>(
     phases: &mut Phases,
     out: &Out,
     err: &Out,
-    live: Option<&(dyn blaze_screen::Watch + Sync)>,
+    live: Option<&(dyn blaze_cli_core::status::Watch + Sync)>,
     lazy_sdk: Option<&LazySdk<'s>>,
     shared_probes: Option<&crate::scripts::SharedCommandProbes>,
     reuse_store: Option<&mut Option<crate::store::Opened>>,
@@ -5954,7 +5954,7 @@ fn check_live_from<'f, 's: 'f>(
     phases: &mut Phases,
     out: &Out,
     err: &Out,
-    live: Option<&(dyn blaze_screen::Watch + Sync)>,
+    live: Option<&(dyn blaze_cli_core::status::Watch + Sync)>,
     lazy_sdk: Option<&LazySdk<'s>>,
     shared_probes: Option<&crate::scripts::SharedCommandProbes>,
     mut reuse_store: Option<&mut Option<crate::store::Opened>>,
@@ -6453,7 +6453,7 @@ fn checking<'f, 's: 'f>(
     err: &Out,
     board_slot: BoardSlot<'_, 'f>,
     active: &mut Option<Phase>,
-    live: Option<&(dyn blaze_screen::Watch + Sync)>,
+    live: Option<&(dyn blaze_cli_core::status::Watch + Sync)>,
     lazy_sdk: Option<&LazySdk<'s>>,
     shared_probes: Option<&crate::scripts::SharedCommandProbes>,
     mut reuse_store: Option<&mut Option<crate::store::Opened>>,
@@ -6978,7 +6978,7 @@ fn checking<'f, 's: 'f>(
                 let filtered_arg = scoped_filtered.as_ref().map(|(filtered, bodies_whole)| (filtered, *bodies_whole));
                 let journal = (&chosen, &now_places, &mut journal_counts);
                 if let Some(live) = live {
-                    live.see(blaze_screen::Step::Says);
+                    live.see(blaze_cli_core::status::Step::Says);
                 }
                 *printed_out = true;
                 #[cfg(test)]
@@ -7071,7 +7071,7 @@ fn checking<'f, 's: 'f>(
                             let filtered_arg = scoped_filtered.as_ref().map(|(filtered, bodies_whole)| (filtered, *bodies_whole));
                             let journal_arg = (&whole_chosen, &whole_now_places, &mut whole_journal_counts);
                             if let Some(live) = live {
-                                live.see(blaze_screen::Step::Says);
+                                live.see(blaze_cli_core::status::Step::Says);
                             }
                             *printed_out = true;
                             #[cfg(test)]
@@ -8974,7 +8974,7 @@ fn checking<'f, 's: 'f>(
         // those read back and those it did not need: `slots`), as the phase path's walk outlines each.
         let files_checked = slots.unwrap_or_else(|| u32::try_from(outlined.len()).unwrap_or(u32::MAX));
         if let Some(live) = live {
-            live.see(blaze_screen::Step::Says);
+            live.see(blaze_cli_core::status::Step::Says);
         }
         // Re-verify carried `CrateScope` records and their owned children right before printing
         // (`*printed_out = true`), catching any mid-run concurrent compaction that swept a base

@@ -126,9 +126,9 @@ pub(crate) fn run<'h>(
     counted: &mut Option<crate::run_parent::RunTally>,
     // Bounded top-N per-function compilation stats for `blaze run --stats`.
     top_compile: &mut Option<crate::compile_stats::CompileTopStats>,
-    // The sink the run's events go to (blaze-screen `Watch`): main.rs's live line on a
+    // The sink the run's events go to: main.rs's progress renderer on a
     // terminal, else `Unwatched`.
-    watch: &dyn blaze_screen::Watch,
+    watch: &dyn blaze_cli_core::status::Watch,
     heap: &'static blaze_own::Heap,
     frame: &Frame,
 ) -> Result<u8, CliError> {

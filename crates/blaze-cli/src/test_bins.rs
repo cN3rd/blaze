@@ -47,7 +47,7 @@ use blaze_ladder::{Covariant, format_covariant};
 use blaze_own::Alloc;
 use blaze_own::cap::{Box, String, Vec};
 use blaze_run::plan::NotKept;
-use blaze_screen::Watch;
+use blaze_cli_core::status::Watch;
 #[cfg(unix)]
 use blaze_sys::posix::io::{PollEvents, PollFd, poll};
 use blaze_sys::{Errno, Timespec};

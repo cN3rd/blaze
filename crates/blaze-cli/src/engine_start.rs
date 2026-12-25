@@ -474,9 +474,9 @@ pub(crate) fn command(
     let words = crate::words(command, out, err);
     // `blaze run` / `blaze test`'s live inline TUI on a terminal's stderr (run_line.rs).
     let screen_cmd = match command {
-        Command::Run => blaze_screen::Command::Run,
-        Command::Test => blaze_screen::Command::Test,
-        Command::Check => blaze_screen::Command::Check,
+        Command::Run => blaze_cli_core::status::Command::Run,
+        Command::Test => blaze_cli_core::status::Command::Test,
+        Command::Check => blaze_cli_core::status::Command::Check,
     };
     let view = flags.view.unwrap_or(blaze_report::frame::plain::View::Person);
     let line = crate::run_line::LineOpts::from_env(env, err, flags.color, screen_cmd, view, flags.status_every.is_some())?;
@@ -521,7 +521,7 @@ pub(crate) fn command(
             args: &flags.program,
         };
         status_out.checking(checking_label.as_str());
-        watch.see(blaze_screen::Step::Began(blaze_screen::Stage::Checking));
+        watch.see(blaze_cli_core::status::Step::Began(blaze_cli_core::status::Stage::Checking));
         let bg_live = if line.live { Some(bg) } else { None };
         check_for_start(cx, Some(args), fs, env, net, host, rng, words, err, phases, heap, &flags, command == Command::Run, start_scope, bg_live, None, |standing, phases, rng| {
             let (root, frame) = (standing.checkout, standing.frame);
@@ -529,7 +529,7 @@ pub(crate) fn command(
             check_errors = standing.errors;
             if let Some(status) = crate::engine_check::check_blocks_start(standing.errors, standing.failures, standing.status, false) {
                 check_blocked = true;
-                watch.see(blaze_screen::Step::Says);
+                watch.see(blaze_cli_core::status::Step::Says);
                 if let Err(why) = write_start_profile(cx, root, phases, frame) {
                     let said_as = if command == Command::Run { "run" } else { "test" };
                     return Err(first_of(cx, err, said_as, why, Ok::<_, CliError>(status)));
@@ -2123,7 +2123,7 @@ pub(crate) fn native_image_for_cached<'r>(
     list: &blaze_world::crate_list::CrateList<'_>,
     closure: &[crate::engine_seeds::CrateAt],
     require_record: bool,
-    watch: &dyn blaze_screen::Watch,
+    watch: &dyn blaze_cli_core::status::Watch,
     frame: &bstd::mem::Frame,
 ) -> Result<crate::engine_native::ProgramImage<'r>, crate::engine_native::NativeError<'r>> {
     let memo_key = (|| -> Result<Option<blaze_cas::Key>, StartError> {
@@ -2306,7 +2306,7 @@ pub(crate) fn run_program(
     picked: &run_package::Program<'_>,
     launch: &program::Launch<'_>,
     phases: &mut Phases,
-    watch: &dyn blaze_screen::Watch,
+    watch: &dyn blaze_cli_core::status::Watch,
     status_out: &crate::run_line::RunStatusOut<'_, '_>,
 ) -> Result<Status, CliError> {
     run_program_with(cx, standing, picked, launch, crate::own_process::OwnOverrides::default(), phases, watch, Some(status_out))
@@ -2322,7 +2322,7 @@ pub(crate) fn run_jit_built(
     overrides: crate::own_process::OwnOverrides<'_>,
     phases: &mut Phases,
 ) -> Result<Status, CliError> {
-    run_program_with(cx, standing, picked, launch, overrides, phases, &blaze_screen::Unwatched, None)
+    run_program_with(cx, standing, picked, launch, overrides, phases, &blaze_cli_core::status::Unwatched, None)
 }
 
 /// Only an absent home profile contributes no digest to the launch identity.
@@ -2460,7 +2460,7 @@ fn run_program_with(
     launch: &program::Launch<'_>,
     overrides_in: crate::own_process::OwnOverrides<'_>,
     phases: &mut Phases,
-    watch: &dyn blaze_screen::Watch,
+    watch: &dyn blaze_cli_core::status::Watch,
     status_out: Option<&crate::run_line::RunStatusOut<'_, '_>>,
 ) -> Result<Status, CliError> {
     let mut overrides = crate::own_process::OwnOverrides {
@@ -2482,7 +2482,7 @@ fn run_program_with(
     let erased = blaze_own::Erased::new(frame);
     let bump = erased.bump();
     let alloc = bump.alloc();
-    watch.see(blaze_screen::Step::Began(blaze_screen::Stage::Crates));
+    watch.see(blaze_cli_core::status::Step::Began(blaze_cli_core::status::Stage::Crates));
     let mut read = EngineRecords::new(heap.alloc());
     let seen = TreesSeen::default();
     let pack_dirs = SyncPackDirs::default();
@@ -2631,7 +2631,7 @@ fn run_program_with(
             };
             (None, line, cached_closed, Some(table_bytes))
         } else {
-            watch.see(blaze_screen::Step::Began(blaze_screen::Stage::BodyIds));
+            watch.see(blaze_cli_core::status::Step::Began(blaze_cli_core::status::Stage::BodyIds));
             let began = phases.now();
             let (ids, _, table) = body_ids_with_root(cx, &mut standing, list, &asked, ids_snap.as_deref(), bump)?;
             today.tables[0] = table;
@@ -3083,7 +3083,7 @@ pub(crate) fn run_tests(
     clock: &bstd::clock::Clock,
     rng: &mut bstd::rng::Rng,
     phases: &mut Phases,
-    watch: &dyn blaze_screen::Watch,
+    watch: &dyn blaze_cli_core::status::Watch,
     verbose: bool,
     failure_policy: crate::code_pool::FailurePolicy,
     test_selection: Option<crate::test_args::TestSelectionMode>,
@@ -3132,7 +3132,7 @@ pub(crate) fn run_tests_status(
     clock: &bstd::clock::Clock,
     rng: &mut bstd::rng::Rng,
     phases: &mut Phases,
-    watch: &dyn blaze_screen::Watch,
+    watch: &dyn blaze_cli_core::status::Watch,
     verbose: bool,
     failure_policy: crate::code_pool::FailurePolicy,
     test_selection: Option<crate::test_args::TestSelectionMode>,
@@ -3143,7 +3143,7 @@ pub(crate) fn run_tests_status(
     let alloc = bump.alloc();
     let out = launch.out;
     let err = standing.err;
-    watch.see(blaze_screen::Step::Began(blaze_screen::Stage::Crates));
+    watch.see(blaze_cli_core::status::Step::Began(blaze_cli_core::status::Stage::Crates));
     let mut read = EngineRecords::new(heap.alloc());
     let seen = TreesSeen::default();
     let pack_dirs = SyncPackDirs::default();
@@ -3277,7 +3277,7 @@ pub(crate) fn run_tests_status(
     let status = if args.list {
         crate::test_drive::list(cx, &inventory.suites, config, standing.errors, &out, frame).map_err(|error| CliError::Test(blaze_own::Box::new_in(error, heap.alloc())))?
     } else {
-        watch.see(blaze_screen::Step::Began(blaze_screen::Stage::BodyIds));
+        watch.see(blaze_cli_core::status::Step::Began(blaze_cli_core::status::Stage::BodyIds));
         let list = inventory.list().ok_or_else(|| CliError::Start(StartError::NoProgram))?;
         // Up front, before a body id is walked: a test program over dependencies built to abort
         // is refused by name (rule 3), never linked into an unwinding image.
@@ -3436,7 +3436,7 @@ pub(crate) fn run_tests_status(
             let sel_cx = cx.span("blaze test: check test cache");
             let now = || blaze_run::Nanos(u64::try_from(clock.now().since_start().as_nanos()).unwrap_or(u64::MAX));
             let mut print = |bytes: &[u8]| -> Result<(), crate::test_drive::DriveError> {
-                watch.see(blaze_screen::Step::Says);
+                watch.see(blaze_cli_core::status::Step::Says);
                 for chunk in bytes.utf8_chunks() {
                     out.write(&sel_cx, chunk.valid()).map_err(|_| crate::test_drive::DriveError::Print)?;
                     if !chunk.invalid().is_empty() {
@@ -3445,7 +3445,7 @@ pub(crate) fn run_tests_status(
                 }
                 Ok(())
             };
-            watch.see(blaze_screen::Step::Began(blaze_screen::Stage::Testing));
+            watch.see(blaze_cli_core::status::Step::Began(blaze_cli_core::status::Stage::Testing));
             let prepared = crate::test_drive::prepare_suites_with_opts(
                 specs.as_slice(),
                 &ids,
@@ -3462,7 +3462,7 @@ pub(crate) fn run_tests_status(
             )
             .map_err(|error| CliError::Test(blaze_own::Box::new_in(error, heap.alloc())))?;
             if matches!(prepared, crate::test_drive::PreparedSuites::Done(_)) {
-                watch.see(blaze_screen::Step::Says);
+                watch.see(blaze_cli_core::status::Step::Says);
             }
             prepared
         };

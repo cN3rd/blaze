@@ -3463,7 +3463,7 @@ fn aot_link_publishes_cold_images_and_patches_warm_function_slots() {
                 let linked = must_ok(link_export_program(
                     cx, &fs, workers, &clock, platform, output, &program,
                     blaze_export::IncrementalLayoutConfig::PADDED, 4,
-                    phases.now(), blaze_api::LinkMode::Incremental, &phases, &blaze_screen::Unwatched, &frame, heap,
+                    phases.now(), blaze_api::LinkMode::Incremental, &phases, &blaze_cli_core::status::Unwatched, &frame, heap,
                 ), "link and publish AOT executable");
                 assert_eq!(linked.link_times.aot_full_relink_count, u64::from(step == 0));
                 if step == 0 {
@@ -3792,7 +3792,7 @@ fn export_completeness_fixture(
                     None,
                     started,
                     phases,
-                    &blaze_screen::Unwatched,
+                    &blaze_cli_core::status::Unwatched,
                 )?, "export with replay disabled");
                 if expect_full_drain {
                     assert_eq!(summary.completeness.target_bodies_total, 3);

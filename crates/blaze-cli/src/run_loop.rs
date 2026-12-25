@@ -41,7 +41,7 @@ use blaze_launch::wire::LONGEST_FRAME;
 use blaze_own::Alloc;
 use bstd::Cx;
 use bstd::Deadline;
-use blaze_screen::Step;
+use blaze_cli_core::status::Step;
 use bstd::procs::{ChannelError, Exit, ForegroundGuard, GRACE, Message, ParentDeath, ParentSignals, Relay, RelayAct, RunChild, RunError, RunFault, RunSpec, RunStep, SignalError, Spawner, Started, Streams, Waited, Write, whole_messages};
 
 use crate::run_parent::{Needs, ParentError, Resolve, TICK, WRITE_BOUND, status_of};
@@ -106,8 +106,6 @@ pub enum LoopError {
     Deadline { at: Duration, killed: Exit },
     /// The parent's own signal dispositions could not be set (D103); the child was killed.
     Signals(SignalError),
-    /// The split-pane PTY or terminal control syscall failed (Rule 3: no fallback).
-    SplitPane(blaze_sys::tty::TtyError),
 }
 
 impl fmt::Display for LoopError {
@@ -120,7 +118,6 @@ impl fmt::Display for LoopError {
                 write!(f, "blaze run: the run's deadline passed at {at:?}; the program was killed ({killed:?})")
             }
             LoopError::Signals(error) => write!(f, "blaze run: {error}; the program was killed"),
-            LoopError::SplitPane(error) => write!(f, "blaze run: split-pane terminal setup failed: {error}"),
         }
     }
 }
@@ -169,7 +166,7 @@ pub(crate) fn run_program<'a, R: Resolve + ?Sized>(
         own_group: false,
         parent_death: ParentDeath::STRONGEST,
     };
-    // The live line erased before the program can write (blaze-screen run_line.rs).
+    // The human-facing progress renderer clears before the program can write.
     resolve.watch().see(Step::Started);
     // Inherited streams: no pipes are given.
     let Started { child, pipes: _ } = spawner.start_served(cx, &spec).map_err(LoopError::Start)?;

@@ -16,8 +16,6 @@ pub mod sibling;
 pub mod entry;
 pub mod env_files;
 pub mod home;
-#[cfg(feature = "monitor")]
-pub mod monitor;
 #[cfg(feature = "pkg-index")]
 pub mod pkg_index;
 

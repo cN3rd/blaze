@@ -1439,8 +1439,8 @@ struct Recorder {
     paths: bool,
 }
 
-impl blaze_screen::Watch for Recorder {
-    fn see(&self, step: blaze_screen::Step<'_>) {
+impl blaze_cli_core::status::Watch for Recorder {
+    fn see(&self, step: blaze_cli_core::status::Step<'_>) {
         let mut seen = self.seen.borrow_mut();
         let owner = Alloc::global();
         { 
@@ -1509,7 +1509,7 @@ impl<'t> Front for Watched<'t> {
         Some(Box::from(toy_path(item.0, Alloc::global()).as_str()))
     }
 
-    fn watch(&self) -> &dyn blaze_screen::Watch {
+    fn watch(&self) -> &dyn blaze_cli_core::status::Watch {
         self.watch
     }
 }
@@ -1541,7 +1541,7 @@ fn a_recorded_run_emits_each_first_call_and_how_it_was_answered() {
     }
     lazy.resolve(&symbol_of(MAIN)).expect("main resolves");
     lazy.resolve(&symbol_of(A)).expect("a resolves");
-    Resolve::watch(&lazy).see(blaze_screen::Step::Answers);
+    Resolve::watch(&lazy).see(blaze_cli_core::status::Step::Answers);
     drop(lazy);
     let r_main = resolving(MAIN);
     let r_a = resolving(A);

@@ -890,7 +890,7 @@ fn prepare_crates<'task, 'r: 'task, 'm: 's, 's>(
     cx: &Cx,
     standing: &'task mut Standing<'r, 'm>,
     closure: &[CrateAt],
-    watch: &dyn blaze_screen::Watch,
+    watch: &dyn blaze_cli_core::status::Watch,
     scratch: &'s Frame,
 ) -> Result<PreparedCrates<'r, 's>, NativeError<'r>> {
     let target = standing.target;
@@ -1008,16 +1008,16 @@ fn prepare_crates<'task, 'r: 'task, 'm: 's, 's>(
                 let defers = crate::scripts::payload_parts(script.payload).and_then(|(_, record)| blaze_build_script::outputs::OutputsRef::open(record).ok()).map_or(false, |o| o.c_requests().next().is_some());
                 if defers {
                     use core::fmt::Write as _;
-                    let mut label = blaze_own::FixedString::<{ blaze_screen::ITEM_LABEL_BYTES }>::new();
+                    let mut label = blaze_own::FixedString::<{ blaze_cli_core::status::ITEM_LABEL_BYTES }>::new();
                     let _ = write!(label, "{package} · cc/c++");
-                    let items = [blaze_screen::ActiveItemRef { label: label.as_str(), elapsed_ms: 0 }];
+                    let items = [blaze_cli_core::status::ActiveItemRef { label: label.as_str(), elapsed_ms: 0 }];
                     let remaining = deferred_total.saturating_sub(deferred_done).saturating_sub(1);
-                    let groups = [blaze_screen::ActiveGroupRef {
-                        kind: blaze_screen::WorkKind::BuildScript,
+                    let groups = [blaze_cli_core::status::ActiveGroupRef {
+                        kind: blaze_cli_core::status::WorkKind::BuildScript,
                         items: &items,
                         extra: u16::try_from(remaining).unwrap_or(u16::MAX),
                     }];
-                    watch.see(blaze_screen::Step::Activity(blaze_screen::Activity {
+                    watch.see(blaze_cli_core::status::Step::Activity(blaze_cli_core::status::Activity {
                         verb: "building",
                         progress: (deferred_total > 0).then_some((deferred_done, deferred_total)),
                         active: 1,
@@ -1033,7 +1033,7 @@ fn prepare_crates<'task, 'r: 'task, 'm: 's, 's>(
                 match built {
                     Ok((script, report)) => {
                         if let Some(report) = report {
-                            watch.see(blaze_screen::Step::Says);
+                            watch.see(blaze_cli_core::status::Step::Says);
                             err.line(cx, format_args!("{}", crate::native_runner_c::Said { package, report: &report })).map_err(|e| NativeError::Store(CliError::Out(e)))?;
                         }
                         script
@@ -1062,13 +1062,13 @@ fn prepare_crates<'task, 'r: 'task, 'm: 's, 's>(
     }
     {
         let root_pkg = list.name(root);
-        let items = [blaze_screen::ActiveItemRef { label: root_pkg, elapsed_ms: 0 }];
-        let groups = [blaze_screen::ActiveGroupRef {
-            kind: blaze_screen::WorkKind::Blaze,
+        let items = [blaze_cli_core::status::ActiveItemRef { label: root_pkg, elapsed_ms: 0 }];
+        let groups = [blaze_cli_core::status::ActiveGroupRef {
+            kind: blaze_cli_core::status::WorkKind::Blaze,
             items: &items,
             extra: 0,
         }];
-        watch.see(blaze_screen::Step::Activity(blaze_screen::Activity {
+        watch.see(blaze_cli_core::status::Step::Activity(blaze_cli_core::status::Activity {
             verb: "linking",
             progress: None,
             active: 1,
@@ -1092,7 +1092,7 @@ pub(crate) fn image_for<'r>(
     cx: &Cx,
     standing: &mut Standing<'r, '_>,
     closure: &[CrateAt],
-    watch: &dyn blaze_screen::Watch,
+    watch: &dyn blaze_cli_core::status::Watch,
 ) -> Result<ProgramImage<'r>, NativeError<'r>> {
     image_for_mode(cx, standing, closure, watch, true)
 }
@@ -1105,7 +1105,7 @@ pub(crate) fn image_for_mode<'r>(
     cx: &Cx,
     standing: &mut Standing<'r, '_>,
     closure: &[CrateAt],
-    watch: &dyn blaze_screen::Watch,
+    watch: &dyn blaze_cli_core::status::Watch,
     need_send: bool,
 ) -> Result<ProgramImage<'r>, NativeError<'r>> {
     let cx = cx.span("native: the program's image by key");
@@ -1136,7 +1136,7 @@ pub(crate) fn export_native_for<'r, 'm: 's, 's>(
     cx: &Cx,
     standing: &mut Standing<'r, 'm>,
     closure: &[CrateAt],
-    watch: &dyn blaze_screen::Watch,
+    watch: &dyn blaze_cli_core::status::Watch,
     out_frame: &'s Frame,
     out_bump: blaze_own::Bump<'s>,
 ) -> Result<ExportNative<'s>, NativeError<'r>> {

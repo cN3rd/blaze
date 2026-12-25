@@ -2276,10 +2276,10 @@ impl<'f> ScriptsStage<'f> {
         Ok(())
     }
 
-    /// Human-readable task label and [`blaze_screen::WorkKind`] for the live inline status UI.
-    fn status_info(&self, name: Name, job: Option<&ScriptWork<'_>>) -> (blaze_screen::WorkKind, crate::engine_status::Label) {
+    /// Human-readable task label and [`blaze_cli_core::status::WorkKind`] for the live inline status UI.
+    fn status_info(&self, name: Name, job: Option<&ScriptWork<'_>>) -> (blaze_cli_core::status::WorkKind, crate::engine_status::Label) {
         match name.kind {
-            Kind::Given => (blaze_screen::WorkKind::BuildScript, crate::engine_status::Label::of("script inputs")),
+            Kind::Given => (blaze_cli_core::status::WorkKind::BuildScript, crate::engine_status::Label::of("script inputs")),
             Kind::Script => {
                 let run = self.runs.binary_search_by_key(&name, |run| run.task.planned.name).ok().and_then(|at| self.runs.get(at));
                 let mut label = crate::engine_status::Label::EMPTY;
@@ -2294,22 +2294,22 @@ impl<'f> ScriptsStage<'f> {
                         let _ = label.write_str("build.rs");
                     }
                 }
-                (blaze_screen::WorkKind::BuildScript, label)
+                (blaze_cli_core::status::WorkKind::BuildScript, label)
             }
             Kind::MacroModule => {
                 if let Some(ScriptWork::Module(ModuleJob::Build { wanted, .. })) = job {
-                    (blaze_screen::WorkKind::BuildScript, crate::engine_status::Label::of(wanted.package))
+                    (blaze_cli_core::status::WorkKind::BuildScript, crate::engine_status::Label::of(wanted.package))
                 } else {
                     let label = self.macros.as_ref().and_then(|crates| {
                         let at = crates.binary_search_by_key(&name.subject, |(subject, _)| *subject).ok()?;
                         crates.get(at)?.1.as_ref().ok().map(|listed| crate::engine_status::Label::of(listed.identity.package.as_str()))
                     }).unwrap_or_else(|| crate::engine_status::Label::of("proc-macro"));
-                    (blaze_screen::WorkKind::ProcMacro, label)
+                    (blaze_cli_core::status::WorkKind::ProcMacro, label)
                 }
             },
             Kind::Units | Kind::UnitGraph | Kind::Fetch | Kind::FileItems | Kind::ModuleScope | Kind::Group
             | Kind::Expansion | Kind::Signature | Kind::ImplBucket | Kind::BodyCheck | Kind::Code | Kind::Test
-            | Kind::CrateScope | Kind::Surface | Kind::Owners | Kind::Links | Kind::Native | Kind::Lint => (blaze_screen::WorkKind::BuildScript, crate::engine_status::Label::debug(&name)),
+            | Kind::CrateScope | Kind::Surface | Kind::Owners | Kind::Links | Kind::Native | Kind::Lint => (blaze_cli_core::status::WorkKind::BuildScript, crate::engine_status::Label::debug(&name)),
         }
     }
 

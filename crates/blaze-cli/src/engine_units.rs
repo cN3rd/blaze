@@ -1172,7 +1172,7 @@ pub(crate) fn discover<'f>(
                                             );
                                             let shown = board.show_kind(
                                                 blaze_engine::Stage::Units,
-                                                blaze_screen::WorkKind::Fetch,
+                                                blaze_cli_core::status::WorkKind::Fetch,
                                                 label,
                                                 0,
                                                 board.now(&env.clock),

@@ -888,7 +888,7 @@ impl blaze_ladder::run::make_one::export_lto::ExportLtoRunner for CliLtoRunner<'
 /// 50ms-throttled `Step::Activity` frames (`lto`, `(done, total)`, top-3 slowest active functions)
 /// so `--release` builds never freeze at `0/N` during LTO/emit (Rule 16).
 pub(super) struct CliLtoProgress<'a> {
-    watch: &'a (dyn blaze_screen::Watch + Sync),
+    watch: &'a (dyn blaze_cli_core::status::Watch + Sync),
     clock: &'a bstd::clock::Clock,
     started: bstd::clock::Instant,
     bin: &'a str,
@@ -904,7 +904,7 @@ pub(super) struct CliLtoProgress<'a> {
 impl<'a> CliLtoProgress<'a> {
     #[expect(clippy::too_many_arguments, reason = "pre-formats row labels once when live TUI is active so LTO workers never touch non-Sync Records")]
     pub(super) fn new<'n>(
-        watch: &'a (dyn blaze_screen::Watch + Sync),
+        watch: &'a (dyn blaze_cli_core::status::Watch + Sync),
         clock: &'a bstd::clock::Clock,
         started: bstd::clock::Instant,
         bin: &'a str,
@@ -962,7 +962,7 @@ impl<'a> CliLtoProgress<'a> {
             self.last_emit_ms.store(now_ms, core::sync::atomic::Ordering::Release);
         } else {
             let prev = self.last_emit_ms.load(core::sync::atomic::Ordering::Relaxed);
-            if now_ms < prev.saturating_add(blaze_screen::RUN_EVERY_MS) {
+            if now_ms < prev.saturating_add(blaze_cli_core::status::RUN_EVERY_MS) {
                 return;
             }
             if self
@@ -981,7 +981,7 @@ impl<'a> CliLtoProgress<'a> {
         let total = self.total.load(core::sync::atomic::Ordering::Relaxed);
         let done = self.completed.load(core::sync::atomic::Ordering::Relaxed).min(total);
         let (top, active_slots) = self.slots.sample_top(now_ms);
-        let mut item_refs = [blaze_screen::ActiveItemRef { label: "", elapsed_ms: 0 }; blaze_screen::MAX_GROUP_ITEMS];
+        let mut item_refs = [blaze_cli_core::status::ActiveItemRef { label: "", elapsed_ms: 0 }; blaze_cli_core::status::MAX_GROUP_ITEMS];
         let mut count = 0usize;
         for entry in top {
             let Some((row, elapsed_ms)) = entry else {
@@ -994,7 +994,7 @@ impl<'a> CliLtoProgress<'a> {
                 .filter(|s| !s.is_empty())
                 .unwrap_or(self.bin);
             if let Some(dst) = item_refs.get_mut(count) {
-                *dst = blaze_screen::ActiveItemRef { label, elapsed_ms };
+                *dst = blaze_cli_core::status::ActiveItemRef { label, elapsed_ms };
                 count += 1;
             }
         }
@@ -1004,13 +1004,13 @@ impl<'a> CliLtoProgress<'a> {
         ));
         let active_u32 = u32::try_from(active_slots.max(1)).unwrap_or(u32::MAX);
         if count == 0 {
-            let items = [blaze_screen::ActiveItemRef { label: self.bin, elapsed_ms: now_ms }];
-            let groups = [blaze_screen::ActiveGroupRef {
-                kind: blaze_screen::WorkKind::Blaze,
+            let items = [blaze_cli_core::status::ActiveItemRef { label: self.bin, elapsed_ms: now_ms }];
+            let groups = [blaze_cli_core::status::ActiveGroupRef {
+                kind: blaze_cli_core::status::WorkKind::Blaze,
                 items: &items,
                 extra: 0,
             }];
-            self.watch.see(blaze_screen::Step::Activity(blaze_screen::Activity {
+            self.watch.see(blaze_cli_core::status::Step::Activity(blaze_cli_core::status::Activity {
                 verb: "lto",
                 progress,
                 active: active_u32,
@@ -1019,12 +1019,12 @@ impl<'a> CliLtoProgress<'a> {
             }));
         } else {
             let extra = u16::try_from(active_slots.saturating_sub(count)).unwrap_or(u16::MAX);
-            let groups = [blaze_screen::ActiveGroupRef {
-                kind: blaze_screen::WorkKind::Blaze,
+            let groups = [blaze_cli_core::status::ActiveGroupRef {
+                kind: blaze_cli_core::status::WorkKind::Blaze,
                 items: item_refs.get(..count).unwrap_or(&[]),
                 extra,
             }];
-            self.watch.see(blaze_screen::Step::Activity(blaze_screen::Activity {
+            self.watch.see(blaze_cli_core::status::Step::Activity(blaze_cli_core::status::Activity {
                 verb: "lto",
                 progress,
                 active: active_u32,
@@ -1767,7 +1767,7 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
     top_stats: Option<&mut CompileTopStats>,
     phases: &Phases,
     err: &bstd::out::Out,
-    watch: &(dyn blaze_screen::Watch + Sync),
+    watch: &(dyn blaze_cli_core::status::Watch + Sync),
     bin_label: &str,
     frame: &'f Frame,
     heap: &'static blaze_own::Heap,
@@ -1782,7 +1782,7 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
         u32::try_from(lto_workers).unwrap_or(u32::MAX),
         "export_lto",
     );
-    watch.see(blaze_screen::Step::Began(blaze_screen::Stage::Lto));
+    watch.see(blaze_cli_core::status::Step::Began(blaze_cli_core::status::Stage::Lto));
     let lto_hint = match lto_mode {
         blaze_api::LtoMode::Thin => "thin-lto",
         blaze_api::LtoMode::Full => "full-lto",
@@ -2123,7 +2123,7 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
             let (total, unique_signatures) = extra_failures
                 .format_dedup_report(failure_policy, &mut report)
                 .unwrap_or((extra_failures.len(), 0));
-            watch.see(blaze_screen::Step::Says);
+            watch.see(blaze_cli_core::status::Step::Says);
             for line in report.as_str().lines() {
                 err.line(cx, line)?;
             }

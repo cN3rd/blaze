@@ -50,7 +50,7 @@ use blaze_run::plan::NotKept;
 use blaze_run::postings::FnName;
 use blaze_scope::blocks::ModuleOrigin;
 use blaze_scope::items_record::{ItemsRecordError, ModuleRow};
-use blaze_screen::{Answered, Step, Watch};
+use blaze_cli_core::status::{Answered, Step, Watch};
 use blaze_typeck::ItemKey;
 use bstd::Cx;
 

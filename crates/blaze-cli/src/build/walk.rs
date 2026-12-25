@@ -86,7 +86,7 @@ pub(super) fn report_unbuilt_stubs<'n, G, T>(
     records: &'n blaze_ladder::front2::source::Records<'n>,
     list: &blaze_world::crate_list::CrateList<'_>,
     err: &Out,
-    watch: &dyn blaze_screen::Watch,
+    watch: &dyn blaze_cli_core::status::Watch,
     heap: &'static blaze_own::Heap,
 ) -> Result<(), CliError>
 where
@@ -99,7 +99,7 @@ where
     if !slice.iter().any(|o| matches!(o, RowOutcome::UnbuiltStub(_))) {
         return Ok(());
     }
-    watch.see(blaze_screen::Step::Says);
+    watch.see(blaze_cli_core::status::Step::Says);
     let crate_names = build_crate_name_map(list, heap.alloc());
     let out_frame = Frame::with_reserve(16 << 20, bstd::mem::Tag::Other)
         .map_err(|why| box_err(ExportCliError::Walk {
@@ -2178,7 +2178,7 @@ pub(super) fn walk_remaining_parallel<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
     failures: &WalkFailureCollector,
     top_stats: Option<&mut CompileTopStats>,
     lto_lir_capture: Option<(ExportLtoMachine, LtoProducerId, EmitMode)>,
-    watch: &dyn blaze_screen::Watch,
+    watch: &dyn blaze_cli_core::status::Watch,
     bin_label: &str,
     row_scratch: &mut Frame,
     frame: &'f Frame,
@@ -2448,7 +2448,7 @@ pub(super) struct WalkInputs<'r, 'f, 'p, 'n, 's> {
     pub(super) failure_policy: FailurePolicy,
     pub(super) phases: &'r Phases,
     pub(super) err: &'r Out,
-    pub(super) watch: &'r dyn blaze_screen::Watch,
+    pub(super) watch: &'r dyn blaze_cli_core::status::Watch,
     pub(super) bin_label: &'r str,
     pub(super) frame: &'f Frame,
     pub(super) heap: &'static blaze_own::Heap,
@@ -2892,7 +2892,7 @@ pub(super) fn stage_export_walk<D: blaze_core::Driver>(
 
     if !failures.is_empty() {
         let mut report = String::new_in(inputs.heap.shared());
-        inputs.watch.see(blaze_screen::Step::Says);
+        inputs.watch.see(blaze_cli_core::status::Step::Says);
         let (total, unique_signatures) = match failures.format_dedup_report(inputs.failure_policy, &mut report) {
             Ok(counts) => counts,
             Err(why) => {

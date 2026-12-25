@@ -778,7 +778,7 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
     assemble_inputs: &[AssembleRowInput<'p>],
     assemble_workers: usize,
     assemble_began: bstd::clock::Instant,
-    watch: &(dyn blaze_screen::Watch + Sync),
+    watch: &(dyn blaze_cli_core::status::Watch + Sync),
     bin_label: &str,
     functions: &mut crate::guarded::Scratch<RecordFunction<'p>>,
     symbol_names: &mut crate::guarded::Scratch<(CodeSymbol, &'p str)>,
@@ -889,7 +889,7 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
                         )
                         .unwrap_or(u64::MAX);
                         let prev = assemble_last_ms_ref.load(core::sync::atomic::Ordering::Relaxed);
-                        if now_ms >= prev.saturating_add(blaze_screen::RUN_EVERY_MS)
+                        if now_ms >= prev.saturating_add(blaze_cli_core::status::RUN_EVERY_MS)
                             && assemble_last_ms_ref
                                 .compare_exchange(
                                     prev,
@@ -1061,7 +1061,7 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
     assemble_inputs: &[AssembleRowInput<'p>],
     assemble_began: bstd::clock::Instant,
     phases: &Phases,
-    watch: &dyn blaze_screen::Watch,
+    watch: &dyn blaze_cli_core::status::Watch,
     bin_label: &str,
     functions: &mut crate::guarded::Scratch<RecordFunction<'p>>,
     symbol_names: &mut crate::guarded::Scratch<(CodeSymbol, &'p str)>,
@@ -1316,7 +1316,7 @@ pub(super) fn assemble_export_rows<'p, 'n, D: blaze_core::Driver>(
     tls_keys: Option<(CodeKey, CodeKey)>,
     assemble_began: bstd::clock::Instant,
     phases: &Phases,
-    watch: &(dyn blaze_screen::Watch + Sync),
+    watch: &(dyn blaze_cli_core::status::Watch + Sync),
     bin_label: &str,
     export_bump: Bump<'p>,
     frame: &Frame,

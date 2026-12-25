@@ -97,7 +97,8 @@ use blaze_run::warm_reuse::{
     plan_checkpoint, plan_warm_launch,
 };
 use blaze_run::{Nanos, SlotId, ThreadId};
-use blaze_screen::{JitTier, Step, Watch};
+use blaze_cli_core::status::JitTier;
+use blaze_cli_core::status::{Step, Watch};
 use blaze_typeck::ItemKey;
 use bstd::Cx;
 use bstd::Deadline;
@@ -134,7 +135,7 @@ use crate::run_parent::{
     self, ExecutedSym, Front, Lazy, Needs, ParentError, PgoWeights, PooledLookup, Publication, RECORDS,
     RecordsDir, Resolve, SpeculatedSym, WireOut, status_of, wire_out,
 };
-use crate::split_pane_driver::{JitDock, SplitPaneDriver};
+use crate::jit_progress::{JitDock, NoopJitDock};
 use crate::start_list;
 use crate::store::plain_place::StoreAlloc;
 
@@ -1343,7 +1344,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
             }
             Some(Err(why)) => {
                 listed = run_parent::ListHeld::Unread(why);
-                run_parent::Resolve::watch(&lazy).see(blaze_screen::Step::Says);
+                run_parent::Resolve::watch(&lazy).see(blaze_cli_core::status::Step::Says);
                 err.line(cx, format_args!("blaze run: {why}; the program starts without it, and this run's list replaces it at exit")).map_err(OwnError::Out)?;
                 None
             }
@@ -5400,8 +5401,8 @@ struct TieredRun<'s, 'r, 'a, 'm, 't, 'b, 'n, 'id, F: Front> {
 
 fn run_program_tiered<'h, 'm, 't, 'b, F: Front<Maker = run_parent::VerifiedRunMaker<'h>>>(
     run: TieredRun<'_, '_, '_, 'm, 't, 'b, '_, '_, F>,
-    env: &bstd::env::Env,
-    out_stream: &bstd::out::Out,
+    _env: &bstd::env::Env,
+    _out_stream: &bstd::out::Out,
     spawner: &Spawner,
     launch: &run_loop::Launch<'_>,
     route: LaunchRoute,
@@ -5425,42 +5426,26 @@ where
         run.lazy.watch().see(Step::Started);
         let child = in_process_jit::InProcessJitChild::start(inproc, run.clock, run.heap)
             .map_err(LoopError::Start)?;
-        let mut dock = crate::split_pane_driver::NoopJitDock;
+        let mut dock = crate::jit_progress::NoopJitDock;
         let mut signals = in_process_jit::InProcessSignals;
         return run_program_tiered_with_child(run, child, &mut dock, &mut signals);
     }
 
-    // Preserve the original direct streams when isolating Darwin guests.
-    let (mut split_driver, pty_slave) = if route == LaunchRoute::WithGrants || cfg!(target_os = "macos") {
-        (SplitPaneDriver::passthrough(), None)
-    } else {
-        SplitPaneDriver::prepare(env, out_stream, run.err_stream).map_err(LoopError::SplitPane)?
-    };
-    #[cfg(unix)]
-    let streams = match &pty_slave {
-        Some(slave) => Streams::pty_outputs(slave.fd()),
-        None => Streams::INHERIT,
-    };
-    #[cfg(not(unix))]
-    let streams = Streams::INHERIT;
+    let mut dock = NoopJitDock;
     let spec = RunSpec {
         program: launch.launcher,
         arg0: Some(launch.arg0),
         args: launch.args,
         env: launch.env,
         dir: launch.dir,
-        streams,
+        streams: Streams::INHERIT,
         own_group: false,
         parent_death: ParentDeath::STRONGEST,
     };
     run.lazy.watch().see(Step::Started);
     let Started { child, pipes: _ } = spawner.start_served(run.cx, &spec).map_err(LoopError::Start)?;
-    split_driver.set_child_pid(child.id().0);
-    // Close parent's copy of the PTY slave immediately after spawn so child exit triggers EOF/EIO
-    // on the PTY master without hanging.
-    drop(pty_slave);
     let mut held = ForegroundGuard::enter().map_err(LoopError::Signals)?;
-    let ran = run_program_tiered_with_child(run, child, &mut split_driver, &mut held);
+    let ran = run_program_tiered_with_child(run, child, &mut dock, &mut held);
     drop(held);
     ran
 }
@@ -6880,7 +6865,7 @@ where
             }
         }
 
-        // 5. Run deadline, signal relay, CommandInterrupt Ctrl-C check, and live split-pane pump.
+        // 5. Run deadline, signal relay, and CommandInterrupt Ctrl-C check.
         let now = child.now();
         dock.pump(elapsed_ms_of(now), signals.take_winch());
         if let Some(by) = live_reload.as_ref().and_then(|_| bstd::procs::CancelToken::active().reason()) {
@@ -7444,7 +7429,7 @@ use core::num::NonZeroUsize;
                 };
                 let result = drive_tiered_with_live(
                     child, needs, lazy, &[], &self.bounds, &mut self.signals, &mut self.inbox, &mut self.out,
-                    lent, isa, machine, config, pool, &mut crate::split_pane_driver::NoopJitDock, shared,
+                    lent, isa, machine, config, pool, &mut crate::jit_progress::NoopJitDock, shared,
                     &mut self.startup, wave, &mut table, brand_alloc, &mut self.opt, &mut self.lir, None, alloc,
                 );
                 inspect(result, &table)
@@ -9560,7 +9545,7 @@ use core::num::NonZeroUsize;
                 let ran = drive_tiered_with_live(
                     &mut child, &mut placed, &mut lazy, &[], &replay.bounds, &mut replay.signals,
                     &mut replay.inbox, &mut replay.out, &lent, target.isa, target.machine,
-                    JitConfig::new(2, 2, DEMAND_BOUND), &mut pool, &mut crate::split_pane_driver::NoopJitDock,
+                    JitConfig::new(2, 2, DEMAND_BOUND), &mut pool, &mut crate::jit_progress::NoopJitDock,
                     shared, &mut replay.startup, None, &mut tiers, branded, &mut replay.opt, &mut replay.lir, None, alloc,
                 ).must("warm overlay");
                 assert_eq!(ran.status, 0);

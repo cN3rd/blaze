@@ -142,7 +142,7 @@ impl BuildPhase {
         }
     }
 
-    /// Classifies a `blaze_screen` stage/verb string into its canonical [`BuildPhase`].
+    /// Classifies a build status stage/verb string into its canonical [`BuildPhase`].
     pub fn from_stage_word(word: &str) -> Self {
         match word {
             "checking" | "check" | "crates" | "roots" | "body_ids" | "loading" => Self::Check,

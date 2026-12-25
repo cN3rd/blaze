@@ -1098,7 +1098,7 @@ pub(crate) fn run(
                     pgo_profile: None,
                     args: &[],
                 };
-                let silent = blaze_screen::Unwatched;
+                let silent = blaze_cli_core::status::Unwatched;
                 let test_res = crate::engine_start::run_tests_status(
                     cx,
                     standing,

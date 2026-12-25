@@ -625,7 +625,7 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
     hot_filter: Option<&super::bundle_hot::HotBundlePolicy>,
     failure_policy: crate::code_pool::FailurePolicy,
     phases: &mut Phases,
-    watch: &dyn blaze_screen::Watch,
+    watch: &dyn blaze_cli_core::status::Watch,
 ) -> Result<(StubCheckWalkSummary, JitRootsCommitted), CliError> {
     let (root, frame, heap, lent) = (standing.checkout, standing.frame, standing.heap, standing.lent);
 
@@ -661,7 +661,7 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
         .map_err(|why| CliError::RunNames(why.into()))?;
     super::completeness::audit_jit_runnability(names, found, ids, heap.alloc())?;
 
-    watch.see(blaze_screen::Step::Began(blaze_screen::Stage::Roots));
+    watch.see(blaze_cli_core::status::Step::Began(blaze_cli_core::status::Stage::Roots));
     let native_export_items: &[blaze_id::ItemKey] = native_send.map_or(&[], |s| s.items);
     let roots = run_roots(
         names.records,
@@ -825,7 +825,7 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
             watch,
             heap,
         );
-        watch.see(blaze_screen::Step::Says);
+        watch.see(blaze_cli_core::status::Step::Says);
         let procs_res = end_procs(cx, &maker_procs, standing.err, "build");
         if let Err(report_err) = report_res {
             if let Err(procs_err) = procs_res {
@@ -906,7 +906,7 @@ fn run_bounded_pgo_prewarm<'f, 'm, 'i>(
     merged_profile: Option<&[u8]>,
     candidates: &[blaze_run::pgo_warmup::WarmupCandidate],
     phases: &mut Phases,
-    watch: &dyn blaze_screen::Watch,
+    watch: &dyn blaze_cli_core::status::Watch,
 ) -> Result<(PgoPrewarmSummary, JitRootsCommitted), CliError> {
     let (root, frame, heap, lent) = (standing.checkout, standing.frame, standing.heap, standing.lent);
     // Keep the verified entry cache shared across edits. Only the final GC
@@ -1439,7 +1439,7 @@ pub(super) fn build_jit_program<'f>(
     failure_policy: crate::code_pool::FailurePolicy,
     pgo_profile: Option<&str>,
     phases: &mut Phases,
-    watch: &dyn blaze_screen::Watch,
+    watch: &dyn blaze_cli_core::status::Watch,
 ) -> Result<JitBuildSummary<'f>, CliError> {
     let (frame, heap) = (standing.frame, standing.heap);
     let bodies_checked = standing.bodies_checked;
@@ -1455,7 +1455,7 @@ pub(super) fn build_jit_program<'f>(
     };
 
     let front_began = phases.now();
-    watch.see(blaze_screen::Step::Began(blaze_screen::Stage::Crates));
+    watch.see(blaze_cli_core::status::Step::Began(blaze_cli_core::status::Stage::Crates));
     let mut read = EngineRecords::new(heap.alloc());
     let seen = TreesSeen::default();
     let root = standing.checkout;
@@ -1655,7 +1655,7 @@ pub(super) fn build_jit_program<'f>(
         let list = found.list().ok_or_else(|| CliError::Start(StartError::NoProgram))?;
         let need_walk_ids = parallel_walk || !pgo_candidates.is_empty();
 
-        watch.see(blaze_screen::Step::Began(blaze_screen::Stage::BodyIds));
+        watch.see(blaze_cli_core::status::Step::Began(blaze_cli_core::status::Stage::BodyIds));
         let asked = crate::run_ids::Asked::default();
         let ids_snap = standing.store.lazy_snapshot()?;
         let cert = crate::engine_start::body_ids_cert(standing.root, standing.scope);
@@ -2210,9 +2210,12 @@ pub(super) fn print_jit_summary(
             )?;
         }
         if let Some(snap) = summary.phase_telemetry.filter(|snap| snap.has_activity()) {
-            let mut line = blaze_screen::LineBuf::<512>::new();
+            let mut line = std::string::String::new();
             crate::code_pool::format_profile_phase_line(&snap, "phase ticks: ", &mut line)
                 .map_err(|_| CliError::Usage("JIT phase telemetry exceeded its line buffer"))?;
+            if line.len() > 512 {
+                return Err(CliError::Usage("JIT phase telemetry exceeded its line buffer"));
+            }
             err.line(cx, line.as_str())?;
         }
     }

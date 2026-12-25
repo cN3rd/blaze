@@ -72,7 +72,7 @@ use blaze_launch::{Slot, Tier};
 use blaze_ladder::Covariant;
 use blaze_own::{Alloc, Vec};
 use blaze_own::cap::Vec as CapVec;
-use blaze_screen::{Answered, Stage, Step, Unwatched, Watch};
+use blaze_cli_core::status::{Answered, Stage, Step, Unwatched, Watch};
 use blaze_typeck::ItemKey;
 use bstd::Cx;
 use bstd::fs::{Content, Dir, Durable, FsError, ReadWrite};
@@ -739,7 +739,7 @@ pub(crate) trait Resolve {
     ) -> Result<Resolved<'_>, ParentError> {
         self.publication_with_native(symbol, values, needs_native)
     }
-    /// The sink the run's events go to (blaze-screen [`Watch`]): the loop tells it when the
+    /// The sink the run's status events go to: the loop tells it when the
     /// program starts and when a need is answered. [`Unwatched`] unless the resolver has one.
     fn watch(&self) -> &dyn Watch {
         &Unwatched

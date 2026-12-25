@@ -76,10 +76,14 @@ elaboration, linear checks, `using` inference). Under rustc it is manual memory 
 | blaze-blake3, blaze-ed25519, blaze-pqc | `blake3`, `ed25519-dalek`, `ml-kem`/`ml-dsa` |
 | blaze-git, blaze-git-fetch | `gix` |
 | blaze-dwarf, blaze-unwind (parsing), blaze-coff, blaze-native-object, blaze-ar | `gimli`, `object` |
-| blaze-cli-spec, blaze-screen/vt, blaze-trace/meter, REPL line editing, blaze-mcp, blaze-sys | `clap`, `ratatui`/`crossterm`, `tracing`, `reedline`, `rmcp`, `rustix`/`libc` |
+| blaze-cli-spec, blaze-trace/meter, REPL line editing, blaze-mcp, blaze-sys | `clap`, `tracing`, `reedline`, `rmcp`, `rustix`/`libc` |
 
 Each swap keeps the in-house tests that still apply as differential tests, because edge cases
 differ.
+`blaze-screen` is replaced by `indicatif` for interactive progress and `crossterm` for terminal
+color/size. The status event vocabulary lives in `blaze-cli-core::status`; the full-screen
+dashboard, split-pane PTY, test TUI, theme and live-slot monitor were removed. Piped status is
+plain text and JSON/agent views do not create a progress renderer.
 `blaze-text-size`, `blaze-sha1`, `blaze-sha256`, `blaze-bzip2`, `blaze-semver`, and `blaze-memchr` have moved to `text-size`, `sha1`, `sha2`, `bzip2`, `semver`, and `memchr` (with lexer-specific scanners now in `blaze-lex`).
 `blaze-url` uses `url` behind `blaze-core::url`'s strict validation and raw-target
 bridge; `blaze-regex-dfa` consumes `regex-syntax` HIR with ASCII shorthand classes.

@@ -189,7 +189,7 @@ fn select_build_mode(target: TargetTriple, jit: bool, aot_experimental: bool, re
 /// Reports one live progress snapshot for `blaze build`'s compiling / LTO / linking stages
 /// without allocating (stack arrays only).
 fn report_build_activity(
-    watch: &dyn blaze_screen::Watch,
+    watch: &dyn blaze_cli_core::status::Watch,
     verb: &'static str,
     bin: &str,
     progress: Option<(usize, usize)>,
@@ -197,9 +197,9 @@ fn report_build_activity(
     hint: &'static str,
     elapsed_ms: u64,
 ) {
-    let items = [blaze_screen::ActiveItemRef { label: bin, elapsed_ms }];
-    let groups = [blaze_screen::ActiveGroupRef {
-        kind: blaze_screen::WorkKind::Blaze,
+    let items = [blaze_cli_core::status::ActiveItemRef { label: bin, elapsed_ms }];
+    let groups = [blaze_cli_core::status::ActiveGroupRef {
+        kind: blaze_cli_core::status::WorkKind::Blaze,
         items: &items,
         extra: 0,
     }];
@@ -209,7 +209,7 @@ fn report_build_activity(
             u32::try_from(total).unwrap_or(u32::MAX),
         )
     });
-    watch.see(blaze_screen::Step::Activity(blaze_screen::Activity {
+    watch.see(blaze_cli_core::status::Step::Activity(blaze_cli_core::status::Activity {
         verb,
         progress,
         active: u32::try_from(active.max(1)).unwrap_or(u32::MAX),
@@ -373,7 +373,7 @@ fn build_target(
     // inputs are included after standing has opened and validated their current snapshots.
     let view = flags.view.unwrap_or(blaze_report::frame::plain::View::Person);
     let status_every = flags.status_every.map(|s| core::time::Duration::from_secs(u64::from(s.get())));
-    let line = crate::run_line::LineOpts::from_env(env, err, flags.color, blaze_screen::Command::Build, view, status_every.is_some())?;
+    let line = crate::run_line::LineOpts::from_env(env, err, flags.color, blaze_cli_core::status::Command::Build, view, status_every.is_some())?;
     let line = crate::run_line::LineOpts { live: line.live && !flags.quiet, ..line };
     let profile_tag = match mode {
         BuildMode::StandaloneAot => "aot",
@@ -385,8 +385,8 @@ fn build_target(
             Some(name) => blaze_own::text::format(cx.frame(), core::format_args!("{name} ({profile_tag})")),
             None => blaze_own::text::format(cx.frame(), core::format_args!("({profile_tag})")),
         };
-        watch.see(blaze_screen::Step::Target(init_target.as_str()));
-        watch.see(blaze_screen::Step::Began(blaze_screen::Stage::Checking));
+        watch.see(blaze_cli_core::status::Step::Target(init_target.as_str()));
+        watch.see(blaze_cli_core::status::Step::Began(blaze_cli_core::status::Stage::Checking));
         let bg_live = if status_every.is_none() && bg.paths() { Some(bg) } else { None };
         let scope = match mode {
             BuildMode::JitOnCall => crate::engine_check::StartScope::Bin(select),
@@ -402,7 +402,7 @@ fn build_target(
             let (root, frame) = (standing.checkout, standing.frame);
             if let Some(status) = crate::engine_check::check_blocks_start(standing.errors, standing.failures, standing.status, true) {
                 write_start_profile(cx, root, phases, frame)?;
-                watch.see(blaze_screen::Step::Says);
+                watch.see(blaze_cli_core::status::Step::Says);
                 return Ok(status);
             }
             let select = run_package::Select { member: standing.member, ..select };
@@ -416,7 +416,7 @@ fn build_target(
             } else {
                 blaze_own::text::format(frame, core::format_args!("{} ({profile_tag})", picked.bin))
             };
-            watch.see(blaze_screen::Step::Target(picked_target.as_str()));
+            watch.see(blaze_cli_core::status::Step::Target(picked_target.as_str()));
             let output_flag = output_path_in(flags, target, picked.bin, frame);
             match mode {
                 BuildMode::JitOnCall => {
@@ -441,7 +441,7 @@ fn build_target(
                     drop(output);
                     phases.multi_target = crate::multi_target::active_stats();
                     write_start_profile(cx, root, phases, frame)?;
-                    watch.see(blaze_screen::Step::Says);
+                    watch.see(blaze_cli_core::status::Step::Says);
                     let wall_ns = phases.since(started_ns);
                     print_jit_summary(cx, &summary, wall_ns, stats, out, err)?;
                     Ok(Status::OK)
@@ -469,7 +469,7 @@ fn build_target(
                         started_ns, phases, bg,
                     )? else {
                         write_start_profile(cx, root, phases, frame)?;
-                        watch.see(blaze_screen::Step::Says);
+                        watch.see(blaze_cli_core::status::Step::Says);
                         if let (false, Some(output)) = (flags.quiet, output_flag) {
                             out.line(cx, format_args!("built {output} (replayed)"))?;
                         }
@@ -477,7 +477,7 @@ fn build_target(
                     };
                     phases.multi_target = crate::multi_target::active_stats();
                     write_start_profile(cx, root, phases, frame)?;
-                    watch.see(blaze_screen::Step::Says);
+                    watch.see(blaze_cli_core::status::Step::Says);
                     let wall_ns = phases.since(started_ns);
                     print_summary(cx, &summary, phases.top_compile.as_ref(), wall_ns, stats, out, err, frame)?;
                     Ok(Status::OK)
@@ -763,7 +763,7 @@ fn export_program<'f>(
     pgo_profile: Option<&str>,
     started_at: bstd::clock::Instant,
     phases: &mut Phases,
-    watch: &(dyn blaze_screen::Watch + Sync),
+    watch: &(dyn blaze_cli_core::status::Watch + Sync),
 ) -> Result<Option<ExportSummary<'f>>, CliError> {
     match export_program_core(
         cx,
@@ -865,7 +865,7 @@ pub(crate) fn emit_overlay_for_workspace(
                 flags.pgo_profile,
                 started_ns,
                 phases,
-                &blaze_screen::Unwatched,
+                &blaze_cli_core::status::Unwatched,
                 ExportOutputMode::Overlay {
                     target_bin: req.target_bin,
                     slots_path: req.slots_path,
@@ -907,7 +907,7 @@ fn export_program_core<'f>(
     pgo_profile: Option<&str>,
     started_at: bstd::clock::Instant,
     phases: &mut Phases,
-    watch: &(dyn blaze_screen::Watch + Sync),
+    watch: &(dyn blaze_cli_core::status::Watch + Sync),
     output_mode: ExportOutputMode<'_>,
 ) -> Result<ExportOutcome<'f>, CliError> {
     let (frame, heap) = (standing.frame, standing.heap);
@@ -933,7 +933,7 @@ fn export_program_core<'f>(
     let erased = Erased::new(frame);
     let bump = erased.bump();
 
-    watch.see(blaze_screen::Step::Began(blaze_screen::Stage::Crates));
+    watch.see(blaze_cli_core::status::Step::Began(blaze_cli_core::status::Stage::Crates));
     let mut read = EngineRecords::new(heap.alloc());
     let seen = TreesSeen::default();
     let pack_dirs = SyncPackDirs::default();
@@ -1006,7 +1006,7 @@ fn export_program_core<'f>(
         }
     };
     let export_prefetch = export_prefetch?;
-    watch.see(blaze_screen::Step::Began(blaze_screen::Stage::BodyIds));
+    watch.see(blaze_cli_core::status::Step::Began(blaze_cli_core::status::Stage::BodyIds));
     let list = found.list().ok_or_else(|| CliError::Start(StartError::NoProgram))?;
     let ids_snap = standing.store.snapshot()?;
     let began_ids = phases.now();
@@ -1075,7 +1075,7 @@ fn export_program_core<'f>(
     let crates = run_names::crates_of_by_need(cx, &found, owner, &mut *standing.store, &mut facts.bodies, &mut read, &scope_records, env, &pack_dirs, frame, heap).map_err(CliError::RunNames)?;
     let names = run_names::names_in(cx, root, crates, procs, &seen, impl_shelf, frame).map_err(|why| CliError::RunNames(why.into()))?;
 
-    watch.see(blaze_screen::Step::Began(blaze_screen::Stage::Roots));
+    watch.see(blaze_cli_core::status::Step::Began(blaze_cli_core::status::Stage::Roots));
     let export_items: &[blaze_id::ItemKey] = native_export.items.as_slice();
     let roots = run_roots(names.records, names.lang_crates, builder.settings.panic, export_items, names.frame, heap.alloc(), alloc).map_err(|why| {
         box_err(
@@ -1265,7 +1265,7 @@ fn export_program_core<'f>(
             watch,
             heap,
         );
-        watch.see(blaze_screen::Step::Says);
+        watch.see(blaze_cli_core::status::Step::Says);
         let procs_res = end_procs(cx, &maker_procs, standing.err, "build");
         if let Err(report_err) = report_res {
             if let Err(procs_err) = procs_res {
@@ -1347,13 +1347,13 @@ fn export_program_core<'f>(
             watch,
             heap,
         )?;
-        watch.see(blaze_screen::Step::Says);
+        watch.see(blaze_cli_core::status::Step::Says);
         return Err(box_err(ExportCliError::UnbuiltStubs { count: counts.stubs }, heap));
     }
     let lto_ns = phases.since(lto_began);
     phases.mark_cx(cx, "export_lto", frame);
     let link_began = phases.now();
-    watch.see(blaze_screen::Step::Began(blaze_screen::Stage::Assembling));
+    watch.see(blaze_cli_core::status::Step::Began(blaze_cli_core::status::Stage::Assembling));
     report_build_activity(
         watch,
         "assembling",

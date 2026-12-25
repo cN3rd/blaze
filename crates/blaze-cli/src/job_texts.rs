@@ -814,7 +814,7 @@ impl<'n> SourceTexts<'n> for JobTexts<'n> {
         let _active = self.activity.map(|(board, clock)| {
             let name = procs.crate_name(def).or_else(|| def.proc_name()).unwrap_or("proc-macro");
             board.show_activity(
-                blaze_screen::WorkKind::ProcMacro,
+                blaze_cli_core::status::WorkKind::ProcMacro,
                 crate::engine_status::Label::of(name),
                 board.now(clock),
             )

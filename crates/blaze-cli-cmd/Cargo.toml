@@ -17,6 +17,8 @@ doctest = false
 serde_json.workspace = true
 blaze-json-check.workspace = true
 parking_lot.workspace = true
+indicatif.workspace = true
+crossterm.workspace = true
 blaze-api.workspace = true
 blaze-cli-core.workspace = true
 blaze-cli-sandbox.workspace = true
@@ -26,7 +28,6 @@ blaze-env.workspace = true
 blaze-own.workspace = true
 blaze-report.workspace = true
 blaze-run.workspace = true
-blaze-screen.workspace = true
 blaze-std = { path = "../blaze-std", default-features = false }
 blaze-sys.workspace = true
 blaze-text.workspace = true

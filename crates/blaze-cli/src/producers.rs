@@ -892,7 +892,7 @@ mod tests {
                 assert_eq!(closure.contains(name), backend || native, "{}: {name}", spec.name);
             }
             // Ladder uses the driver, whose cfg planner uses tool-rt's guarded scratch.
-            for name in ["blaze-driver", "blaze-tool-rt", "blaze-screen", "blaze-cli-spec"] {
+            for name in ["blaze-driver", "blaze-tool-rt", "blaze-cli-spec"] {
                 assert_eq!(closure.contains(name), backend, "{}: {name}", spec.name);
             }
             for name in ["blaze-cli", "blaze-api", "blaze-code-db",

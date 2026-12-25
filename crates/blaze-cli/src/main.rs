@@ -32,7 +32,7 @@ mod bin_shelf;
 mod body_types;
 mod boot_image;
 mod code_pool;
-pub(crate) use blaze_cli_core::{item_name, single_flight, split_pane_driver, test_sandbox};
+pub(crate) use blaze_cli_core::{item_name, single_flight, jit_progress, test_sandbox};
 pub(crate) use blaze_cli_source::{launcher_stub, source_io, toolchain};
 pub(crate) use blaze_cli_ui::compile_stats;
 pub(crate) use blaze_tool_rt::checkout;
@@ -55,7 +55,6 @@ mod home;
 mod jit_exec;
 mod job_texts;
 mod lints;
-use blaze_tool_rt::monitor as live_slot;
 mod macro_files;
 mod macros;
 mod multi_target;
@@ -106,7 +105,7 @@ mod run_fault {
     pub(crate) type SiteShown = blaze_cli_fault::run_fault::SiteShown<Box<str>>;
 }
 mod run_ids;
-// `blaze run`'s live status line on stderr: blaze-screen's `RunStatus` driven by the run's events.
+// `blaze run`'s human-readable progress on stderr.
 mod run_line;
 mod run_names;
 // `blaze run`'s program: `-p`, `--bin` and the workspace's defaults.
@@ -373,7 +372,7 @@ pub enum CliError {
     TestArgs,
     /// `blaze test`'s words asked for a pool its plan cannot be (blaze-run zygote.rs).
     TestPool(blaze_run::zygote::PoolError),
-    /// `blaze run`'s live status line failed (run_line.rs): its thread, or a write of it.
+    /// Writing human-readable progress to stderr failed.
     RunLine(run_line::RunLineError),
     /// The local std shard image failed to load or publish (std_image.rs). Boxed in the
     /// process heap (`CliError`'s size cap).
@@ -1601,9 +1600,6 @@ fn run_command(cx: &Cx, io: Io, args: Args, heap: bstd::mem::Heap, (out, err): (
     match command(cx, &args, &fs, env.as_ref(), net.as_ref(), &host, clock, &mut rng, out, err, &mut phases, heap) {
         Err(error) if interrupted_by(&error).is_some() => {
             let by = interrupted_by(&error).unwrap_or(bstd::procs::By::Interrupt);
-            if err.is_terminal() {
-                let _ = err.write_all(cx, blaze_screen::LEAVE_ALT_EMERGENCY).and_then(|()| err.flush(cx));
-            }
             bstd::error::ignored(error, Ignore::Interrupted);
             Ok(Status(128 + by.number()))
         }
@@ -1897,7 +1893,6 @@ fn command(
     };
     let _packages_guard = units::ActivePackagesGuard::enter(packages, heap.shared());
     drop(program_flags);
-    let _live_slot = live_slot::LiveSlotGuard::from_command_args(cx, fs, env, spec.name, effective_args);
     match spec.name {
         // `check` IS the execution engine (check_command.rs over engine_check.rs): one checker
         // (rule 30). `engine-check` is its alias in `BLAZE_APP`.

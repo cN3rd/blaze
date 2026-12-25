@@ -194,13 +194,10 @@ fn the_line_is_due_once_an_interval() {
     assert!(line.ends_with(" · longest: tempo_node::run 41 s\n"), "{line}");
 }
 
-/// Simultaneous `build.rs`, `fetch`, `proc-macro`, and Blaze `Names`/`Bodies` work on the
-/// status board feeds `report_live` into `blaze_screen::RunStatus` with slowest-first ordering,
-/// explicit `[external]` attribution for `build.rs`, and clean multi-line erase — AND enhances
-/// `--status-every` plain log lines with the same separation without altering stage task counts
-/// for `show_activity`.
+/// The status board keeps build.rs, fetch, proc-macro, and Blaze work separate without changing
+/// stage task counts for `show_activity`.
 #[test]
-fn board_separates_build_rs_fetch_proc_macro_and_blaze_in_live_and_periodic_output() {
+fn board_separates_build_rs_fetch_proc_macro_and_blaze_in_periodic_output() {
     let board = Board::new(&Asking::NONE, core::time::Duration::ZERO);
     let _scripts_mark = board.phase_began(Stage::Scripts, 10, 0);
     let _names_mark = board.phase_began(Stage::Names, 100, 0);
@@ -209,28 +206,28 @@ fn board_separates_build_rs_fetch_proc_macro_and_blaze_in_live_and_periodic_outp
     // Start slower build.rs script AFTER a faster one to verify slowest-first sorting.
     let _fast_script = board.show_kind(
         Stage::Scripts,
-        blaze_screen::WorkKind::BuildScript,
+        blaze_cli_core::status::WorkKind::BuildScript,
         Label::of("openssl-sys"),
         0,
         116_800_000_000,
     );
     let _slow_script = board.show_kind(
         Stage::Scripts,
-        blaze_screen::WorkKind::BuildScript,
+        blaze_cli_core::status::WorkKind::BuildScript,
         Label::of("librocksdb-sys · cc/c++"),
         0,
         77_900_000_000,
     );
     let _fetch = board.show_kind(
         Stage::Units,
-        blaze_screen::WorkKind::Fetch,
+        blaze_cli_core::status::WorkKind::Fetch,
         Label::of("tokio"),
         0,
         118_200_000_000,
     );
     // Live proc-macro expansion via `show_activity` must appear without changing stage counts.
     let _proc = board.show_activity(
-        blaze_screen::WorkKind::ProcMacro,
+        blaze_cli_core::status::WorkKind::ProcMacro,
         Label::of("serde_derive"),
         117_600_000_000,
     );
@@ -250,73 +247,6 @@ fn board_separates_build_rs_fetch_proc_macro_and_blaze_in_live_and_periodic_outp
     assert!(periodic.contains(" · fetch: tokio 1 s"), "expected fetch attribution:\n{periodic}");
     assert!(periodic.contains(" · proc-macro: serde_derive 2 s"), "expected proc-macro attribution:\n{periodic}");
     assert!(periodic.ends_with(" · longest: librocksdb-sys · cc/c++ 42 s\n"), "{periodic}");
-
-    // 2a. Verify `report_live` -> `RunStatus` -> `encode_status` compact inline fallback (`rows < 14`).
-    struct Sink(parking_lot::Mutex<blaze_screen::RunStatus>, u64);
-    impl blaze_screen::Watch for Sink {
-        fn see(&self, step: blaze_screen::Step<'_>) {
-            self.0.lock().see(self.1, step);
-        }
-        fn paths(&self) -> bool {
-            true
-        }
-    }
-    let compact_sink = Sink(
-        parking_lot::Mutex::new(blaze_screen::RunStatus::new(blaze_screen::RunStatusOpts {
-                caps: blaze_screen::Caps { live: true, cols: 110, rows: 13, unicode: true },
-                command: blaze_screen::Command::Check,
-            }),
-        ),
-        120_000,
-    );
-    crate::engine_status::report_live(&board, now_ns, &compact_sink);
-    let mut compact_status = compact_sink.0.lock();
-    let Some(compact_frame) = compact_status.frame() else { panic!("expected inline TUI block frame") };
-    assert!(matches!(compact_frame, blaze_screen::StatusFrame::DrawBlock(_)), "rows < 14 must use compact StatusBlock");
-    let mut encoded = blaze_screen::LineBuf::<4096>::new();
-    blaze_screen::encode_status(&compact_frame, &blaze_report::terminal::Terminal::PIPE, &mut encoded).expect("fits");
-    let rendered = encoded.as_str();
-    assert!(rendered.contains("blaze check"), "summary header:\n{rendered}");
-    assert!(rendered.contains("(6 active)"), "active task count:\n{rendered}");
-    assert!(
-        rendered.contains("  build.rs    librocksdb-sys · cc/c++ (42.1s), openssl-sys (3.2s)  [external]"),
-        "build.rs row:\n{rendered}"
-    );
-    assert!(rendered.contains("  fetch       tokio (1.8s)"), "fetch row:\n{rendered}");
-    assert!(rendered.contains("  proc-macro  serde_derive (2.4s)"), "proc-macro row:\n{rendered}");
-    assert!(
-        rendered.contains("  checking    tempo-node (0.8s), reth-db (0.5s)  · names / bodies"),
-        "blaze checking row:\n{rendered}"
-    );
-    assert_eq!(compact_status.finish(), Some(blaze_screen::StatusFrame::EraseLines(5)), "must erase all 5 lines on finish");
-
-    // 2b. Verify `report_live` -> `RunStatus` -> `encode_status` wide full-screen alt-screen TUI.
-    let wide_sink = Sink(
-        parking_lot::Mutex::new(blaze_screen::RunStatus::new(blaze_screen::RunStatusOpts {
-                caps: blaze_screen::Caps { live: true, cols: 120, rows: 24, unicode: true },
-                command: blaze_screen::Command::Check,
-            }),
-        ),
-        120_000,
-    );
-    crate::engine_status::report_live(&board, now_ns, &wide_sink);
-    let mut wide_status = wide_sink.0.lock();
-    let Some(wide_frame) = wide_status.frame() else { panic!("expected EnterAltScreen dashboard frame") };
-    assert!(matches!(wide_frame, blaze_screen::StatusFrame::EnterAltScreen(_)), "120x24 must enter alt-screen dashboard");
-    let mut wide_encoded = blaze_screen::LineBuf::<32768>::new();
-    blaze_screen::encode_status(&wide_frame, &blaze_report::terminal::Terminal::PIPE, &mut wide_encoded).expect("wide fits");
-    let wide_rendered = wide_encoded.as_str();
-    assert!(wide_rendered.contains("\x1b[?1049h"), "expected EnterAltScreen sequence");
-    assert!(wide_rendered.contains("blaze check"), "dashboard header:\n{wide_rendered}");
-    assert!(wide_rendered.contains("WORKERS (6/6)"), "workers header:\n{wide_rendered}");
-    assert!(wide_rendered.contains("[build.rs]"), "build.rs tag:\n{wide_rendered}");
-    assert!(wide_rendered.contains("librocksdb-sys · cc/c++"), "slow build.rs lane:\n{wide_rendered}");
-    assert!(wide_rendered.contains("openssl-sys"), "fast build.rs lane:\n{wide_rendered}");
-    assert!(wide_rendered.contains("[fetch]"), "fetch tag:\n{wide_rendered}");
-    assert!(wide_rendered.contains("[proc-mac]"), "proc-macro tag:\n{wide_rendered}");
-    assert!(wide_rendered.contains("tempo-node"), "tempo-node lane:\n{wide_rendered}");
-    assert!(wide_rendered.contains("reth-db"), "reth-db lane:\n{wide_rendered}");
-    assert_eq!(wide_status.finish(), Some(blaze_screen::StatusFrame::LeaveAltScreen), "must leave alt-screen on finish");
 
     // 3. Verify `show_activity` did not alter stage task counters.
     let mut dump = FixedString::<{ 32 << 10 }>::new();
@@ -347,7 +277,7 @@ fn dashboard_snapshot_captures_all_workers_seven_phases_and_slowest_items() {
     for i in 0..2u64 {
         let fast_script = board.show_kind(
             Stage::Scripts,
-            blaze_screen::WorkKind::BuildScript,
+            blaze_cli_core::status::WorkKind::BuildScript,
             Label::of("fast-script"),
             0,
             100_000_000 + i * 20_000_000,
@@ -390,11 +320,11 @@ fn dashboard_snapshot_captures_all_workers_seven_phases_and_slowest_items() {
     // Launch 20 simultaneous active workers (2 BuildScript + 1 Fetch + 1 ProcMacro + 16 Blaze).
     let now_ns = 20 * SEC;
     let _active_scripts = [
-        board.show_kind(Stage::Scripts, blaze_screen::WorkKind::BuildScript, Label::of("openssl-sys"), 0, 16 * SEC),
-        board.show_kind(Stage::Scripts, blaze_screen::WorkKind::BuildScript, Label::of("librocksdb-sys"), 0, 12 * SEC),
+        board.show_kind(Stage::Scripts, blaze_cli_core::status::WorkKind::BuildScript, Label::of("openssl-sys"), 0, 16 * SEC),
+        board.show_kind(Stage::Scripts, blaze_cli_core::status::WorkKind::BuildScript, Label::of("librocksdb-sys"), 0, 12 * SEC),
     ];
-    let _active_fetch = board.show_activity(blaze_screen::WorkKind::Fetch, Label::of("tokio"), 17 * SEC);
-    let _active_pm = board.show_activity(blaze_screen::WorkKind::ProcMacro, Label::of("serde_derive"), 18 * SEC);
+    let _active_fetch = board.show_activity(blaze_cli_core::status::WorkKind::Fetch, Label::of("tokio"), 17 * SEC);
+    let _active_pm = board.show_activity(blaze_cli_core::status::WorkKind::ProcMacro, Label::of("serde_derive"), 18 * SEC);
     let _active_blaze: [crate::engine_status::Running<'_>; 16] = core::array::from_fn(|i| {
         let mut label = Label::EMPTY;
         _ = write!(label, "worker_crate_{i:02}::body_{i:02}");
@@ -405,26 +335,26 @@ fn dashboard_snapshot_captures_all_workers_seven_phases_and_slowest_items() {
     // Capture the emitted `Step::Workers` and `Step::Dashboard` via `report_live`.
     struct Capture {
         workers_step: parking_lot::Mutex<Option<u16>>,
-        snapshot: parking_lot::Mutex<Option<blaze_screen::DashboardSnapshot>>,
+        snapshot: parking_lot::Mutex<Option<blaze_cli_core::status::DashboardSnapshot>>,
     }
-    impl blaze_screen::Watch for Capture {
-        fn see(&self, step: blaze_screen::Step<'_>) {
+    impl blaze_cli_core::status::Watch for Capture {
+        fn see(&self, step: blaze_cli_core::status::Step<'_>) {
             match step {
-                blaze_screen::Step::Workers(w) => *self.workers_step.lock() = Some(w),
-                blaze_screen::Step::Dashboard(snap) => *self.snapshot.lock() = Some(*snap),
-                blaze_screen::Step::Began(_)
-                | blaze_screen::Step::Placed { .. }
-                | blaze_screen::Step::Resolving { .. }
-                | blaze_screen::Step::Answered(_)
-                | blaze_screen::Step::Started
-                | blaze_screen::Step::Waits
-                | blaze_screen::Step::Answers
-                | blaze_screen::Step::Progress { .. }
-                | blaze_screen::Step::Activity(_)
-                | blaze_screen::Step::Target(_)
-                | blaze_screen::Step::ProgressCap(_)
-                | blaze_screen::Step::Says
-                | blaze_screen::Step::TestTui(_) => {}
+                blaze_cli_core::status::Step::Workers(w) => *self.workers_step.lock() = Some(w),
+                blaze_cli_core::status::Step::Dashboard(snap) => *self.snapshot.lock() = Some(*snap),
+                blaze_cli_core::status::Step::Began(_)
+                | blaze_cli_core::status::Step::Placed { .. }
+                | blaze_cli_core::status::Step::Resolving { .. }
+                | blaze_cli_core::status::Step::Answered(_)
+                | blaze_cli_core::status::Step::Started
+                | blaze_cli_core::status::Step::Waits
+                | blaze_cli_core::status::Step::Answers
+                | blaze_cli_core::status::Step::Progress { .. }
+                | blaze_cli_core::status::Step::Activity(_)
+                | blaze_cli_core::status::Step::Target(_)
+                | blaze_cli_core::status::Step::ProgressCap(_)
+                | blaze_cli_core::status::Step::Says
+                => {}
             }
         }
         fn paths(&self) -> bool {
@@ -444,20 +374,20 @@ fn dashboard_snapshot_captures_all_workers_seven_phases_and_slowest_items() {
     assert_eq!(snap.total_workers, 24);
     assert_eq!(snap.active_workers, 20);
     assert_eq!(snap.workers().len(), 20, "must capture all 20 active workers");
-    assert_eq!(snap.workers()[0].kind, blaze_screen::WorkKind::BuildScript);
+    assert_eq!(snap.workers()[0].kind, blaze_cli_core::status::WorkKind::BuildScript);
     assert_eq!(snap.workers()[0].label.as_str(), "librocksdb-sys");
     assert_eq!(snap.workers()[0].elapsed_ms, 8_000);
-    assert_eq!(snap.workers()[1].kind, blaze_screen::WorkKind::BuildScript);
+    assert_eq!(snap.workers()[1].kind, blaze_cli_core::status::WorkKind::BuildScript);
     assert_eq!(snap.workers()[1].label.as_str(), "openssl-sys");
     assert_eq!(snap.workers()[1].elapsed_ms, 4_000);
-    assert_eq!(snap.workers()[2].kind, blaze_screen::WorkKind::Fetch);
+    assert_eq!(snap.workers()[2].kind, blaze_cli_core::status::WorkKind::Fetch);
     assert_eq!(snap.workers()[2].label.as_str(), "tokio");
-    assert_eq!(snap.workers()[3].kind, blaze_screen::WorkKind::ProcMacro);
+    assert_eq!(snap.workers()[3].kind, blaze_cli_core::status::WorkKind::ProcMacro);
     assert_eq!(snap.workers()[3].label.as_str(), "serde_derive");
-    assert_eq!(snap.workers()[4].kind, blaze_screen::WorkKind::Blaze);
+    assert_eq!(snap.workers()[4].kind, blaze_cli_core::status::WorkKind::Blaze);
     assert_eq!(snap.workers()[4].label.as_str(), "worker_crate_15::body_15");
     assert_eq!(snap.workers()[4].elapsed_ms, 2_600);
-    assert_eq!(snap.workers()[19].kind, blaze_screen::WorkKind::Blaze);
+    assert_eq!(snap.workers()[19].kind, blaze_cli_core::status::WorkKind::Blaze);
     assert_eq!(snap.workers()[19].label.as_str(), "worker_crate_00::body_00");
     assert_eq!(snap.workers()[19].elapsed_ms, 1_100);
 
@@ -465,13 +395,13 @@ fn dashboard_snapshot_captures_all_workers_seven_phases_and_slowest_items() {
     let phases = snap.phases();
     assert_eq!(phases.len(), blaze_engine::STAGES);
     let expected_phases = [
-        ("units", blaze_screen::PhaseState::Done, 12u32, 12u32),
-        ("scripts", blaze_screen::PhaseState::Active, 2, 4),
-        ("outlines", blaze_screen::PhaseState::Done, 80, 80),
-        ("names", blaze_screen::PhaseState::Done, 30, 30),
-        ("heads", blaze_screen::PhaseState::Done, 200, 200),
-        ("bodies", blaze_screen::PhaseState::Active, 11, 500),
-        ("lints", blaze_screen::PhaseState::Pending, 0, 0),
+        ("units", blaze_cli_core::status::PhaseState::Done, 12u32, 12u32),
+        ("scripts", blaze_cli_core::status::PhaseState::Active, 2, 4),
+        ("outlines", blaze_cli_core::status::PhaseState::Done, 80, 80),
+        ("names", blaze_cli_core::status::PhaseState::Done, 30, 30),
+        ("heads", blaze_cli_core::status::PhaseState::Done, 200, 200),
+        ("bodies", blaze_cli_core::status::PhaseState::Active, 11, 500),
+        ("lints", blaze_cli_core::status::PhaseState::Pending, 0, 0),
     ];
     for (got, (name, state, done, total)) in phases.iter().zip(expected_phases) {
         assert_eq!(got.name.as_str(), name);
@@ -488,7 +418,7 @@ fn dashboard_snapshot_captures_all_workers_seven_phases_and_slowest_items() {
 
     // Verify TOP_SLOWEST = 8 completed slow items (>= 200 ms) sorted descending, fast item excluded.
     let slowest = snap.slowest();
-    assert_eq!(slowest.len(), blaze_screen::MAX_SLOWEST);
+    assert_eq!(slowest.len(), blaze_cli_core::status::MAX_SLOWEST);
     let got_ms: [u64; 8] = core::array::from_fn(|i| slowest[i].elapsed_ms);
     assert_eq!(got_ms, [2_500, 1_500, 900, 800, 700, 600, 500, 400]);
     assert!(
@@ -501,24 +431,5 @@ fn dashboard_snapshot_captures_all_workers_seven_phases_and_slowest_items() {
     assert_eq!(snap.core_util.active_count(), 20);
     assert_eq!(snap.core_util.aggregate_pct(), 83);
 
-    // Verify the snapshot renders cleanly into a wide 160x40 dashboard frame showing all 20 workers
-    // and the shared live worker/core utilization meter strip.
-    let mut status = blaze_screen::RunStatus::new(blaze_screen::RunStatusOpts {
-        caps: blaze_screen::Caps { live: true, cols: 160, rows: 40, unicode: true },
-        command: blaze_screen::Command::Check,
-    });
-    status.see(20_000, blaze_screen::Step::Dashboard(&snap));
-    let Some(frame) = status.frame() else { panic!("expected EnterAltScreen dashboard frame") };
-    assert!(matches!(frame, blaze_screen::StatusFrame::EnterAltScreen(_)));
-    let mut out = blaze_screen::LineBuf::<32768>::new();
-    blaze_screen::encode_status(&frame, &blaze_report::terminal::Terminal::PIPE, &mut out).expect("160x40 fits");
-    let rendered = out.as_str();
-    assert!(rendered.contains("workers ["), "core/worker meter strip rendered:\n{rendered}");
-    assert!(rendered.contains("83%"), "worker saturation pct rendered:\n{rendered}");
-    assert!(rendered.contains("WORKERS (20/24)"), "workers header:\n{rendered}");
-    assert!(rendered.contains("worker_crate_00::body_00"), "all 16 blaze workers rendered:\n{rendered}");
-    assert!(rendered.contains("worker_crate_15::body_15"), "slowest blaze worker rendered:\n{rendered}");
-    assert!(rendered.contains("2 errors"), "error count rendered:\n{rendered}");
-    assert!(rendered.contains("5 warnings"), "warning count rendered:\n{rendered}");
-    assert!(rendered.contains("Slowest:"), "slowest strip rendered:\n{rendered}");
+
 }

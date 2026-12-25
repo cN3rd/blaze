@@ -6,7 +6,7 @@ use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use blaze_ladder::front2::source::{NamesSource as _, Records};
 use blaze_own::{CachePadded, SharedAlloc, Vec};
-use blaze_screen::{
+use blaze_cli_core::status::{
     ActiveGroupRef, ActiveItemRef, Activity, MAX_GROUP_ITEMS, RUN_EVERY_MS, Step, Watch, WorkKind,
 };
 use blaze_typeck::ItemKey;
@@ -375,7 +375,7 @@ mod tests {
 
     use blaze_engine::Stage;
     use blaze_own::testing::heap;
-    use blaze_screen::{Activity, MAX_GROUP_ITEMS, RUN_EVERY_MS, Step, Watch, WorkKind};
+    use blaze_cli_core::status::{Activity, MAX_GROUP_ITEMS, RUN_EVERY_MS, Step, Watch, WorkKind};
 
     use super::{ActiveWorkerSlots, ProgressReporter, WalkProgress, format_slot_label, write_short_path};
     use crate::engine_status::{Asking, Board, Heading, Label, write_status};
