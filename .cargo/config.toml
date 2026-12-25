@@ -1,4 +1,5 @@
 [alias]
+xtask = "run --package xtask --"
 tq = "test -- -q"
 qt = "tq"
 lint = "clippy --all-targets -- --cap-lints warn"

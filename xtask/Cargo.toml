@@ -1,0 +1,48 @@
+[package]
+name = "xtask"
+description = "Repository maintenance commands, invoked with `cargo xtask <command>`"
+publish = false
+
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+clap.workspace = true
+blaze-blake3.workspace = true
+blaze-script.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+toml_edit.workspace = true
+# `lint_ratchet` & `dups`: unified per-crate ratchets and duplicate/vocab scanning over `blaze-lint`.
+blaze-lint.workspace = true
+# The workspace's one SHA-256, with no dependencies: `smoke` names the binary it ran by its hash.
+sha2.workspace = true
+# FNV-1a's one home: `lint_table`'s digest of its written file.
+blaze-hash.workspace = true
+blaze-zir.workspace = true
+blaze-surface.workspace = true
+# Hex, its one home: digests named in hex, a git source's commit, `%XX` and `\xNN` escapes.
+const-hex.workspace = true
+# `Shown` and text writers (`ambient`).
+blaze-text.workspace = true
+# Allocator handles and collections (`blaze-own`).
+blaze-own = { workspace = true, features = ["std"] }
+# A plain `fn main`'s one frame (memory from the OS), handed down in place of a heap from nowhere.
+blaze-lex.workspace = true
+# `reality`: the paths of the pins in a checkout (pins/README.md).
+# Canonical `.blaze/` checkout and home paths (`smoke`, `homes`).
+blaze-paths.workspace = true
+# Verified pinned toolchain shelf manifest reading (`smoke`).
+blaze-toolchain.workspace = true
+
+[dev-dependencies]
+# Script tests: a test's root allocator (`blaze_own::testing::heap()`, D102).
+blaze-own = { workspace = true, features = ["std", "testing"] }
+blaze-sim.workspace = true
+
+[lints]
+workspace = true

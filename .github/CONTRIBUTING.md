@@ -8,19 +8,21 @@ The long version, with the rules for code and how to change the vendored rust-an
 ```
 git clone https://github.com/indexable-inc/blaze
 cd blaze
-sh site/install.sh --version "$(cat .github/blaze-cli-version)"   # stage 0: the release CI builds with
-blaze build --release -p blaze-cli                            # blaze builds blaze; it fetches the pinned LLVM itself
+cargo +nightly build --release -p blaze-cli -p blaze-launcher
 ```
 
-blaze is never built with cargo or rustc (AGENTS.md, rule blaze-builds-blaze).
+The repository maintenance commands are in the workspace `xtask` package;
+run `cargo +nightly xtask --help` for the retained subcommands.
 
 ## Test
 
 ```
-blaze test -p blaze-engine -p parser -p syntax
+cargo +nightly test -p xtask
+cargo +nightly xtask layouts
+cargo +nightly xtask toolchain_pins
 ```
 
-CI (`.github/workflows/blaze.yaml`) runs one fast `ci` job with the release `.github/blaze-cli-version` pins: the gate (`tools/gate.txt`) and `blaze test` on Linux arm64. Lean proofs run in `.github/workflows/lean.yaml` when `lean/**` changes.
+CI (`.github/workflows/rustc.yaml`) builds with stock Cargo and checks every workspace target.
 
 The real gate is real crates' own test suites passing under blaze, and tests that state their
 expected result: see [docs/harness.md](../docs/harness.md). Run what fits your change and say in the pull request

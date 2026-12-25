@@ -9,7 +9,7 @@ The rule: AGENTS.md `granular-caching` (65), with 21, 52, 3, 25, 26 and 51. A ro
 *key*: `item` (a function, type, impl, goal, macro call, test), `file`, `unit` (a cargo unit, a
 run of user code), `crate`, `program` (a linked image), `checkout`, `process`, or `none` (it
 keeps no result). A grain of `crate` or coarser has to name its owner or its argument in the
-last cell: `scripts/src/bin/domains.rs` fails otherwise, and fails on a hash domain in `crates/`
+last cell: `cargo xtask domains` fails otherwise, and fails on a hash domain in `crates/`
 that no row under "Domains" lists. Cells come from each cache's module doc and key function; a
 row marked † had its doc read and not its producer, and its cells are that doc's claims.
 

@@ -166,11 +166,11 @@ with blaze's changes made in place. That branch and its history are kept as
 blaze supports one toolchain, the latest nightly, pinned by date in `pins/toolchain`
 (`nightly-2026-10-27`, which says `rustc 1.101.0-nightly (16d1ffac1 2026-10-26)`). Stable
 Rust is not a separate target: what a stable release builds, the nightly builds. blaze
-itself is built with that nightly by blaze, which brings it (`blaze toolchain`): no rustup, and
-no `cargo` or `rustc` of it is run. The pin is written in that
+itself is also built with stock Cargo and nightly Rust; `cargo xtask` runs the repository
+maintenance commands. The pin is written in that
 one file; everything else reads it or is written from it:
 
-- `pins/rust.txt` (by `blaze run -q -p scripts --bin toolchain_pins -- '{"write": true}'`): the
+- `pins/rust.txt` (by `cargo xtask toolchain_pins '{"write": true}'`): the
   sha256 and size of each file blaze downloads as its own toolchain, the nightly's `rustc -V`
   line and its rust-lang/rust commit. A rustc is taken for the pinned one by that whole line,
   since every nightly of a release has the same number.
@@ -181,7 +181,7 @@ one file; everything else reads it or is written from it:
   the Rust ABI in the code generator, `vtable.rs`, `type_id.rs`, symbol names (v0) in
   `symbols.rs`, the intrinsics and lang items, the test harness's call into libtest.
 - Rust reads every pinned fact from `crates/blaze-pins` (constants parsed at compile time from
-  `pins/`, [pins/README.md](../pins/README.md)) and `scripts/src/bin/toolchain_pins.rs` writes
+  `pins/`, [pins/README.md](../pins/README.md)) and `xtask/src/toolchain_pins.rs` writes
   `pins/rust.txt`; no copy of a pinned value is kept anywhere else.
 - `site/install.sh` (which names `pins/toolchain` and lets blaze fetch it), the flake (`rust-bin.nightly.<date>`, for the dev shells and the
   bench nightly alike) and `Cargo.toml`'s `rust-version`.
@@ -189,7 +189,7 @@ one file; everything else reads it or is written from it:
 ### Moving to a newer nightly
 
 Follow [Moving the pin](toolchain.md#moving-the-pin) to update `pins/toolchain`, regenerate
-`pins/rust.txt` with `scripts/src/bin/toolchain_pins.rs`, and refresh the library and lint registry.
+`pins/rust.txt` with `cargo xtask toolchain_pins '{"write":true}'`, and refresh the library and lint registry.
 Then verify the new pin.
 
 1. Refresh `pins/answers/rustc.json` and the CPU table
@@ -200,7 +200,7 @@ Then verify the new pin.
    `rustc_abi`'s renamed layout calls, vectors of at most 128 bits passed in registers on
    x86-64 and AArch64, Windows x64's rule for zero-sized types, the `f16b` and `ppcf128`
    layouts, libtest's new entry `test_main_env_args` and the intrinsic `abort_immediate`.
-3. Check `pins/rust.txt` with `blaze run -q -p scripts --bin toolchain_pins -- '{}'` and run
+3. Check `pins/rust.txt` with `cargo xtask toolchain_pins` and run
    the gate's quick checks on the Mac.
 4. The full tier re-measured at the new commit: the crates' own test suites.
 5. One commit for the bump, landed like any other change.
@@ -268,12 +268,12 @@ machines have; when that is the only loop, thousands of lines are written before
 compiles them, and the first error (2026-11-10: a shadowed binding, then a struct named like
 its crate) arrives an hour in, with the next one an hour after.
 
-`scripts/src/bin/changed.rs` names what a change touches: the packages its files are in and the
+`xtask/src/changed.rs` names what a change touches: the packages its files are in and the
 packages that depend on them, each after what it needs, so the first error is the earliest
 cause.
 
     blaze check
-    blaze test $(blaze run -q -p scripts --bin changed -- '{"base": "origin/main", "print": "args"}')
+    cargo +nightly test $(cargo xtask changed '{"base": "origin/main", "print": "args"}')
 
 `blaze check` takes a directory, not `-p` (checking only the named packages is not in the CLI
 yet); `blaze test` takes the `-p` list.
@@ -369,8 +369,8 @@ no-op, a body edit and a comment edit, each under a timeout, each counted only w
 program's own line, then `blaze check` and `blaze test` with one executed passing assertion) and the result is quoted in the pull request; a compile check is not evidence
 that the binary runs (rule `proof-before-merge`; the `landing` skill has the steps). To make the
 quote, merge origin/main into the branch, build the release `blaze-cli` and `blaze-launcher` of that commit in the same target directory and run
-`cargo +$(cat pins/toolchain) run --locked -q -p scripts --bin smoke -- '{"blaze": "<that blaze>", "work": "<an empty directory>"}' > smoke.txt`
-(`scripts/src/bin/smoke.rs`; it exits 0 only for `verdict ok`; the smoke and its release build
+`cargo xtask smoke '{"blaze": "<that blaze>", "work": "<an empty directory>"}' > smoke.txt`
+(`xtask/src/smoke.rs`; it exits 0 only for `verdict ok`; the smoke and its release build
 still run through cargo, a gap). The quote, the block in smoke.txt
 whose first line is `blaze-smoke 2`, goes in the pull request's body, and `scripts/src/bin/land.rs` puts it there
 from the file you give it. `land` refuses to open, resume or merge a pull request whose quote

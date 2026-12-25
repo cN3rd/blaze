@@ -336,9 +336,9 @@ All items below were verified in the same Codex audit and are disjoint from Rank
 
 ## End-to-end measurement gate
 
-Before promoting any lane from a static candidate to a verified whole-build `🚨 >50%` or `🔅 <100 ms` claim, gate synthetic scaling and check-mode stressors with `blaze run -q -p scripts --bin perfladder -- ab --baseline <A> --candidate <B> --stressor <name> --record-kpi`, and measure whole-self-build and warm guest-output latency with paired interleaved AB/BA runs on the real workspace:
+Before promoting any lane from a static candidate to a verified whole-build `🚨 >50%` or `🔅 <100 ms` claim, gate synthetic scaling and check-mode stressors with `cargo xtask perfladder ab --baseline <A> --candidate <B> --stressor <name> --record-kpi`, and measure whole-self-build and warm guest-output latency with paired interleaved AB/BA runs on the real workspace:
 
 - **Cold self-build (`🧊`):** paired interleaved whole-workspace builds with elapsed time `< 50%` of baseline on identical tree, compiler, store, and worker count.
 - **One-body warm edit (`🔅`):** paired interleaved real-workspace edit runs with p95 `< 100 ms` from save through publication and verified guest output.
-- **Scaling laws:** run `blaze run -q -p scripts --bin perfladder -- scale --stressor <name> --sizes 10,32,100 --fail-superlinear` (enforcing `alpha <= 1.35` per `scripts/src/bin/perfladder/stats.rs:25`), plus a separate stricter `alpha <= 1.15` check for per-item/per-function hot paths.
+- **Scaling laws:** run `cargo xtask perfladder scale --stressor <name> --sizes 10,32,100 --fail-superlinear` (enforcing `alpha <= 1.35` per `xtask/src/perfladder/stats.rs`), plus a separate stricter `alpha <= 1.15` check for per-item/per-function hot paths.
 - **Correctness & crash safety:** zero `PASS -> FAIL` across curriculum stages, zero acknowledged durable states lost under CAS crash injection, and net LOC reduction preserved for subtraction waves.

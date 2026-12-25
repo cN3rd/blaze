@@ -139,6 +139,6 @@ for), **not checked**.
 ## What a bump does
 
 The lint registry is generated from rustc's source at the pinned commit
-(`scripts/src/bin/lint_table.rs`, [toolchain.md](toolchain.md) step 7) and the gate holds it to
+(`xtask/src/lint_table.rs`, [toolchain.md](toolchain.md) step 7) and the gate holds it to
 the pin; it was a hand copy of rustc 1.99's until this branch (agents row `lang1100-2`). The
 feature gates of blaze-diagnostics are still copied by hand.

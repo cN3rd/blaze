@@ -28,7 +28,7 @@ host need the pinned nightly (`pins/toolchain`).
 | Script | What it checks |
 |---|---|
 | `answers.py --write` | Not a check: writes what the pinned rustc answers to the questions blaze answers in its place (`-vV`, `--print cfg`, cargo's probe of file names, `target-spec-json`) into `pins/answers/rustc.json`, after a toolchain bump, on each CI host ([no-rustc.md](no-rustc.md), step B) |
-| `scripts/src/bin/toolchain_pins.rs` | That the sha256 and size of each file of blaze's own Rust (`pins/rust.txt`) are what the release's manifest at static.rust-lang.org says, for every host blaze ships for; `'{"write": true}'` regenerates them when blaze moves to another release. Needs the network |
+| `xtask/src/toolchain_pins.rs` | That the sha256 and size of each file of blaze's own Rust (`pins/rust.txt`) are what the release's manifest at static.rust-lang.org says, for every host blaze ships for; `'{"write": true}'` regenerates them when blaze moves to another release. Needs the network |
 | `nightly_features.py '{"dry_run": true}'` | Not a check: keeps the GitHub issue tree of the pinned nightly's unstable features (#967), so every `#![feature(..)]` blaze has to accept is tracked. Each language feature of rustc_feature's `unstable.rs` at toolchain/UPSTREAM's commit is an issue labelled `nightly-feature` under a group of at most 100 sub-issues; the library features (the `#[unstable]` and `#[rustc_const_unstable]` attributes of the sysroot crates in rust-src's library/) are one issue, #969, for what blaze has to do for all of them (`'{"library": true}'` makes one each). A rerun creates only what is missing (by a hidden marker in each body), links what is not under its group, and comments on and closes the issue of a feature stabilized or removed since. `'{}'` makes the changes, paced under GitHub's limits. Needs `gh` |
 
 ### Reading the workspace as cargo does
@@ -52,7 +52,7 @@ memory uses it rather than a way of its own.
 
 ### Which packages a change touches
 
-`scripts/src/bin/changed.rs` checks nothing itself: it prints the workspace packages a change
+`xtask/src/changed.rs` checks nothing itself: it prints the workspace packages a change
 touches and the packages that depend on them, each after what it needs, as `-p` arguments
 (`"print": "args"`), for a check of a change in minutes
 ([contributing.md](contributing.md#checking-a-change-fast)).
@@ -116,7 +116,7 @@ No check refuses a pull request for its formatting: `fmt.yaml` formats main afte
 commits the result as `fmt`. Run `blaze fmt --all` before pushing all the same, so that the
 diff of a pull request is its change.
 
-`scripts/src/bin/lint_ratchet.rs` (`suite: "rustcsites"`) fails when blaze's code gains a place that
+`xtask/src/lint_ratchet.rs` (`suite: "rustcsites"`) fails when blaze's code gains a place that
 starts rustc, rustdoc or cargo ([no-rustc.md](no-rustc.md)).
 
 The repository has zero Python (`tools/gate.txt` runs pure Rust binaries from `scripts/src/bin/`,

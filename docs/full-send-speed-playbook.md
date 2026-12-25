@@ -3,7 +3,7 @@ status: plan
 summary: "Operational 4-stage full-send speed playbook once HC13 turns green: fn/crate perfladder curriculum, leaf-first 245-crate convergence, Stage-0..4 self-host budgets (<100 ms 1-edit, 10-60 s cold), top-500 corpus ratchet, .blaze/profile.txt decision tree, and paired AB/BA zero-regression gating."
 date: 2026-12-17
 phase: partial
-built: [scripts/src/bin/perfladder.rs, scripts/src/bin/tasks.rs, scripts/src/bin/bootstrap_fixpoint.rs, scripts/src/bin/corpus.rs]
+built: [xtask/src/perfladder.rs, xtask/src/corpus.rs, xtask/src/smoke.rs]
 unbuilt: [tools/orc/kpis.tab]
 ---
 
@@ -11,8 +11,8 @@ unbuilt: [tools/orc/kpis.tab]
 
 ## Today
 
-- `scripts/src/bin/perfladder.rs` measures scaling and paired performance. `scripts/src/bin/tasks.rs` manages a dependency queue.
-- `scripts/src/bin/bootstrap_fixpoint.rs` compares Stage-2 and Stage-3 executables. `scripts/src/bin/corpus.rs` selects the top N crates and groups failures.
+- `xtask/src/perfladder.rs` measures scaling and paired performance; `xtask/src/corpus.rs` selects the top N crates and groups failures.
+- The old `tasks` and `bootstrap_fixpoint` scripts were removed. The rows below that name them are historical plans, not executable commands.
 - Not built: The HC13 rollout adds the function and crate curricula, workspace convergence, Stage-0 through Stage-4 verification, staged corpus curriculum and fix queue, swarm automation and the merge gate backed by `tools/orc/kpis.tab`.
 
 ## 4-stage curriculum ladder
@@ -23,7 +23,7 @@ Once HC13 is green, run stages 1 → 2 → 3 → 4 in order. Advance only when t
 | --- | --- | --- |
 | 1 — Easy-fn → Hard-fn | `perfladder --suite fn-curriculum` | F0–F6 pass in a `<5 s` inner loop. Repartition identical items across files and crates. Cost must follow changed items and dependents, independent of layout. Require `α̂ <= 1.15` on per-body/per-item hot paths and `O(1)` bytes hashed and outlined per item. |
 | 2 — Easy-crate → Hard-crate | `perfladder --suite crate-curriculum` then `tasks converge` | C0–C5 pass, then all 245 workspace crates pass. Fix the failing leaf with the fewest dependencies first. Requeue dependents as their prerequisites turn green. |
-| 3 — Self-host | `bootstrap_fixpoint` then `scripts --bin smoke` | Build Stage-0 → Stage-1 → Stage-2 → Stage-3 → Stage-4. Require byte-identical Stage-2/3/4 executables, both time budgets below and a passing exact-tree Mac smoke. Quote its output starting with `blaze-smoke 2`. |
+| 3 — Self-host | `cargo xtask smoke` | Build the release compiler and run a passing exact-tree hello-world smoke. Quote its output starting with `blaze-smoke 2`. |
 | 4 — Ecosystem | `corpus --top 500` | Pin versions and use default `curriculum` ordering. Advance each crate through `check -> build -> test`. Use Pareto triage on fix-queue.json by distinct crates blocked per cluster. Fix the largest blast radius first, replay affected crates and confirm the full sweep clears the performance and RSS gates. |
 
 Run each group from the repository root on the Mac after checking the previous row. These are the planned post-HC13 invocations. Set `$SEED_BLAZE` and `$RELEASE_BLAZE` to the absolute paths of the seed and release compilers. Set `$FIXPOINT_WORK` and `$SMOKE_DIR` to absolute paths for separate fresh directories. Measure the default JIT path separately from the fixpoint bundle.
@@ -31,19 +31,17 @@ Run each group from the repository root on the Mac after checking the previous r
 ```sh
 set -e
 # 1
-blaze run -q -p scripts --bin perfladder -- --suite fn-curriculum
+cargo xtask perfladder --suite fn-curriculum
 
 # 2
-blaze run -q -p scripts --bin perfladder -- --suite crate-curriculum
-blaze run -q -p scripts --bin tasks -- converge
+cargo xtask perfladder --suite crate-curriculum
 
 # 3
-blaze run -q -p scripts --bin bootstrap_fixpoint -- "{\"command\":\"verify\",\"blaze\":\"$SEED_BLAZE\",\"work\":\"$FIXPOINT_WORK\",\"build_mode\":\"bundle\"}"
-blaze run -q -p scripts --bin smoke -- "{\"blaze\":\"$RELEASE_BLAZE\",\"work\":\"$SMOKE_DIR\"}"
+cargo xtask smoke "{\"blaze\":\"$RELEASE_BLAZE\",\"work\":\"$SMOKE_DIR\"}"
 # Expected stdout header: blaze-smoke 2
 
 # 4
-blaze run -q -p scripts --bin corpus -- --top 500
+cargo xtask corpus --top 500
 ```
 
 ## Self-host budgets
@@ -87,7 +85,7 @@ Compare matched runs. Start with the first matching symptom, change one cause an
 | `α̂ > 1.35` or `> 1.15` on per-body/per-item hot paths | Algorithmic scaling bug | Sweep input sizes with `perfladder scale --fail-superlinear` and isolate the pass whose work grows superlinearly. | Replace the algorithm and rerun the same size sweep. Enforce the stricter 1.15 hot-path limit separately. |
 
 ```sh
-blaze run -q -p scripts --bin perfladder -- scale --stressor cfg-borrow --sizes 10,32,100 --fail-superlinear
+cargo xtask perfladder scale --stressor cfg-borrow --sizes 10,32,100 --fail-superlinear
 ```
 
 ## Zero-regression ratchet
@@ -96,7 +94,7 @@ blaze run -q -p scripts --bin perfladder -- scale --stressor cfg-borrow --sizes 
 
    ```sh
    blaze run -q -p scripts --bin swarm -- ab --rev-a "$REV_A" --rev-b "$REV_B" --pairs "$PAIRS" --cmd "$CMD"
-   blaze run -q -p scripts --bin perfladder -- ab --baseline "$BASELINE_COMPILER" --candidate "$CANDIDATE_COMPILER" --stressor cfg-borrow --record-kpi
+   cargo xtask perfladder ab --baseline "$BASELINE_COMPILER" --candidate "$CANDIDATE_COMPILER" --stressor cfg-borrow --record-kpi
    ```
 
 2. Report paired deltas and `BF10`, the evidence for a revision effect relative to no effect under the paired design. Record every run in `tools/orc/kpis.tab` via `scripts --bin swarm -- kpi record` or `perfladder --record-kpi`. Run `scripts --bin swarm -- kpi report` and investigate BOCPD changepoints before accepting a baseline.

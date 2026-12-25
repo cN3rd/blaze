@@ -46,6 +46,12 @@ jobs:
           rustc -vV
       - name: check libraries and binaries
         run: cargo check --workspace --lib --bins --locked --keep-going
+      - name: xtask fast checks
+        run: |
+          cargo xtask --help
+          cargo xtask lint_table
+          cargo xtask toolchain_pins
+          cargo test -p xtask --locked
       # Report only until three stale tests are rewritten by their owners: blaze-cas
       # phase_commit_tests (`Sim::fail_syncs` now lasts until a crash), blaze-cli
       # engine_check/global (an `ExtentLend` no longer lets a test replace its proved bytes),

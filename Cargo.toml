@@ -1,7 +1,7 @@
 [workspace]
 members = [
     "crates/*",
-    # The repository's scripts, built by the pinned released blaze (docs/plan/design/scripts.md).
+    "xtask",
     # Release-only scripts (`toolchain_cut`, `library_archive`), kept out of gate builds.
     "scripts-release",
 ]
@@ -120,10 +120,8 @@ miniz_oxide.opt-level = 3
 # Every key's digest is hashed in tests and build dependencies: optimized, as a build dependency is not by default.
 blake3.opt-level = 3
 blaze-blake3.opt-level = 3 # every key's digest: its tests hash every length to 4 KiB at 16 alignments
-# The tier 0 scripts (`blaze run -p scripts --bin <name>`) are run, not developed: `docs check`
-# reads every tracked file, and unoptimized it took 26.5 s. The scripts and what they parse with
-# are optimized in dev builds too.
-scripts.opt-level = 3
+# Keep maintenance commands responsive in dev builds.
+xtask.opt-level = 3
 scripts-release.opt-level = 3
 blaze-script.opt-level = 3
 memchr.opt-level = 3

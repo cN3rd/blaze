@@ -59,7 +59,7 @@ is put there the same way.
 
 `harness/smoke/` holds small programs that must build and run correctly with `blaze run` and
 `blaze test`, each with the output it must print, and the projects (`smoke.json`); the release
-smoke gate runs via `scripts/src/bin/smoke.rs` (`harness/versus/`).
+smoke gate runs via `cargo xtask smoke` (`xtask/src/smoke.rs`, `harness/versus/`).
 
 - **std** (no dependencies):
   `HashMap` insert and iterate, `thread::spawn` + `join`, `thread_local!`, `Mutex`/`OnceLock`/

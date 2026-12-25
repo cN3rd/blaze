@@ -53,7 +53,7 @@ below still finds is the list after it.
 
 | Step | What it removed |
 |---|---|
-| A | nothing: every rustc run counted, new ones refused (`scripts/src/bin/lint_ratchet.rs`, suite `rustcsites`) |
+| A | nothing: every rustc run counted, new ones refused (`cargo xtask lint_ratchet`, suite `rustcsites`) |
 | B | every question asked of rustc (`-vV`, `--print cfg`): blaze answers |
 | C | the assembler run for `asm!` |
 | D | the fallback on an error: blaze's verdict is the final word |
@@ -77,7 +77,7 @@ anything blaze compiles.
 
 ## What is left
 
-`scripts/src/bin/lint_ratchet.rs` (`suite: "rustcsites"`, the gate's `rustc sites` row) scans every file under `crates/`
+`cargo xtask lint_ratchet` (`suite: "rustcsites"`, the gate's `rustc sites` row) scans every file under `crates/`
 for places that start rustc, rustdoc, cargo or rustup or read which one to start, and holds them
 at **hard zero** (no ratchet file exists; any place fails). Zero places remain under `crates/`:
 `crates/blaze-std/tests/refusals.rs` invokes `blaze`,
