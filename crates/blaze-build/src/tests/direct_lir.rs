@@ -38,8 +38,8 @@ pub(super) fn compare_machine<'a>(
         Err(err) => panic!("lower machine: {err:?}"),
     };
     let mut air = guard(air, alloc);
-    let plan = with alloc = alloc {
-        match crate::machine_lower::prepare(&mut air.0, &mut subst, adts, 2, alloc) {
+    let plan = {
+        match crate::machine_lower::prepare(&mut air.0, &mut subst, adts, 2, alloc, alloc) {
             Ok(plan) => plan,
             Err(err) => panic!("prepare machine: {err:?}"),
         }
@@ -216,8 +216,8 @@ fn verification_only_owners_have_no_executable_body() {
         let mut view = body.view(MAIN, root);
         view.fn_mode = mode;
         let checked = check_source(&world, &view);
-        with alloc = blaze_own::testing::heap().alloc() {
-            match blaze_typeck::project_exec(&view, &checked) {
+        { let alloc = blaze_own::testing::heap().alloc();
+            match blaze_typeck::project_exec(&view, &checked, alloc) {
                 Ok(exec) => assert!(exec.is_none()),
                 Err(err) => panic!("project verification owner: {err:?}"),
             }
@@ -267,8 +267,8 @@ fn erased_tail_is_a_unit_value_with_no_operands() {
             view.ghost_blocks = &blocks;
         }
         let checked = check_source(&world, &view);
-        let exec = with alloc = alloc {
-            match blaze_typeck::project_exec(&view, &checked) {
+        let exec = {
+            match blaze_typeck::project_exec(&view, &checked, alloc) {
                 Ok(Some(exec)) => exec,
                 Ok(None) => panic!("runtime owner"),
                 Err(err) => panic!("project runtime owner: {err:?}"),
@@ -281,9 +281,8 @@ fn erased_tail_is_a_unit_value_with_no_operands() {
         };
         assert!(matches!(runtime.exprs[unit.ix()], Expr::Tuple { elems } if elems.len == 0));
         let facts = exec.checked();
-        let unit_ty = match facts.types.node(facts.expr_ty[unit.ix()]) {
-            Ok(ty) => ty,
-            Err(err) => panic!("unit type: {err:?}"),
+        let Some(&unit_ty) = facts.types.view().get(facts.expr_ty[unit.ix()]) else {
+            panic!("unit type: not interned");
         };
         assert_eq!(unit_ty, UNIT);
     }
@@ -337,8 +336,8 @@ fn only_runtime_locals_and_calls_reach_air() {
     assert_eq!(checked.closures.len(), 1);
     assert_eq!(checked.captures.len(), 1);
     assert!(checked.types.view().nodes().any(|ty| *ty == logical_ty));
-    let exec = with alloc = alloc {
-        match blaze_typeck::project_exec(&view, &checked) {
+    let exec = {
+        match blaze_typeck::project_exec(&view, &checked, alloc) {
             Ok(Some(exec)) => exec,
             Ok(None) => panic!("runtime owner"),
             Err(err) => panic!("project runtime owner: {err:?}"),
@@ -419,8 +418,8 @@ fn short_circuit_and_two_returning_arms_leave_an_unreachable_join() {
     let a = body.bind("a");
     let b = body.bind("b");
     let c = body.bind("c");
-    with alloc = blaze_own::testing::heap().alloc() {
-        body.params.0.extend_from_slice(&[a, b, c]);
+    { let alloc = blaze_own::testing::heap().alloc();
+        body.params.0.extend_from_slice(&[a, b, c], alloc);
     }
     let a = body.local(a);
     let b = body.local(b);
@@ -443,7 +442,7 @@ fn loop_backedge_and_break_value() {
     world.func(MAIN.0, "main", &[PNode::Bool], I32);
     let mut body = BodyBuf::new();
     let again = body.bind("again");
-    with alloc = blaze_own::testing::heap().alloc() { body.params.0.push(again); }
+    { let alloc = blaze_own::testing::heap().alloc(); body.params.0.push(again, alloc); }
     let target = body.e(Expr::Missing);
     let cond = body.local(again);
     let next = body.e(Expr::Continue { target });
@@ -462,14 +461,14 @@ fn integer_match_feeds_a_join_before_arithmetic() {
     world.func(MAIN.0, "main", &[I32], I32);
     let mut body = BodyBuf::new();
     let x = body.bind("x");
-    with alloc = blaze_own::testing::heap().alloc() { body.params.0.push(x); }
+    { let alloc = blaze_own::testing::heap().alloc(); body.params.0.push(x, alloc); }
     let scrutinee = body.local(x);
     let arms = [
         Arm { pat: body.pat_int(1), guard: None, body: body.int(10, None) },
         Arm { pat: body.pat_int(2), guard: None, body: body.int(20, None) },
         Arm { pat: body.pat(Pat::Wild), guard: None, body: body.int(30, None) },
     ];
-    with alloc = blaze_own::testing::heap().alloc() { body.arms.0.extend_from_slice(&arms); }
+    { let alloc = blaze_own::testing::heap().alloc(); body.arms.0.extend_from_slice(&arms, alloc); }
     let value = body.e(Expr::Match { scrutinee, arms: List { start: 0, len: 3 } });
     let offset = body.int(12, None);
     let root = body.bin(BinOp::Add, value, offset);
@@ -547,7 +546,7 @@ fn cold_selection_streams_the_same_record() {
     world.func(MAIN.0, "main", &[I32], I32);
     let mut body = BodyBuf::new();
     let divisor = body.bind("divisor");
-    with alloc = alloc { body.params.0.push(divisor); }
+    body.params.0.push(divisor, alloc);
     let lhs = body.int(84, None);
     let rhs = body.local(divisor);
     let root = body.bin(BinOp::Div, lhs, rhs);

@@ -1608,12 +1608,12 @@ mod adt {
     use super::super::{Layout, TagEncoding, Variants};
 
     #[derive(PartialEq, Eq)]
-    pub enum Kind {
+    pub(super) enum Kind {
         Direct,
         NicheOrNone,
     }
 
-    pub fn kind(l: &Layout) -> Kind {
+    pub(super) fn kind(l: &Layout) -> Kind {
         match l.variants {
             Variants::Multiple { encoding: TagEncoding::Direct, .. } => Kind::Direct,
             Variants::Multiple { encoding: TagEncoding::Niche { .. } | TagEncoding::TbiTopByte, .. }

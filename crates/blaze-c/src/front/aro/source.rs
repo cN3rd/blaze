@@ -253,7 +253,7 @@ impl SourceFile {
 
     /// Releases all buffers owned by this source file back to `alloc`.
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.path.free();
         self.spliced.free();
         self.splices.free();
@@ -265,7 +265,7 @@ impl<'a> DropWith<Alloc<'a>> for SourceFile {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 
@@ -309,8 +309,9 @@ impl SourceMap {
         root: Root,
         path: RelPath<'_>,
         raw: &[u8],
-    ) -> Result<HeaderId, SourceError> using alloc: Alloc<'_> {
-        self.add_internal(root, path.as_str(), raw, false)
+        alloc: Alloc<'_>,
+    ) -> Result<HeaderId, SourceError> {
+        self.add_internal(root, path.as_str(), raw, false, alloc)
     }
 
     /// Adds a synthetic source buffer (e.g., `<predefined>` or `<command-line>`).
@@ -318,8 +319,9 @@ impl SourceMap {
         &mut self,
         label: &str,
         raw: &[u8],
-    ) -> Result<HeaderId, SourceError> using alloc: Alloc<'_> {
-        self.add_internal(Root::Shelf, label, raw, true)
+        alloc: Alloc<'_>,
+    ) -> Result<HeaderId, SourceError> {
+        self.add_internal(Root::Shelf, label, raw, true, alloc)
     }
 
     fn add_internal(
@@ -328,7 +330,8 @@ impl SourceMap {
         path_str: &str,
         raw: &[u8],
         synthetic: bool,
-    ) -> Result<HeaderId, SourceError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<HeaderId, SourceError> {
         let raw_len = u32::try_from(raw.len())
             .ok()
             .filter(|&n| n <= MAX_SOURCE_BYTES)
@@ -355,7 +358,7 @@ impl SourceMap {
         };
         let mut file = LinearGuard::new(file, move |f: SourceFile| f.drop_with(alloc));
         let SourceFile { spliced, splices, raw_line_starts, .. } = &mut *file;
-        splice_phase_1_2(raw, spliced, splices, raw_line_starts)?;
+        splice_phase_1_2(raw, spliced, splices, raw_line_starts, alloc)?;
         self.files.try_reserve(1)?;
         if let Err(refused) = self.files.try_push(LinearGuard::dismiss(file)) {
             refused.value.free();
@@ -384,7 +387,7 @@ impl SourceMap {
 
     /// Frees every [`SourceFile`] and the backing vector back to `alloc`.
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.files.drop_with_alloc_elems(alloc);
     }
 }
@@ -393,7 +396,7 @@ impl<'a> DropWith<Alloc<'a>> for SourceMap {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 
@@ -411,7 +414,8 @@ fn splice_phase_1_2(
     spliced: &mut CompactVec<u8>,
     splices: &mut CompactVec<SpliceEntry>,
     raw_line_starts: &mut CompactVec<u32>,
-) -> Result<(), SourceError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), SourceError> {
     spliced.try_reserve_exact(raw.len())?;
     raw_line_starts.try_reserve_exact(16)?;
     raw_line_starts.try_push(0)?;
@@ -430,7 +434,8 @@ fn splice_phase_1_2(
         logical_pos: u32,
         delta: u32,
         removed: &mut u32,
-    ) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), AllocFailure> {
         if delta == 0 {
             return Ok(());
         }
@@ -449,7 +454,7 @@ fn splice_phase_1_2(
     // Strip UTF-8 BOM if present at byte 0.
     if raw.starts_with(b"\xEF\xBB\xBF") {
         i = 3;
-        record_removal(splices, 0, 3, &mut removed)?;
+        record_removal(splices, 0, 3, &mut removed, alloc)?;
     }
 
     // Each cursor advances only over bytes observed in raw, whose length
@@ -464,14 +469,14 @@ fn splice_phase_1_2(
                 let crlf = raw.get(j) == Some(&b'\r') && raw.get(j + 1) == Some(&b'\n');
                 let nl_end = j + if crlf { 2 } else { 1 };
                 raw_line_starts.try_push(offset(nl_end)?)?;
-                record_removal(splices, offset(spliced.len())?, offset(nl_end - i)?, &mut removed)?;
+                record_removal(splices, offset(spliced.len())?, offset(nl_end - i)?, &mut removed, alloc)?;
                 i = nl_end;
                 continue;
             }
         }
         if b == b'\r' || b == b'\n' {
             if b == b'\r' && raw.get(i + 1) == Some(&b'\n') {
-                record_removal(splices, offset(spliced.len())?, 1, &mut removed)?;
+                record_removal(splices, offset(spliced.len())?, 1, &mut removed, alloc)?;
                 i += 1;
             }
             spliced.try_push(b'\n')?;

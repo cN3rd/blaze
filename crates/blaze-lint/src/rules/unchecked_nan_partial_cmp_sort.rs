@@ -26,7 +26,7 @@ pub(crate) const RULE: Module = Module {
 
 /// The stream dispatches on the name after a dot or pipe, outside macros and attributes.
 pub(crate) fn check_at(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
-    let unchecked = with alloc = sink.alloc { comparator(v, i) };
+    let unchecked = { let alloc = sink.alloc; comparator(v, i, alloc) };
     if unchecked.is_some() && !scope_track::is_locally_allowed(v, i, RULE.lint) {
         sink.report(v.span(i, i), 0);
     }
@@ -192,7 +192,7 @@ fn root<'u>(v: &View<'u, '_>, mut r: Range<usize>) -> Option<(&'u str, bool)> {
     None
 }
 
-fn comparator(v: &View<'_, '_>, method: usize) -> Option<()> using alloc: Alloc<'_> {
+fn comparator(v: &View<'_, '_>, method: usize, alloc: Alloc<'_>) -> Option<()> {
     let mut open = method.checked_add(1)?;
     if v.colons(open) {
         open = scope_track::matching_angle_close(v, open + 2)? + 1;
@@ -240,7 +240,7 @@ fn comparator(v: &View<'_, '_>, method: usize) -> Option<()> using alloc: Alloc<
         while let Some((recv, op, args)) = call(v, expr) {
             if op == "then" || op == "then_with" {
                 if let Some(tie) = tie_breaker(v, op, args) {
-                    pending.push(tie);
+                    pending.push(tie, alloc);
                 }
             } else if op != "reverse" {
                 if let Some(is_direct) = comparison(v, recv, op, args, a, b) {
@@ -254,7 +254,7 @@ fn comparator(v: &View<'_, '_>, method: usize) -> Option<()> using alloc: Alloc<
         let Some(next) = pending.pop() else { break };
         expr = next;
     }
-    pending.free();
+    pending.free(alloc);
     (projected || (direct && !total_a && !total_b && !total_receiver(v, method))).then_some(())
 }
 
@@ -299,15 +299,15 @@ mod tests {
     #[test]
     fn distant_bindings_cannot_exempt_an_unchecked_comparator() {
         let heap = blaze_own::testing::heap().alloc();
-        with alloc = heap {
+        { let alloc = heap;
             let mut src = blaze_own::cap::String::new();
-            src.push_str("fn f(xs: &mut [i32]) {");
+            src.push_str("fn f(xs: &mut [i32]) {", alloc);
             for _ in 0..super::super::MAX_HEADER_STEPS {
-                src.push(';');
+                src.push(';', alloc);
             }
-            src.push_str("xs |> sort_by(|a,b| a |> partial_cmp(b) |> unwrap); }");
+            src.push_str("xs |> sort_by(|a,b| a |> partial_cmp(b) |> unwrap); }", alloc);
             assert_eq!(found(RULE.rule, src.as_str(), FILE).len(), 1);
-            src.free();
+            src.free(alloc);
         }
     }
 

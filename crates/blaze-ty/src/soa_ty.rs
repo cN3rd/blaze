@@ -539,9 +539,7 @@ impl<A: Allocator + Copy> SoaLayoutPlan<A> {
         };
         let handle = plan.alloc.handle();
         // 1. Validate descriptors & detect duplicate field_ids without recursion or stops.
-        with alloc = handle {
-            plan.by_id.try_reserve_exact(fields.len()).map_err(SoaLayoutError::allocation)?;
-        }
+        plan.by_id.try_reserve_exact(fields.len(), handle).map_err(SoaLayoutError::allocation)?;
         for (i, fi) in fields.iter().enumerate() {
             if fi.bits_per_elem > 7 || (fi.bits_per_elem > 0 && fi.is_bool) {
                 return Err(SoaLayoutError::InvalidSubByteBits {
@@ -570,8 +568,8 @@ impl<A: Allocator + Copy> SoaLayoutPlan<A> {
                     bits: fi.bits_per_elem,
                 });
             }
-            with alloc = handle {
-                plan.by_id.try_push((fi.field_id, i)).map_err(|err| SoaLayoutError::allocation(err.why))?;
+            {
+                plan.by_id.try_push((fi.field_id, i), handle).map_err(|err| SoaLayoutError::allocation(err.why))?;
             }
         }
         plan.by_id.as_mut_slice().sort_unstable();
@@ -660,34 +658,31 @@ impl<A: Allocator + Copy> SoaLayoutPlan<A> {
         pending.as_mut_slice().sort_unstable_by(PendingCol::cmp_layout);
 
         // 4. Finalize physical columns, prefix byte sums, and slab alignment.
-        with alloc = handle {
-            plan.physical_cols.try_reserve_exact(pending.len())
-                .map_err(SoaLayoutError::allocation)?;
-        }
+        plan.physical_cols.try_reserve_exact(pending.len(), handle)
+            .map_err(SoaLayoutError::allocation)?;
 
         for (idx, col) in pending.as_slice().iter().enumerate() {
             let Ok(col_idx) = u16::try_from(idx) else {
                 return Err(SoaLayoutError::TooManyColumns { count: pending.len() });
             };
             plan.slab_align = plan.slab_align.max(col.elem_align);
-            with alloc = handle {
-                plan.physical_cols.try_push(PhysicalCol {
-                    col_idx,
-                    elem_size: col.elem_size,
-                    elem_align: col.elem_align,
-                    row_prefix: plan.row_stride,
-                    kind: col.kind,
-                })
-                .map_err(|err| SoaLayoutError::allocation(err.why))?;
-            }
+            plan.physical_cols.try_push(PhysicalCol {
+                col_idx,
+                elem_size: col.elem_size,
+                elem_align: col.elem_align,
+                row_prefix: plan.row_stride,
+                kind: col.kind,
+            },
+            handle)
+            .map_err(|err| SoaLayoutError::allocation(err.why))?;
             plan.row_stride = plan.row_stride
                 .checked_add(u64::from(col.elem_size))
                 .ok_or(SoaLayoutError::LayoutOverflow)?;
         }
 
         // 5. Build logical `ColumnPlace` table in declaration order pointing into final `col_idx`s.
-        with alloc = handle {
-            plan.places.try_reserve_exact(fields.len()).map_err(SoaLayoutError::allocation)?;
+        {
+            plan.places.try_reserve_exact(fields.len(), handle).map_err(SoaLayoutError::allocation)?;
         }
 
         // cmp_layout ignores element size and orders columns by (alignment, kind, id).
@@ -721,10 +716,8 @@ impl<A: Allocator + Copy> SoaLayoutPlan<A> {
                 let col_idx = column(f.align, PhysicalColKind::Direct { field_id })?;
                 SoaColStorage::Direct { col_idx, size: f.size, align: f.align }
             };
-            with alloc = handle {
-                plan.places.try_push(ColumnPlace { field_id, storage })
-                    .map_err(|err| SoaLayoutError::allocation(err.why))?;
-            }
+            plan.places.try_push(ColumnPlace { field_id, storage }, handle)
+                .map_err(|err| SoaLayoutError::allocation(err.why))?;
         }
 
         drop(pending);

@@ -8,7 +8,7 @@
 use blaze_own::cap::Vec;
 use blaze_own::text::format_into;
 use blaze_own::{Alloc, AllocFailure, DropWith, replace_linear};
-use std::safety::RelPath;
+use bstd::safety::RelPath;
 
 use crate::RenderBuffer;
 use crate::schema::{RefEntry, Served};
@@ -217,8 +217,8 @@ impl<'a> Citations<'a> {
         if let Some(pos) = self.order.as_slice().iter().position(|r| r.key == key) {
             return Ok(Some((pos + 1, entry)));
         }
-        with alloc = self.alloc {
-            self.order.try_push(entry).map_err(|r| r.why)?;
+        { let alloc = self.alloc;
+            self.order.try_push(entry, alloc).map_err(|r| r.why)?;
         }
         Ok(Some((self.order.len(), entry)))
     }

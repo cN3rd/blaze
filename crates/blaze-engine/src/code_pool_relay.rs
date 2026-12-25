@@ -230,10 +230,10 @@ pub struct Relay<'a, J, E, M = SVec<'a, u8>> {
 
 impl<J, E, M> Drop for Relay<'_, J, E, M> {
     fn drop(&mut self) {
-        with alloc = self.opts.alloc.local() {
-            self.askers.clear_and_free();
-            self.building.clear_and_free();
-            self.actions.clear_and_free();
+        { let alloc = self.opts.alloc.local();
+            self.askers.clear_and_free(alloc);
+            self.building.clear_and_free(alloc);
+            self.actions.clear_and_free(alloc);
         }
     }
 }
@@ -256,17 +256,17 @@ impl<'a, J, E, M: KeptEntry> Relay<'a, J, E, M> {
         // Build or up to one answer per child. Free is a separate feed.
         relay.jobs.try_reserve(opts.workers)
             .map_err(|cause| RelayError::Pool(PoolError::Allocation { column: "jobs", cause }))?;
-        with alloc = a.local() {
-            relay.actions.try_reserve_exact(opts.children.min(opts.asks).max(2))
+        { let alloc = a.local();
+            relay.actions.try_reserve_exact(opts.children.min(opts.asks).max(2), alloc)
                 .map_err(|cause| RelayError::Pool(PoolError::Allocation { column: "actions", cause }))?;
-            relay.askers.try_reserve_exact(opts.children)
+            relay.askers.try_reserve_exact(opts.children, alloc)
                 .map_err(|cause| RelayError::Pool(PoolError::Allocation { column: "askers", cause }))?;
             for _ in 0..opts.children {
-                relay.askers.push(Asker { end: End::Live, asked: None, got: None });
+                relay.askers.push(Asker { end: End::Live, asked: None, got: None }, alloc);
             }
-            relay.building.try_reserve_exact(opts.workers)
+            relay.building.try_reserve_exact(opts.workers, alloc)
                 .map_err(|cause| RelayError::Pool(PoolError::Allocation { column: "building", cause }))?;
-            relay.building.resize(opts.workers, None);
+            relay.building.resize(opts.workers, None, alloc);
         };
         for worker in 0..opts.workers {
             relay.feed(now, Event::Free(Worker(worker)))?;
@@ -641,8 +641,8 @@ impl<'a, J, E, M: KeptEntry> Relay<'a, J, E, M> {
     }
 
     fn append_actions(&mut self, now: Time, event: Event<'_>) -> Result<(), RelayError> {
-        with alloc = self.opts.alloc.local() {
-            self.pool.step(now, event, &mut self.actions).map_err(RelayError::Pool)
+        { let alloc = self.opts.alloc.local();
+            self.pool.step(now, event, &mut self.actions, alloc).map_err(RelayError::Pool)
         }
     }
 

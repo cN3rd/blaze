@@ -80,7 +80,8 @@ pub trait Optimizer {
         &mut self,
         instance: InstanceKey,
         callees: &[Callee],
-    ) -> Result<Made<'a, Optimized<'a>>, Why> using alloc: Alloc<'a>;
+        alloc: Alloc<'a>,
+    ) -> Result<Made<'a, Optimized<'a>>, Why>;
 }
 
 /// The code identity each instance has now: the program's manifest, as the parent holds it.
@@ -292,7 +293,7 @@ impl<'id, 'a> Tier<'id, 'a> {
         }
         *state = State::Queued { snapshot };
         *current = Some(instance);
-        with alloc = self.alloc { self.queue.push_back(slot) };
+        self.queue.push_back(slot, self.alloc);
         self.pump(out)
     }
 
@@ -341,7 +342,7 @@ impl<'id, 'a> Tier<'id, 'a> {
                     }
                 }
                 let code = optimized.code;
-                with alloc = self.alloc { self.records.insert(slot, optimized); }
+                self.records.insert(slot, optimized, self.alloc);
                 *self.state(slot)? = State::Optimized;
                 out.push(Effect::File { slot });
                 out.push(Effect::Publish { slot, code });
@@ -362,7 +363,7 @@ impl<'id, 'a> Tier<'id, 'a> {
                         None => {
                             let mut jobs = GuardedVec::new_in(self.alloc);
                             jobs.push(slot);
-                            with alloc = self.alloc { self.making.insert(*key, jobs); }
+                            self.making.insert(*key, jobs, self.alloc);
                             out.push(Effect::Make { key: *key });
                         }
                     }
@@ -382,7 +383,7 @@ impl<'id, 'a> Tier<'id, 'a> {
     /// The record `key` was made (or could not be): each job that lacked it is entered again
     /// once it lacks nothing, or fails.
     pub fn made(&mut self, key: RecordKey, result: Result<(), Why>, out: &mut GuardedVec<'_, Effect>) -> Result<(), Error> {
-        let jobs = with alloc = self.alloc { self.making.remove(&key) };
+        let jobs = { self.making.remove(&key, self.alloc) };
         let Some(jobs) = jobs else {
             return Err(Error::NotNeeded { key });
         };
@@ -399,7 +400,7 @@ impl<'id, 'a> Tier<'id, 'a> {
                 }
                 Ok(()) => {
                     *self.state(slot)? = State::Queued { snapshot };
-                    with alloc = self.alloc { self.queue.push_front(slot) };
+                    self.queue.push_front(slot, self.alloc);
                 }
             }
         }

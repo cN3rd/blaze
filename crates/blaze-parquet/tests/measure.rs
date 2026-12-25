@@ -3,7 +3,8 @@
 //! profile crate, deleted 2026-11-27, wrote its history). Ignored unless asked for (`--ignored --nocapture`), on a
 //! release build: it prints the crate doc's table.
 
-#![feature(allocator_api)]
+#![feature(register_tool)]
+#![register_tool(blaze)]
 
 use std::{alloc::Global, collections::BTreeMap, time::Instant};
 
@@ -36,56 +37,57 @@ fn best(runs: usize, mut f: impl FnMut() -> Result<(), ParquetError>) -> Result<
 
 /// The bytes `values` take in blaze-columns' own encodings (`ints_size` / `encode_strs` at
 /// their record policies), for comparison: each value read in place, no page decoded.
-fn columns_bytes(values: &Values<Global>) -> Result<usize, EncError> using alloc: Alloc<'_> {
+fn columns_bytes(values: &Values<Global>, alloc: Alloc<'_>) -> Result<usize, EncError> {
     match values {
         Values::Bool(it) => Ok(it.len().div_ceil(8)),
-        Values::I32(it) => integer_bytes(it.iter().map(|v| u64::from(u32::from_ne_bytes(v.to_ne_bytes())))),
-        Values::U16(it) => integer_bytes(it.iter().map(|v| u64::from(*v))),
-        Values::U32(it) => integer_bytes(it.iter().map(|v| u64::from(*v))),
-        Values::I64(it) => integer_bytes(it.iter().map(|v| u64::from_ne_bytes(v.to_ne_bytes()))),
-        Values::U64(it) => integer_bytes(it.iter().copied()),
-        Values::F64(it) => integer_bytes(it.iter().map(|v| v.to_bits())),
-        Values::Text(it) => string_bytes(it.iter().map(str::as_bytes)),
+        Values::I32(it) => integer_bytes(it.iter().map(|v| u64::from(u32::from_ne_bytes(v.to_ne_bytes()))), alloc),
+        Values::U16(it) => integer_bytes(it.iter().map(|v| u64::from(*v)), alloc),
+        Values::U32(it) => integer_bytes(it.iter().map(|v| u64::from(*v)), alloc),
+        Values::I64(it) => integer_bytes(it.iter().map(|v| u64::from_ne_bytes(v.to_ne_bytes())), alloc),
+        Values::U64(it) => integer_bytes(it.iter().copied(), alloc),
+        Values::F64(it) => integer_bytes(it.iter().map(|v| v.to_bits()), alloc),
+        Values::Text(it) => string_bytes(it.iter().map(str::as_bytes), alloc),
         Values::Dict { keys, values } => string_bytes(
             keys.iter().map(|k| values.get(k.widen_to::<usize>()).as_bytes()),
+            alloc,
         ),
     }
 }
 
-fn integer_bytes(values: impl Iterator<Item = u64>) -> Result<usize, EncError> using alloc: Alloc<'_> {
+fn integer_bytes(values: impl Iterator<Item = u64>, alloc: Alloc<'_>) -> Result<usize, EncError> {
     let mut all = cap::Vec::new();
-    if let Err(error) = all.try_extend_from_iter(values) {
-        all.free();
+    if let Err(error) = all.try_extend_from_iter(values, alloc) {
+        all.free(alloc);
         return Err(EncError::Alloc(error));
     }
     let size = ints_size(all.as_slice(), IntPolicy::RECORD, alloc);
-    all.free();
+    all.free(alloc);
     size
 }
 
-fn string_bytes<'a>(strings: impl Iterator<Item = &'a [u8]>) -> Result<usize, EncError> using alloc: Alloc<'_> {
+fn string_bytes<'a>(strings: impl Iterator<Item = &'a [u8]>, alloc: Alloc<'_>) -> Result<usize, EncError> {
     let mut strs = cap::Vec::new();
-    if let Err(error) = strs.try_extend_from_iter(strings) {
-        strs.free();
+    if let Err(error) = strs.try_extend_from_iter(strings, alloc) {
+        strs.free(alloc);
         return Err(EncError::Alloc(error));
     }
     let mut out = cap::Vec::new();
-    let encoded = encode_strs(strs.as_slice(), StrPolicy::RECORD, &mut out);
+    let encoded = encode_strs(strs.as_slice(), StrPolicy::RECORD, &mut out, alloc);
     let size = out.len();
-    out.free();
-    strs.free();
+    out.free(alloc);
+    strs.free(alloc);
     encoded?;
     Ok(size)
 }
 
 /// A batch's bytes in blaze-columns' encodings: each column's values, a list's offsets as
 /// integers, a nullable column's validity as a bitmap.
-fn batch_columns_bytes(batch: &Batch<Global>) -> Result<usize, EncError> using alloc: Alloc<'_> {
+fn batch_columns_bytes(batch: &Batch<Global>, alloc: Alloc<'_>) -> Result<usize, EncError> {
     let mut total = 0;
     for column in batch.columns() {
-        total += columns_bytes(column.buffer())?;
+        total += columns_bytes(column.buffer(), alloc)?;
         if let Some(offsets) = column.list_offsets() {
-            total += integer_bytes(offsets.iter().map(|v| u64::from(*v)))?;
+            total += integer_bytes(offsets.iter().map(|v| u64::from(*v)), alloc)?;
         }
         if let Some(valid) = column.validity() {
             total += valid.len().div_ceil(8);
@@ -140,10 +142,10 @@ fn measure_the_profiles_tables() -> Result<(), Box<dyn std::error::Error>> {
         entry.0 += old.len();
         entry.1 += 1;
         entry.2 += file.num_rows();
-        entry.4 += with alloc = blaze_own::testing::heap().alloc() {
+        entry.4 += { let alloc = blaze_own::testing::heap().alloc();
             let mut bytes = 0;
             for batch in batches {
-                bytes += batch_columns_bytes(batch)?;
+                bytes += batch_columns_bytes(batch, alloc)?;
             }
             bytes
         };

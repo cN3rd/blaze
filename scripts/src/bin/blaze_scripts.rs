@@ -16,6 +16,8 @@
 //! - Any unknown name exits 1 listing all supported scripts (no silent fallback).
 
 #![forbid(unsafe_code)]
+#![feature(register_tool)]
+#![register_tool(blaze)]
 
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},

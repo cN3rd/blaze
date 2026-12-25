@@ -36,7 +36,7 @@
 
 use core::any::TypeId;
 use core::mem::{align_of, size_of};
-use core::mem::type_info::{self, Type, TypeKind};
+use core::mem::type_info::{self, TypeKind};
 
 use crate::{
     ColumnError, FormatError, Record, SchemaHash, WordTables, check_field, check_field_shallow,
@@ -310,7 +310,7 @@ unsafe impl<S: 'static, L: FieldList<S>> Layout<S> for Fields<L> {
     const PLAIN: bool = L::PLAIN;
     const SHALLOW_PLAIN: bool = L::SHALLOW_PLAIN;
     const COLUMNS: bool = L::COLUMNS;
-    const VERDICT: Verdict = if let TypeKind::Struct = Type::of::<S>().kind {
+    const VERDICT: Verdict = if let TypeKind::Struct = TypeKind::of::<S>() {
         if TypeId::of::<S>().fields(0) != L::LEN {
             Verdict::FieldCount
         } else if !L::TYPES {
@@ -384,7 +384,7 @@ unsafe impl<S: FromByte> Layout<S> for ByteEnum {
     const PLAIN: bool = false;
     const SHALLOW_PLAIN: bool = false;
     const COLUMNS: bool = false;
-    const VERDICT: Verdict = if let TypeKind::Enum = Type::of::<S>().kind {
+    const VERDICT: Verdict = if let TypeKind::Enum = TypeKind::of::<S>() {
         if size_of::<S>() == 1 && Fieldless::<S>::FIELDLESS {
             Verdict::Sound
         } else {

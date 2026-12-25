@@ -284,16 +284,15 @@ pub fn hash_type_schema<F: SchemaFacts>(
     root: PTy,
     alloc: Alloc<'_>,
 ) -> Result<[u8; 32], SchemaHashError> {
-    with alloc = alloc {
-        hash_type_schema_inner(facts, tys, root)
-    }
+    hash_type_schema_inner(facts, tys, root, alloc)
 }
 
 fn hash_type_schema_inner<F: SchemaFacts>(
     facts: &F,
     tys: PTys<'_>,
     root: PTy,
-) -> Result<[u8; 32], SchemaHashError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<[u8; 32], SchemaHashError> {
     let mut h = Hasher::new(SCHEMA_DOMAIN);
     let mut work = guard(Vec::new(), alloc);
     let mut active_adts = guard(Vec::new(), alloc);
@@ -301,7 +300,7 @@ fn hash_type_schema_inner<F: SchemaFacts>(
     let mut record_buf = guard(Vec::new(), alloc);
     let mut steps: usize = 0;
 
-    try_push(&mut work.0, Work::VisitTy(root))?;
+    try_push(&mut work.0, Work::VisitTy(root), alloc)?;
 
     while let Some(item) = work.0.pop() {
         if !matches!(item, Work::EndAdt) {
@@ -322,7 +321,7 @@ fn hash_type_schema_inner<F: SchemaFacts>(
             Work::VisitRecordField { name, ty } => {
                 h.update(&[TAG_RECORD_FIELD]);
                 h.update(&name.0.to_le_bytes());
-                try_push(&mut work.0, Work::VisitTy(ty))?;
+                try_push(&mut work.0, Work::VisitTy(ty), alloc)?;
             }
             Work::VisitVariant { adt, args, variant } => {
                 let arg_slice = tys.list(args).map_err(|cause| SchemaHashError::TypeList {
@@ -347,9 +346,9 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                 let field_count = usize::try_from(vinfo.field_count)
                     .map_err(|_| SchemaHashError::WalkLimitExceeded { limit: MAX_TY_WALK })?;
                 check_budget(field_count, committed)?;
-                work.0.try_reserve(field_count).map_err(SchemaHashError::Alloc)?;
+                work.0.try_reserve(field_count, alloc).map_err(SchemaHashError::Alloc)?;
                 for field in (0..vinfo.field_count).rev() {
-                    try_push(&mut work.0, Work::VisitField { adt, args, variant, field })?;
+                    try_push(&mut work.0, Work::VisitField { adt, args, variant, field }, alloc)?;
                 }
             }
             Work::VisitField { adt, args, variant, field } => {
@@ -369,7 +368,7 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                         h.update(&offset.to_le_bytes());
                     }
                 }
-                try_push(&mut work.0, Work::VisitTy(finfo.ty))?;
+                try_push(&mut work.0, Work::VisitTy(finfo.ty), alloc)?;
             }
             Work::VisitTy(ty) => {
                 let node = tys.get(ty).copied().ok_or(SchemaHashError::FactsFailed {
@@ -405,9 +404,9 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                         h.update(&[TAG_TUPLE]);
                         h.update(&u64_len(elems.len())?.to_le_bytes());
                         check_budget(elems.len(), committed)?;
-                        work.0.try_reserve(elems.len()).map_err(SchemaHashError::Alloc)?;
+                        work.0.try_reserve(elems.len(), alloc).map_err(SchemaHashError::Alloc)?;
                         for &elem in elems.iter().rev() {
-                            try_push(&mut work.0, Work::VisitTy(elem))?;
+                            try_push(&mut work.0, Work::VisitTy(elem), alloc)?;
                         }
                     }
                     PNode::Record(schema, list) => {
@@ -427,16 +426,16 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                             check_budget(field_tys.len(), committed)?;
                             record_buf.0.clear();
                             record_buf.0
-                                .try_reserve(field_tys.len())
+                                .try_reserve(field_tys.len(), alloc)
                                 .map_err(SchemaHashError::Alloc)?;
                             for (&name, &fty) in names.iter().zip(field_tys.iter()) {
-                                try_push(&mut record_buf.0, (name, fty))?;
+                                try_push(&mut record_buf.0, (name, fty), alloc)?;
                             }
                             record_buf.0.sort_unstable_by_key(|&(name, _)| name);
-                            work.0.try_reserve(record_buf.0.len())
+                            work.0.try_reserve(record_buf.0.len(), alloc)
                                 .map_err(SchemaHashError::Alloc)?;
                             for &(name, fty) in record_buf.0.iter().rev() {
-                                try_push(&mut work.0, Work::VisitRecordField { name, ty: fty })?;
+                                try_push(&mut work.0, Work::VisitRecordField { name, ty: fty }, alloc)?;
                             }
                         }
                     }
@@ -448,20 +447,20 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                         h.update(&[TAG_STRUCTURAL_UNION]);
                         h.update(&u64_len(members.len())?.to_le_bytes());
                         check_budget(members.len(), committed)?;
-                        work.0.try_reserve(members.len()).map_err(SchemaHashError::Alloc)?;
+                        work.0.try_reserve(members.len(), alloc).map_err(SchemaHashError::Alloc)?;
                         for &member in members.iter().rev() {
-                            try_push(&mut work.0, Work::VisitTy(member))?;
+                            try_push(&mut work.0, Work::VisitTy(member), alloc)?;
                         }
                     }
                     PNode::Array(elem, len) => {
                         let n = facts.eval_const_len(len, tys)?;
                         h.update(&[TAG_ARRAY]);
                         h.update(&n.to_le_bytes());
-                        try_push(&mut work.0, Work::VisitTy(elem))?;
+                        try_push(&mut work.0, Work::VisitTy(elem), alloc)?;
                     }
                     PNode::Slice(elem) => {
                         h.update(&[TAG_SLICE]);
-                        try_push(&mut work.0, Work::VisitTy(elem))?;
+                        try_push(&mut work.0, Work::VisitTy(elem), alloc)?;
                     }
                     PNode::Pat(base, ranges) => {
                         let items = tys.list(ranges).map_err(|cause| SchemaHashError::TypeList {
@@ -529,12 +528,12 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                                 }
                             }
                         }
-                        try_push(&mut work.0, Work::VisitTy(base))?;
+                        try_push(&mut work.0, Work::VisitTy(base), alloc)?;
                     }
                     PNode::ConstValue { ty: cty, bits } => {
                         h.update(&[TAG_CONST_VALUE]);
                         h.update(&bits.to_le_bytes());
-                        try_push(&mut work.0, Work::VisitTy(cty))?;
+                        try_push(&mut work.0, Work::VisitTy(cty), alloc)?;
                     }
                     PNode::Adt(adt, args_list) => {
                         if active_adts.0.iter().any(|&active| active == ty) {
@@ -551,7 +550,7 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                         let mut path_result = Ok(());
                         facts.item_path(adt, &mut |piece| {
                             if path_result.is_ok() {
-                                path_result = with alloc = alloc { path_buf.0.try_push_str(piece) };
+                                path_result = path_buf.0.try_push_str(piece, alloc);
                             }
                         })?;
                         path_result.map_err(SchemaHashError::Alloc)?;
@@ -570,18 +569,19 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                         )?;
                         check_budget(pending, committed)?;
 
-                        try_push(&mut active_adts.0, ty)?;
-                        work.0.try_reserve(pending.saturating_add(1))
+                        try_push(&mut active_adts.0, ty, alloc)?;
+                        work.0.try_reserve(pending.saturating_add(1), alloc)
                             .map_err(SchemaHashError::Alloc)?;
-                        try_push(&mut work.0, Work::EndAdt)?;
+                        try_push(&mut work.0, Work::EndAdt, alloc)?;
                         for variant in (0..info.variant_count).rev() {
                             try_push(
                                 &mut work.0,
                                 Work::VisitVariant { adt, args: args_list, variant },
+                                alloc,
                             )?;
                         }
                         for &arg in arg_slice.iter().rev() {
-                            try_push(&mut work.0, Work::VisitTy(arg))?;
+                            try_push(&mut work.0, Work::VisitTy(arg), alloc)?;
                         }
                     }
                     // Non-persistable or non-ground types: refused explicitly by name (Rule 3).
@@ -690,8 +690,8 @@ fn check_budget(pending: usize, steps: usize) -> Result<(), SchemaHashError> {
     Ok(())
 }
 
-fn try_push<T>(vec: &mut Vec<T>, #[blaze::consumes] value: T) -> Result<(), SchemaHashError> using alloc: Alloc<'_> {
-    vec.try_push(value).map_err(|err| SchemaHashError::Alloc(err.why))
+fn try_push<T>(vec: &mut Vec<T>, #[blaze::consumes] value: T, alloc: Alloc<'_>) -> Result<(), SchemaHashError> {
+    vec.try_push(value, alloc).map_err(|err| SchemaHashError::Alloc(err.why))
 }
 
 pub(super) fn u64_len(len: usize) -> Result<u64, SchemaHashError> {
@@ -817,8 +817,8 @@ mod tests {
     }
 
     fn append<T>(items: &mut Guarded<'_, Vec<T>>, #[blaze::consumes] value: T) {
-        with alloc = items.1 {
-            items.0.push(value);
+        { let alloc = items.1;
+            items.0.push(value, alloc);
         }
     }
 
@@ -1047,8 +1047,8 @@ mod tests {
                 ComptimeTypes::new(base.view(), &|key| key == STRUCT_A),
                 alloc,
             );
-            let reg = with alloc = alloc {
-                match types.0.intern(key, def, |_| Some(payload)) {
+            let reg = {
+                match types.0.intern(key, def, |_| Some(payload), alloc) {
                     Ok(value) => value,
                     Err(err) => panic!("synthesized enum: {err:?}"),
                 }

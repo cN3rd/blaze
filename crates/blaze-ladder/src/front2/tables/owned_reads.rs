@@ -196,8 +196,8 @@ impl<'a> OwnedRecorder<'a> {
                 return Err(OwnedError::Reads(ReadsFull { most: MOST_READS }));
             }
             sorted.clear();
-            with alloc = self.alloc {
-                sorted.extend_from_slice(&slot.reads);
+            { let alloc = self.alloc;
+                sorted.extend_from_slice(&slot.reads, alloc);
             }
         }
         sorted.sort_unstable();
@@ -230,8 +230,8 @@ impl<'a> OwnedRecorder<'a> {
                 return Err(OwnedError::Reads(ReadsFull { most: MOST_READS }));
             }
             buf.clear();
-            with alloc = self.alloc {
-                buf.extend_from_slice(&slot.mod_blooms);
+            { let alloc = self.alloc;
+                buf.extend_from_slice(&slot.mod_blooms, alloc);
             }
         }
         for &(module, bits) in buf.iter() {
@@ -259,9 +259,9 @@ impl<'a> OwnedRecorder<'a> {
             self.broken.set(Some(OwnedError::Owners { most: MOST_OWNERS }));
             return None;
         };
-        with alloc = self.alloc {
-            slots.push(Slot { reads: Covariant::new(Vec::new(), alloc), mod_blooms: Covariant::new(Vec::new(), alloc), full: false });
-            self.by_owner.borrow_mut().insert(key, at);
+        { let alloc = self.alloc;
+            slots.push(Slot { reads: Covariant::new(Vec::new(), alloc), mod_blooms: Covariant::new(Vec::new(), alloc), full: false }, alloc);
+            self.by_owner.borrow_mut().insert(key, at, alloc);
         }
         Some(at)
     }
@@ -301,8 +301,8 @@ impl ReadOwners for OwnedRecorder<'_> {
         }
         // Past a refusal nothing is answered, so nothing need be entered.
         let Some(at) = self.slot(cell) else { return };
-        with alloc = self.alloc {
-            self.stack.borrow_mut().push(at);
+        { let alloc = self.alloc;
+            self.stack.borrow_mut().push(at, alloc);
         }
         self.last.set(None);
     }
@@ -321,7 +321,7 @@ impl ReadOwners for OwnedRecorder<'_> {
 }
 
 impl OwnedRecorder<'_> {
-    fn record_read<const LIMIT: usize>(&self, read: TableRead, bloom: Option<(ItemKey, u128)>) using alloc: Alloc<'_> {
+    fn record_read<const LIMIT: usize>(&self, read: TableRead, bloom: Option<(ItemKey, u128)>, alloc: Alloc<'_>) {
         self.offered.set(self.offered.get().saturating_add(1));
         if self.broken.get().is_some() {
             return;
@@ -348,8 +348,8 @@ impl OwnedRecorder<'_> {
                     slot.full = true;
                     return;
                 }
-            } else if seen.insert(one) {
-                slot.reads.push(read);
+            } else if seen.insert(one, alloc) {
+                slot.reads.push(read, alloc);
             }
         }
         // The cap limits distinct reads. A repeat can still widen an exact binding
@@ -360,7 +360,7 @@ impl OwnedRecorder<'_> {
                     Some(entry) => entry.1 |= bits,
                     None => self.broken.set(Some(OwnedError::Unowned)),
                 },
-                Err(at) => slot.mod_blooms.insert_shift(at, (module, bits)),
+                Err(at) => slot.mod_blooms.insert_shift(at, (module, bits), alloc),
             }
         }
     }
@@ -397,16 +397,16 @@ impl ReadSink for OwnedRecorder<'_> {
                 | NameCell::Whole { .. },
             ) => None,
         };
-        with alloc = self.alloc {
-            self.record_read::<MOST_READS>(read, bloom);
+        { let alloc = self.alloc;
+            self.record_read::<MOST_READS>(read, bloom, alloc);
         }
     }
 
     fn binding(&self, module: ItemKey, ns: Namespace, name: &str) {
         let key = self.binding_keys.borrow_mut().key(module, ns, name).key;
         let bits = blaze_scope::names_cells::name_bloom_bits(ns, name);
-        with alloc = self.alloc {
-            self.record_read::<MOST_READS>(TableRead::Names(NameCell::Binding { module, name: key }), Some((module, bits)));
+        { let alloc = self.alloc;
+            self.record_read::<MOST_READS>(TableRead::Names(NameCell::Binding { module, name: key }), Some((module, bits)), alloc);
         }
     }
 }
@@ -513,15 +513,13 @@ mod mod_bloom_tests {
                 rec.binding(module, Namespace::Types, "Foo");
                 rec.leave();
             }
-            with alloc = alloc {
-                rec.record_read::<1>(read, Some((module, u128::MAX)));
+            {
+                rec.record_read::<1>(read, Some((module, u128::MAX)), alloc);
             }
             let mut bloom = None;
             crate::must_ok(rec.mod_blooms_of(owner, &mut |m, bits| bloom = Some((m, bits))), "repeat fits");
             assert_eq!(bloom, Some((module, u128::MAX)));
-            with alloc = alloc {
-                rec.record_read::<1>(TableRead::Text { key: module }, None);
-            }
+            rec.record_read::<1>(TableRead::Text { key: module }, None, alloc);
             rec.restart(owner);
             assert!(matches!(rec.reads_of(owner, &mut |_| {}), Err(OwnedError::Reads(_))));
             rec.leave();
@@ -547,13 +545,13 @@ mod mod_bloom_tests {
         rec.leave();
 
         let mut outer_blooms = Covariant::new(Vec::new(), alloc);
-        crate::must_ok(rec.mod_blooms_of(outer, &mut |m, b| with alloc = alloc { outer_blooms.push((m, b)) }), "outer blooms");
+        crate::must_ok(rec.mod_blooms_of(outer, &mut |m, b| { outer_blooms.push((m, b), alloc) }), "outer blooms");
         assert_eq!(outer_blooms.len(), 2);
         assert_eq!(outer_blooms[0], (m1, name_bloom_bits(Namespace::Types, "OuterOnly")));
         assert_eq!(outer_blooms[1], (m2, name_bloom_bits(Namespace::Types, "Foo")));
 
         let mut inner_blooms = Covariant::new(Vec::new(), alloc);
-        crate::must_ok(rec.mod_blooms_of(inner, &mut |m, b| with alloc = alloc { inner_blooms.push((m, b)) }), "inner blooms");
+        crate::must_ok(rec.mod_blooms_of(inner, &mut |m, b| { inner_blooms.push((m, b), alloc) }), "inner blooms");
         assert_eq!(inner_blooms.len(), 1);
         assert_eq!(
             inner_blooms[0],
@@ -569,8 +567,8 @@ mod mod_bloom_tests {
         planted.leave();
         let mut p_outer = Covariant::new(Vec::new(), alloc);
         let mut p_inner = Covariant::new(Vec::new(), alloc);
-        crate::must_ok(planted.mod_blooms_of(outer, &mut |m, b| with alloc = alloc { p_outer.push((m, b)) }), "planted outer");
-        crate::must_ok(planted.mod_blooms_of(inner, &mut |m, b| with alloc = alloc { p_inner.push((m, b)) }), "planted inner");
+        crate::must_ok(planted.mod_blooms_of(outer, &mut |m, b| { p_outer.push((m, b), alloc) }), "planted outer");
+        crate::must_ok(planted.mod_blooms_of(inner, &mut |m, b| { p_inner.push((m, b), alloc) }), "planted inner");
         assert_eq!(p_outer.as_slice(), &[(m1, name_bloom_bits(Namespace::Values, "bar"))]);
         assert!(p_inner.is_empty());
     }

@@ -7,7 +7,7 @@ use crate::input::Platform;
 
 /// A linker-defined name, parsed: what [`of`] read from the name's bytes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Synthetic<'n> {
+pub(crate) enum Synthetic<'n> {
     /// `___dso_handle` (Mach-O), `__dso_handle` (ELF): the image's header.
     DsoHandle,
     /// `__mh_dylib_header`: the header of a dylib image.
@@ -24,7 +24,7 @@ pub enum Synthetic<'n> {
 
 /// `name` as a linker-defined name of `platform`'s images (platform-mangled spelling, with optional
 /// leading `VERBATIM` `0x01`), or `None` for an ordinary name.
-pub fn of(platform: Platform, name: &[u8]) -> Option<Synthetic<'_>> {
+pub(crate) fn of(platform: Platform, name: &[u8]) -> Option<Synthetic<'_>> {
     match platform {
         Platform::LinuxArm64 | Platform::LinuxX86_64 => elf(name),
         Platform::WindowsArm64 | Platform::WindowsX86_64 => None,
@@ -35,7 +35,7 @@ pub fn of(platform: Platform, name: &[u8]) -> Option<Synthetic<'_>> {
 /// `name` as a linker-defined name from an unmangled Rust `extern` / `#[link_name]` declaration
 /// (no extra Mach-O leading `_`, unless prefixed with `VERBATIM` `0x01`), or `None` for an
 /// ordinary external name.
-pub fn of_unmangled(platform: Platform, name: &[u8]) -> Option<Synthetic<'_>> {
+pub(crate) fn of_unmangled(platform: Platform, name: &[u8]) -> Option<Synthetic<'_>> {
     match platform {
         Platform::LinuxArm64 | Platform::LinuxX86_64 => elf(name),
         Platform::WindowsArm64 | Platform::WindowsX86_64 => None,

@@ -198,12 +198,10 @@ fn read<'s>(args: &[&'s str], at: usize) -> Result<(Flag, &'s str, usize), Refus
 
 /// Reads a spawn of `cargo` with `args` (after the program) as one `cargo metadata` question.
 pub fn classify<'a, 's>(program: &str, args: &[&'s str], alloc: Alloc<'a>) -> Result<MetadataAsk<'a, 's>, Refused> {
-    with alloc = alloc {
-        classify_args(program, args)
-    }
+    classify_args(program, args, alloc)
 }
 
-fn classify_args<'a, 's>(program: &str, args: &[&'s str]) -> Result<MetadataAsk<'a, 's>, Refused> using alloc: Alloc<'a> {
+fn classify_args<'a, 's>(program: &str, args: &[&'s str], alloc: Alloc<'a>) -> Result<MetadataAsk<'a, 's>, Refused> {
     if !is_cargo_metadata(program, args) {
         return Err(Refused { at: 0, why: Why::NotMetadata });
     }
@@ -212,8 +210,8 @@ fn classify_args<'a, 's>(program: &str, args: &[&'s str]) -> Result<MetadataAsk<
     }
     let mut manifest_path = None;
     let (mut all, mut no_default, mut no_deps, mut format_given) = (false, false, false, false);
-    let mut listed = GuardedVec::new();
-    let mut platforms = GuardedVec::new();
+    let mut listed = GuardedVec::new(alloc);
+    let mut platforms = GuardedVec::new(alloc);
     let mut at = 1;
     while at < args.len() {
         let (flag, value, took) = read(args, at)?;

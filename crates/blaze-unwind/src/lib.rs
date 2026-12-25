@@ -27,7 +27,7 @@
 //! different sink can measure it with [`unwind_info_len`] and use [`write_unwind_info`].
 
 #![no_std]
-#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
@@ -205,9 +205,9 @@ pub fn unwind_info(rows: &[Row], out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<
     let s = shape(rows).map_err(AppendError::Index)?;
     let len = s.len().map_err(AppendError::Index)?;
     let start = out.len();
-    with alloc = alloc {
-        out.try_reserve(len).map_err(AppendError::Allocation)?;
-        if let Err(error) = emit_index(rows, s, |word| out.extend_from_slice(&word.to_le_bytes())) {
+    {
+        out.try_reserve(len, alloc).map_err(AppendError::Allocation)?;
+        if let Err(error) = emit_index(rows, s, |word| out.extend_from_slice(&word.to_le_bytes(), alloc)) {
             out.truncate(start);
             return Err(AppendError::Index(error));
         }
@@ -643,7 +643,7 @@ pub fn eh_frame_hdr_len(eh_frame: &[u8], eh_frame_at: u64) -> Result<usize, Unwi
 
 /// Appends `.eh_frame_hdr` for the relocated `eh_frame` placed at `eh_frame_at`, the header to
 /// be placed at `hdr_at` (both image-relative).
-pub fn eh_frame_hdr(eh_frame: &[u8], eh_frame_at: u64, hdr_at: u64, out: &mut Vec<u8>) -> Result<(), UnwindInfoError> using alloc: Alloc<'_> {
+pub fn eh_frame_hdr(eh_frame: &[u8], eh_frame_at: u64, hdr_at: u64, out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), UnwindInfoError> {
     let rel = |value: u64, field: i128, at: u64| -> Result<i32, UnwindInfoError> {
         let Ok(delta) = i32::try_from(i128::from(value) - i128::from(hdr_at) - field) else {
             return Err(UnwindInfoError::BadFde { at });
@@ -662,10 +662,10 @@ pub fn eh_frame_hdr(eh_frame: &[u8], eh_frame_at: u64, hdr_at: u64, out: &mut Ve
     let header_error = |cause| match cause {
         AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. } => bad(hdr_at, 0),
     };
-    out.try_reserve(HDR_LEN).map_err(header_error)?;
-    out.extend_from_slice(&[1, DW_EH_PE_PCREL | DW_EH_PE_SDATA4, DW_EH_PE_UDATA4, DW_EH_PE_DATAREL | DW_EH_PE_SDATA4]);
-    out.extend_from_slice(&ptr.to_le_bytes());
-    out.extend_from_slice(&0u32.to_le_bytes()); // the count, set below
+    out.try_reserve(HDR_LEN, alloc).map_err(header_error)?;
+    out.extend_from_slice(&[1, DW_EH_PE_PCREL | DW_EH_PE_SDATA4, DW_EH_PE_UDATA4, DW_EH_PE_DATAREL | DW_EH_PE_SDATA4], alloc);
+    out.extend_from_slice(&ptr.to_le_bytes(), alloc);
+    out.extend_from_slice(&0u32.to_le_bytes(), alloc); // the count, set below
     let mut count = 0u32;
     if let Err(error) = each_fde(eh_frame, eh_frame_at, |at, initial| {
         let fde_at = eh_frame_at + at.widen_to::<u64>();
@@ -674,9 +674,9 @@ pub fn eh_frame_hdr(eh_frame: &[u8], eh_frame_at: u64, hdr_at: u64, out: &mut Ve
             return Err(bad(hdr_at, 0));
         }
         hdr_at.checked_add(header_size(count)).ok_or(bad(hdr_at, 0))?;
-        out.try_reserve(8).map_err(header_error)?;
-        out.extend_from_slice(&rel(initial, 0, fde_at)?.to_le_bytes());
-        out.extend_from_slice(&rel(fde_at, 0, fde_at)?.to_le_bytes());
+        out.try_reserve(8, alloc).map_err(header_error)?;
+        out.extend_from_slice(&rel(initial, 0, fde_at)?.to_le_bytes(), alloc);
+        out.extend_from_slice(&rel(fde_at, 0, fde_at)?.to_le_bytes(), alloc);
         Ok(())
     }) {
         out.truncate(start);
@@ -889,17 +889,17 @@ mod tests {
     #[test]
     fn failed_header_append_preserves_existing_bytes() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut out = Vec::new();
-            out.push(42);
-            assert!(eh_frame_hdr(&FRAME, 0, u64::MAX, &mut out).is_err());
-            assert!(eh_frame_hdr(&FRAME, 0, 1 << 32, &mut out).is_err());
-            assert!(eh_frame_hdr(&FRAME[..38], 0, 0, &mut out).is_err());
+            out.push(42, alloc);
+            assert!(eh_frame_hdr(&FRAME, 0, u64::MAX, &mut out, alloc).is_err());
+            assert!(eh_frame_hdr(&FRAME, 0, 1 << 32, &mut out, alloc).is_err());
+            assert!(eh_frame_hdr(&FRAME[..38], 0, 0, &mut out, alloc).is_err());
             assert_eq!(out.as_slice(), &[42]);
-            assert_eq!(eh_frame_hdr(&FRAME, 0, 0, &mut out), Ok(()));
+            assert_eq!(eh_frame_hdr(&FRAME, 0, 0, &mut out, alloc), Ok(()));
             assert_eq!(out.len(), 21);
             assert_eq!(&out[13..], &[25, 0, 0, 0, 17, 0, 0, 0]);
-            out.free();
+            out.free(alloc);
         }
     }
 

@@ -183,7 +183,7 @@ fn check_rewrite_rule<'a, const N: usize>(
     } else {
         match verdict {
             BvTranslationVerdict::Certified(cert) => {
-                let pcc_wire = with alloc = alloc { serialize_envelope(&cert.envelope) };
+                let pcc_wire = { serialize_envelope(&cert.envelope, alloc) };
                 let summary = cert_text(alloc, format_args!(
                     "certified ({} vars, {} clauses, {} LRAT steps, fresh={})",
                     cert.lrat_cert.num_vars,
@@ -829,11 +829,12 @@ fn push_width_rewrite_rules<'a>(
 pub fn verify_optimizer_rewrite_suite_for_width<'a>(
     ty: Ty,
     width_tag: &str,
-) -> Vec<RewriteRuleReport<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Vec<RewriteRuleReport<'a>> {
     let opts = BvOpts::default_fast();
-    let mut reports = crate::guard_vec(Vec::with_capacity(27), alloc);
+    let mut reports = crate::guard_vec(Vec::with_capacity(27, alloc), alloc);
     push_width_rewrite_rules(ty, width_tag, opts, alloc, |r| {
-        with alloc = alloc { reports.push(r) };
+        reports.push(r);
     });
     reports.into_inner()
 }
@@ -844,19 +845,19 @@ pub fn verify_optimizer_rewrite_suite_for_width<'a>(
 /// certified rules, each backed by the zero-TCB LRAT checker + `BLAZE-PCC-V1`
 /// [`VerifiedArtifact`]), PLUS 4 planted subtle 2's-complement miscompilation controls at every
 /// width (`16` total planted controls that MUST be refuted with concrete counterexamples).
-pub fn verify_optimizer_rewrite_suite<'a>() -> Vec<RewriteRuleReport<'a>> using alloc: Alloc<'a> {
+pub fn verify_optimizer_rewrite_suite<'a>(alloc: Alloc<'a>) -> Vec<RewriteRuleReport<'a>> {
     let opts = BvOpts::default_fast();
-    let mut reports = crate::guard_vec(Vec::with_capacity(109), alloc);
+    let mut reports = crate::guard_vec(Vec::with_capacity(109, alloc), alloc);
 
     for ty in SCALAR_INT_TYS {
         push_width_rewrite_rules(ty, scalar_int_width_tag(ty), opts, alloc, |r| {
-            with alloc = alloc { reports.push(r) };
+            reports.push(r);
         });
     }
 
     // 3-operand exact 2's-complement associativity: (x + y) + z -> x + (y + z)
     let r = check_rewrite_rule(
-        Guarded::from_str("add_assoc_i8"),
+        Guarded::from_str("add_assoc_i8", alloc),
         false,
         [Ty::I8, Ty::I8, Ty::I8],
         Ty::I8,
@@ -892,7 +893,7 @@ mod tests {
     fn optimizer_rewrite_suite_certifies_all_widths_and_catches_planted_miscompiles() {
         let erased = Erased::new(TestHeap);
         let alloc = erased.handle();
-        let reports = crate::guard_vec(with alloc = alloc { verify_optimizer_rewrite_suite() }, alloc);
+        let reports = crate::guard_vec({ verify_optimizer_rewrite_suite(alloc) }, alloc);
 
         assert_eq!(
             reports.len(),
@@ -960,7 +961,7 @@ mod tests {
         for ty in SCALAR_INT_TYS {
             let width_tag = scalar_int_width_tag(ty);
             let reports = crate::guard_vec(
-                with alloc = alloc { verify_optimizer_rewrite_suite_for_width(ty, width_tag) },
+                { verify_optimizer_rewrite_suite_for_width(ty, width_tag, alloc) },
                 alloc,
             );
             assert_eq!(

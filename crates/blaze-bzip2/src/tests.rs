@@ -36,8 +36,8 @@ type Bytes = LinearGuard<cap::Vec<u8>, fn(cap::Vec<u8>)>;
 
 fn bytes(iter: impl IntoIterator<Item = u8>) -> Bytes {
     let mut out = Bytes::new(cap::Vec::new(), |v| v.drop_with(heap()));
-    with alloc = heap() {
-        out.extend_from_iter(iter);
+    { let alloc = heap();
+        out.extend_from_iter(iter, alloc);
     }
     out
 }
@@ -112,8 +112,8 @@ fn decode_with(
         }
         assert!(step.consumed > 0 || step.produced > 0 || end == at, "a step made no progress");
         at += step.consumed;
-        with alloc = heap() {
-            out.extend_from_slice(&piece[..step.produced]);
+        { let alloc = heap();
+            out.extend_from_slice(&piece[..step.produced], alloc);
         }
         if step.status != Status::OutputFull && at >= stream.len() {
             break;
@@ -151,10 +151,10 @@ const WORDS: [&[u8]; 8] = [b"the ", b"crate ", b"blaze ", b"fn ", b"{\n", b"}\n"
 fn text(n: usize, seed: u64) -> Bytes {
     let mut x = seed;
     let mut d = bytes([]);
-    with alloc = heap() {
+    { let alloc = heap();
         while d.len() < n {
             let [index, ..] = lcg(&mut x).to_le_bytes();
-            d.extend_from_slice(WORDS[usize::from(index % 8)]);
+            d.extend_from_slice(WORDS[usize::from(index % 8)], alloc);
         }
     }
     d.truncate(n);
@@ -332,8 +332,8 @@ fn shaped(tape: &Tape) -> (Bytes, u8) {
             for _ in 0..tape.int_in(1usize..=60, "runs") {
                 let byte = tape.int_in(0u8..=3, "run byte");
                 let len = tape.int_in(1usize..=600, "run len");
-                with alloc = heap() {
-                    data.extend_from_iter(core::iter::repeat(byte).take(len));
+                { let alloc = heap();
+                    data.extend_from_iter(core::iter::repeat(byte).take(len), alloc);
                 }
             }
             (data, tape.int_in(1u8..=9, "level"))
@@ -426,8 +426,8 @@ fn round_trip(tape: &Tape, plant: impl Planted<Bzip2Plant>) -> Result<(), Broken
         let more = tape.bytes(0..=2000, "second stream");
         let second = encode(&more, tape.int_in(1u8..=9, "second level"), 2, seed ^ 1, Fault::None);
         stream.extend_from_slice(&second);
-        with alloc = heap() {
-            want.extend_from_slice(&more);
+        { let alloc = heap();
+            want.extend_from_slice(&more, alloc);
         }
     }
     let splits = tape.vec(0..=4, "input splits", |t| t.int_in(1usize..=70_000, "split"));

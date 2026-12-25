@@ -287,7 +287,7 @@ fn validate_storage(
 // ============================================================================
 
 /// Encodes a row of [`Value`]s into `BZRW01` packed row bytes.
-pub fn encode_row<A: Allocator>(values: &[Value<A>]) -> Result<Vec<u8>, DbError> using alloc: Alloc<'_> {
+pub fn encode_row<A: Allocator>(values: &[Value<A>], alloc: Alloc<'_>) -> Result<Vec<u8>, DbError> {
     if values.len() > usize::from(u16::MAX) {
         return Err(DbError::RowTooLarge { len: values.len(), max: usize::from(u16::MAX) });
     }
@@ -321,41 +321,41 @@ pub fn encode_row<A: Allocator>(values: &[Value<A>]) -> Result<Vec<u8>, DbError>
     }
 
     let mut out = Vec::new();
-    out.try_reserve_exact(total_len)?;
-    out.try_extend_from_slice(&ROW_MAGIC)?;
-    out.try_extend_from_slice(&col_count.to_le_bytes())?;
+    out.try_reserve_exact(total_len, alloc)?;
+    out.try_extend_from_slice(&ROW_MAGIC, alloc)?;
+    out.try_extend_from_slice(&col_count.to_le_bytes(), alloc)?;
 
     for val in values {
         match val {
             Value::Null => {
-                out.try_push(TAG_NULL)?;
+                out.try_push(TAG_NULL, alloc)?;
             }
             Value::Bool(b) => {
-                out.try_push(TAG_BOOL)?;
-                out.try_push(u8::from(*b))?;
+                out.try_push(TAG_BOOL, alloc)?;
+                out.try_push(u8::from(*b), alloc)?;
             }
             Value::Int(i) => {
-                out.try_push(TAG_INT)?;
-                out.try_extend_from_slice(&i.to_le_bytes())?;
+                out.try_push(TAG_INT, alloc)?;
+                out.try_extend_from_slice(&i.to_le_bytes(), alloc)?;
             }
             Value::Real(r) => {
                 let nr = normalize_f64(*r);
-                out.try_push(TAG_REAL)?;
-                out.try_extend_from_slice(&nr.to_bits().to_le_bytes())?;
+                out.try_push(TAG_REAL, alloc)?;
+                out.try_extend_from_slice(&nr.to_bits().to_le_bytes(), alloc)?;
             }
             Value::Text(s) => {
                 let bytes = s.as_str().as_bytes();
                 let len = u32::try_from(bytes.len())?;
-                out.try_push(TAG_TEXT)?;
-                out.try_extend_from_slice(&len.to_le_bytes())?;
-                out.try_extend_from_slice(bytes)?;
+                out.try_push(TAG_TEXT, alloc)?;
+                out.try_extend_from_slice(&len.to_le_bytes(), alloc)?;
+                out.try_extend_from_slice(bytes, alloc)?;
             }
             Value::Blob(b) => {
                 let bytes = b.slice();
                 let len = u32::try_from(bytes.len())?;
-                out.try_push(TAG_BLOB)?;
-                out.try_extend_from_slice(&len.to_le_bytes())?;
-                out.try_extend_from_slice(bytes)?;
+                out.try_push(TAG_BLOB, alloc)?;
+                out.try_extend_from_slice(&len.to_le_bytes(), alloc)?;
+                out.try_extend_from_slice(bytes, alloc)?;
             }
         }
     }
@@ -416,7 +416,7 @@ impl<A: Allocator + Copy> VerifiedRecord<A> {
         let mut cursor = 8usize;
         let mut row = Row::new(alloc);
         let heap = Erased::new(alloc);
-        with (alloc = heap.handle()) { row.values.try_reserve_exact(col_count)?; }
+        { let alloc = heap.handle(); row.values.try_reserve_exact(col_count, alloc)?; }
 
         for index in 0..col_count {
             let Some(&tag) = bytes.get(cursor) else {
@@ -545,7 +545,7 @@ fn escaped_encoded_len(src: &[u8]) -> usize {
 ///
 /// Preflights the encoded length and checks `MAX_KEY_BYTES` before mutating `out` so errors
 /// never leave partial key bytes in the caller's buffer.
-pub fn append_sort_key(val: ValueRef<'_>, out: &mut Vec<u8>) -> Result<(), DbError> using alloc: Alloc<'_> {
+pub fn append_sort_key(val: ValueRef<'_>, out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), DbError> {
     let needed = match val {
         ValueRef::Null => 1,
         ValueRef::Boolean(_) => 2,
@@ -563,42 +563,42 @@ pub fn append_sort_key(val: ValueRef<'_>, out: &mut Vec<u8>) -> Result<(), DbErr
     if final_len > MAX_KEY_BYTES {
         return Err(DbError::KeyTooLarge { len: final_len, max: MAX_KEY_BYTES });
     }
-    out.try_reserve(needed)?;
+    out.try_reserve(needed, alloc)?;
 
     match val {
         ValueRef::Null => {
-            out.try_push(TAG_NULL)?;
+            out.try_push(TAG_NULL, alloc)?;
         }
         ValueRef::Boolean(b) => {
-            out.try_push(TAG_BOOL)?;
-            out.try_push(u8::from(b))?;
+            out.try_push(TAG_BOOL, alloc)?;
+            out.try_push(u8::from(b), alloc)?;
         }
         ValueRef::Integer(i) => {
-            out.try_push(TAG_INT)?;
+            out.try_push(TAG_INT, alloc)?;
             let ordered = u64::from_be_bytes(i.to_be_bytes()) ^ (1u64 << 63);
-            out.try_extend_from_slice(&ordered.to_be_bytes())?;
+            out.try_extend_from_slice(&ordered.to_be_bytes(), alloc)?;
         }
         ValueRef::Real(r) => {
-            out.try_push(TAG_REAL)?;
+            out.try_push(TAG_REAL, alloc)?;
             let ordered = f64_order_bits(r);
-            out.try_extend_from_slice(&ordered.to_be_bytes())?;
+            out.try_extend_from_slice(&ordered.to_be_bytes(), alloc)?;
         }
         ValueRef::Text(s) => {
-            out.try_push(TAG_TEXT)?;
-            append_escaped_bytes(s.as_bytes(), out)?;
+            out.try_push(TAG_TEXT, alloc)?;
+            append_escaped_bytes(s.as_bytes(), out, alloc)?;
         }
         ValueRef::Blob(b) => {
-            out.try_push(TAG_BLOB)?;
-            append_escaped_bytes(b, out)?;
+            out.try_push(TAG_BLOB, alloc)?;
+            append_escaped_bytes(b, out, alloc)?;
         }
     }
     Ok(())
 }
 
 /// Encodes a single [`ValueRef`] as an order-preserving B+Tree key.
-pub fn encode_sort_key(val: ValueRef<'_>) -> Result<Vec<u8>, DbError> using alloc: Alloc<'_> {
+pub fn encode_sort_key(val: ValueRef<'_>, alloc: Alloc<'_>) -> Result<Vec<u8>, DbError> {
     let mut out = Vec::new();
-    append_sort_key(val, &mut out)?;
+    append_sort_key(val, &mut out, alloc)?;
     Ok(out)
 }
 
@@ -609,11 +609,12 @@ pub fn encode_sort_key(val: ValueRef<'_>) -> Result<Vec<u8>, DbError> using allo
 pub fn encode_composite_index_key(
     indexed_val: ValueRef<'_>,
     pk_val: ValueRef<'_>,
-) -> Result<Vec<u8>, DbError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<u8>, DbError> {
     let mut out = Vec::new();
-    out.try_reserve_exact(32)?;
-    append_sort_key(indexed_val, &mut out)?;
-    append_sort_key(pk_val, &mut out)?;
+    out.try_reserve_exact(32, alloc)?;
+    append_sort_key(indexed_val, &mut out, alloc)?;
+    append_sort_key(pk_val, &mut out, alloc)?;
     Ok(out)
 }
 
@@ -621,13 +622,14 @@ pub fn encode_composite_index_key(
 pub(crate) fn encode_index_with_pk(
     val: ValueRef<'_>,
     pk_key: &[u8],
-) -> Result<Vec<u8>, DbError> using alloc: Alloc<'_> {
-    let mut out = encode_sort_key(val)?;
+    alloc: Alloc<'_>,
+) -> Result<Vec<u8>, DbError> {
+    let mut out = encode_sort_key(val, alloc)?;
     let len = out.len().checked_add(pk_key.len()).ok_or(DbError::IntegerOverflow)?;
     if len > MAX_KEY_BYTES {
         return Err(DbError::KeyTooLarge { len, max: MAX_KEY_BYTES });
     }
-    out.try_extend_from_slice(pk_key)?;
+    out.try_extend_from_slice(pk_key, alloc)?;
     Ok(out)
 }
 
@@ -661,9 +663,9 @@ pub fn decode_sort_key_prefix<A: Allocator + Copy>(
         TAG_TEXT | TAG_BLOB => {
             let provider = alloc;
             let heap = Erased::new(provider);
-            with alloc = heap.handle() {
+            { let alloc = heap.handle();
                 let mut raw = Vec::new();
-                let consumed = decode_escaped_bytes(bytes.get(1..).unwrap_or(&[]), &mut raw)?;
+                let consumed = decode_escaped_bytes(bytes.get(1..).unwrap_or(&[]), &mut raw, alloc)?;
                 let value = if tag == TAG_TEXT {
                     let text = str::from_utf8(raw.as_slice())
                         .map_err(|source| DbError::InvalidUtf8 { field: "text sort key", source })?;
@@ -712,12 +714,12 @@ pub fn split_composite_index_key<'a>(bytes: &'a [u8]) -> Result<(&'a [u8], &'a [
 
 /// Returns the smallest byte string strictly greater than every key that begins with `prefix`,
 /// or `None` if every byte in `prefix` is `0xFF`.
-pub fn next_prefix_upper_bound(prefix: &[u8]) -> Result<Option<Vec<u8>>, DbError> using alloc: Alloc<'_> {
+pub fn next_prefix_upper_bound(prefix: &[u8], alloc: Alloc<'_>) -> Result<Option<Vec<u8>>, DbError> {
     let Some(index) = prefix.iter().rposition(|&byte| byte != u8::MAX) else {
         return Ok(None);
     };
     let bytes = prefix.get(..=index).ok_or(DbError::IntegerOverflow)?;
-    let mut out = Vec::try_from_slice(bytes)?;
+    let mut out = Vec::try_from_slice(bytes, alloc)?;
     let last = out.last_mut().ok_or(DbError::IntegerOverflow)?;
     *last = last.checked_add(1).ok_or(DbError::IntegerOverflow)?;
     Ok(Some(out))
@@ -794,21 +796,21 @@ fn sort_key_encoded_len(bytes: &[u8]) -> Result<usize, DbError> {
     }
 }
 
-fn append_escaped_bytes(src: &[u8], out: &mut Vec<u8>) -> Result<(), DbError> using alloc: Alloc<'_> {
+fn append_escaped_bytes(src: &[u8], out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), DbError> {
     for &b in src {
         if b == ESC_LEAD {
-            out.try_push(ESC_LEAD)?;
-            out.try_push(ESC_ZERO_TAIL)?;
+            out.try_push(ESC_LEAD, alloc)?;
+            out.try_push(ESC_ZERO_TAIL, alloc)?;
         } else {
-            out.try_push(b)?;
+            out.try_push(b, alloc)?;
         }
     }
-    out.try_push(ESC_LEAD)?;
-    out.try_push(ESC_TERM_TAIL)?;
+    out.try_push(ESC_LEAD, alloc)?;
+    out.try_push(ESC_TERM_TAIL, alloc)?;
     Ok(())
 }
 
-fn decode_escaped_bytes(src: &[u8], out: &mut Vec<u8>) -> Result<usize, DbError> using alloc: Alloc<'_> {
+fn decode_escaped_bytes(src: &[u8], out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<usize, DbError> {
     let mut i = 0usize;
     while i < src.len() {
         // Count the tag and leave room for the two-byte terminator. The prefix
@@ -827,13 +829,13 @@ fn decode_escaped_bytes(src: &[u8], out: &mut Vec<u8>) -> Result<usize, DbError>
                 return Ok(i + 2);
             }
             if next == ESC_ZERO_TAIL {
-                out.try_push(0x00)?;
+                out.try_push(0x00, alloc)?;
                 i += 2;
                 continue;
             }
             return Err(DbError::CorruptRecord { reason: "invalid escape sequence" });
         }
-        out.try_push(b)?;
+        out.try_push(b, alloc)?;
         i += 1;
     }
     Err(DbError::CorruptRecord { reason: "unterminated escaped sort key" })
@@ -969,8 +971,8 @@ mod tests {
 
     #[test]
     fn packed_real_rejects_negative_zero_on_disk() {
-        with alloc = blaze_own::testing::heap().alloc() {
-            let mut row = must_ok(encode_row(&[Value::<TestHeap>::Real(-0.0)]), "row");
+        { let alloc = blaze_own::testing::heap().alloc();
+            let mut row = must_ok(encode_row(&[Value::<TestHeap>::Real(-0.0)], alloc), "row");
             assert!(decode_row(row.as_slice(), TestHeap).is_ok());
             *must_some(row.as_mut_slice().last_mut(), "sign byte") = 0x80;
             assert!(matches!(decode_row(row.as_slice(), TestHeap), Err(DbError::CorruptRecord { .. })));

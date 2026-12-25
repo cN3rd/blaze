@@ -41,7 +41,7 @@ pub trait Transport {
     /// The next frame's BODY (the length prefix read and checked by `split_frame`), into
     /// `into`, cleared first. Preserve its allocation region: use the supplied
     /// grant for every growth and never swap in storage from another allocator.
-    fn receive(&mut self, into: &mut Vec<u8>) -> Result<(), TransportError> using alloc: Alloc<'_>;
+    fn receive(&mut self, into: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), TransportError>;
     /// The launcher's clock, for the machines' `now` (never answered to the code).
     fn now(&mut self) -> Nanos;
     /// The run is over: `exit`, `abort`, a macro's `Return`. The launcher ends the process
@@ -309,7 +309,7 @@ pub(crate) fn install_layer(
     if let Err(errno) = drive(&mut layer) {
         return Err(InstallError::Args { errno });
     }
-    with alloc = alloc { build_argv(&mut layer).map_err(InstallError::Fault)?; }
+    { build_argv(&mut layer, alloc).map_err(InstallError::Fault)?; }
     *cell = Some(layer);
     OWNS_LAYER.set(true);
     Ok(())
@@ -342,8 +342,8 @@ fn pump(layer: &mut Layer) -> Result<(), ChildFault> {
     if let SysState::Ended { code } = layer.sys.state() {
         layer.transport.get().end(code);
     }
-    with alloc = layer.buffers.1 {
-        layer.transport.get().receive(&mut layer.buffers.0.frame).map_err(ChildFault::Transport)?;
+    { let alloc = layer.buffers.1;
+        layer.transport.get().receive(&mut layer.buffers.0.frame, alloc).map_err(ChildFault::Transport)?;
     }
     let now = layer.transport.get().now();
     layer.sys.step(now, GuestEvent::Frame(&layer.buffers.0.frame)).map_err(ChildFault::Sys)
@@ -488,7 +488,7 @@ unsafe fn bytes<'p>(p: *const c_char) -> &'p [u8] {
 }
 
 
-fn build_argv(layer: &mut Layer) -> Result<(), ChildFault> using alloc: Alloc<'_> {
+fn build_argv(layer: &mut Layer, alloc: Alloc<'_>) -> Result<(), ChildFault> {
     layer.buffers.0.argv.clear();
     // `Args` was answered (the caller drove it to `Ok`): no words is a bug, not an empty argv.
     // C main may modify the argument strings. Preserve write permission even
@@ -499,10 +499,10 @@ fn build_argv(layer: &mut Layer) -> Result<(), ChildFault> using alloc: Alloc<'_
     }
     let mut count: c_int = 0;
     for word in words.split_inclusive_mut(|b| *b == 0) {
-        layer.buffers.0.argv.push(word.as_mut_ptr().cast::<c_char>().cast_const());
+        layer.buffers.0.argv.push(word.as_mut_ptr().cast::<c_char>().cast_const(), alloc);
         count = count.checked_add(1).ok_or(ChildFault::Unanswerable { name: "argc" })?;
     }
-    layer.buffers.0.argv.push(core::ptr::null());
+    layer.buffers.0.argv.push(core::ptr::null(), alloc);
     // SAFETY: install holds the gate and publishes only complete arrays.
     unsafe {
         *LAYER.argv.get() = layer.buffers.0.argv.as_mut_ptr();
@@ -524,17 +524,17 @@ fn build_environ(layer: &mut Layer) {
     if layer.sys.environ_words().is_none() {
         layer.transport.get().fault(ChildFault::AnswerMissing { what: "environ words after EnvAll" });
     }
-    with alloc = layer.buffers.1 {
+    { let alloc = layer.buffers.1;
         layer.buffers.0.environ.clear();
         if let Some(words) = layer.sys.environ_words_mut() {
             if !words.is_empty() && words.last() != Some(&0) {
                 layer.transport.get().fault(ChildFault::AnswerMissing { what: "environ terminator" });
             }
             for word in words.split_inclusive_mut(|b| *b == 0) {
-                layer.buffers.0.environ.push(word.as_mut_ptr().cast::<c_char>().cast_const());
+                layer.buffers.0.environ.push(word.as_mut_ptr().cast::<c_char>().cast_const(), alloc);
             }
         }
-        layer.buffers.0.environ.push(core::ptr::null());
+        layer.buffers.0.environ.push(core::ptr::null(), alloc);
     }
     // SAFETY: published under the gate after rebuilding every pointer.
     unsafe { *LAYER.environ.get() = layer.buffers.0.environ.as_mut_ptr() };
@@ -1092,12 +1092,12 @@ unsafe fn write_many(layer: &mut Layer, fd: Fd, iov: *const IoVec, count: c_int,
             return Err(Errno::FBig);
         }
         layer.buffers.0.gather.clear();
-        with alloc = layer.buffers.1 {
+        { let alloc = layer.buffers.1;
             for one in entries {
                 if one.len != 0 {
                     // SAFETY: as for one record above.
                     let bytes = unsafe { core::slice::from_raw_parts(one.base.cast::<u8>(), one.len) };
-                    layer.buffers.0.gather.extend_from_slice(bytes);
+                    layer.buffers.0.gather.extend_from_slice(bytes, alloc);
                 }
             }
         }
@@ -1679,12 +1679,12 @@ unsafe fn write_dirent(os: Os, to: *mut u8, name_bytes: usize, entry: DirEnt<'_>
     Ok(())
 }
 
-fn entry_buffer(dirents: &mut Vec<Vec<u64>>, fd: usize) -> *mut u8 using alloc: Alloc<'_> {
+fn entry_buffer(dirents: &mut Vec<Vec<u64>>, fd: usize, alloc: Alloc<'_>) -> *mut u8 {
     while dirents.len() <= fd {
-        dirents.push(Vec::new());
+        dirents.push(Vec::new(), alloc);
     }
     let slot = &mut dirents[fd];
-    slot.resize(131, 0);
+    slot.resize(131, 0, alloc);
     slot.as_mut_ptr().cast()
 }
 
@@ -1701,8 +1701,8 @@ unsafe extern "C" fn c_readdir(dir: *mut c_void) -> *mut c_void {
         };
         let result = match layer.sys.readdir(fd) {
             Ok(Some(entry)) => {
-                let to = with alloc = layer.buffers.1 {
-                    entry_buffer(&mut layer.buffers.0.dirents, index)
+                let to = { let alloc = layer.buffers.1;
+                    entry_buffer(&mut layer.buffers.0.dirents, index, alloc)
                 };
                 // SAFETY: entry_buffer holds 1048 aligned bytes for this descriptor.
                 unsafe { write_dirent(os, to, 1048 - 21, entry) }.map(|()| to.cast())
@@ -1820,12 +1820,12 @@ mod layout_tests {
     fn directory_answers_survive_reads_on_other_streams() {
         let alloc = blaze_own::testing::heap().alloc();
         let mut slots = Vec::new();
-        with alloc = alloc {
-            let first = entry_buffer(&mut slots, 1);
+        {
+            let first = entry_buffer(&mut slots, 1, alloc);
             // SAFETY: independent inner allocations remain live as the outer vector grows.
             unsafe {
                 first.write(7);
-                entry_buffer(&mut slots, 32).write(8);
+                entry_buffer(&mut slots, 32, alloc).write(8);
                 assert_eq!(first.read(), 7);
             }
         }
@@ -1985,7 +1985,7 @@ unsafe extern "C" fn copyfile_state_alloc() -> *mut c_void {
             }
             None => {
                 let index = buffers.copies.len();
-                with alloc = alloc { buffers.copies.push(Some(0)); }
+                buffers.copies.push(Some(0), alloc);
                 index
             }
         };
@@ -2001,7 +2001,7 @@ unsafe extern "C" fn copyfile_state_free(state: *mut c_void) -> c_int {
         let buffers = &mut layer.buffers.0;
         let result = copy_slot(&buffers.copies, state).map(|index| {
             buffers.copies[index] = None;
-            with alloc = alloc { buffers.free_copies.push(index); }
+            buffers.free_copies.push(index, alloc);
             0
         });
         answer(result, layer)
@@ -2053,7 +2053,7 @@ unsafe extern "C" fn fcopyfile(from: c_int, to: c_int, state: *mut c_void, _: c_
             Err(errno) => return answer(Err(errno), layer),
         };
         layer.buffers.0.gather.clear();
-        with alloc = layer.buffers.1 { layer.buffers.0.gather.resize(len, 0); }
+        { let alloc = layer.buffers.1; layer.buffers.0.gather.resize(len, 0, alloc); }
         let read = layer.sys.read(Fd(from), &mut layer.buffers.0.gather, Some(0));
         let ret = match read {
             Ok(n) => {
@@ -2124,12 +2124,12 @@ unsafe fn change_env(name: *const c_char, value: Option<*const c_char>, overwrit
         let buffers = &mut layer.buffers.0;
         buffers.words.clear();
         buffers.envp.clear();
-        with alloc = alloc {
+        {
             // SAFETY: C string inputs remain valid until the mutation below.
-            buffers.words.extend_from_slice(unsafe { bytes(name) });
+            buffers.words.extend_from_slice(unsafe { bytes(name) }, alloc);
             if let Some(p) = value {
                 // SAFETY: the old environment is still live and unmodified.
-                buffers.envp.extend_from_slice(unsafe { bytes(p) });
+                buffers.envp.extend_from_slice(unsafe { bytes(p) }, alloc);
             }
         }
         if !overwrite && layer.sys.env_needs_host_check(&buffers.words) {
@@ -2687,7 +2687,7 @@ unsafe extern "C" fn fa_destroy(actions: *mut u64) -> c_int {
 /// A non-null list is an aligned, readable, null-terminated array in one
 /// allocation. It and its NUL-terminated strings must remain readable and
 /// immutable through the copy, disjoint from the destination storage.
-unsafe fn join(list: *const *const c_char, skip: usize, into: &mut Vec<u8>) using alloc: Alloc<'_> {
+unsafe fn join(list: *const *const c_char, skip: usize, into: &mut Vec<u8>, alloc: Alloc<'_>) {
     into.clear();
     if list.is_null() {
         return;
@@ -2702,8 +2702,8 @@ unsafe fn join(list: *const *const c_char, skip: usize, into: &mut Vec<u8>) usin
         }
         if at >= skip {
             // SAFETY: a C string.
-            into.extend_from_slice(unsafe { bytes(one) });
-            into.push(0);
+            into.extend_from_slice(unsafe { bytes(one) }, alloc);
+            into.push(0, alloc);
         }
         at += 1;
     }
@@ -2737,11 +2737,11 @@ unsafe extern "C" fn posix_spawn(
     // SAFETY: a C string.
     let program = unsafe { bytes(program) };
     c(|layer| {
-        with alloc = layer.buffers.1 {
+        { let alloc = layer.buffers.1;
             // SAFETY: NULL-ended arrays, as posix_spawn's contract says.
             unsafe {
-                join(argv, 1, &mut layer.buffers.0.words);
-                join(envp, 0, &mut layer.buffers.0.envp);
+                join(argv, 1, &mut layer.buffers.0.words, alloc);
+                join(envp, 0, &mut layer.buffers.0.envp, alloc);
             }
         }
         let started_spawn = layer.sys.spawn(program, &layer.buffers.0.words, &layer.buffers.0.envp, h);
@@ -3018,7 +3018,7 @@ pub(crate) mod linux_calls {
     /// # Safety
     /// Caller follows the Linux prctl ABI.
     #[cfg_attr(all(feature = "export-c-abi", target_os = "linux", not(test)), unsafe(no_mangle))]
-    pub unsafe extern "C" fn prctl(option: c_int, _args: ...) -> c_int {
+    pub(crate) unsafe extern "C" fn prctl(option: c_int, _args: ...) -> c_int {
         c(|layer| answer(if option == 15 { Ok(0) } else { Err(Errno::Inval) }, layer))
     }
 
@@ -3030,7 +3030,7 @@ pub(crate) mod linux_calls {
     /// and writes, no conflicting non-atomic accesses, and a null or readable
     /// immutable timeout. gettid requires neither arguments nor a layer.
     #[cfg_attr(all(feature = "export-c-abi", target_os = "linux", not(test)), unsafe(no_mangle))]
-    pub unsafe extern "C" fn syscall(number: c_long, mut args: ...) -> c_long {
+    pub(crate) unsafe extern "C" fn syscall(number: c_long, mut args: ...) -> c_long {
         match number {
             GETTID => 2,
             GETRANDOM => {

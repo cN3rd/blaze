@@ -24,50 +24,51 @@ pub fn encode_cache_in<'a>(
     alloc: Alloc<'a>,
 ) -> LinearGuard<String, impl FnOnce(String) + 'a> {
     let mut out = LinearGuard::new(String::new(), move |s| s.drop_with(alloc));
-    with alloc = alloc {
+    {
         // Never publish a partial header as a valid cache record.
         let Some(header) = cache_header(bin_mtime, bin_len) else { return out };
         // Sanitizing identity fields could turn one command into another.
         if spec.command.is_empty() || spec.command.chars().any(char::is_control) {
             return out;
         }
-        out.push_str(header.as_str());
-        out.push('\n');
+        out.push_str(header.as_str(), alloc);
+        out.push('\n', alloc);
         out.push_str(match spec.source {
             SpecSource::Manual => "manual",
             SpecSource::Help => "help",
             SpecSource::Fish => "fish",
             SpecSource::Man => "man",
             SpecSource::Merged => "merged",
-        });
-        out.push('\t');
-        out.push_str(spec.command.as_str());
-        out.push('\n');
+        },
+        alloc);
+        out.push('\t', alloc);
+        out.push_str(spec.command.as_str(), alloc);
+        out.push('\n', alloc);
         for f in spec.flags.iter() {
-            out.push_str("F\t");
+            out.push_str("F\t", alloc);
             if let Some(l) = f.long.as_ref() {
-                push_sanitized(&mut out, l.as_str());
+                push_sanitized(&mut out, l.as_str(), alloc);
             }
-            out.push('\t');
+            out.push('\t', alloc);
             if let Some(s) = f.short.as_ref() {
-                push_sanitized(&mut out, s.as_str());
+                push_sanitized(&mut out, s.as_str(), alloc);
             }
-            out.push('\t');
+            out.push('\t', alloc);
             if let Some(h) = f.value_hint.as_ref() {
-                push_sanitized(&mut out, h.as_str());
+                push_sanitized(&mut out, h.as_str(), alloc);
             }
-            out.push('\t');
-            push_sanitized(&mut out, f.description.as_str());
-            out.push('\n');
+            out.push('\t', alloc);
+            push_sanitized(&mut out, f.description.as_str(), alloc);
+            out.push('\n', alloc);
         }
         for s in spec.subcommands.iter() {
-            out.push_str("S\t");
-            push_sanitized(&mut out, s.name.as_str());
-            out.push('\t');
-            push_sanitized(&mut out, s.description.as_str());
-            out.push('\n');
+            out.push_str("S\t", alloc);
+            push_sanitized(&mut out, s.name.as_str(), alloc);
+            out.push('\t', alloc);
+            push_sanitized(&mut out, s.description.as_str(), alloc);
+            out.push('\n', alloc);
         }
-        out.push_str("E\n");
+        out.push_str("E\n", alloc);
     }
     out
 }
@@ -105,58 +106,58 @@ pub fn decode_cache_in<'a>(
         }
     }
     let mut spec = CliSpec::empty_in(command, source, alloc);
-    with alloc = alloc {
-        for line in lines {
-            // Only separators may contain control characters.
-            if line.chars().any(|ch| ch.is_control() && ch != '\t') {
-                return None;
-            }
-            let mut parts = line.split('\t');
-            match parts.next() {
-                Some("F") => {
-                    let long = parts.next()?;
-                    let short = parts.next()?;
-                    let hint = parts.next()?;
-                    let desc = parts.next()?;
-                    if parts.next().is_some() || (long.is_empty() && short.is_empty())
-                        // Fish old-style long flags use a single dash.
-                        || (!long.is_empty() && (!long.starts_with('-') || long.starts_with("---")
-                            || !crate::literal_name(long.trim_start_matches('-'))))
-                        || (!short.is_empty() && !crate::help_parser::is_valid_short_flag(short))
-                    {
-                        return None;
-                    }
-                    spec.flags.push(FlagSpec {
-                        long: (!long.is_empty()).then(|| String::from_str(long)),
-                        short: (!short.is_empty()).then(|| String::from_str(short)),
-                        value_hint: (!hint.is_empty()).then(|| String::from_str(hint)),
-                        description: String::from_str(desc),
-                    });
+    for line in lines {
+        // Only separators may contain control characters.
+        if line.chars().any(|ch| ch.is_control() && ch != '\t') {
+            return None;
+        }
+        let mut parts = line.split('\t');
+        match parts.next() {
+            Some("F") => {
+                let long = parts.next()?;
+                let short = parts.next()?;
+                let hint = parts.next()?;
+                let desc = parts.next()?;
+                if parts.next().is_some() || (long.is_empty() && short.is_empty())
+                    // Fish old-style long flags use a single dash.
+                    || (!long.is_empty() && (!long.starts_with('-') || long.starts_with("---")
+                        || !crate::literal_name(long.trim_start_matches('-'))))
+                    || (!short.is_empty() && !crate::help_parser::is_valid_short_flag(short))
+                {
+                    return None;
                 }
-                Some("S") => {
-                    let name = parts.next()?;
-                    let desc = parts.next()?;
-                    if parts.next().is_some() || name.starts_with('-') || !crate::literal_name(name) {
-                        return None;
-                    }
-                    spec.subcommands.push(SubcommandSpec {
-                        name: String::from_str(name),
-                        description: String::from_str(desc),
-                    });
-                }
-                Some(_) | None => return None,
+                spec.flags.push(FlagSpec {
+                    long: (!long.is_empty()).then(|| String::from_str(long, alloc)),
+                    short: (!short.is_empty()).then(|| String::from_str(short, alloc)),
+                    value_hint: (!hint.is_empty()).then(|| String::from_str(hint, alloc)),
+                    description: String::from_str(desc, alloc),
+                },
+                alloc);
             }
+            Some("S") => {
+                let name = parts.next()?;
+                let desc = parts.next()?;
+                if parts.next().is_some() || name.starts_with('-') || !crate::literal_name(name) {
+                    return None;
+                }
+                spec.subcommands.push(SubcommandSpec {
+                    name: String::from_str(name, alloc),
+                    description: String::from_str(desc, alloc),
+                },
+                alloc);
+            }
+            Some(_) | None => return None,
         }
     }
     Some(spec)
 }
 
-fn push_sanitized(out: &mut String, s: &str) using alloc: Alloc<'_> {
+fn push_sanitized(out: &mut String, s: &str, alloc: Alloc<'_>) {
     for ch in s.chars() {
         if ch.is_control() {
-            out.push(' ');
+            out.push(' ', alloc);
         } else {
-            out.push(ch);
+            out.push(ch, alloc);
         }
     }
 }

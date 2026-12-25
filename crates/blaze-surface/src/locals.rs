@@ -119,9 +119,9 @@ impl<'a, T> LocalTable<'a, T> {
         if index == u32::MAX {
             return Err(SurfaceError::LocalsFull);
         }
-        with alloc = self.keys.alloc() {
-            self.keys.push(key);
-            self.locals.0.insert(key, index);
+        { let alloc = self.keys.alloc();
+            self.keys.push(key, alloc);
+            self.locals.0.insert(key, index, alloc);
         }
         Ok(Local { index, of: PhantomData })
     }

@@ -227,7 +227,7 @@ impl VerifiedKInduction<'_> {
         self.envelope_blake3
     }
 
-    pub fn envelope_hex<'b>(&self) -> Guarded<'b, String> using alloc: Alloc<'b> {
+    pub fn envelope_hex<'b>(&self, alloc: Alloc<'b>) -> Guarded<'b, String> {
         format_scratch(alloc, format_args!("{}", HexDigest(&self.envelope_blake3)))
     }
 
@@ -302,7 +302,7 @@ impl<'a> VerifiedArtifact<'a> {
         self.checked_steps
     }
 
-    pub fn envelope_hex<'b>(&self) -> Guarded<'b, String> using alloc: Alloc<'b> {
+    pub fn envelope_hex<'b>(&self, alloc: Alloc<'b>) -> Guarded<'b, String> {
         format_scratch(alloc, format_args!("{}", HexDigest(&self.envelope_blake3)))
     }
 }
@@ -341,7 +341,7 @@ fn hex_nibble(byte: u8) -> Option<u8> {
     }
 }
 
-fn hex_decode_32<'a>(hex: &str, field: &str) -> Result<[u8; 32], Guarded<'a, String>> using alloc: Alloc<'a> {
+fn hex_decode_32<'a>(hex: &str, field: &str, alloc: Alloc<'a>) -> Result<[u8; 32], Guarded<'a, String>> {
     let bytes = hex.as_bytes();
     if bytes.len() != 64 {
         return Err(format_scratch(
@@ -455,7 +455,8 @@ fn seal_inner<'a>(
     impl_bytes: &[u8],
     payload_a: Guarded<'a, String>,
     payload_b: Guarded<'a, String>,
-) -> PccEnvelope<'a> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> PccEnvelope<'a> {
     let spec_blake3 = blake3_bytes(spec_bytes);
     let impl_blake3 = blake3_bytes(impl_bytes);
     let cert_blake3 = compute_cert_blake3(payload_a.as_str(), payload_b.as_str());
@@ -470,7 +471,7 @@ fn seal_inner<'a>(
         payload_a.as_str(),
         payload_b.as_str(),
     );
-    let item_owned = Guarded::from_str(item);
+    let item_owned = Guarded::from_str(item, alloc);
     PccEnvelope {
         version: PCC_FORMAT_VERSION,
         item: item_owned,
@@ -485,43 +486,41 @@ fn seal_inner<'a>(
     }
 }
 
-fn trim_for_sealing<'a>(cnf: &str, raw_lrat: &str) -> (Guarded<'a, String>, LratTrimStats)
-using alloc: Alloc<'a>
+fn trim_for_sealing<'a>(cnf: &str, raw_lrat: &str, alloc: Alloc<'a>) -> (Guarded<'a, String>, LratTrimStats)
 {
-    let mut trimmed = guard(String::with_capacity(raw_lrat.len()), alloc);
-    let stats = match trim_lrat_for_cnf(cnf, raw_lrat, |ch| trimmed.get_mut().push(ch)) {
+    let mut trimmed = guard(String::with_capacity(raw_lrat.len(), alloc), alloc);
+    let stats = match trim_lrat_for_cnf(cnf, raw_lrat, |ch| trimmed.get_mut().push(ch, alloc), alloc) {
         Ok(stats) => stats,
         Err(_) => {
             // Preserve malformed input for the independent verifier, never a partial trim.
             trimmed.get_mut().truncate(0);
-            trimmed.get_mut().push_str(raw_lrat);
+            trimmed.get_mut().push_str(raw_lrat, alloc);
             LratTrimStats::default()
         }
     };
     (trimmed, stats)
 }
 
-fn pack_cnf_lrat<'a>(cnf: &str, raw_lrat: &str) -> (Guarded<'a, String>, LratTrimStats)
-using alloc: Alloc<'a>
+fn pack_cnf_lrat<'a>(cnf: &str, raw_lrat: &str, alloc: Alloc<'a>) -> (Guarded<'a, String>, LratTrimStats)
 {
-    let (trimmed, stats) = trim_for_sealing(cnf, raw_lrat);
+    let (trimmed, stats) = trim_for_sealing(cnf, raw_lrat, alloc);
     let lrat = trimmed.as_str();
     let header_a = format_scratch(alloc, format_args!("cnf_len:{}\n", cnf.len()));
     let header_b = format_scratch(alloc, format_args!("lrat_len:{}\n", lrat.len()));
     let header_a = header_a.as_str();
     let header_b = header_b.as_str();
-    (join_wire(&[header_a, cnf, "\n", header_b, lrat, "\n"]), stats)
+    (join_wire(&[header_a, cnf, "\n", header_b, lrat, "\n"], alloc), stats)
 }
 
-fn join_wire<'a>(parts: &[&str]) -> Guarded<'a, String> using alloc: Alloc<'a> {
+fn join_wire<'a>(parts: &[&str], alloc: Alloc<'a>) -> Guarded<'a, String> {
     // An unrepresentable payload must fail framing, never produce a valid prefix.
     let total = parts.iter().try_fold(0usize, |n, part| n.checked_add(part.len()));
     let Some(len) = total.filter(|&n| isize::try_from(n).is_ok()) else {
         return guard(String::new(), alloc);
     };
-    let mut out = guard(String::with_capacity(len), alloc);
+    let mut out = guard(String::with_capacity(len, alloc), alloc);
     for &part in parts {
-        out.get_mut().push_str(part);
+        out.get_mut().push_str(part, alloc);
     }
     out
 }
@@ -529,9 +528,10 @@ fn join_wire<'a>(parts: &[&str]) -> Guarded<'a, String> using alloc: Alloc<'a> {
 fn unpack_cnf_lrat<'s, 'a>(
     packed: &'s str,
     phase: &str,
-) -> Result<(&'s str, &'s str), Guarded<'a, String>> using alloc: Alloc<'a> {
-    let (cnf, rest) = take_len_block(packed, "cnf_len:", phase)?;
-    let (lrat, tail) = take_len_block(rest, "lrat_len:", phase)?;
+    alloc: Alloc<'a>,
+) -> Result<(&'s str, &'s str), Guarded<'a, String>> {
+    let (cnf, rest) = take_len_block(packed, "cnf_len:", phase, alloc)?;
+    let (lrat, tail) = take_len_block(rest, "lrat_len:", phase, alloc)?;
     if !tail.is_empty() {
         return Err(format_scratch(
             alloc,
@@ -544,7 +544,8 @@ fn unpack_cnf_lrat<'s, 'a>(
 fn take_line<'s, 'a>(
     input: &'s str,
     context: &str,
-) -> Result<(&'s str, &'s str), Guarded<'a, String>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(&'s str, &'s str), Guarded<'a, String>> {
     let Some((line, rest)) = input.split_once('\n') else {
         return Err(format_scratch(
             alloc,
@@ -557,8 +558,9 @@ fn take_line<'s, 'a>(
 fn take_prefixed_line<'s, 'a>(
     input: &'s str,
     prefix: &str,
-) -> Result<(&'s str, &'s str), Guarded<'a, String>> using alloc: Alloc<'a> {
-    let (line, rest) = take_line(input, prefix)?;
+    alloc: Alloc<'a>,
+) -> Result<(&'s str, &'s str), Guarded<'a, String>> {
+    let (line, rest) = take_line(input, prefix, alloc)?;
     let Some(val) = line.strip_prefix(prefix) else {
         return Err(format_scratch(
             alloc,
@@ -572,8 +574,9 @@ fn take_len_block<'s, 'a>(
     input: &'s str,
     prefix: &str,
     context: &str,
-) -> Result<(&'s str, &'s str), Guarded<'a, String>> using alloc: Alloc<'a> {
-    let (byte_len, after_hdr) = take_number::<usize>(input, prefix)?;
+    alloc: Alloc<'a>,
+) -> Result<(&'s str, &'s str), Guarded<'a, String>> {
+    let (byte_len, after_hdr) = take_number::<usize>(input, prefix, alloc)?;
     if byte_len >= after_hdr.len() {
         return Err(format_scratch(
             alloc,
@@ -608,9 +611,9 @@ pub fn seal_bitvec_lrat_with_stats<'a>(
     lrat_text: &str,
     alloc: Alloc<'a>,
 ) -> (PccEnvelope<'a>, LratTrimStats) {
-    with alloc = alloc {
-        let payload_a = Guarded::from_str(cnf_text);
-        let (payload_b, trim_stats) = trim_for_sealing(cnf_text, lrat_text);
+    {
+        let payload_a = Guarded::from_str(cnf_text, alloc);
+        let (payload_b, trim_stats) = trim_for_sealing(cnf_text, lrat_text, alloc);
         let env = seal_inner(
             item,
             CertKind::BitVecLrat,
@@ -619,6 +622,7 @@ pub fn seal_bitvec_lrat_with_stats<'a>(
             impl_bytes,
             payload_a,
             payload_b,
+            alloc,
         );
         (env, trim_stats)
     }
@@ -651,16 +655,17 @@ pub fn seal_k_induction_lrat<'a>(
     step_lrat: &str,
     alloc: Alloc<'a>,
 ) -> KInductionEnvelope<'a> {
-    with alloc = alloc {
-        let mut bases = guard(Vec::with_capacity(base_proofs.len().min(blaze_int::idx(K_INDUCTION_MAX_K))), alloc);
+    {
+        let mut bases = guard(Vec::with_capacity(base_proofs.len().min(blaze_int::idx(K_INDUCTION_MAX_K)), alloc), alloc);
         for &(depth, cnf, lrat) in base_proofs {
             bases.get_mut().push(KInductionBaseProof {
                 depth,
-                cnf: Guarded::from_str(cnf),
-                lrat: trim_for_sealing(cnf, lrat).0,
-            });
+                cnf: Guarded::from_str(cnf, alloc),
+                lrat: trim_for_sealing(cnf, lrat, alloc).0,
+            },
+            alloc);
         }
-        let (step_lrat, _) = trim_for_sealing(step_cnf, step_lrat);
+        let (step_lrat, _) = trim_for_sealing(step_cnf, step_lrat, alloc);
         let spec_blake3 = blake3_bytes(spec_bytes);
         let impl_blake3 = blake3_bytes(impl_bytes);
         let cert_blake3 = compute_k_induction_cert_blake3(
@@ -671,7 +676,7 @@ pub fn seal_k_induction_lrat<'a>(
         );
         KInductionEnvelope {
             version: K_INDUCTION_FORMAT_VERSION,
-            item: Guarded::from_str(item),
+            item: Guarded::from_str(item, alloc),
             effects,
             k,
             spec_blake3,
@@ -679,7 +684,7 @@ pub fn seal_k_induction_lrat<'a>(
             cert_blake3,
             envelope_blake3,
             base_proofs: bases,
-            step_cnf: Guarded::from_str(step_cnf),
+            step_cnf: Guarded::from_str(step_cnf, alloc),
             step_lrat,
         }
     }
@@ -699,9 +704,9 @@ pub fn seal_coinductive_lrat_with_stats<'a>(
     step_lrat: &str,
     alloc: Alloc<'a>,
 ) -> (PccEnvelope<'a>, LratTrimStats, LratTrimStats) {
-    with alloc = alloc {
-        let (payload_a, init_stats) = pack_cnf_lrat(init_cnf, init_lrat);
-        let (payload_b, step_stats) = pack_cnf_lrat(step_cnf, step_lrat);
+    {
+        let (payload_a, init_stats) = pack_cnf_lrat(init_cnf, init_lrat, alloc);
+        let (payload_b, step_stats) = pack_cnf_lrat(step_cnf, step_lrat, alloc);
         let env = seal_inner(
             item,
             CertKind::CoinductiveLrat,
@@ -710,6 +715,7 @@ pub fn seal_coinductive_lrat_with_stats<'a>(
             impl_bytes,
             payload_a,
             payload_b,
+            alloc,
         );
         (env, init_stats, step_stats)
     }
@@ -744,9 +750,9 @@ pub fn seal_cic_export<'a>(
     export_text: &str,
     alloc: Alloc<'a>,
 ) -> PccEnvelope<'a> {
-    with alloc = alloc {
-        let payload_a = Guarded::from_str(theorem_name);
-        let payload_b = Guarded::from_str(export_text);
+    {
+        let payload_a = Guarded::from_str(theorem_name, alloc);
+        let payload_b = Guarded::from_str(export_text, alloc);
         seal_inner(
             item,
             CertKind::CicExport,
@@ -755,6 +761,7 @@ pub fn seal_cic_export<'a>(
             impl_bytes,
             payload_a,
             payload_b,
+            alloc,
         )
     }
 }
@@ -762,7 +769,8 @@ pub fn seal_cic_export<'a>(
 /// Canonical k-induction wire. Lengths count UTF-8 bytes and exclude block terminators.
 pub fn serialize_k_induction_envelope<'a>(
     env: &KInductionEnvelope<'_>,
-) -> Guarded<'a, String> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Guarded<'a, String> {
     let mut out = format_scratch(
         alloc,
         format_args!(
@@ -792,6 +800,7 @@ pub fn serialize_k_induction_envelope<'a>(
                 base.lrat.len(),
                 base.lrat.as_str(),
             ),
+            alloc,
         );
     }
     crate::guarded::format_into(
@@ -803,6 +812,7 @@ pub fn serialize_k_induction_envelope<'a>(
             env.step_lrat.len(),
             env.step_lrat.as_str(),
         ),
+        alloc,
     );
     out
 }
@@ -810,8 +820,9 @@ pub fn serialize_k_induction_envelope<'a>(
 fn take_number<'s, 'a, T: core::str::FromStr<Err = core::num::ParseIntError>>(
     input: &'s str,
     prefix: &str,
-) -> Result<(T, &'s str), Guarded<'a, String>> using alloc: Alloc<'a> {
-    let (text, rest) = take_prefixed_line(input, prefix)?;
+    alloc: Alloc<'a>,
+) -> Result<(T, &'s str), Guarded<'a, String>> {
+    let (text, rest) = take_prefixed_line(input, prefix, alloc)?;
     if text.is_empty() || (text.len() > 1 && text.starts_with('0'))
         || !text.bytes().all(|b| b.is_ascii_digit())
     {
@@ -827,46 +838,48 @@ fn take_number<'s, 'a, T: core::str::FromStr<Err = core::num::ParseIntError>>(
 /// hashes, depth order and policy, and replay every LRAT proof.
 pub fn parse_k_induction_envelope<'a>(
     wire: &str,
-) -> Result<KInductionEnvelope<'a>, Guarded<'a, String>> using alloc: Alloc<'a> {
-    let (magic, rest) = take_line(wire, "magic")?;
+    alloc: Alloc<'a>,
+) -> Result<KInductionEnvelope<'a>, Guarded<'a, String>> {
+    let (magic, rest) = take_line(wire, "magic", alloc)?;
     if magic != KIND_MAGIC {
         return Err(format_scratch(alloc, format_args!("pcc: expected `{KIND_MAGIC}`")));
     }
-    let (version, rest) = take_number::<u32>(rest, "version: ")?;
+    let (version, rest) = take_number::<u32>(rest, "version: ", alloc)?;
     if version != K_INDUCTION_FORMAT_VERSION {
         return Err(format_scratch(alloc, format_args!("pcc: unsupported k-induction version {version}")));
     }
-    let (k, rest) = take_number::<u32>(rest, "k: ")?;
-    let (bits, rest) = take_number::<u8>(rest, "effects: ")?;
+    let (k, rest) = take_number::<u32>(rest, "k: ", alloc)?;
+    let (bits, rest) = take_number::<u8>(rest, "effects: ", alloc)?;
     if bits & !EFFECT_FLAG_MASK != 0 {
         return Err(format_scratch(alloc, format_args!("pcc: unknown effects bits in {bits:#x}")));
     }
     let effects = EffectManifest::decode_flags(bits);
-    let (spec_hex, rest) = take_prefixed_line(rest, "spec_blake3: ")?;
-    let spec_blake3 = hex_decode_32(spec_hex, "spec_blake3")?;
-    let (impl_hex, rest) = take_prefixed_line(rest, "impl_blake3: ")?;
-    let impl_blake3 = hex_decode_32(impl_hex, "impl_blake3")?;
-    let (cert_hex, rest) = take_prefixed_line(rest, "cert_blake3: ")?;
-    let cert_blake3 = hex_decode_32(cert_hex, "cert_blake3")?;
-    let (env_hex, rest) = take_prefixed_line(rest, "envelope_blake3: ")?;
-    let envelope_blake3 = hex_decode_32(env_hex, "envelope_blake3")?;
-    let (item, rest) = take_len_block(rest, "item_len: ", "item")?;
-    let (count, mut rest) = take_number::<usize>(rest, "base_count: ")?;
-    checked_k_induction_count(k, count)?;
-    let mut base_proofs = guard(Vec::with_capacity(count), alloc);
+    let (spec_hex, rest) = take_prefixed_line(rest, "spec_blake3: ", alloc)?;
+    let spec_blake3 = hex_decode_32(spec_hex, "spec_blake3", alloc)?;
+    let (impl_hex, rest) = take_prefixed_line(rest, "impl_blake3: ", alloc)?;
+    let impl_blake3 = hex_decode_32(impl_hex, "impl_blake3", alloc)?;
+    let (cert_hex, rest) = take_prefixed_line(rest, "cert_blake3: ", alloc)?;
+    let cert_blake3 = hex_decode_32(cert_hex, "cert_blake3", alloc)?;
+    let (env_hex, rest) = take_prefixed_line(rest, "envelope_blake3: ", alloc)?;
+    let envelope_blake3 = hex_decode_32(env_hex, "envelope_blake3", alloc)?;
+    let (item, rest) = take_len_block(rest, "item_len: ", "item", alloc)?;
+    let (count, mut rest) = take_number::<usize>(rest, "base_count: ", alloc)?;
+    checked_k_induction_count(k, count, alloc)?;
+    let mut base_proofs = guard(Vec::with_capacity(count, alloc), alloc);
     for _ in 0..count {
-        let (depth, tail) = take_number::<u32>(rest, "base_depth: ")?;
-        let (cnf, tail) = take_len_block(tail, "base_cnf_len: ", "base CNF")?;
-        let (lrat, tail) = take_len_block(tail, "base_lrat_len: ", "base LRAT")?;
+        let (depth, tail) = take_number::<u32>(rest, "base_depth: ", alloc)?;
+        let (cnf, tail) = take_len_block(tail, "base_cnf_len: ", "base CNF", alloc)?;
+        let (lrat, tail) = take_len_block(tail, "base_lrat_len: ", "base LRAT", alloc)?;
         base_proofs.get_mut().push(KInductionBaseProof {
             depth,
-            cnf: Guarded::from_str(cnf),
-            lrat: Guarded::from_str(lrat),
-        });
+            cnf: Guarded::from_str(cnf, alloc),
+            lrat: Guarded::from_str(lrat, alloc),
+        },
+        alloc);
         rest = tail;
     }
-    let (step_cnf, rest) = take_len_block(rest, "step_cnf_len: ", "step CNF")?;
-    let (step_lrat, rest) = take_len_block(rest, "step_lrat_len: ", "step LRAT")?;
+    let (step_cnf, rest) = take_len_block(rest, "step_cnf_len: ", "step CNF", alloc)?;
+    let (step_lrat, rest) = take_len_block(rest, "step_lrat_len: ", "step LRAT", alloc)?;
     if rest.strip_suffix('\n') != Some(KIND_END) {
         return Err(format_scratch(
             alloc,
@@ -875,7 +888,7 @@ pub fn parse_k_induction_envelope<'a>(
     }
     Ok(KInductionEnvelope {
         version,
-        item: Guarded::from_str(item),
+        item: Guarded::from_str(item, alloc),
         effects,
         k,
         spec_blake3,
@@ -883,14 +896,14 @@ pub fn parse_k_induction_envelope<'a>(
         cert_blake3,
         envelope_blake3,
         base_proofs,
-        step_cnf: Guarded::from_str(step_cnf),
-        step_lrat: Guarded::from_str(step_lrat),
+        step_cnf: Guarded::from_str(step_cnf, alloc),
+        step_lrat: Guarded::from_str(step_lrat, alloc),
     })
 }
 
 /// Deterministic canonical text wire format (`BLAZE-PCC-V1`) with length-prefixed payloads so
 /// arbitrary newlines/symbols round-trip losslessly.
-pub fn serialize_envelope<'a>(env: &PccEnvelope<'_>) -> Guarded<'a, String> using alloc: Alloc<'a> {
+pub fn serialize_envelope<'a>(env: &PccEnvelope<'_>, alloc: Alloc<'a>) -> Guarded<'a, String> {
     let effect_bits = env.effects.encode_flags();
     let kind_tag = env.kind.as_tag();
 
@@ -915,7 +928,7 @@ pub fn serialize_envelope<'a>(env: &PccEnvelope<'_>) -> Guarded<'a, String> usin
         pb_hdr.as_str(), env.payload_b.as_str(), "\n",
         WIRE_END, "\n",
     ];
-    join_wire(&parts)
+    join_wire(&parts, alloc)
 }
 
 /// Parse a canonical `BLAZE-PCC-V1` text wire envelope.
@@ -923,8 +936,8 @@ pub fn serialize_envelope<'a>(env: &PccEnvelope<'_>) -> Guarded<'a, String> usin
 /// Note: parsing checks syntax, version, effect-flag range, and exact byte lengths; call
 /// [`verify_pcc_envelope`] or [`verify_pcc_wire`] to enforce BLAKE3 integrity, effect policy, and
 /// TCB kernel checking.
-pub fn parse_envelope<'a>(wire: &str) -> Result<PccEnvelope<'a>, Guarded<'a, String>> using alloc: Alloc<'a> {
-    let (magic, rest) = take_line(wire, "magic")?;
+pub fn parse_envelope<'a>(wire: &str, alloc: Alloc<'a>) -> Result<PccEnvelope<'a>, Guarded<'a, String>> {
+    let (magic, rest) = take_line(wire, "magic", alloc)?;
     if magic != WIRE_MAGIC {
         return Err(format_scratch(
             alloc,
@@ -932,7 +945,7 @@ pub fn parse_envelope<'a>(wire: &str) -> Result<PccEnvelope<'a>, Guarded<'a, Str
         ));
     }
 
-    let (version, rest) = take_number::<u32>(rest, "version: ")?;
+    let (version, rest) = take_number::<u32>(rest, "version: ", alloc)?;
     if version != PCC_FORMAT_VERSION {
         return Err(format_scratch(
             alloc,
@@ -940,12 +953,12 @@ pub fn parse_envelope<'a>(wire: &str) -> Result<PccEnvelope<'a>, Guarded<'a, Str
         ));
     }
 
-    let (kind_str, rest) = take_prefixed_line(rest, "kind: ")?;
+    let (kind_str, rest) = take_prefixed_line(rest, "kind: ", alloc)?;
     let Some(kind) = CertKind::from_tag(kind_str) else {
         return Err(format_scratch(alloc, format_args!("pcc: unknown cert kind `{kind_str}`")));
     };
 
-    let (effect_bits, rest) = take_number::<u8>(rest, "effects: ")?;
+    let (effect_bits, rest) = take_number::<u8>(rest, "effects: ", alloc)?;
     if (effect_bits & !EFFECT_FLAG_MASK) != 0 {
         return Err(format_scratch(
             alloc,
@@ -954,21 +967,21 @@ pub fn parse_envelope<'a>(wire: &str) -> Result<PccEnvelope<'a>, Guarded<'a, Str
     }
     let effects = EffectManifest::decode_flags(effect_bits);
 
-    let (spec_hex, rest) = take_prefixed_line(rest, "spec_blake3: ")?;
-    let spec_blake3 = hex_decode_32(spec_hex, "spec_blake3")?;
+    let (spec_hex, rest) = take_prefixed_line(rest, "spec_blake3: ", alloc)?;
+    let spec_blake3 = hex_decode_32(spec_hex, "spec_blake3", alloc)?;
 
-    let (impl_hex, rest) = take_prefixed_line(rest, "impl_blake3: ")?;
-    let impl_blake3 = hex_decode_32(impl_hex, "impl_blake3")?;
+    let (impl_hex, rest) = take_prefixed_line(rest, "impl_blake3: ", alloc)?;
+    let impl_blake3 = hex_decode_32(impl_hex, "impl_blake3", alloc)?;
 
-    let (cert_hex, rest) = take_prefixed_line(rest, "cert_blake3: ")?;
-    let cert_blake3 = hex_decode_32(cert_hex, "cert_blake3")?;
+    let (cert_hex, rest) = take_prefixed_line(rest, "cert_blake3: ", alloc)?;
+    let cert_blake3 = hex_decode_32(cert_hex, "cert_blake3", alloc)?;
 
-    let (env_hex, rest) = take_prefixed_line(rest, "envelope_blake3: ")?;
-    let envelope_blake3 = hex_decode_32(env_hex, "envelope_blake3")?;
+    let (env_hex, rest) = take_prefixed_line(rest, "envelope_blake3: ", alloc)?;
+    let envelope_blake3 = hex_decode_32(env_hex, "envelope_blake3", alloc)?;
 
-    let (item_str, rest) = take_len_block(rest, "item_len: ", "item")?;
-    let (pa_str, rest) = take_len_block(rest, "payload_a_len: ", "payload_a")?;
-    let (pb_str, rest) = take_len_block(rest, "payload_b_len: ", "payload_b")?;
+    let (item_str, rest) = take_len_block(rest, "item_len: ", "item", alloc)?;
+    let (pa_str, rest) = take_len_block(rest, "payload_a_len: ", "payload_a", alloc)?;
+    let (pb_str, rest) = take_len_block(rest, "payload_b_len: ", "payload_b", alloc)?;
 
     if rest.strip_suffix('\n') != Some(WIRE_END) {
         return Err(format_scratch(
@@ -977,9 +990,9 @@ pub fn parse_envelope<'a>(wire: &str) -> Result<PccEnvelope<'a>, Guarded<'a, Str
         ));
     }
 
-    let item = Guarded::from_str(item_str);
-    let payload_a = Guarded::from_str(pa_str);
-    let payload_b = Guarded::from_str(pb_str);
+    let item = Guarded::from_str(item_str, alloc);
+    let payload_a = Guarded::from_str(pa_str, alloc);
+    let payload_b = Guarded::from_str(pb_str, alloc);
 
     Ok(PccEnvelope {
         version,
@@ -1061,14 +1074,14 @@ pub fn verify_pcc_envelope<'a>(
     }
 
     let checked_steps = match env.kind {
-        CertKind::BitVecLrat => with alloc = alloc {
-            verify_lrat_text(env.payload_a.as_str(), env.payload_b.as_str())?
+        CertKind::BitVecLrat => {
+            verify_lrat_text(env.payload_a.as_str(), env.payload_b.as_str(), alloc)?
         },
-        CertKind::CoinductiveLrat => with alloc = alloc {
-            let (init_cnf, init_lrat) = unpack_cnf_lrat(env.payload_a.as_str(), "init")?;
-            let (step_cnf, step_lrat) = unpack_cnf_lrat(env.payload_b.as_str(), "step")?;
-            let init_steps = verify_lrat_text(init_cnf, init_lrat)?;
-            let step_steps = verify_lrat_text(step_cnf, step_lrat)?;
+        CertKind::CoinductiveLrat => {
+            let (init_cnf, init_lrat) = unpack_cnf_lrat(env.payload_a.as_str(), "init", alloc)?;
+            let (step_cnf, step_lrat) = unpack_cnf_lrat(env.payload_b.as_str(), "step", alloc)?;
+            let init_steps = verify_lrat_text(init_cnf, init_lrat, alloc)?;
+            let step_steps = verify_lrat_text(step_cnf, step_lrat, alloc)?;
             init_steps.checked_add(step_steps).ok_or_else(|| {
                 format_scratch(alloc, format_args!("pcc: coinductive proof step count exceeds u32"))
             })?
@@ -1118,8 +1131,8 @@ pub fn verify_pcc_envelope<'a>(
         }
     };
 
-    let item_owned = with alloc = alloc {
-        Guarded::from_str(env.item.as_str())
+    let item_owned = {
+        Guarded::from_str(env.item.as_str(), alloc)
     };
     Ok(VerifiedArtifact {
         item: item_owned,
@@ -1138,14 +1151,13 @@ pub fn verify_pcc_wire<'a>(
     required_effects: &EffectManifest,
     alloc: Alloc<'a>,
 ) -> Result<VerifiedArtifact<'a>, Guarded<'a, String>> {
-    let env = with alloc = alloc { parse_envelope(wire)? };
+    let env = { parse_envelope(wire, alloc)? };
     verify_pcc_envelope(&env, required_effects, alloc)
 }
 
 // Apply the same resource bound to direct verification and parsing so every
 // verified token can be reloaded from its wire representation.
-fn checked_k_induction_count<'a>(k: u32, count: usize) -> Result<(), Guarded<'a, String>>
-using alloc: Alloc<'a>
+fn checked_k_induction_count<'a>(k: u32, count: usize, alloc: Alloc<'a>) -> Result<(), Guarded<'a, String>>
 {
     if k == 0 || k > K_INDUCTION_MAX_K {
         return Err(format_scratch(alloc, format_args!("k-induction: k={k} outside 1..={K_INDUCTION_MAX_K}")));
@@ -1178,7 +1190,7 @@ pub fn verify_k_induction_envelope<'a>(
         ));
     }
     let bases = env.base_proofs.as_slice();
-    with alloc = alloc { checked_k_induction_count(env.k, bases.len())? };
+    checked_k_induction_count(env.k, bases.len(), alloc)?;
     for (depth, base) in (0..env.k).zip(bases) {
         if base.depth != depth {
             return Err(format_scratch(
@@ -1210,10 +1222,10 @@ pub fn verify_k_induction_envelope<'a>(
         ));
     }
 
-    with alloc = alloc {
+    {
         let mut checked_steps = 0u32;
         for base in bases {
-            let steps = verify_lrat_text(base.cnf.as_str(), base.lrat.as_str()).map_err(|err| {
+            let steps = verify_lrat_text(base.cnf.as_str(), base.lrat.as_str(), alloc).map_err(|err| {
                 format_scratch(
                     alloc,
                     format_args!("k-induction: base depth {} failed: {}", base.depth, err.as_str()),
@@ -1223,15 +1235,15 @@ pub fn verify_k_induction_envelope<'a>(
                 format_scratch(alloc, format_args!("k-induction: base proof step count exceeds u32"))
             })?;
         }
-        let step = verify_lrat_text(env.step_cnf.as_str(), env.step_lrat.as_str()).map_err(|err| {
+        let step = verify_lrat_text(env.step_cnf.as_str(), env.step_lrat.as_str(), alloc).map_err(|err| {
             format_scratch(alloc, format_args!("k-induction: step failed: {}", err.as_str()))
         })?;
         let checked_steps = checked_steps.checked_add(step).ok_or_else(|| {
             format_scratch(alloc, format_args!("k-induction: proof step count exceeds u32"))
         })?;
-        let wire = serialize_k_induction_envelope(env);
+        let wire = serialize_k_induction_envelope(env, alloc);
         Ok(VerifiedKInduction {
-            item: Guarded::from_str(env.item.as_str()),
+            item: Guarded::from_str(env.item.as_str(), alloc),
             effects: env.effects,
             k: env.k,
             base_count: bases.len(),
@@ -1249,7 +1261,7 @@ pub fn verify_k_induction_wire<'a>(
     required_effects: &EffectManifest,
     alloc: Alloc<'a>,
 ) -> Result<VerifiedKInduction<'a>, Guarded<'a, String>> {
-    let env = with alloc = alloc { parse_k_induction_envelope(wire)? };
+    let env = { parse_k_induction_envelope(wire, alloc)? };
     verify_k_induction_envelope(&env, required_effects, alloc)
 }
 
@@ -1259,7 +1271,7 @@ pub fn verify_any_pcc_wire<'a>(
     required_effects: &EffectManifest,
     alloc: Alloc<'a>,
 ) -> Result<VerifiedWire<'a>, Guarded<'a, String>> {
-    let (magic, _) = with alloc = alloc { take_line(wire, "magic")? };
+    let (magic, _) = { take_line(wire, "magic", alloc)? };
     match magic {
         KIND_MAGIC => verify_k_induction_wire(wire, required_effects, alloc).map(VerifiedWire::KInduction),
         WIRE_MAGIC => verify_pcc_wire(wire, required_effects, alloc).map(VerifiedWire::Pcc),
@@ -1294,7 +1306,7 @@ pub(crate) fn assert_k2_integrity<'a>(env: &KInductionEnvelope<'a>, alloc: Alloc
         alloc,
         format_args!("{prefix}base_lrat_len:{len}\n{id}\t{tail}"),
     );
-    let parsed = with alloc = alloc { parse_k_induction_envelope(tampered.as_str()) }
+    let parsed = { parse_k_induction_envelope(tampered.as_str(), alloc) }
         .expect("same-length change must preserve framing");
     assert!(verify_k_induction_envelope(&parsed, &policy, alloc).is_err());
     assert!(verify_k_induction_wire(tampered.as_str(), &policy, alloc).is_err());
@@ -1311,7 +1323,7 @@ pub(crate) fn assert_k2_integrity<'a>(env: &KInductionEnvelope<'a>, alloc: Alloc
             env.step_cnf.as_str(), env.step_lrat.as_str(), alloc,
         );
         assert!(verify_k_induction_envelope(&bad, &policy, alloc).is_err());
-        let bad_wire = with alloc = alloc { serialize_k_induction_envelope(&bad) };
+        let bad_wire = { serialize_k_induction_envelope(&bad, alloc) };
         assert!(verify_k_induction_wire(bad_wire.as_str(), &policy, alloc).is_err());
     }
 }
@@ -1336,13 +1348,14 @@ mod tests {
         wire: &str,
         needle: &str,
         replacement: &str,
-    ) -> Guarded<'a, String> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Guarded<'a, String> {
         assert_eq!(needle.len(), replacement.len());
         let pos = wire.find(needle).expect("needle must exist in wire");
-        let mut out = guard(String::with_capacity(wire.len()), alloc);
-        out.get_mut().push_str(&wire[..pos]);
-        out.get_mut().push_str(replacement);
-        out.get_mut().push_str(&wire[pos + needle.len()..]);
+        let mut out = guard(String::with_capacity(wire.len(), alloc), alloc);
+        out.get_mut().push_str(&wire[..pos], alloc);
+        out.get_mut().push_str(replacement, alloc);
+        out.get_mut().push_str(&wire[pos + needle.len()..], alloc);
         out
     }
 
@@ -1369,7 +1382,7 @@ mod tests {
             &[(0, cnf, lrat), (1, cnf, lrat)], cnf, lrat, alloc,
         );
         super::assert_k2_integrity(&env, alloc);
-        let wire = with alloc = alloc { super::serialize_k_induction_envelope(&env) };
+        let wire = { super::serialize_k_induction_envelope(&env, alloc) };
         let policy = EffectManifest::pure_total();
         let verified = super::verify_any_pcc_wire(wire.as_str(), &policy, alloc)
             .expect("dispatcher must accept k-induction");
@@ -1386,7 +1399,7 @@ mod tests {
             format_args!("{header}base_count: 18446744073709551616\n{proofs}"),
         );
         for malformed in [trailing.as_str(), truncated, overflow.as_str()] {
-            let parsed = with alloc = alloc { super::parse_k_induction_envelope(malformed) };
+            let parsed = { super::parse_k_induction_envelope(malformed, alloc) };
             assert!(parsed.is_err());
         }
         assert!(super::verify_any_pcc_wire("BLAZE-KIND-V2\n", &policy, alloc).is_err());
@@ -1417,7 +1430,7 @@ mod tests {
         );
         assert_eq!(env.version, PCC_FORMAT_VERSION);
 
-        let wire = with alloc = alloc { serialize_envelope(&env) };
+        let wire = { serialize_envelope(&env, alloc) };
         let verified = verify_pcc_wire(wire.as_str(), &EffectManifest::pure_total(), alloc)
             .expect("valid BitVecLrat envelope must verify");
 
@@ -1431,13 +1444,13 @@ mod tests {
 
         let digest = hex_encode_32(&env.envelope_blake3);
         let expected_hex = core::str::from_utf8(&digest).expect("ASCII hex");
-        let verified_hex = with alloc = alloc { verified.envelope_hex() };
+        let verified_hex = { verified.envelope_hex(alloc) };
         assert_eq!(verified_hex.as_str(), expected_hex);
         assert_eq!(verified_hex.len(), 64);
 
         // Tamper 1 byte inside payload_a (preserving byte length) -> MUST fail.
-        let tampered_payload = with alloc = alloc {
-            flip_one_wire_byte(wire.as_str(), "-1 0\n", "-2 0\n")
+        let tampered_payload = {
+            flip_one_wire_byte(wire.as_str(), "-1 0\n", "-2 0\n", alloc)
         };
         let payload_err = verify_pcc_wire(
             tampered_payload.as_str(),
@@ -1449,16 +1462,16 @@ mod tests {
         // Tamper 1 byte inside envelope_blake3 header digest -> MUST fail.
         let first_ch = expected_hex.as_bytes()[0];
         let alt_ch = if first_ch == b'0' { '1' } else { '0' };
-        let (env_line, flipped_hex) = with alloc = alloc {
-            let mut env_line = Guarded::from_str("envelope_blake3: ");
-            env_line.get_mut().push_str(expected_hex);
-            let mut flipped_hex = Guarded::from_str("envelope_blake3: ");
-            flipped_hex.get_mut().push(alt_ch);
-            flipped_hex.get_mut().push_str(&expected_hex[1..]);
+        let (env_line, flipped_hex) = {
+            let mut env_line = Guarded::from_str("envelope_blake3: ", alloc);
+            env_line.get_mut().push_str(expected_hex, alloc);
+            let mut flipped_hex = Guarded::from_str("envelope_blake3: ", alloc);
+            flipped_hex.get_mut().push(alt_ch, alloc);
+            flipped_hex.get_mut().push_str(&expected_hex[1..], alloc);
             (env_line, flipped_hex)
         };
-        let tampered_digest = with alloc = alloc {
-            flip_one_wire_byte(wire.as_str(), env_line.as_str(), flipped_hex.as_str())
+        let tampered_digest = {
+            flip_one_wire_byte(wire.as_str(), env_line.as_str(), flipped_hex.as_str(), alloc)
         };
         let digest_err = verify_pcc_wire(
             tampered_digest.as_str(),
@@ -1484,7 +1497,7 @@ mod tests {
             lrat,
             alloc,
         );
-        let non_pure_wire = with alloc = alloc { serialize_envelope(&non_pure_env) };
+        let non_pure_wire = { serialize_envelope(&non_pure_env, alloc) };
         let policy_err = verify_pcc_wire(
             non_pure_wire.as_str(),
             &EffectManifest::pure_total(),
@@ -1520,7 +1533,7 @@ mod tests {
             alloc,
         );
 
-        let wire = with alloc = alloc { serialize_envelope(&env) };
+        let wire = { serialize_envelope(&env, alloc) };
         let verified = verify_pcc_wire(wire.as_str(), &EffectManifest::pure_total(), alloc)
             .expect("valid CoinductiveLrat envelope must verify");
         assert!(matches!(
@@ -1572,7 +1585,7 @@ mod tests {
             alloc,
         );
 
-        let wire = with alloc = alloc { serialize_envelope(&env) };
+        let wire = { serialize_envelope(&env, alloc) };
         let verified = verify_pcc_wire(wire.as_str(), &EffectManifest::pure_total(), alloc)
             .expect("valid CicExport envelope must verify");
 
@@ -1619,7 +1632,7 @@ mod tests {
             redundant_lrat.len()
         );
 
-        let wire = with alloc = alloc { serialize_envelope(&env) };
+        let wire = { serialize_envelope(&env, alloc) };
         let verified = verify_pcc_wire(wire.as_str(), &EffectManifest::pure_total(), alloc)
             .expect("trimmed BLAZE-PCC-V1 envelope must pass unmodified zero-TCB checker");
         assert_eq!(verified.kind(), CertKind::BitVecLrat);

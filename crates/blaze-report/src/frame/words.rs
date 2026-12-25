@@ -786,7 +786,7 @@ pub const HELPS: &[HelpWording] = &[
 ];
 
 /// The words of help `kind` filled from `args` into `out`.
-pub fn help_words(out: &mut String, kind: HelpKind, args: &[&str]) -> Result<(), WordsError> using alloc: Alloc<'_> {
+pub fn help_words(out: &mut String, kind: HelpKind, args: &[&str], alloc: Alloc<'_>) -> Result<(), WordsError> {
     help_words_into(&mut Sink(out, alloc), kind, args)
 }
 
@@ -839,7 +839,8 @@ pub fn say(
     args: &[&str],
     headline: &mut String,
     label: &mut String,
-) -> Result<&'static str, WordsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<&'static str, WordsError> {
     say_into(area, number, args, &mut Sink(headline, alloc), &mut Sink(label, alloc))
 }
 

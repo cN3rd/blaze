@@ -627,7 +627,7 @@ impl<A: Allocator + Clone> SearchEngine<A> {
         let initial_terms = self.index.terms.len();
         // Tokenize all fields into per-term per-field counts and track dominant script.
         let scratch = Erased::new(self.index.alloc.clone());
-        with alloc = scratch.handle() {
+        { 
             let mut doc_terms = Map::<u32, [u16; FieldKind::COUNT]>::new();
             let mut field_lengths = [0u32; FieldKind::COUNT];
             let mut script_counts = [0u32; 9];
@@ -643,7 +643,7 @@ impl<A: Allocator + Clone> SearchEngine<A> {
                         }
                     }
                 }
-                for_each_token(field.text, |tok, _, _, _| with alloc = scratch.handle() {
+                for_each_token(field.text, |tok, _, _, _| { let alloc = scratch.handle();
                     if failure.is_some() || tok.is_empty() {
                         return;
                     }
@@ -657,7 +657,7 @@ impl<A: Allocator + Clone> SearchEngine<A> {
                             return;
                         }
                     };
-                    let counts = match doc_terms.try_entry(term_id) {
+                    let counts = match doc_terms.try_entry(term_id, alloc) {
                         Ok(entry) => entry.or_insert([0u16; FieldKind::COUNT]),
                         Err(refused) => {
                             failure = Some(IndexError::Allocation(refused.why));
@@ -702,9 +702,9 @@ impl<A: Allocator + Clone> SearchEngine<A> {
                 return Err(IndexError::DocumentIdsExhausted);
             };
             if existing.is_some() {
-                with alloc = owner.handle() {
+                { let alloc = owner.handle();
                     rec.namespace.clear();
-                    rec.namespace.push_str(input.namespace);
+                    rec.namespace.push_str(input.namespace, alloc);
                 }
             }
             for (&term_id, &field_tf) in doc_terms.iter() {
@@ -718,9 +718,9 @@ impl<A: Allocator + Clone> SearchEngine<A> {
                     .map_err(IndexError::TermIndex)?;
                 let slot = u32::try_from(list.len())
                     .map_err(IndexError::DocumentIndex)?;
-                with alloc = owner.handle() {
-                    rec.indexed_terms.push((term_id, slot));
-                    list.push(Posting { doc_id, field_tf, doc_slot });
+                { let alloc = owner.handle();
+                    rec.indexed_terms.push((term_id, slot), alloc);
+                    list.push(Posting { doc_id, field_tf, doc_slot }, alloc);
                 }
             }
 
@@ -744,31 +744,31 @@ impl<A: Allocator + Clone> SearchEngine<A> {
     ) -> Result<(), IndexError> {
         let index = &mut self.index;
         let owner = Erased::new(&index.alloc);
-        with alloc = owner.handle() {
+        { let alloc = owner.handle();
             for (&tid, _) in terms.iter() {
                 let at = usize::try_from(tid).map_err(IndexError::TermIndex)?;
                 let Some(list) = index.postings.get_mut_at(at) else {
                     return Err(IndexError::TermIdsExhausted);
                 };
-                list.try_reserve(1).map_err(IndexError::Allocation)?;
+                list.try_reserve(1, alloc).map_err(IndexError::Allocation)?;
             }
             if replacing {
                 let Some(rec) = index.docs.get_mut_at(id.index()) else {
                     return Err(IndexError::DocumentIdsExhausted);
                 };
                 let extra = terms.len().saturating_sub(rec.indexed_terms.len());
-                rec.indexed_terms.try_reserve(extra).map_err(IndexError::Allocation)?;
+                rec.indexed_terms.try_reserve(extra, alloc).map_err(IndexError::Allocation)?;
                 let bytes = input.namespace.len().saturating_sub(rec.namespace.len());
-                rec.namespace.try_reserve(bytes).map_err(IndexError::Allocation)?;
+                rec.namespace.try_reserve(bytes, alloc).map_err(IndexError::Allocation)?;
             } else {
-                index.doc_ids.try_reserve(1).map_err(IndexError::Allocation)?;
-                index.docs.try_reserve(1).map_err(IndexError::Allocation)?;
-                let namespace = cap::String::try_from_str(input.namespace)
+                index.doc_ids.try_reserve(1, alloc).map_err(IndexError::Allocation)?;
+                index.docs.try_reserve(1, alloc).map_err(IndexError::Allocation)?;
+                let namespace = cap::String::try_from_str(input.namespace, alloc)
                     .map_err(IndexError::Allocation)?;
-                let indexed_terms = cap::Vec::<(u32, u32)>::try_with_capacity(terms.len())
+                let indexed_terms = cap::Vec::<(u32, u32)>::try_with_capacity(terms.len(), alloc)
                     .map_err(IndexError::Allocation)?;
-                let uri = cap::String::try_from_str(input.uri).map_err(IndexError::Allocation)?;
-                index.doc_ids.insert(uri, id);
+                let uri = cap::String::try_from_str(input.uri, alloc).map_err(IndexError::Allocation)?;
+                index.doc_ids.insert(uri, id, alloc);
                 index.docs.push(DocRecord {
                     namespace,
                     kind: input.kind,
@@ -776,7 +776,8 @@ impl<A: Allocator + Clone> SearchEngine<A> {
                     updated_ms: input.updated_ms,
                     field_lengths: [0; FieldKind::COUNT],
                     indexed_terms,
-                });
+                },
+                alloc);
             }
             Ok(())
         }
@@ -827,12 +828,12 @@ impl<A: Allocator + Clone> SearchEngine<A> {
         }
         let id = u32::try_from(index.terms.len()).map_err(IndexError::TermIndex)?;
         let owner = Erased::new(&index.alloc);
-        with alloc = owner.handle() {
-            index.terms.try_reserve(1).map_err(IndexError::Allocation)?;
-            index.postings.try_reserve(1).map_err(IndexError::Allocation)?;
-            let key = cap::String::try_from_str(term).map_err(IndexError::Allocation)?;
-            index.terms.insert(key, id);
-            index.postings.push(cap::Vec::new());
+        { let alloc = owner.handle();
+            index.terms.try_reserve(1, alloc).map_err(IndexError::Allocation)?;
+            index.postings.try_reserve(1, alloc).map_err(IndexError::Allocation)?;
+            let key = cap::String::try_from_str(term, alloc).map_err(IndexError::Allocation)?;
+            index.terms.insert(key, id, alloc);
+            index.postings.push(cap::Vec::new(), alloc);
         }
         Ok(id)
     }
@@ -930,7 +931,7 @@ impl<A: Allocator + Clone> SearchEngine<A> {
         if !personalized && self.graph.authority_doc_count != Some(doc_count) {
             self.recompute_authority();
         }
-        with alloc = output {
+        { let alloc = output;
             let ranks = if personalized {
                 self.graph.personalized_pagerank(
                     doc_count,
@@ -938,6 +939,7 @@ impl<A: Allocator + Clone> SearchEngine<A> {
                     DEFAULT_PAGERANK_DAMPING,
                     DEFAULT_PAGERANK_ITERS,
                     DEFAULT_PAGERANK_EPS,
+                    alloc,
                 )
             } else {
                 cap::Vec::new()
@@ -945,7 +947,7 @@ impl<A: Allocator + Clone> SearchEngine<A> {
             let authority = if personalized { ranks.as_slice() } else { self.graph.authority.as_slice() };
             let owner = Erased::new(&self.index.alloc);
             BrandedAlloc::scope(&self.index.alloc, |cx| {
-                with alloc = owner.handle() { self.rank(query, authority, cx, output) }
+                { let alloc = owner.handle(); self.rank(query, authority, cx, output, alloc) }
             })
         }
     }
@@ -956,7 +958,8 @@ impl<A: Allocator + Clone> SearchEngine<A> {
         authority_slice: &[f32],
         cx: &BrandedAlloc<'_, &A>,
         output: Alloc<'_>,
-    ) -> SearchResponse using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> SearchResponse {
         let doc_count = self.index.docs.len();
         let single_branch = [QueryBranch::new(query.text, None, 1.0)];
         let branches: &[QueryBranch<'_>] = if !query.branches.is_empty() {
@@ -992,7 +995,7 @@ impl<A: Allocator + Clone> SearchEngine<A> {
         let mut query_sigs = OrderSet::new();
         let main_sig = query_signature(query.text);
         if main_sig != 0 {
-            query_sigs.insert(main_sig);
+            query_sigs.insert(main_sig, alloc);
         }
 
         // Filters are shared by all branches. A term's first posting walk therefore
@@ -1006,14 +1009,14 @@ impl<A: Allocator + Clone> SearchEngine<A> {
             }
             let b_sig = query_signature(branch.terms);
             if b_sig != 0 {
-                query_sigs.insert(b_sig);
+                query_sigs.insert(b_sig, alloc);
             }
 
             // Collect unique term IDs for this branch.
             branch_terms.clear();
-            for_each_token(branch.terms, |tok, _, _, _| with alloc = scratch {
+            for_each_token(branch.terms, |tok, _, _, _| { let alloc = scratch;
                 if let Some(&tid) = self.index.terms.get(tok) {
-                    let previous = last_branch.insert(tid, branch_idx);
+                    let previous = last_branch.insert(tid, branch_idx, alloc);
                     if previous != Some(branch_idx) {
                         branch_terms.push(cx, (tid, previous.is_none()));
                     }
@@ -1062,10 +1065,10 @@ impl<A: Allocator + Clone> SearchEngine<A> {
                     let term_score =
                         idf * (weighted_tf * (BM25_K1 + 1.0)) / (weighted_tf + BM25_K1);
 
-                    *branch_scores.entry(posting.doc_id).or_insert(0.0) += term_score;
+                    *branch_scores.entry(posting.doc_id, alloc).or_insert(0.0) += term_score;
 
                     if first_branch {
-                        let cand = candidates.entry(posting.doc_id).or_insert_with(new_candidate);
+                        let cand = candidates.entry(posting.doc_id, alloc).or_insert_with(new_candidate);
                         cand.matched_term_ids.push(cx, tid);
                     }
                 }
@@ -1106,7 +1109,7 @@ impl<A: Allocator + Clone> SearchEngine<A> {
                 if !Self::matches_filters(rec, query) {
                     continue;
                 }
-                let cand = candidates.entry(doc_id).or_insert_with(new_candidate);
+                let cand = candidates.entry(doc_id, alloc).or_insert_with(new_candidate);
                 cand.external_raw = cand.external_raw.max(score);
             }
             // Only distinct documents consume scratch space and rank slots.
@@ -1154,9 +1157,9 @@ impl<A: Allocator + Clone> SearchEngine<A> {
         let mut script_counts = [0usize; 9];
         let mut ns_counts = Map::<&str, usize>::new();
 
-        with alloc = output {
+        { let alloc = output;
             let w = query.weights;
-            let mut scored = cap::Vec::with_capacity(total_matched.min(MAX_INITIAL_ROWS));
+            let mut scored = cap::Vec::with_capacity(total_matched.min(MAX_INITIAL_ROWS), alloc);
 
             for (&doc_id, cand) in candidates.iter() {
                 let Some((uri, _)) = self.index.doc_ids.get_index(doc_id.index()) else {
@@ -1172,8 +1175,8 @@ impl<A: Allocator + Clone> SearchEngine<A> {
                 if let Some(c) = script_counts.get_mut(rec.script.index()) {
                     *c += 1;
                 }
-                with alloc = scratch {
-                    *ns_counts.entry(rec.namespace.as_str()).or_insert(0) += 1;
+                { let alloc = scratch;
+                    *ns_counts.entry(rec.namespace.as_str(), alloc).or_insert(0) += 1;
                 }
 
                 let pr = authority_slice.get(doc_id.index()).copied().unwrap_or(1.0);
@@ -1211,18 +1214,18 @@ impl<A: Allocator + Clone> SearchEngine<A> {
                 // Signed zero and underflow must tie by document ID.
                 let total = if total.is_normal() { total } else { 0.0 };
 
-                let mut matched_terms = cap::Vec::with_capacity(cand.matched_term_ids.len().min(MAX_INITIAL_ROWS));
+                let mut matched_terms = cap::Vec::with_capacity(cand.matched_term_ids.len().min(MAX_INITIAL_ROWS), alloc);
                 for &tid in cand.matched_term_ids.iter() {
                     if let Some((t, _)) = self.index.terms.get_index(usize::try_from(tid).unwrap_or(usize::MAX)) {
-                        matched_terms.push(cap::String::from_str(t.as_str()));
+                        matched_terms.push(cap::String::from_str(t.as_str(), alloc), alloc);
                     }
                 }
                 matched_terms.sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));
 
                 scored.push(SearchHit {
                     doc_id,
-                    uri: cap::String::from_str(uri.as_str()),
-                    namespace: cap::String::from_str(rec.namespace.as_str()),
+                    uri: cap::String::from_str(uri.as_str(), alloc),
+                    namespace: cap::String::from_str(rec.namespace.as_str(), alloc),
                     kind: rec.kind,
                     script: rec.script,
                     score: total,
@@ -1237,7 +1240,8 @@ impl<A: Allocator + Clone> SearchEngine<A> {
                         total,
                     },
                     matched_terms,
-                });
+                },
+                alloc);
             }
 
             scored.sort_unstable_by(|a, b| {
@@ -1250,19 +1254,22 @@ impl<A: Allocator + Clone> SearchEngine<A> {
 
             let top_kinds = build_enum_facets(
                 DocKind::ALL.iter().map(|k| (k.as_str(), kind_counts.get(k.index()).copied().unwrap_or(0))),
+                alloc,
             );
             let top_scripts = build_enum_facets(
                 ScriptKind::ALL
                     .iter()
                     .map(|s| (s.as_str(), script_counts.get(s.index()).copied().unwrap_or(0))),
+                    alloc,
             );
             let mut top_namespaces =
-                cap::Vec::with_capacity(ns_counts.len().min(MAX_INITIAL_ROWS));
+                cap::Vec::with_capacity(ns_counts.len().min(MAX_INITIAL_ROWS), alloc);
             for (&ns, &count) in ns_counts.iter() {
                 top_namespaces.push(FacetCount {
-                    label: cap::String::from_str(ns),
+                    label: cap::String::from_str(ns, alloc),
                     count,
-                });
+                },
+                alloc);
             }
             top_namespaces.sort_unstable_by(|a, b| {
                 b.count.cmp(&a.count).then_with(|| a.label.as_str().cmp(b.label.as_str()))
@@ -1280,14 +1287,16 @@ impl<A: Allocator + Clone> SearchEngine<A> {
 
 fn build_enum_facets<'a>(
     items: impl Iterator<Item = (&'a str, usize)>,
-) -> cap::Vec<FacetCount> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> cap::Vec<FacetCount> {
     let mut out = cap::Vec::new();
     for (label, count) in items {
         if count > 0 {
             out.push(FacetCount {
-                label: cap::String::from_str(label),
+                label: cap::String::from_str(label, alloc),
                 count,
-            });
+            },
+            alloc);
         }
     }
     out.sort_unstable_by(|a, b| {

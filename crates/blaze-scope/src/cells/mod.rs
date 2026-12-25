@@ -61,7 +61,7 @@ pub(crate) use body::{BodyTree, FinishedScopes, LoggedEnums, solve_body_in};
 #[cfg(feature = "records")]
 pub(crate) use body::RecordFinishedScopes;
 pub(crate) use made::Tables;
-pub use made::TablesError;
+pub(crate) use made::TablesError;
 pub(crate) use switch::solve_and_write;
 pub use decide::{DecideCheck, DecideError, Difference};
 pub use groups::{ABSENT as GROUP_ABSENT, GroupRead, GroupSeen, GroupShape, GroupsError, NameGroup, NodeAt, OwnError as GroupOwnError, RecordError as GroupRecordError, write_groups};
@@ -72,7 +72,7 @@ pub use edit::{Edit, EditError, Edited, GroupRecords, GroupRef, GroupSolver, Mem
 #[cfg(test)]
 pub(crate) use edit::{EditPlant, re_solve_planted};
 pub use groups::{globs_cell, own_digest, textual_cell};
-pub use switch::Unwritten;
+pub(crate) use switch::Unwritten;
 
 pub(crate) use deps::{BuiltDeps, DepAnswer, DepNames, EnumNames};
 
@@ -1309,7 +1309,7 @@ struct SolverScratch<'a, N> {
 }
 
 impl<'a, N: crate::Name> SolverScratch<'a, N> {
-    fn new() -> SolverScratch<'a, N> using alloc: Alloc<'a> {
+    fn new(alloc: Alloc<'a>) -> SolverScratch<'a, N> {
         SolverScratch {
             edges: GuardedVec::new_in(alloc),
             quiet: QuietScratch::new_in(alloc),
@@ -1369,7 +1369,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         read: &dyn Fn(ItemKey) -> bool,
         alloc: Alloc<'a>,
     ) -> Result<Cells<'a, N>, CellError> {
-        let mut cells = with alloc = alloc { Cells::empty(facts, root, deps, plant) }?;
+        let mut cells = { Cells::empty(facts, root, deps, plant, alloc) }?;
         let made = cells.make_modules(facts, &[root])?;
         cells.walked = cells.module_count(root)?;
         cells.root = *cells.by_key.get(&root).ok_or(CellError::Facts {
@@ -1406,7 +1406,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         deps: Option<&'a dyn DepNames<N>>,
         alloc: Alloc<'a>,
     ) -> Result<Cells<'a, N>, CellError> {
-        let mut cells = with alloc = alloc { Cells::empty(facts, root, deps, CellPlant::None) }?;
+        let mut cells = { Cells::empty(facts, root, deps, CellPlant::None, alloc) }?;
         cells.make_modules_in(facts, &[root], Extent::Listed)?;
         let r = *cells.by_key.get(&root).ok_or(CellError::Facts {
             module: root, error: SurfaceError::NoRecord { fact: "ModuleDecls", item: root },
@@ -1438,7 +1438,8 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         root: ItemKey,
         deps: Option<&'a dyn DepNames<N>>,
         plant: CellPlant,
-    ) -> Result<Cells<'a, N>, CellError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Cells<'a, N>, CellError> {
         let info = facts.module(root).map_err(|error| CellError::Facts { module: root, error })?;
         let mut cells = Cells {
             alloc,
@@ -1453,7 +1454,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             frags: GuardedVec::new_in(alloc),
             textual_stack: GuardedVec::new_in(alloc),
             textual_wait: None,
-            scratch: SolverScratch::new(),
+            scratch: SolverScratch::new(alloc),
             guess_epoch: 0,
             cell_queue: GuardedVec::new_in(alloc),
             cell_queue_head: 0,

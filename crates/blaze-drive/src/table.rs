@@ -103,7 +103,7 @@ impl TableIndices {
         }
     }
 
-    fn set(&mut self, bucket: usize, entry: usize) -> Result<(), TableError> using alloc: Alloc<'_> {
+    fn set(&mut self, bucket: usize, entry: usize, alloc: Alloc<'_>) -> Result<(), TableError> {
         match self {
             Self::U32(indices) => {
                 if let Ok(compact) = u32::try_from(entry) {
@@ -113,13 +113,13 @@ impl TableIndices {
                     }
                 }
                 // Widen before publishing the new control byte.
-                let mut wide = CapVec::try_with_capacity(indices.len()).map_err(TableError::Alloc)?;
+                let mut wide = CapVec::try_with_capacity(indices.len(), alloc).map_err(TableError::Alloc)?;
                 for &index in indices.iter() {
                     let Ok(index) = usize::try_from(index) else {
                         wide.drop_with(alloc);
                         return Err(TableError::Capacity);
                     };
-                    if let Err(error) = wide.try_push(index) {
+                    if let Err(error) = wide.try_push(index, alloc) {
                         wide.drop_with(alloc);
                         return Err(TableError::Alloc(error.why));
                     }
@@ -165,9 +165,9 @@ impl<A: Allocator> Drop for Buckets<A> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.alloc);
         let alloc = erased.handle();
-        with alloc = alloc { self.ctrl.clear_and_free(); }
+        self.ctrl.clear_and_free(alloc);
         replace_linear(&mut self.indices, TableIndices::U32(CapVec::new())).drop_with(alloc);
-        with alloc = alloc { self.shifts.clear_and_free(); }
+        self.shifts.clear_and_free(alloc);
     }
 }
 
@@ -277,8 +277,8 @@ impl<K: Hashed, V, A: Allocator + Clone> Table<K, V, A> {
                 let erased = Erased::new(&self.buckets.alloc);
                 let alloc = erased.handle();
                 let slot = self.buckets.ctrl.get_mut(bucket).ok_or(TableError::Inconsistent)?;
-                with alloc = alloc { self.buckets.indices.set(bucket, self.entries.len()) }?;
-                with alloc = alloc { self.entries.try_push((key, value)) }.map_err(|error| TableError::Alloc(error.why))?;
+                ({ self.buckets.indices.set(bucket, self.entries.len(), alloc) })?;
+                ({ self.entries.try_push((key, value), alloc) }).map_err(|error| TableError::Alloc(error.why))?;
                 *slot = tag;
                 Ok(None)
             }
@@ -293,21 +293,19 @@ impl<K: Hashed, V, A: Allocator + Clone> Table<K, V, A> {
         let additional = target_entries.checked_sub(self.entries.len()).ok_or(TableError::Capacity)?;
         // At most one shift per remaining entry. Removal cannot allocate midway through eviction.
         self.buckets.shifts.clear();
-        with alloc = alloc {
-            self.entries.try_reserve(additional).map_err(TableError::Alloc)?;
-            self.buckets.shifts.try_reserve(target_entries).map_err(TableError::Alloc)?;
-        }
+        self.entries.try_reserve(additional, alloc).map_err(TableError::Alloc)?;
+        self.buckets.shifts.try_reserve(target_entries, alloc).map_err(TableError::Alloc)?;
         // The same bucket owner handles refused growth and unwinding from a key's hash.
         let mut next = Buckets {
-            ctrl: with alloc = alloc { CapVec::try_from_elem(EMPTY, size) }.map_err(TableError::Alloc)?,
+            ctrl: { CapVec::try_from_elem(EMPTY, size, alloc) }.map_err(TableError::Alloc)?,
             indices: TableIndices::U32(CapVec::new()),
             shifts: CapVec::new(),
             alloc: &self.buckets.alloc,
         };
-        let indices = with alloc = alloc {
+        let indices = {
             match &self.buckets.indices {
-                TableIndices::U32(_) => TableIndices::U32(CapVec::try_from_elem(0, size).map_err(TableError::Alloc)?),
-                TableIndices::Usize(_) => TableIndices::Usize(CapVec::try_from_elem(0, size).map_err(TableError::Alloc)?),
+                TableIndices::U32(_) => TableIndices::U32(CapVec::try_from_elem(0, size, alloc).map_err(TableError::Alloc)?),
+                TableIndices::Usize(_) => TableIndices::Usize(CapVec::try_from_elem(0, size, alloc).map_err(TableError::Alloc)?),
             }
         };
         replace_linear(&mut next.indices, indices).drop_with(alloc);
@@ -323,7 +321,7 @@ impl<K: Hashed, V, A: Allocator + Clone> Table<K, V, A> {
                 (next.ctrl.get(bucket) == Some(&EMPTY)).then_some(bucket)
             }).ok_or(TableError::Inconsistent)?;
             *next.ctrl.get_mut(bucket).ok_or(TableError::Inconsistent)? = h2(h);
-            with alloc = alloc { next.indices.set(bucket, idx) }?;
+            ({ next.indices.set(bucket, idx, alloc) })?;
         }
         // Both swaps precede teardown of the old arrays.
         swap_linear(&mut self.buckets.ctrl, &mut next.ctrl);
@@ -360,7 +358,7 @@ impl<K: Hashed, V, A: Allocator + Clone> Table<K, V, A> {
             let idx = self.buckets.indices.at(next)?;
             let origin = home(self.entries.get(idx)?.0.hash(), mask);
             if (next.wrapping_sub(origin) & mask) >= (next.wrapping_sub(hole) & mask) {
-                with alloc = alloc { self.buckets.shifts.push(next); }
+                self.buckets.shifts.push(next, alloc);
                 hole = next;
             }
             next = next.wrapping_add(1) & mask;
@@ -469,13 +467,13 @@ mod tests {
 
         let alloc = blaze_own::testing::heap().alloc();
         let limit = usize::try_from(u32::MAX)?;
-        with alloc = alloc {
-            let mut indices = TableIndices::U32(blaze_own::cap::Vec::from_elem(0, 3));
-            let first = indices.set(0, limit - 1);
+        {
+            let mut indices = TableIndices::U32(blaze_own::cap::Vec::from_elem(0, 3, alloc));
+            let first = indices.set(0, limit - 1, alloc);
             let compact = matches!(&indices, TableIndices::U32(_));
-            let second = indices.set(1, limit);
+            let second = indices.set(1, limit, alloc);
             let widened = matches!(&indices, TableIndices::Usize(_));
-            let third = indices.set(2, limit + 1);
+            let third = indices.set(2, limit + 1, alloc);
             let before = [indices.at(0), indices.at(1), indices.at(2)];
             let copied = indices.copy_bucket(2, 0);
             let after = indices.at(0);

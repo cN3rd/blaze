@@ -49,7 +49,7 @@
 //! the drivers in blaze-launch-rt read and fill them; [`Kept`] and [`KEPT`] stay only for them.
 
 #![cfg_attr(not(test), no_std)]
-#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
@@ -71,6 +71,8 @@ pub mod place;
 pub mod record;
 pub mod sink;
 pub mod telemetry;
+// `macro_use`: the tests name `blaze_test_entry!` by textual scope (see `wire::run`).
+#[macro_use]
 pub mod wire;
 
 #[cfg(test)]

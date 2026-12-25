@@ -133,14 +133,12 @@ fn program_row<'t>(row: &'t str, target: &'t str, program: &'t str) -> Result<Sh
 /// Every row of `target`'s table in `text` ([`blaze_pins::CLANG_JSON`]), in `names`' (sorted)
 /// order; a name out of order or given twice is refused (field `names`).
 pub fn shelf_programs<'t, 'a>(text: &'t str, target: &'t str, alloc: Alloc<'a>) -> Result<GuardedVec<'a, ShelfProgram<'t>>, ShelfPinError<'t>> {
-    with alloc = alloc {
-        read_programs(text, target)
-    }
+    read_programs(text, target, alloc)
 }
 
-fn read_programs<'t, 'a>(text: &'t str, target: &'t str) -> Result<GuardedVec<'a, ShelfProgram<'t>>, ShelfPinError<'t>> using alloc: Alloc<'a> {
+fn read_programs<'t, 'a>(text: &'t str, target: &'t str, alloc: Alloc<'a>) -> Result<GuardedVec<'a, ShelfProgram<'t>>, ShelfPinError<'t>> {
     let (row, names) = table(text, target)?;
-    let mut out = GuardedVec::new();
+    let mut out = GuardedVec::new(alloc);
     for name in names.split(' ') {
         out.push(program_row(row, target, name)?);
     }

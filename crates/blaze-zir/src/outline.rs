@@ -109,10 +109,10 @@ impl<'a> Outline<'a> {
     /// Parse each deferred body directly from its recorded token words. File lexing and
     /// top-level parsing are already complete, and the original outline stays immutable.
     pub fn errors_with_bodies<'b>(self, alloc: Alloc<'b>) -> OutlineErrors<'b> {
-        with alloc = alloc { self.collect_errors() }
+        self.collect_errors(alloc)
     }
 
-    fn collect_errors<'b>(self) -> OutlineErrors<'b> using alloc: Alloc<'b> {
+    fn collect_errors<'b>(self, alloc: Alloc<'b>) -> OutlineErrors<'b> {
         let mut errors = OutlineErrors { rows: vector(alloc), messages: vector(alloc) };
         let mut existing = self.errors().peekable();
         let mut words = vector::<u32>(alloc);
@@ -128,18 +128,18 @@ impl<'a> Outline<'a> {
             if raw.iter().any(|&word| !crate::body::valid_word(word)
                 || parser::word_kind(word).is_trivia())
             {
-                errors.push(Range::new(start, start), ErrorOrigin::Parser, "invalid deferred body tokens");
+                errors.push(Range::new(start, start), ErrorOrigin::Parser, "invalid deferred body tokens", alloc);
                 break;
             }
             while existing.peek().is_some_and(|error| error.origin == ErrorOrigin::Parser && error.range.start <= start) {
                 let Some(error) = existing.next() else { break };
                 if let Some(file) = self.file_items {
-                    errors.push(error.range, error.origin, file.message(&error));
+                    errors.push(error.range, error.origin, file.message(&error), alloc);
                 }
             }
             words.clear();
-            words.extend_from_slice(raw);
-            words.extend_from_slice(&[Tokens::EOF_WORD; Tokens::PAD]);
+            words.extend_from_slice(raw, alloc);
+            words.extend_from_slice(&[Tokens::EOF_WORD; Tokens::PAD], alloc);
             let input = Tokens::new(&words, true).with_extensions(self.extensions())
                 .with_verification(self.verification());
             let output = TopEntryPoint::Expr.parse(input);
@@ -151,7 +151,7 @@ impl<'a> Outline<'a> {
                         let byte = if at == range.start { start } else {
                             self.view.token_ranges.get(wide(at.saturating_sub(1))).map_or(start, |row| row.end)
                         };
-                        errors.push(Range::new(byte, byte), ErrorOrigin::Parser, msg);
+                        errors.push(Range::new(byte, byte), ErrorOrigin::Parser, msg, alloc);
                     }
                     OutlineStep::Step(Step::Token { n_input_tokens, .. }) => at = at.saturating_add(u32::from(n_input_tokens)).min(range.end),
                     OutlineStep::Step(Step::FloatSplit { .. }) => at = at.saturating_add(1).min(range.end),
@@ -161,14 +161,14 @@ impl<'a> Outline<'a> {
         }
         for error in existing {
             if let Some(file) = self.file_items {
-                errors.push(error.range, error.origin, file.message(&error));
+                errors.push(error.range, error.origin, file.message(&error), alloc);
             }
         }
         errors
     }
 
-    pub fn errors_with_bodies_exact<'b>(self) -> Option<OutlineErrors<'b>> using alloc: Alloc<'b> {
-        let errors = self.collect_errors();
+    pub fn errors_with_bodies_exact<'b>(self, alloc: Alloc<'b>) -> Option<OutlineErrors<'b>> {
+        let errors = self.collect_errors(alloc);
         (!errors.rows.is_empty()).then_some(errors)
     }
 
@@ -255,16 +255,16 @@ pub struct OutlineErrors<'a> {
 }
 
 impl OutlineErrors<'_> {
-    fn push(&mut self, range: Range, origin: ErrorOrigin, message: &str) using alloc: Alloc<'_> {
+    fn push(&mut self, range: Range, origin: ErrorOrigin, message: &str, alloc: Alloc<'_>) {
         let Ok(start) = u32::try_from(self.messages.len()) else { return };
         // Retain the diagnostic location even when its message cannot fit.
         let end = if let Ok(len) = u32::try_from(message.len()) {
             if let Some(end) = start.checked_add(len) {
-                self.messages.extend_from_slice(message.as_bytes());
+                self.messages.extend_from_slice(message.as_bytes(), alloc);
                 end
             } else { start }
         } else { start };
-        self.rows.push(SyntaxError { range, origin, message: Range::new(start, end) });
+        self.rows.push(SyntaxError { range, origin, message: Range::new(start, end) }, alloc);
     }
 
     pub fn errors(&self) -> &[SyntaxError] { &self.rows }
@@ -557,89 +557,98 @@ fn token_bytes(view: ZirView<'_>, range: RangeU32) -> Option<RangeU32> {
 }
 
 /// Parse a file's outline. Borrow the directory with [`ZirView::outline`].
-pub fn outline(text: &str, edition: Edition) -> Result<ZirFile, ParseError> using alloc: Alloc<'_> {
-    outline_with(text, edition, Bodies::Skipped)
+pub fn outline(text: &str, edition: Edition, alloc: Alloc<'_>) -> Result<ZirFile, ParseError> {
+    outline_with(text, edition, Bodies::Skipped, alloc)
 }
 
 /// Parse a source part with byte and item indices local to that part.
-pub fn outline_item(text: &str, edition: Edition) -> Result<ZirFile, ParseError> using alloc: Alloc<'_> {
-    outline(text, edition)
+pub fn outline_item(text: &str, edition: Edition, alloc: Alloc<'_>) -> Result<ZirFile, ParseError> {
+    outline(text, edition, alloc)
 }
 
 pub fn outline_with(
     text: &str, edition: Edition, bodies: Bodies,
-) -> Result<ZirFile, ParseError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ZirFile, ParseError> {
     outline_with_extensions(text, edition, bodies, Extensions::NONE, alloc)
 }
 
 pub fn outline_auto_extensions(
     text: &str, edition: Edition, bodies: Bodies, alloc: Alloc<'_>,
 ) -> Result<ZirFile, ParseError> {
-    with alloc = alloc { OutlineScratch::new_in(alloc).outline_auto_extensions(text, edition, bodies) }
+    OutlineScratch::new_in(alloc).outline_auto_extensions(text, edition, bodies, alloc)
 }
 
 pub fn outline_with_extensions(
     text: &str, edition: Edition, bodies: Bodies, extensions: Extensions, alloc: Alloc<'_>,
 ) -> Result<ZirFile, ParseError> {
-    with alloc = alloc { OutlineScratch::new_in(alloc).outline_with_extensions(text, edition, bodies, extensions) }
+    OutlineScratch::new_in(alloc).outline_with_extensions(text, edition, bodies, extensions, alloc)
 }
 
 impl OutlineScratch<'_> {
-    pub fn outline(&mut self, text: &str, edition: Edition) -> Result<ZirFile, ParseError> using alloc: Alloc<'_> {
-        self.outline_with(text, edition, Bodies::Skipped)
+    pub fn outline(&mut self, text: &str, edition: Edition, alloc: Alloc<'_>) -> Result<ZirFile, ParseError> {
+        self.outline_with(text, edition, Bodies::Skipped, alloc)
     }
 
     pub fn outline_with(
         &mut self, text: &str, edition: Edition, bodies: Bodies,
-    ) -> Result<ZirFile, ParseError> using alloc: Alloc<'_> {
-        self.outline_with_extensions(text, edition, bodies, Extensions::NONE)
+        alloc: Alloc<'_>,
+    ) -> Result<ZirFile, ParseError> {
+        self.outline_with_extensions(text, edition, bodies, Extensions::NONE, alloc)
     }
 
     pub fn outline_auto_extensions(
         &mut self, text: &str, edition: Edition, bodies: Bodies,
-    ) -> Result<ZirFile, ParseError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ZirFile, ParseError> {
         let (extensions, verification) = crate::syntax_settings(text);
-        self.parse::<SideBySide, ByTokens>(text, edition, bodies, extensions, verification)
+        self.parse::<SideBySide, ByTokens>(text, edition, bodies, extensions, verification, alloc)
     }
 
     /// Reuse the parser stack and span workspace across source files.
     pub fn outline_with_extensions(
         &mut self, text: &str, edition: Edition, bodies: Bodies, extensions: Extensions,
-    ) -> Result<ZirFile, ParseError> using alloc: Alloc<'_> {
-        self.parse::<SideBySide, ByTokens>(text, edition, bodies, extensions, detect_verification_enabled(text))
+        alloc: Alloc<'_>,
+    ) -> Result<ZirFile, ParseError> {
+        self.parse::<SideBySide, ByTokens>(text, edition, bodies, extensions, detect_verification_enabled(text), alloc)
     }
 
     pub fn outline_fed_by<F: Feed>(
         &mut self, text: &str, edition: Edition,
-    ) -> Result<ZirFile, ParseError> using alloc: Alloc<'_> {
-        self.parse::<SideBySide, F>(text, edition, Bodies::Skipped, Extensions::NONE, detect_verification_enabled(text))
+        alloc: Alloc<'_>,
+    ) -> Result<ZirFile, ParseError> {
+        self.parse::<SideBySide, F>(text, edition, Bodies::Skipped, Extensions::NONE, detect_verification_enabled(text), alloc)
     }
 
     pub fn outline_hashed_by<C: Compress>(
         &mut self, text: &str, edition: Edition, bodies: Bodies,
-    ) -> Result<ZirFile, ParseError> using alloc: Alloc<'_> {
-        self.parse::<C, ByTokens>(text, edition, bodies, Extensions::NONE, detect_verification_enabled(text))
+        alloc: Alloc<'_>,
+    ) -> Result<ZirFile, ParseError> {
+        self.parse::<C, ByTokens>(text, edition, bodies, Extensions::NONE, detect_verification_enabled(text), alloc)
     }
 
     fn parse<C: Compress, F: Feed>(
         &mut self, text: &str, edition: Edition, bodies: Bodies, extensions: Extensions,
         verification: parser::VerificationEnabled,
-    ) -> Result<ZirFile, ParseError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ZirFile, ParseError> {
         crate::lower::parse_entry_in::<C, F>(
             text, edition, extensions, verification,
             TopEntryPoint::SourceFile, bodies == Bodies::Skipped, true, self,
+            alloc,
         )
     }
 }
 
-pub fn outline_fed_by<F: Feed>(text: &str, edition: Edition) -> Result<ZirFile, ParseError> using alloc: Alloc<'_> {
-    OutlineScratch::new_in(alloc).outline_fed_by::<F>(text, edition)
+pub fn outline_fed_by<F: Feed>(text: &str, edition: Edition, alloc: Alloc<'_>) -> Result<ZirFile, ParseError> {
+    OutlineScratch::new_in(alloc).outline_fed_by::<F>(text, edition, alloc)
 }
 
 pub fn outline_hashed_by<C: Compress>(
     text: &str, edition: Edition, bodies: Bodies,
-) -> Result<ZirFile, ParseError> using alloc: Alloc<'_> {
-    OutlineScratch::new_in(alloc).outline_hashed_by::<C>(text, edition, bodies)
+    alloc: Alloc<'_>,
+) -> Result<ZirFile, ParseError> {
+    OutlineScratch::new_in(alloc).outline_hashed_by::<C>(text, edition, bodies, alloc)
 }
 
 /// A supplied token column cannot be used with the given source.
@@ -656,8 +665,9 @@ pub enum TokensRefused {
 /// their own editions and joint markers; token ranges must be ordered UTF-8 slices.
 pub fn outline_tokens(
     text: &str, words: &[u32], ranges: &[RangeU32], edition: Edition, extensions: Extensions,
-) -> Result<ZirFile, TokensRefused> using alloc: Alloc<'_> {
-    OutlineScratch::new_in(alloc).outline_tokens(text, words, ranges, edition, extensions)
+    alloc: Alloc<'_>,
+) -> Result<ZirFile, TokensRefused> {
+    OutlineScratch::new_in(alloc).outline_tokens(text, words, ranges, edition, extensions, alloc)
 }
 
 impl OutlineScratch<'_> {
@@ -665,7 +675,8 @@ impl OutlineScratch<'_> {
     pub fn outline_tokens(
         &mut self, text: &str, words: &[u32], ranges: &[RangeU32], edition: Edition,
         extensions: Extensions,
-    ) -> Result<ZirFile, TokensRefused> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ZirFile, TokensRefused> {
         let Ok(source_len) = u32::try_from(text.len()) else {
             return Err(TokensRefused::TooLarge);
         };
@@ -694,12 +705,14 @@ impl OutlineScratch<'_> {
         let verification = detect_verification_enabled(text);
         let file = crate::lower::fill_file(ZirFile::empty(edition, extensions, verification), |file| {
             file.source_len = source_len;
-            file.strings.try_extend_from_slice(text.as_bytes()).map_err(ParseError::allocation)?;
-            file.raw_tokens.try_extend_from_slice(words).map_err(ParseError::allocation)?;
-            file.token_ranges.try_extend_from_slice(ranges).map_err(ParseError::allocation)
-        }).map_err(TokensRefused::Parse)?;
+            file.strings.try_extend_from_slice(text.as_bytes(), alloc).map_err(ParseError::allocation)?;
+            file.raw_tokens.try_extend_from_slice(words, alloc).map_err(ParseError::allocation)?;
+            file.token_ranges.try_extend_from_slice(ranges, alloc).map_err(ParseError::allocation)
+        },
+        alloc).map_err(TokensRefused::Parse)?;
         crate::lower::lower_tokens_in::<SideBySide, ByTokens>(
             file, TopEntryPoint::SourceFile, true, true, None, false, self,
+            alloc,
         ).map_err(TokensRefused::Parse)
     }
 }
@@ -780,16 +793,16 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let text = "pub(pkg) struct S;";
         let lexed = parser::LexedStr::new(Edition::CURRENT, text);
-        let (_, ranges) = with alloc = alloc { body::input_columns(&lexed, Edition::CURRENT) };
-        let base = guard(with alloc = alloc { outline(text, Edition::CURRENT) }
+        let (_, ranges) = { body::input_columns(&lexed, Edition::CURRENT, alloc) };
+        let base = guard({ outline(text, Edition::CURRENT, alloc) }
             .map_err(|_| "plain outline")?, alloc);
         for (start, package) in [(2, true), (3, false)] {
             let mut input = lexed.to_input(Edition::CURRENT);
             input.mark_extensions(start, Extensions::ALL_BLAZE);
             let words = input.words();
             let unpadded = words.get(..ranges.len()).ok_or("short input")?;
-            let file = guard(with alloc = alloc {
-                outline_tokens(text, unpadded, base.view().token_ranges, Edition::CURRENT, Extensions::NONE)
+            let file = guard({
+                outline_tokens(text, unpadded, base.view().token_ranges, Edition::CURRENT, Extensions::NONE, alloc)
             }.map_err(|_| "marked outline")?, alloc);
             let outline = file.view().outline();
             let item = outline.item(ItemIdx(0)).ok_or("missing item")?;
@@ -811,8 +824,8 @@ mod tests {
             macro_rules! make { () => {} }\nmake!();\ntrait Alias = Sized;\n\
             mod children { pub(in crate::children) fn member() {} }";
         let alloc = blaze_own::testing::heap().alloc();
-        let file = with alloc = alloc {
-            let source = outline(text, Edition::CURRENT)
+        let file = {
+            let source = outline(text, Edition::CURRENT, alloc)
                 .map_err(|err| std::format!("source outline: {err:?}"))?;
             guard(source, alloc)
         };
@@ -848,8 +861,8 @@ mod tests {
         assert!(matches!(member.visibility(), WrittenVis::In(path) if path.of(text) == "crate::children"));
         assert!(roots.next().is_none());
 
-        let replay = with alloc = alloc {
-            let result = outline_tokens(text, view.raw_tokens, view.token_ranges, view.edition, view.extensions);
+        let replay = {
+            let result = outline_tokens(text, view.raw_tokens, view.token_ranges, view.edition, view.extensions, alloc);
             guard(result.map_err(|err| std::format!("token outline: {err:?}"))?, alloc)
         };
         assert!(view == replay.view());

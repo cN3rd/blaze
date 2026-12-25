@@ -80,18 +80,18 @@ fn valid_record(name: &str, path: &str, branch: &str, track: &str) -> bool {
 }
 
 /// Encode `records` into `BGWT` v1 binary format protected by a trailing CRC-32 checksum.
-pub fn encode_worktrees<'a>(records: &[WorktreeRecord<'_>]) -> Result<Scratch<'a, u8>, GitError>
-using alloc: Alloc<'a> {
+pub fn encode_worktrees<'a>(records: &[WorktreeRecord<'_>], alloc: Alloc<'a>) -> Result<Scratch<'a, u8>, GitError>
+{
     let budget = GitError { file: GitFile::Worktree, at: 8, kind: ErrorKind::BudgetExceeded };
     if records.len() > MAX_WORKTREES {
         return Err(budget);
     }
     let count: u32 = crate::narrow(records.len(), budget)?;
-    let mut out = Scratch::new();
-    out.try_reserve(16).map_err(|why| GitError::allocation(GitFile::Worktree, 0, why))?;
-    out.extend_from_slice(BGWT_MAGIC);
-    out.extend_from_slice(&BGWT_VERSION.to_le_bytes());
-    out.extend_from_slice(&count.to_le_bytes());
+    let mut out = Scratch::new(alloc);
+    out.try_reserve(16, alloc).map_err(|why| GitError::allocation(GitFile::Worktree, 0, why))?;
+    out.extend_from_slice(BGWT_MAGIC, alloc);
+    out.extend_from_slice(&BGWT_VERSION.to_le_bytes(), alloc);
+    out.extend_from_slice(&count.to_le_bytes(), alloc);
 
     for r in records {
         if !valid_record(&r.name, &r.path, &r.branch, &r.track_branch) {
@@ -101,15 +101,15 @@ using alloc: Alloc<'a> {
         let fields = [&r.name, &r.path, &r.branch, &r.track_branch];
         let bytes = fields.iter().try_fold(4 * 4 + 3 * 20 + 1 + 4usize, |n, field| n.checked_add(field.len()))
             .ok_or(budget)?;
-        out.try_reserve(bytes).map_err(|why| GitError::allocation(GitFile::Worktree, out.len(), why))?;
+        out.try_reserve(bytes, alloc).map_err(|why| GitError::allocation(GitFile::Worktree, out.len(), why))?;
         for field in fields {
             let len: u32 = crate::narrow(field.len(), budget)?;
-            out.extend_from_slice(&len.to_le_bytes());
-            out.extend_from_slice(field.as_bytes());
+            out.extend_from_slice(&len.to_le_bytes(), alloc);
+            out.extend_from_slice(field.as_bytes(), alloc);
         }
-        out.extend_from_slice(&r.base_commit.0);
-        out.extend_from_slice(&r.head_commit.0);
-        out.extend_from_slice(&r.head_tree.0);
+        out.extend_from_slice(&r.base_commit.0, alloc);
+        out.extend_from_slice(&r.head_commit.0, alloc);
+        out.extend_from_slice(&r.head_tree.0, alloc);
         let mut flags = 0u8;
         if r.is_vfs {
             flags |= FLAG_IS_VFS;
@@ -117,11 +117,11 @@ using alloc: Alloc<'a> {
         if r.auto_delete_on_merge {
             flags |= FLAG_AUTO_DELETE_ON_MERGE;
         }
-        out.push(flags);
+        out.push(flags, alloc);
     }
 
     let crc = blaze_deflate::crc32(&out);
-    out.extend_from_slice(&crc.to_le_bytes());
+    out.extend_from_slice(&crc.to_le_bytes(), alloc);
     Ok(out)
 }
 
@@ -129,7 +129,8 @@ using alloc: Alloc<'a> {
 pub fn decode_worktrees<'a>(
     bytes: &[u8],
     most_records: usize,
-) -> Result<Scratch<'a, WorktreeRecord<'a>>, GitError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Scratch<'a, WorktreeRecord<'a>>, GitError> {
     let mal = |at: usize| GitError {
         file: GitFile::Worktree,
         at: crate::offset(at),
@@ -172,7 +173,7 @@ pub fn decode_worktrees<'a>(
 
     let mut at = 12usize;
     // Four length prefixes, three OIDs and one flag byte per record, at minimum.
-    let mut out = Scratch::with_capacity(crate::index32(count).min((body_end - at) / 77));
+    let mut out = Scratch::with_capacity(crate::index32(count).min((body_end - at) / 77), alloc);
     for _ in 0..count {
         let name = read_str(bytes, &mut at)?;
         let path = read_str(bytes, &mut at)?;
@@ -191,16 +192,17 @@ pub fn decode_worktrees<'a>(
         at += 61;
 
         out.push(WorktreeRecord {
-            name: Text::new(name),
-            path: Text::new(path),
-            branch: Text::new(branch),
-            track_branch: Text::new(track_branch),
+            name: Text::new(name, alloc),
+            path: Text::new(path, alloc),
+            branch: Text::new(branch, alloc),
+            track_branch: Text::new(track_branch, alloc),
             base_commit: Oid(base_raw),
             head_commit: Oid(head_raw),
             head_tree: Oid(tree_raw),
             is_vfs: (flags & FLAG_IS_VFS) != 0,
             auto_delete_on_merge: (flags & FLAG_AUTO_DELETE_ON_MERGE) != 0,
-        });
+        },
+        alloc);
     }
     if at != body_end {
         return Err(mal(at));
@@ -238,8 +240,8 @@ pub fn is_ancestor<'a>(
     if ancestor == descendant {
         return Ok(true);
     }
-    with alloc = alloc {
-        let bases = find_merge_bases_in(store, graph, ancestor, descendant, limits)?;
+    {
+        let bases = find_merge_bases_in(store, graph, ancestor, descendant, limits, alloc)?;
         Ok(bases.len() == 1 && bases.first() == Some(&ancestor))
     }
 }
@@ -282,7 +284,7 @@ pub fn commit_tree_oid<'a>(
     commit_oid: Oid,
     alloc: Alloc<'a>,
 ) -> Result<Oid, GitError> {
-    with alloc = alloc { commit_tree(store, None, commit_oid) }
+    commit_tree(store, None, commit_oid, alloc)
 }
 
 /// Evaluate whether `record` should be fast-forwarded, 3-way auto-merged from `track_branch`,
@@ -441,7 +443,7 @@ where
         subtrees_skipped: 0,
     };
     let mut plan = Projection { output, remaining: crate::slab::MAX_OBJECT_BYTES };
-    with alloc = alloc {
+    ({
         diff_trees_for_fs(
             store,
             Some(base_tree),
@@ -451,8 +453,9 @@ where
             &mut read_disk,
             opts,
             &mut plan,
+            alloc,
         )
-    }?;
+    })?;
     Ok(plan.output)
 }
 
@@ -465,7 +468,8 @@ fn diff_trees_for_fs<'a, F>(
     read_disk: &mut F,
     opts: MergeOpts<'_>,
     plan: &mut Projection<'a>,
-) -> Result<(), GitError> using alloc: Alloc<'a>
+    alloc: Alloc<'a>,
+) -> Result<(), GitError>
 where
     F: FnMut(&str) -> Option<DiskFile<'a>>,
 {
@@ -483,12 +487,12 @@ where
     }
 
     let base_raw = match base_tree {
-        Some(oid) => read_tree(store, oid)?,
-        None => Scratch::new(),
+        Some(oid) => read_tree(store, oid, alloc)?,
+        None => Scratch::new(alloc),
     };
     let target_raw = match target_tree {
-        Some(oid) => read_tree(store, oid)?,
-        None => Scratch::new(),
+        Some(oid) => read_tree(store, oid, alloc)?,
+        None => Scratch::new(alloc),
     };
 
     plan.charge(base_raw.len())?;
@@ -511,21 +515,21 @@ where
         match (next_b, next_t) {
             (None, None) => break,
             (Some(b), None) => {
-                handle_base_only(store, b, prefix, depth, read_disk, opts, plan)?;
+                handle_base_only(store, b, prefix, depth, read_disk, opts, plan, alloc)?;
                 next_b = bi.as_mut().map(TreeIter::next_entry).transpose()?.flatten();
             }
             (None, Some(t)) => {
-                handle_target_only(store, t, prefix, depth, read_disk, opts, plan)?;
+                handle_target_only(store, t, prefix, depth, read_disk, opts, plan, alloc)?;
                 next_t = ti.as_mut().map(TreeIter::next_entry).transpose()?.flatten();
             }
             (Some(b), Some(t)) => {
                 match git_tree_name_cmp(b.name, b.is_dir(), t.name, t.is_dir()) {
                     Ordering::Less => {
-                        handle_base_only(store, b, prefix, depth, read_disk, opts, plan)?;
+                        handle_base_only(store, b, prefix, depth, read_disk, opts, plan, alloc)?;
                         next_b = bi.as_mut().map(TreeIter::next_entry).transpose()?.flatten();
                     }
                     Ordering::Greater => {
-                        handle_target_only(store, t, prefix, depth, read_disk, opts, plan)?;
+                        handle_target_only(store, t, prefix, depth, read_disk, opts, plan, alloc)?;
                         next_t = ti.as_mut().map(TreeIter::next_entry).transpose()?.flatten();
                     }
                     Ordering::Equal => {
@@ -534,7 +538,7 @@ where
                                 plan.output.subtrees_skipped = plan.output.subtrees_skipped.saturating_add(1);
                             }
                         } else if b.is_dir() && t.is_dir() {
-                            let sub = join_rel(prefix, b)?;
+                            let sub = join_rel(prefix, b, alloc)?;
                             diff_trees_for_fs(
                                 store,
                                 Some(b.oid),
@@ -544,14 +548,16 @@ where
                                 read_disk,
                                 opts,
                                 plan,
+                                alloc,
                             )?;
                         } else if b.is_dir() != t.is_dir() {
-                            handle_base_only(store, b, prefix, depth, read_disk, opts, plan)?;
-                            handle_target_only(store, t, prefix, depth, read_disk, opts, plan)?;
+                            handle_base_only(store, b, prefix, depth, read_disk, opts, plan, alloc)?;
+                            handle_target_only(store, t, prefix, depth, read_disk, opts, plan, alloc)?;
                         } else {
-                            let path = join_rel(prefix, b)?;
+                            let path = join_rel(prefix, b, alloc)?;
                             reconcile_modified_file(
                                 store, path, b, t, read_disk, opts, plan,
+                                alloc,
                             )?;
                         }
                         next_b = bi.as_mut().map(TreeIter::next_entry).transpose()?.flatten();
@@ -573,11 +579,12 @@ fn handle_base_only<'a, F>(
     read_disk: &mut F,
     opts: MergeOpts<'_>,
     plan: &mut Projection<'a>,
-) -> Result<(), GitError> using alloc: Alloc<'a>
+    alloc: Alloc<'a>,
+) -> Result<(), GitError>
 where
     F: FnMut(&str) -> Option<DiskFile<'a>>,
 {
-    let path = join_rel(prefix, b)?;
+    let path = join_rel(prefix, b, alloc)?;
     if b.is_dir() {
         return diff_trees_for_fs(
             store,
@@ -588,6 +595,7 @@ where
             read_disk,
             opts,
             plan,
+            alloc,
         );
     }
     let Some(disk) = read_disk(path.as_str()) else {
@@ -595,13 +603,14 @@ where
         return Ok(());
     };
     if normalize_mode(disk.mode) == normalize_mode(b.mode) && oid_of(ObjectKind::Blob, &disk.bytes) == b.oid {
-        plan.output.actions.push(FsAction::DeleteFile { path });
+        plan.output.actions.push(FsAction::DeleteFile { path }, alloc);
     } else {
         plan.output.conflicts.push(FsConflict {
             path,
             kind: FsConflictKind::ModifyDelete,
             merged_with_markers: None,
-        });
+        },
+        alloc);
     }
     Ok(())
 }
@@ -614,11 +623,12 @@ fn handle_target_only<'a, F>(
     read_disk: &mut F,
     opts: MergeOpts<'_>,
     plan: &mut Projection<'a>,
-) -> Result<(), GitError> using alloc: Alloc<'a>
+    alloc: Alloc<'a>,
+) -> Result<(), GitError>
 where
     F: FnMut(&str) -> Option<DiskFile<'a>>,
 {
-    let path = join_rel(prefix, t)?;
+    let path = join_rel(prefix, t, alloc)?;
     if t.is_dir() {
         return diff_trees_for_fs(
             store,
@@ -629,9 +639,10 @@ where
             read_disk,
             opts,
             plan,
+            alloc,
         );
     }
-    let t_bytes = read_target(store, &path, t)?;
+    let t_bytes = read_target(store, &path, t, alloc)?;
     plan.charge(t_bytes.len())?;
     if let Some(disk) = read_disk(path.as_str()) {
         if normalize_mode(disk.mode) == normalize_mode(t.mode) && disk.bytes.as_slice() == t_bytes.as_slice() {
@@ -641,10 +652,11 @@ where
             path,
             kind: FsConflictKind::UntrackedOverwrite,
             merged_with_markers: None,
-        });
+        },
+        alloc);
         return Ok(());
     }
-    plan.output.actions.push(write_action(path, t.mode, t_bytes));
+    plan.output.actions.push(write_action(path, t.mode, t_bytes), alloc);
     Ok(())
 }
 
@@ -656,11 +668,12 @@ fn reconcile_modified_file<'a, F>(
     read_disk: &mut F,
     opts: MergeOpts<'_>,
     plan: &mut Projection<'a>,
-) -> Result<(), GitError> using alloc: Alloc<'a>
+    alloc: Alloc<'a>,
+) -> Result<(), GitError>
 where
     F: FnMut(&str) -> Option<DiskFile<'a>>,
 {
-    let t_bytes = read_target(store, &path, t)?;
+    let t_bytes = read_target(store, &path, t, alloc)?;
     plan.charge(t_bytes.len())?;
 
     let Some(disk) = read_disk(path.as_str()) else {
@@ -668,7 +681,8 @@ where
             path,
             kind: FsConflictKind::DeleteModify,
             merged_with_markers: None,
-        });
+        },
+        alloc);
         return Ok(());
     };
 
@@ -679,7 +693,7 @@ where
     }
     // Untouched on disk relative to `base_tree` -> fast-path direct write!
     if disk_oid == b.oid && normalize_mode(disk.mode) == normalize_mode(b.mode) {
-        plan.output.actions.push(write_action(path, t.mode, t_bytes));
+        plan.output.actions.push(write_action(path, t.mode, t_bytes), alloc);
         return Ok(());
     }
 
@@ -689,12 +703,13 @@ where
             path,
             kind: FsConflictKind::ContentConflict,
             merged_with_markers: None,
-        });
+        },
+        alloc);
         return Ok(());
     }
 
     // Both local disk and upstream modified this file! Run 3-way line-level merge!
-    let b_bytes = read_blob(store, b.oid)?;
+    let b_bytes = read_blob(store, b.oid, alloc)?;
     match merge_blobs(&b_bytes, &disk.bytes, &t_bytes, opts, alloc) {
         BlobMerge::Clean(merged) => {
             plan.charge(merged.len())?;
@@ -704,7 +719,7 @@ where
             } else {
                 t.mode
             };
-            plan.output.actions.push(FsAction::WriteFile { path, mode, bytes: merged });
+            plan.output.actions.push(FsAction::WriteFile { path, mode, bytes: merged }, alloc);
         }
         BlobMerge::Conflicted(marked) => {
             plan.charge(marked.len())?;
@@ -712,14 +727,16 @@ where
                 path,
                 kind: FsConflictKind::ContentConflict,
                 merged_with_markers: Some(marked),
-            });
+            },
+            alloc);
         }
         BlobMerge::BinaryConflict => {
             plan.output.conflicts.push(FsConflict {
                 path,
                 kind: FsConflictKind::ContentConflict,
                 merged_with_markers: None,
-            });
+            },
+            alloc);
         }
     }
     Ok(())
@@ -729,8 +746,9 @@ fn read_target<'a>(
     store: &impl ObjectStore<'a>,
     path: &str,
     entry: TreeEntry<'_>,
-) -> Result<Scratch<'a, u8>, GitError> using alloc: Alloc<'a> {
-    let bytes = read_blob(store, entry.oid)?;
+    alloc: Alloc<'a>,
+) -> Result<Scratch<'a, u8>, GitError> {
+    let bytes = read_blob(store, entry.oid, alloc)?;
     if entry.mode == 0o120000 && !crate::valid_symlink_target(&bytes, path.matches('/').count()) {
         return Err(GitError { file: GitFile::Worktree, at: 0, kind: ErrorKind::Malformed });
     }
@@ -753,8 +771,8 @@ fn normalize_mode(mode: u32) -> u32 {
     }
 }
 
-fn join_rel<'a>(prefix: &str, entry: TreeEntry<'_>) -> Result<Text<'a>, GitError>
-using alloc: Alloc<'a> {
+fn join_rel<'a>(prefix: &str, entry: TreeEntry<'_>, alloc: Alloc<'a>) -> Result<Text<'a>, GitError>
+{
     let name = entry.name;
     if !crate::valid_git_entry(name, entry.mode)
         || prefix.len() + usize::from(!prefix.is_empty()) + name.len() > crate::MAX_PATH_BYTES
@@ -767,11 +785,11 @@ using alloc: Alloc<'a> {
         kind: ErrorKind::Malformed,
     })?;
     if prefix.is_empty() {
-        return Ok(Text::new(name_str));
+        return Ok(Text::new(name_str, alloc));
     }
-    let mut s = guard(CapString::with_capacity(prefix.len() + 1 + name_str.len()), alloc);
-    s.0.push_str(prefix);
-    s.0.push('/');
-    s.0.push_str(name_str);
+    let mut s = guard(CapString::with_capacity(prefix.len() + 1 + name_str.len(), alloc), alloc);
+    s.0.push_str(prefix, alloc);
+    s.0.push('/', alloc);
+    s.0.push_str(name_str, alloc);
     Ok(Text::from_guard(s))
 }

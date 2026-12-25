@@ -131,14 +131,14 @@ fn glue_of_p(panic: crate::Panic, own_drop: bool) -> String {
     let g = g_world(&mut w);
     w.strukt(10, "P", &[("0", g), ("1", g)]);
     if own_drop {
-        with alloc = blaze_own::testing::heap().alloc() {
-            w.drops.0.push((ItemKey(10), H_DROP));
+        { let alloc = blaze_own::testing::heap().alloc();
+            w.drops.0.push((ItemKey(10), H_DROP), alloc);
         }
     }
     let mut b = BodyBuf::new();
     let p = b.bind("to_drop");
-    with alloc = blaze_own::testing::heap().alloc() {
-        b.params.0.push(p);
+    { let alloc = blaze_own::testing::heap().alloc();
+        b.params.0.push(p, alloc);
     }
     let root = b.block(&[], None);
     let view = b.view(DROP_IN_PLACE, root);

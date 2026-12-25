@@ -70,8 +70,9 @@ fn param_label(name: Option<Name>) -> Option<Name> {
 /// skip earlier defaults. Checking a fresh call requires the declaration flags.
 pub fn bind_named_call_args(
     params: &[Option<Name>], args: &[CallArgSpec],
-) -> Result<ArgBindingPlan, ArgBindingError> using alloc: Alloc<'_> {
-    bind_explicit_args(params.len(), params, Defaults::Replay, args)
+    alloc: Alloc<'_>,
+) -> Result<ArgBindingPlan, ArgBindingError> {
+    bind_explicit_args(params.len(), params, Defaults::Replay, args, alloc)
 }
 
 enum Defaults<'a> {
@@ -81,13 +82,14 @@ enum Defaults<'a> {
 
 fn bind_explicit_args(
     arity: usize, params: &[Option<Name>], defaults: Defaults<'_>, args: &[CallArgSpec],
-) -> Result<ArgBindingPlan, ArgBindingError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ArgBindingPlan, ArgBindingError> {
     use ArgBindingError::{ArityMismatch, DuplicateLabel, MissingRequiredParam, PositionalAfterNamed, UnknownLabel};
     let mut by_name = crate::zir::Guarded::new(blaze_hash::cap::Map::<Name, usize>::new(), alloc);
     if args.iter().any(|arg| arg.label.is_some()) {
         for (slot, &name) in params.iter().enumerate() {
             if let Some(name) = param_label(name) {
-                let previous = by_name.value_mut().try_insert(name, slot).map_err(|r| ArgBindingError::Alloc(r.why))?;
+                let previous = by_name.value_mut().try_insert(name, slot, alloc).map_err(|r| ArgBindingError::Alloc(r.why))?;
                 if previous.is_some() {
                     return Err(DuplicateLabel(name));
                 }
@@ -95,7 +97,7 @@ fn bind_explicit_args(
         }
     }
     let mut inverse = crate::scratch_vec(alloc);
-    inverse.try_resize(arity, usize::MAX).map_err(ArgBindingError::Alloc)?;
+    inverse.try_resize(arity, usize::MAX, alloc).map_err(ArgBindingError::Alloc)?;
     let mut slots = crate::scratch_vec(alloc);
     let mut named = false;
     for (source_index, arg) in args.iter().enumerate() {
@@ -113,7 +115,7 @@ fn bind_explicit_args(
             return Err(DuplicateLabel(arg.label.ok_or(ArityMismatch)?));
         }
         *previous = source_index;
-        slots.try_push(ArgSlotMapping { source_index, param_index, expr: arg.expr, labeled: arg.label.is_some() })
+        slots.try_push(ArgSlotMapping { source_index, param_index, expr: arg.expr, labeled: arg.label.is_some() }, alloc)
             .map_err(|r| ArgBindingError::Alloc(r.why))?;
     }
     let missing = match defaults {
@@ -229,24 +231,27 @@ fn positional_runs<'s>(
 /// offering even the first insertion, including any existing named suffix.
 pub fn check_adjacent_same_type_positional<'s>(
     types: &'s [Option<Ty>], params: &'s [Option<Name>], args: &'s [CallArgSpec],
+    alloc: Alloc<'_>,
 ) -> Result<impl Iterator<Item = (AdjacentSameTypeRun, NamedArgFix)> + 's, AllocFailure>
-using alloc: Alloc<'_> {
-    check_adjacent_same_type_positional_with_opt_outs(types, params, &[], args)
+{
+    check_adjacent_same_type_positional_with_opt_outs(types, params, &[], args, alloc)
 }
 
 /// As above, with explicit positional opt-outs aligned to the parameter slots.
 pub fn check_adjacent_same_type_positional_with_opt_outs<'s>(
     types: &'s [Option<Ty>], params: &'s [Option<Name>], opt_outs: &'s [bool], args: &'s [CallArgSpec],
+    alloc: Alloc<'_>,
 ) -> Result<impl Iterator<Item = (AdjacentSameTypeRun, NamedArgFix)> + 's, AllocFailure>
-using alloc: Alloc<'_> {
-    positional_edits(types, params, opt_outs, args, &[])
+{
+    positional_edits(types, params, opt_outs, args, &[], alloc)
 }
 
 fn positional_edits<'s>(
     types: &'s [Option<Ty>], params: &'s [Option<Name>], opt_outs: &'s [bool], args: &'s [CallArgSpec],
     defaults: &[bool],
+    alloc: Alloc<'_>,
 ) -> Result<impl Iterator<Item = (AdjacentSameTypeRun, NamedArgFix)> + 's, AllocFailure>
-using alloc: Alloc<'_> {
+{
     let mut runs = positional_runs(types, params, opt_outs, args).peekable();
     let mut current = runs.next().filter(|run| {
         // Macro expansion can map several arguments to one insertion point.
@@ -263,13 +268,13 @@ using alloc: Alloc<'_> {
     });
     if let Some(first) = current {
         let mut post_fix_specs = crate::scratch_vec(alloc);
-        post_fix_specs.try_extend_from_slice(args)?;
+        post_fix_specs.try_extend_from_slice(args, alloc)?;
         for (index, spec) in post_fix_specs.iter_mut().enumerate().skip(first.start_param) {
             if spec.label.is_none() {
                 spec.label = params.get(index).copied().and_then(param_label);
             }
         }
-        match bind_explicit_args(params.len(), params, Defaults::Declared(defaults), &post_fix_specs) {
+        match bind_explicit_args(params.len(), params, Defaults::Declared(defaults), &post_fix_specs, alloc) {
             Ok(plan) => plan.drop_with(alloc),
             Err(ArgBindingError::Alloc(cause)) => return Err(cause),
             Err(ArgBindingError::DuplicateLabel(_) | ArgBindingError::UnknownLabel(_)
@@ -365,10 +370,10 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             let alloc = self.alloc;
             let mut specs = crate::scratch_vec(alloc);
             for &id in ids {
-                with alloc = alloc { specs.try_push(self.arg_spec(id)) }.map_err(|r| table_alloc(r.why))?;
+                ({ specs.try_push(self.arg_spec(id), alloc) }).map_err(|r| table_alloc(r.why))?;
             }
             let bad = CheckError::Malformed(Malformed::Expr(call));
-            let bound = with alloc = alloc { bind_explicit_args(n, params, Defaults::Declared(defaults), &specs) };
+            let bound = { bind_explicit_args(n, params, Defaults::Declared(defaults), &specs, alloc) };
             match bound {
                 Ok(plan) => {
                     let plan = LinearGuard::new(plan, |p| p.drop_with(alloc));
@@ -376,7 +381,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
                     let mut ordered = crate::scratch_vec(alloc);
                     for mapping in plan.source_order.iter() {
                         let ty = *canonical.get(mapping.param_index).ok_or(bad)?;
-                        with alloc = alloc { ordered.try_push(ty) }.map_err(|r| table_alloc(r.why))?;
+                        ({ ordered.try_push(ty, alloc) }).map_err(|r| table_alloc(r.why))?;
                     }
                     expected = self.mk_list(&ordered)?;
                     site.omitted_defaults = ids.len() < n;
@@ -436,7 +441,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
                 let ty = self.ty.resolve(input)?;
                 let eligible = !(index == 0 && sig.self_param && !site.has_self)
                     && !self.is_err(ty) && !self.ty.ty_flags(ty).has(TyFlags::HAS_INFER);
-                with alloc = self.alloc { types.try_push(eligible.then_some(ty)) }
+                ({ let alloc = self.alloc; types.try_push(eligible.then_some(ty), alloc) })
                     .map_err(|r| table_alloc(r.why))?;
             }
             let mut specs = crate::scratch_vec(self.alloc);
@@ -454,7 +459,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
                     spec.span_start = None;
                 }
                 previous_end = range.end;
-                with alloc = self.alloc { specs.try_push(spec) }.map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; specs.try_push(spec, alloc) }).map_err(|r| table_alloc(r.why))?;
             }
             for run in positional_runs(&types, params, opt_outs, &specs) {
                 let bad = CheckError::Malformed(Malformed::Expr(site.call));
@@ -468,8 +473,8 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             } else {
                 &[]
             };
-            let edits = with alloc = self.alloc {
-                positional_edits(&types, params, opt_outs, &specs, defaults)
+            let edits = { let alloc = self.alloc;
+                positional_edits(&types, params, opt_outs, &specs, defaults, alloc)
             }.map_err(table_alloc)?;
             // Expanded calls can share offsets. Invalidate both batches and
             // keep recording offsets so later collisions also suppress edits.
@@ -477,23 +482,23 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             let start = candidates.len();
             let mut unique = true;
             for (_, fix) in edits {
-                let previous = with alloc = self.alloc {
-                    owners.value_mut().try_insert(fix.span_start, batch)
+                let previous = { let alloc = self.alloc;
+                    owners.value_mut().try_insert(fix.span_start, batch, alloc)
                 }.map_err(|r| table_alloc(r.why))?;
                 if let Some(other) = previous {
                     *batches.get_mut(other).ok_or(CheckError::Malformed(Malformed::HoleInAnswer))? = None;
                     unique = false;
                 }
-                with alloc = self.alloc { candidates.try_push(fix) }.map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; candidates.try_push(fix, alloc) }).map_err(|r| table_alloc(r.why))?;
             }
             if start != candidates.len() {
-                with alloc = self.alloc { batches.try_push(unique.then_some(start..candidates.len())) }
+                ({ let alloc = self.alloc; batches.try_push(unique.then_some(start..candidates.len()), alloc) })
                     .map_err(|r| table_alloc(r.why))?;
             }
         }
         for range in batches.iter().flatten() {
             let edits = candidates.get(range.clone()).ok_or(CheckError::Malformed(Malformed::HoleInAnswer))?;
-            with alloc = self.alloc { self.named_fixes.value_mut().try_extend_from_slice(edits) }
+            ({ let alloc = self.alloc; self.named_fixes.value_mut().try_extend_from_slice(edits, alloc) })
                 .map_err(table_alloc)?;
         }
         Ok(())
@@ -713,10 +718,10 @@ mod tests {
         let first = CallArgSpec { expr: ExprId(1), label: None, span_start: Some(1) };
         let second = CallArgSpec { expr: ExprId(2), label: None, span_start: Some(2) };
         let last = CallArgSpec { expr: ExprId(3), label: Some(len), span_start: Some(3) };
-        let plan = with alloc = alloc { bind_named_call_args(&params, &[first, second, last]) }?;
+        let plan = { bind_named_call_args(&params, &[first, second, last], alloc) }?;
         plan.drop_with(alloc);
         let labeled = CallArgSpec { label: Some(wildcard), ..second };
-        let result = with alloc = alloc { bind_named_call_args(&params, &[first, labeled, last]) };
+        let result = { bind_named_call_args(&params, &[first, labeled, last], alloc) };
         assert_eq!(result.map(|plan| plan.drop_with(alloc)), Err(ArgBindingError::UnknownLabel(wildcard)));
         Ok(())
     }
@@ -728,16 +733,16 @@ mod tests {
         let b = Name::of("b");
         let params = [Some(a), Some(b)];
         let args = [CallArgSpec { expr: ExprId(3), label: Some(b), span_start: None }];
-        let replay = with alloc = alloc { bind_named_call_args(&params, &args) }?;
+        let replay = { bind_named_call_args(&params, &args, alloc) }?;
         let replay = LinearGuard::new(replay, |p| p.drop_with(alloc));
         assert_eq!(replay.param_to_source.as_slice(), &[usize::MAX, 0]);
-        let checked = with alloc = alloc {
-            super::bind_explicit_args(params.len(), &params, super::Defaults::Declared(&[true, true]), &args)
+        let checked = {
+            super::bind_explicit_args(params.len(), &params, super::Defaults::Declared(&[true, true]), &args, alloc)
         }?;
         let checked = LinearGuard::new(checked, |p| p.drop_with(alloc));
         assert_eq!(checked.source_order.as_slice(), replay.source_order.as_slice());
-        let required = with alloc = alloc {
-            super::bind_explicit_args(params.len(), &params, super::Defaults::Declared(&[false, true]), &args)
+        let required = {
+            super::bind_explicit_args(params.len(), &params, super::Defaults::Declared(&[false, true]), &args, alloc)
         };
         assert_eq!(required.map(|p| p.drop_with(alloc)), Err(ArgBindingError::MissingRequiredParam(a)));
         Ok(())
@@ -751,7 +756,7 @@ mod tests {
         let params = [Some(offset), Some(len)];
         let y = CallArgSpec { expr: ExprId(7), label: Some(len), span_start: Some(2) };
         let x = CallArgSpec { expr: ExprId(8), label: Some(offset), span_start: Some(10) };
-        let plan = with alloc = alloc { bind_named_call_args(&params, &[y, x]) }?;
+        let plan = { bind_named_call_args(&params, &[y, x], alloc) }?;
         let plan = LinearGuard::new(plan, |p| p.drop_with(alloc));
         assert_eq!(plan.param_to_source.as_slice(), &[1, 0]);
         assert_eq!(plan.source_order.as_slice(), &[
@@ -760,7 +765,7 @@ mod tests {
         ]);
         let unknown = Name::of("width");
         let check = |args: &[CallArgSpec]| {
-            let result = with alloc = alloc { bind_named_call_args(&params, args) };
+            let result = { bind_named_call_args(&params, args, alloc) };
             result.map(|plan| plan.drop_with(alloc))
         };
         assert_eq!(check(&[x, x]), Err(ArgBindingError::DuplicateLabel(offset)));
@@ -771,7 +776,7 @@ mod tests {
         let positional = CallArgSpec { expr: ExprId(9), label: None, span_start: Some(20) };
         assert_eq!(check(&[positional, y]), Ok(()));
         let more = [Some(offset), Some(len), Some(unknown)];
-        let result = with alloc = alloc { bind_named_call_args(&more, &[x, y, positional]) };
+        let result = { bind_named_call_args(&more, &[x, y, positional], alloc) };
         assert_eq!(result.map(|plan| plan.drop_with(alloc)), Err(ArgBindingError::PositionalAfterNamed(positional.expr)));
         Ok(())
     }
@@ -1029,7 +1034,8 @@ impl<'a> From<crate::zir::Refused> for ParamDefaultError<'a> {
 
 fn default_arg_labels(
     zir: &blaze_zir::ZirBodyView<'_>, body: &crate::BodyView<'_>, specs: &mut Vec<CallArgSpec>,
-) -> Result<(), crate::zir::Refused> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), crate::zir::Refused> {
     use crate::zir::Refused;
     if !zir.has_call_arg_labels() {
         return Ok(());
@@ -1060,7 +1066,8 @@ fn default_arg_labels(
             specs.try_push(CallArgSpec {
                 expr, label: Some(Name(zir.name(label.name)?)),
                 span_start: (range.start < range.end).then_some(range.start),
-            }).map_err(|r| Refused::Check(table_alloc(r.why)))?;
+            },
+            alloc).map_err(|r| Refused::Check(table_alloc(r.why)))?;
         }
     }
     Ok(())
@@ -1079,9 +1086,11 @@ pub fn check_zir_param_defaults<'a, W: World>(
     values: &mut dyn blaze_zir::body::ValueNames,
     tys: &mut crate::PortableTys<'_>,
     types: &mut dyn crate::zir::Types,
-) -> Result<Vec<bool>, ParamDefaultError<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Vec<bool>, ParamDefaultError<'a>> {
     check_zir_param_defaults_with_reads(view, owner, edition, world, cfg, values, tys, types,
-        |slot, reads| world.record_param_default_reads(owner, slot, &reads))
+        |slot, reads| world.record_param_default_reads(owner, slot, &reads),
+        alloc)
 }
 
 /// Retain the dependency list of each successfully checked default by formal
@@ -1096,7 +1105,8 @@ pub fn check_zir_param_defaults_with_reads<'a, W: World>(
     tys: &mut crate::PortableTys<'_>,
     types: &mut dyn crate::zir::Types,
     mut record: impl FnMut(usize, crate::ReadList<'a>),
-) -> Result<Vec<bool>, ParamDefaultError<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Vec<bool>, ParamDefaultError<'a>> {
     use blaze_zir::body::{Param, ParamFlags, RowIdx, lower_anon_const_with_extensions};
     use crate::zir::{Refused, ZirTypeckError};
     crate::zir::check_lowering(view).map_err(ParamDefaultError::Lower)?;
@@ -1129,11 +1139,11 @@ pub fn check_zir_param_defaults_with_reads<'a, W: World>(
                 view.item(), input, syntax, edition.default_extensions(), cfg, values, alloc,
             ).map_err(|need| ParamDefaultError::Lower(ZirTypeckError::Lower(need)))?;
             crate::zir::check_lowering(&expr.view()).map_err(ParamDefaultError::Lower)?;
-            let lowered = crate::zir::to_typeck(&expr.view(), owner, tys, types)?;
+            let lowered = crate::zir::to_typeck(&expr.view(), owner, tys, types, alloc)?;
             let mut body = lowered.view(tys.view().with_param_default(slot));
             body.blaze_edition = edition.blaze;
             let mut specs = crate::scratch_vec(alloc);
-            default_arg_labels(&expr.view(), &body, &mut specs)?;
+            default_arg_labels(&expr.view(), &body, &mut specs, alloc)?;
             let (outcome, report) = crate::infer::with_worker(alloc, |cx| {
                 crate::check_with_named_args(&body, world, cx, &crate::Needs::new_in(alloc), &specs, alloc)
             }).map_err(Refused::Check)?;
@@ -1146,7 +1156,7 @@ pub fn check_zir_param_defaults_with_reads<'a, W: World>(
                 crate::Outcome::Done(checked) => record(slot, checked.reads),
             }
         }
-        flags.try_push(present).map_err(|r| Refused::Check(table_alloc(r.why)))?;
+        flags.try_push(present, alloc).map_err(|r| Refused::Check(table_alloc(r.why)))?;
     }
     if flags.iter().all(|present| !*present) {
         return Ok(Vec::new());
@@ -1201,8 +1211,8 @@ fn zir_defaults_check_the_input_type_instead_of_the_return_type() -> Result<(), 
             source, blaze_surface::Edition::E2024, edition.default_extensions(), &mut Literals, alloc,
         ).map_err(|_| "lower signature")?;
         let mut tys = PortableTys::new_in(alloc);
-        let result = with alloc = alloc {
-            check_zir_param_defaults(&sig.view(), owner, edition, &fx, &mut Literals, &mut NoModule, &mut tys, &mut Literals)
+        let result = {
+            check_zir_param_defaults(&sig.view(), owner, edition, &fx, &mut Literals, &mut NoModule, &mut tys, &mut Literals, alloc)
         };
         match result {
             Ok(flags) => {
@@ -1225,10 +1235,11 @@ fn zir_defaults_check_the_input_type_instead_of_the_return_type() -> Result<(), 
     ).map_err(|_| "lower signature with named call")?;
     let mut tys = PortableTys::new_in(alloc);
     let mut recorded = None;
-    let flags = with alloc = alloc {
+    let flags = {
         check_zir_param_defaults_with_reads(
             &sig.view(), owner, edition, &fx, &mut Literals, &mut NoModule, &mut tys, &mut Literals,
             |slot, reads| recorded = Some((slot, reads)),
+            alloc,
         )
     }.map_err(|_| "check default with named call")?;
     let flags = LinearGuard::new(flags, |v| v.drop_with(alloc));

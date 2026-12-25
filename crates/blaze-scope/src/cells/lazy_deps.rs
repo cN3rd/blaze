@@ -173,7 +173,7 @@ impl<'a> Held<'a> {
                 let bytes = g.scope_of(m).map_err(|error| OnDemandError::Record { krate: self.name, module: m, error })?;
                 let bytes = crate::resolve::aligned(bytes, bump);
                 let view = ScopeView::read(bytes).map_err(|error| OnDemandError::Scope { krate: self.name, module: m, error })?;
-                let scope = bump.alloc_val(with alloc = alloc { ScopeBuilder::from(&view) });
+                let scope = bump.alloc_val({ ScopeBuilder::from(&view, alloc) });
                 self.scopes.insert(m, scope);
             }
         }
@@ -182,7 +182,7 @@ impl<'a> Held<'a> {
     }
 
     /// Of `modules`, those that are modules of the crate with no scope here yet.
-    fn unsolved(&self, modules: &[ItemKey]) -> GuardedVec<'a, ItemKey> using alloc: Alloc<'a> {
+    fn unsolved(&self, modules: &[ItemKey], alloc: Alloc<'a>) -> GuardedVec<'a, ItemKey> {
         let mut out = GuardedVec::new_in(alloc);
         out.extend(modules.iter().copied().filter(|&m| is_module_of(self.modules, &self.solves, m) && !self.scopes.contains_key(&m)));
         out
@@ -498,7 +498,7 @@ impl<'a, S: SourceTexts<'a>> Ctx<'_, 'a, S> {
                 self.take_tree(k, &mut h, c.tree_record).map_err(OnDemandError::Names)?;
                 h.solves.push(c);
             }
-            let modules = with alloc = self.alloc { self.held[k].borrow().unsolved(&cur_want.modules) };
+            let modules = { self.held[k].borrow().unsolved(&cur_want.modules, self.alloc) };
             if modules.is_empty() {
                 stack.pop();
                 continue;

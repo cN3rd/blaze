@@ -21,7 +21,9 @@
 
 #![no_std]
 #![forbid(unsafe_code)]
-#![feature(allocator_api, register_tool)]
+#![feature(register_tool)]
+// Tests build `TestArenaOpts { .. }` from its field defaults.
+#![cfg_attr(test, feature(default_field_values))]
 #![register_tool(blaze)]
 #![deny(blaze::std_use)]
 

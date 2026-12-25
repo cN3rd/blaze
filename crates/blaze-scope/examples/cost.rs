@@ -15,6 +15,8 @@
 
 #![forbid(unsafe_code)]
 #![expect(clippy::print_stdout, reason = "an example prints its measurements")]
+#![feature(register_tool)]
+#![register_tool(blaze)]
 
 use core::cell::RefCell;
 use core::num::NonZeroUsize;
@@ -42,7 +44,7 @@ impl Drop for Loaded {
         while let Some((path, _)) = files.pop() {
             path.drop_with(self.alloc);
         }
-        with alloc = self.alloc { files.clear_and_free(); }
+        { files.clear_and_free(self.alloc); }
     }
 }
 
@@ -69,7 +71,7 @@ impl SourceTexts<'static> for Loaded {
                     std::process::exit(1);
                 });
                 // Linear, once a file: about 1,500 files on the untimed first walk.
-                with alloc = self.alloc { files.insert_shift(place, (String::from_str(path), text)); }
+                files.insert_shift(place, (String::from_str(path, self.alloc), text), self.alloc);
                 Some(text)
             }
         }

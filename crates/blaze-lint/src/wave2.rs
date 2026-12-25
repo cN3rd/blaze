@@ -71,7 +71,8 @@ pub(super) fn token(
     in_use: bool,
     function_end: Option<usize>,
     out: &mut Vec<SyntaxFinding>,
-) -> Result<(), crate::LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), crate::LintError> {
     let mut checks = MASKS[class] & active;
     while checks != 0 {
         let at = crate::index(checks.trailing_zeros());
@@ -86,7 +87,7 @@ pub(super) fn token(
             rustc::check(rustc::CHECKS[at - RUSTC], v, i, in_use, function_end)
         };
         if let Some(range) = range {
-            out.try_push(SyntaxFinding { lint: IDS[at], range })?;
+            out.try_push(SyntaxFinding { lint: IDS[at], range }, alloc)?;
         }
     }
     Ok(())

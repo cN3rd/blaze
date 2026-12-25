@@ -87,8 +87,8 @@ pub fn expand_source_item_comptime_fors<'a>(
     let extensions = edition
         .default_extensions()
         .with(blaze_zir::detect_blaze_extensions(source));
-    let expanded = with alloc = alloc {
-        expand_file_item_comptime_fors(source, edition.syntax, extensions)
+    let expanded = {
+        expand_file_item_comptime_fors(source, edition.syntax, extensions, alloc)
     }?;
     Ok(ExpandedSource {
         inner: Covariant::new(expanded, alloc),

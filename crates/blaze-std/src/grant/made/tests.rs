@@ -134,7 +134,7 @@ impl Grant for Noted {
 impl Drop for Noted {
     fn drop(&mut self) {
         let at = self.0;
-        let _ = NOTED_DROPPED.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |seen| Some(seen * 10 + at));
+        let _ = NOTED_DROPPED.try_update(Ordering::SeqCst, Ordering::SeqCst, |seen| Some(seen * 10 + at));
     }
 }
 

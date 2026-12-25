@@ -69,8 +69,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         let refs = &mut self.work.0.referents;
         if refs.len() <= place.index() {
             let len = place.index().checked_add(1).ok_or(malformed("an AIR referent index overflow"))?;
-            with alloc = self.air.1 {
-                refs.resize(len, None);
+            { let alloc = self.air.1;
+                refs.resize(len, None, alloc);
             }
         }
         *refs.get_mut(place.index()).ok_or(malformed("a missing AIR referent"))? = Some(target);
@@ -121,7 +121,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         let mut seen = PtyMap::new_in(self.backing);
         let mut current = Some((ty, query, 0u32));
         let mut remaining = crate::drop_facts::SEEN_CAP;
-        with alloc = self.air.1 {
+        { let alloc = self.air.1;
             while let Some((field, query, depth)) = current.take().or_else(|| pending.pop()) {
                 // After crossing the qualifying edge, the stronger query
                 // subsumes the initial one. Revisit only in the other direction.
@@ -196,11 +196,11 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                     }
                     PNode::Tuple(list) | PNode::Record(_, list) | PNode::Union(list) => {
                         for &child in types.list(list).map_err(BuildError::Erasure)? {
-                            pending.push((child, query, depth + 1));
+                            pending.push((child, query, depth + 1), alloc);
                         }
                     }
                     PNode::Closure { .. } => {
-                        current = Some((self.field_ground_type(field, 0, 0)?, query, depth + 1));
+                        current = Some((self.field_ground_type(field, 0, 0, alloc)?, query, depth + 1));
                     }
                     PNode::Adt(item, args) => {
                         let Some(adt) = self.adts.adt(item) else {
@@ -217,8 +217,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                         }
                         for (index, variant) in adt.variants.iter().enumerate() {
                             for i in 0..variant.fields.len {
-                                let child = self.field_ground_type(field, ix(index)?, i)?;
-                                pending.push((child, query, depth + 1));
+                                let child = self.field_ground_type(field, ix(index)?, i, alloc)?;
+                                pending.push((child, query, depth + 1), alloc);
                             }
                         }
                     }

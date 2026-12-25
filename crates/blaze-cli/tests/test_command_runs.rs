@@ -44,6 +44,9 @@
 //! owner's home, as tests/command_rungs.rs does). Expected: `test a_pass_and_a_failure ... ok`,
 //! `test a_pass_alone ... ok`, `test every_test_passes_is_caught ... ok`.
 
+#![feature(register_tool)]
+#![register_tool(blaze)]
+
 pub mod support;
 
 use std::path::Path;
@@ -1038,8 +1041,8 @@ fn collect_bzth_and_bztr(store_root: &Path) -> (Scratch<'static, u8>, usize) {
                 if ver == 1 && pad == 0 && rows <= 1024 && asks <= 65536 && reads <= 65536 {
                     let total = 24 + rows * 88 + asks * 40 + reads * 64;
                     if i + total <= bytes.len() {
-                        let mut rec = with alloc = alloc { Scratch::with_capacity(total) };
-                        with alloc = alloc { rec.extend_from_slice(&bytes[i..i + total]); }
+                        let mut rec = { Scratch::with_capacity(total, alloc) };
+                        rec.extend_from_slice(&bytes[i..i + total], alloc);
                         for r in 0..rows {
                             // Each 88-byte row stores `micros: u64` at offset 72..80.
                             let off = 24 + r * 88 + 72;
@@ -1061,10 +1064,10 @@ fn collect_bzth_and_bztr(store_root: &Path) -> (Scratch<'static, u8>, usize) {
         }
     }
     let head = head.expect("expected one BZTH head record");
-    let mut passes = with alloc = alloc { Scratch::new() };
+    let mut passes = { Scratch::new(alloc) };
     for row in blaze_run::head::Head::open(head.as_slice()).expect("valid suite head").rows() {
         if let blaze_run::plan::Last::Passed { address } = row.kept.last {
-            with alloc = alloc { passes.push(address); }
+            passes.push(address, alloc);
         }
     }
     passes.sort_unstable();

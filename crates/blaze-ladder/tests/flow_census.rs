@@ -15,7 +15,8 @@
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain`. About a minute in a debug
 //! build (the census before it: 52 s for 2,898 bodies).
 
-#![feature(allocator_api)]
+#![feature(register_tool)]
+#![register_tool(blaze)]
 
 #[path = "support/assertions.rs"]
 pub mod assertions;
@@ -62,8 +63,8 @@ fn flow_census() {
     let krate = must_some(crates.iter().position(|c| c.name == cname), "bstd is a crate");
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let mut world = ProjectWorld::new(&names, frame, &sources, a).unwrap_or_else(|e| panic!("front2: {e}"));
-    let report = with alloc = a {
-        flow_census_shared::census(&names, &mut world, krate, cname, cap, frame, start)
+    let report = { let alloc = a;
+        flow_census_shared::census(&names, &mut world, krate, cname, cap, frame, start, alloc)
     };
     flow_census_shared::finish(&report, out_path.as_deref());
 }

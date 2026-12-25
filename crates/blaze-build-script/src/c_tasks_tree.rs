@@ -314,17 +314,17 @@ pub fn tree_key(job: &TreeJob<'_, '_>, outputs: &OutputsRef<'_>, inputs: &TreeIn
 }
 
 /// `files` (sorted, checked) as a tree record into `out`.
-fn encode_tree(files: &[StoredFile<'_>], left_out: u32, out: &mut blaze_own::cap::Vec<u8>) -> Result<(), core::num::TryFromIntError> using alloc: Alloc<'_> {
+fn encode_tree(files: &[StoredFile<'_>], left_out: u32, out: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), core::num::TryFromIntError> {
     out.clear();
-    out.extend_from_slice(TREE_MAGIC);
-    out.extend_from_slice(&left_out.to_le_bytes());
-    out.extend_from_slice(&u32::try_from(files.len())?.to_le_bytes());
+    out.extend_from_slice(TREE_MAGIC, alloc);
+    out.extend_from_slice(&left_out.to_le_bytes(), alloc);
+    out.extend_from_slice(&u32::try_from(files.len())?.to_le_bytes(), alloc);
     for file in files {
-        out.extend_from_slice(&u32::try_from(file.name.len())?.to_le_bytes());
-        out.extend_from_slice(file.name.as_bytes());
-        out.extend_from_slice(&file.len.to_le_bytes());
-        out.extend_from_slice(&file.mode.word().to_le_bytes());
-        out.extend_from_slice(&file.sha256);
+        out.extend_from_slice(&u32::try_from(file.name.len())?.to_le_bytes(), alloc);
+        out.extend_from_slice(file.name.as_bytes(), alloc);
+        out.extend_from_slice(&file.len.to_le_bytes(), alloc);
+        out.extend_from_slice(&file.mode.word().to_le_bytes(), alloc);
+        out.extend_from_slice(&file.sha256, alloc);
     }
     Ok(())
 }
@@ -395,10 +395,10 @@ pub fn check_files<'f>(files: &'f mut [StoredFile<'_>]) -> Result<(), &'f str> {
 }
 
 /// The last `most` lines of `text`, each line as text (a line that is not UTF-8 named so).
-pub fn last_lines<'a>(text: &[u8], most: usize) -> GuardedString<'a> using alloc: Alloc<'a> {
+pub fn last_lines<'a>(text: &[u8], most: usize, alloc: Alloc<'a>) -> GuardedString<'a> {
     let text = text.strip_suffix(b"\n").unwrap_or(text);
     let lines = text.split(|b| *b == b'\n').count();
-    let mut out = GuardedString::new();
+    let mut out = GuardedString::new(alloc);
     for line in text.split(|b| *b == b'\n').skip(lines.saturating_sub(most)) {
         out.push_str(core::str::from_utf8(line).unwrap_or("(a line that is not UTF-8)"));
         out.push('\n');
@@ -407,8 +407,8 @@ pub fn last_lines<'a>(text: &[u8], most: usize) -> GuardedString<'a> using alloc
 }
 
 /// A step's text as a command line (its argv, `\0` a space): guest paths, as the script ran it.
-pub fn command<'a>(text: &str) -> GuardedString<'a> using alloc: Alloc<'a> {
-    let mut out = GuardedString::with_capacity(text.len());
+pub fn command<'a>(text: &str, alloc: Alloc<'a>) -> GuardedString<'a> {
+    let mut out = GuardedString::with_capacity(text.len(), alloc);
     for (at, word) in text.split('\0').enumerate() {
         if at > 0 {
             out.push(' ');
@@ -436,9 +436,9 @@ pub fn run_tree<'a, 'b>(
     let state = state_digest(outputs, job.state).map_err(|why| TreeError::State { package, why })?;
     let key = tree_key(&job, outputs, inputs, state);
     let present = |file: &StoredFile<'_>| area.verify(FileRef { sha256: file.sha256, len: file.len }).is_some();
-    with alloc = alloc {
-        let mut held = Scratch::new();
-        if store.get(key, &mut held).map_err(|crate::c_tasks::StoreFailed| TreeError::Store { package, operation: "read" })? {
+    {
+        let mut held = Scratch::new(alloc);
+        if store.get(key, &mut held, alloc).map_err(|crate::c_tasks::StoreFailed| TreeError::Store { package, operation: "read" })? {
             let TreeRecord { files, left_out } = decode_record(&held, alloc).ok_or(TreeError::Damaged { package, key })?;
             if files.iter().all(present) {
                 return Ok(TreeDone { key, files, ran: false, left_out });
@@ -449,7 +449,7 @@ pub fn run_tree<'a, 'b>(
         Ok(TreeRan::Made { files, left_out }) => (files, left_out),
         Ok(TreeRan::Failed { request, exit, last_lines }) => {
             let step = job.steps.iter().find(|step| step.request == request).ok_or(TreeError::NoContext { package, request })?;
-            return Err(TreeError::Failed { package, request, command: with alloc = alloc { command(step.text) }, exit, last_lines });
+            return Err(TreeError::Failed { package, request, command: { command(step.text, alloc) }, exit, last_lines });
         }
         Ok(TreeRan::HostPath { file, host }) => return Err(TreeError::HostPath { package, file, host }),
         Err(refused) => return Err(TreeError::Refused { package, words: refused.words }),
@@ -462,9 +462,9 @@ pub fn run_tree<'a, 'b>(
         words.push_str(file.name.as_str());
         return Err(TreeError::Refused { package, words });
     }
-    let bytes = with alloc = alloc {
-        let mut bytes = Scratch::new();
-        encode_tree(&files, left_out, &mut bytes).map_err(|error| TreeError::RecordLength { package, error })?;
+    let bytes = {
+        let mut bytes = Scratch::new(alloc);
+        encode_tree(&files, left_out, &mut bytes, alloc).map_err(|error| TreeError::RecordLength { package, error })?;
         bytes
     };
     store.put(key, &bytes).map_err(|crate::c_tasks::StoreFailed| TreeError::Store { package, operation: "write" })?;

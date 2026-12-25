@@ -191,11 +191,9 @@ impl<'a> TyProperties<'a> {
             type_heads: Vec::new(),
             edges: Vec::new(),
         };
-        with alloc = alloc {
-            props.summaries.push(Summary::EMPTY);
-            props.pending.push([0; 4]);
-            props.list_heads.push(END);
-        }
+        props.summaries.push(Summary::EMPTY, alloc);
+        props.pending.push([0; 4], alloc);
+        props.list_heads.push(END, alloc);
         props
     }
 
@@ -217,7 +215,7 @@ impl<'a> TyProperties<'a> {
             return false;
         }
         let Some(id) = row(self.edges.len()) else { panic!("blaze-ty: property edge overflow") };
-        with alloc = self.planes.1 { self.edges.push((parent, *head)); }
+        self.edges.push((parent, *head), self.planes.1);
         *head = id;
         true
     }
@@ -358,10 +356,10 @@ impl Tys<'_> {
                 }
             }
         }
-        with alloc = self.allocator() {
-            self.props.pending.push(pending);
-            self.props.summaries.push(summary);
-            self.props.list_heads.push(END);
+        { let alloc = self.allocator();
+            self.props.pending.push(pending, alloc);
+            self.props.summaries.push(summary, alloc);
+            self.props.list_heads.push(END, alloc);
         }
     }
 
@@ -384,17 +382,15 @@ impl Tys<'_> {
             }
         }
         let alloc = self.allocator();
-        with alloc = alloc { self.props.type_heads.push(END); }
+        self.props.type_heads.push(END, alloc);
         let bits = &mut self.props.planes.0.bits;
         debug_assert_eq!(bits[0].len(), ix(ty.index()));
-        with alloc = alloc {
-            bits[HAS_PARAMS].push(flags.has(Flags::PARAM));
-            bits[HAS_INFER].push(flags.has(Flags::INFER));
-            bits[IS_PRIMITIVE].push(primitive(kind, a));
-            for p in Prop::ALL {
-                bits[p.plane()].push(facts[ix8(p.0)] == True);
-                bits[p.plane() + 1].push(facts[ix8(p.0)] == False);
-            }
+        bits[HAS_PARAMS].push(flags.has(Flags::PARAM), alloc);
+        bits[HAS_INFER].push(flags.has(Flags::INFER), alloc);
+        bits[IS_PRIMITIVE].push(primitive(kind, a), alloc);
+        for p in Prop::ALL {
+            bits[p.plane()].push(facts[ix8(p.0)] == True, alloc);
+            bits[p.plane() + 1].push(facts[ix8(p.0)] == False, alloc);
         }
     }
 
@@ -458,7 +454,7 @@ impl Tys<'_> {
                 let i = ix(list.index());
                 let old = self.props.summaries[i];
                 let pending = &mut self.props.pending[i];
-                with alloc = alloc { summaries.push((list, old, *pending)); }
+                summaries.push((list, old, *pending), alloc);
                 let mut new = old;
                 // A decisive child settles the aggregate immediately. Otherwise
                 // the last unknown settles it, without rereading the other fields.
@@ -498,7 +494,7 @@ impl Tys<'_> {
                         return Err(PropConflict { ty: t, prop, existing, incoming });
                     }
                     let plane = prop.plane() + usize::from(incoming == False);
-                    with alloc = alloc { changes.push((t, plane)); }
+                    changes.push((t, plane), alloc);
                     added[ix8(prop.0)] = incoming;
                     self.props.planes.0.bits[plane].set(i, true);
                 }
@@ -506,7 +502,7 @@ impl Tys<'_> {
             };
             while edge != END {
                 let (parent, rest) = self.props.edges[ix(edge)];
-                with alloc = alloc { queue.push((parent, added)); }
+                queue.push((parent, added), alloc);
                 edge = rest;
             }
             next = queue.get(cursor).copied();

@@ -363,7 +363,7 @@ unsafe extern "C" fn on_tick(
         if slot.phase.load(Ordering::SeqCst) != LIVE
             || u64::from(slot.generation.load(Ordering::Relaxed)) != (payload >> 32)
             || slot.tid.load(Ordering::Relaxed) != gettid()
-            || slot.budget.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |left| left.checked_sub(1)).is_err()
+            || slot.budget.try_update(Ordering::Relaxed, Ordering::Relaxed, |left| left.checked_sub(1)).is_err()
         {
             return;
         }

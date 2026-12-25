@@ -250,8 +250,8 @@ pub fn parse_max_complexity_attr(body: &str) -> Option<ComplexityClass> {
 
 /// Analyzes `text` using [`ComplexityConfig::DEFAULT`].
 /// Free the returned vector with the same `using alloc: Alloc<'_>` capability.
-pub fn analyze_complexity(text: &str) -> Vec<ComplexityFinding> using alloc: Alloc<'_> {
-    analyze_complexity_with(text, ComplexityConfig::DEFAULT)
+pub fn analyze_complexity(text: &str, alloc: Alloc<'_>) -> Vec<ComplexityFinding> {
+    analyze_complexity_with(text, ComplexityConfig::DEFAULT, alloc)
 }
 
 /// Engine integration hook invoked from `Pass::walk` when any of [`Rule::COMPLEXITY_DENY`] runs.
@@ -263,7 +263,8 @@ pub(crate) fn run_for_pass(
     rules: &RuleSet,
     cost: &mut Cost,
     cands: &mut Vec<Cand>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     // Fast-path gate: if the item has no loop keyword and no `max_complexity` identifier,
     // none of the three checks can possibly fire — zero allocations.
     let mut has_loop = false;
@@ -298,14 +299,14 @@ pub(crate) fn run_for_pass(
         cost.add(Rule::MaxComplexityAttr);
     }
 
-    let mut hole_spans = Vec::<Span>::with_capacity(hole_count);
+    let mut hole_spans = Vec::<Span>::with_capacity(hole_count, alloc);
     if hole_count > 0 {
         let mut h = 0usize;
         // Bounded: collects `K::Hole` spans once in sorted order.
         while h < engine_toks.len() {
             let tok = engine_toks[h];
             if tok.k == K::Hole {
-                hole_spans.push(Span::new(tok.start, tok.end));
+                hole_spans.push(Span::new(tok.start, tok.end), alloc);
             }
             h += 1;
         }
@@ -314,7 +315,7 @@ pub(crate) fn run_for_pass(
     // A declared bound may depend on a callee declared inside a child.
     // Only that check needs discovery across holes. Loop checks are local.
     let read_callees = has_contract && rules.runs(Rule::MaxComplexityAttr);
-    let findings = analyze_unit(text, ComplexityConfig::DEFAULT, &hole_spans, read_callees);
+    let findings = analyze_unit(text, ComplexityConfig::DEFAULT, &hole_spans, read_callees, alloc);
     let mut holes = hole_spans.as_slice();
     let mut fi = 0usize;
     // Bounded: one iteration per finding emitted.
@@ -327,12 +328,13 @@ pub(crate) fn run_for_pass(
                 range: f.range,
                 arg: Some(Arg::Int(f.observed)),
                 plan: Plan::None,
-            });
+            },
+            alloc);
         }
         fi += 1;
     }
-    hole_spans.free();
-    findings.free();
+    hole_spans.free(alloc);
+    findings.free(alloc);
 }
 
 #[inline]
@@ -524,17 +526,17 @@ impl Locals<'_> {
         self.active.get(name).copied()
     }
 
-    fn push(&mut self, mut var: LocalVar) using alloc: Alloc<'_> {
-        var.previous = self.active.insert(text_slice(self.text, var.name_span), self.stack.len());
-        self.stack.push(var);
+    fn push(&mut self, mut var: LocalVar, alloc: Alloc<'_>) {
+        var.previous = self.active.insert(text_slice(self.text, var.name_span), self.stack.len(), alloc);
+        self.stack.push(var, alloc);
     }
 
-    fn leave(&mut self, depth: u32) using alloc: Alloc<'_> {
+    fn leave(&mut self, depth: u32, alloc: Alloc<'_>) {
         while self.stack.last().is_some_and(|v| v.scope_depth >= depth) {
             let Some(var) = self.stack.pop() else { break };
             let name = text_slice(self.text, var.name_span);
             if let Some(previous) = var.previous {
-                let _previous = self.active.insert(name, previous);
+                let _previous = self.active.insert(name, previous, alloc);
             } else {
                 let _removed = self.active.remove(name);
             }
@@ -620,14 +622,15 @@ fn is_zero_int_tok(text: &str, tok: Tok) -> bool {
 pub fn analyze_complexity_with(
     text: &str,
     config: ComplexityConfig,
-) -> Vec<ComplexityFinding> using alloc: Alloc<'_> {
-    analyze_unit(text, config, &[], false)
+    alloc: Alloc<'_>,
+) -> Vec<ComplexityFinding> {
+    analyze_unit(text, config, &[], false, alloc)
 }
 
 /// An outlined local function contributes its attributes and name to the
 /// caller's callee table. Its body, including its private declarations, is
 /// visible only to its own unit. Keep modules and impls for qualified calls.
-fn child_declarations(text: &str, hole: Span, line: u32, toks: &mut Vec<Tok>) using alloc: Alloc<'_> {
+fn child_declarations(text: &str, hole: Span, line: u32, toks: &mut Vec<Tok>, alloc: Alloc<'_>) {
     let mut pos = hole.start;
     let mut depth = 0usize;
     let mut after_fn = false;
@@ -639,11 +642,11 @@ fn child_declarations(text: &str, hole: Span, line: u32, toks: &mut Vec<Tok>) us
             continue;
         }
         let tok = Tok { kind, start, end: pos, line, proof_before: false, angle: NO_MATCH_POS };
-        toks.push(tok);
+        toks.push(tok, alloc);
         if after_fn && matches!(kind, TokenKind::Ident | TokenKind::RawIdent) {
             // Both function discovery and nested-item skipping expect a body.
             for brace in [TokenKind::OpenBrace, TokenKind::CloseBrace] {
-                toks.push(Tok { kind: brace, start: pos, end: pos, ..tok });
+                toks.push(Tok { kind: brace, start: pos, end: pos, ..tok }, alloc);
             }
             return;
         }
@@ -661,7 +664,8 @@ fn analyze_unit(
     config: ComplexityConfig,
     holes: &[Span],
     read_callees: bool,
-) -> Vec<ComplexityFinding> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Vec<ComplexityFinding> {
     let mut out = Vec::<ComplexityFinding>::new();
     let Ok(end) = u32::try_from(text.len()) else { return out };
     if text.is_empty() {
@@ -670,8 +674,8 @@ fn analyze_unit(
 
     // The engine validated every hole's order and UTF-8 boundaries.
     let own_bytes = holes.iter().fold(text.len(), |n, hole| n - hole.len().widen_to::<usize>());
-    let mut toks = Vec::<Tok>::with_capacity((own_bytes / 4 + holes.len()).max(32));
-    let mut proof_lines = Vec::<u32>::with_capacity(16);
+    let mut toks = Vec::<Tok>::with_capacity((own_bytes / 4 + holes.len()).max(32), alloc);
+    let mut proof_lines = Vec::<u32>::with_capacity(16, alloc);
     let mut line = 1u32;
     let mut from = 0u32;
     for hole in holes.iter().copied().chain(core::iter::once(Span::new(end, end))) {
@@ -692,27 +696,29 @@ fn analyze_unit(
                 if comment_has_complexity_proof(slice) {
                     pending_proof = true;
                     if proof_lines.last().copied() != Some(tok_line) {
-                        proof_lines.push(tok_line);
+                        proof_lines.push(tok_line, alloc);
                     }
                 }
             } else if raw.kind != TokenKind::Whitespace {
                 toks.push(Tok {
                     kind: raw.kind, start, end: pos, line: tok_line, proof_before: pending_proof,
                     angle: NO_MATCH_POS,
-                });
+                },
+                alloc);
                 pending_proof = false;
             }
         }
         if !hole.is_empty() {
             if read_callees {
-                child_declarations(text, hole, line, &mut toks);
+                child_declarations(text, hole, line, &mut toks, alloc);
             }
             // Never join attributes, expressions or same-line proof comments
             // across an omitted item. Line numbers are private proof keys.
             toks.push(Tok {
                 kind: TokenKind::Semi, start: hole.end, end: hole.end, line, proof_before: false,
                 angle: NO_MATCH_POS,
-            });
+            },
+            alloc);
             line = line.saturating_add(1);
         }
         from = hole.end;
@@ -720,16 +726,16 @@ fn analyze_unit(
 
     // Build O(1) matching delimiter table for `()`, `[]`, `{}`.
     let n = toks.len();
-    let mut match_pos = Vec::<u32>::with_capacity(n);
+    let mut match_pos = Vec::<u32>::with_capacity(n, alloc);
     let mut continues = Vec::new();
-    let mut delim_stack = Vec::<(u32, TokenKind)>::with_capacity(64);
+    let mut delim_stack = Vec::<(u32, TokenKind)>::with_capacity(64, alloc);
     let mut pending = NO_MATCH_POS;
     for ti in 0..n {
         let Some(tok) = toks.get(ti).copied() else { break };
         if is_ident(text, tok, "continue") {
-            continues.push(ti);
+            continues.push(ti, alloc);
         }
-        match_pos.push(NO_MATCH_POS);
+        match_pos.push(NO_MATCH_POS, alloc);
         let kind = tok.kind;
         // Generic calls can nest arbitrarily. Index them once, isolating comparisons
         // in const expressions and ignoring the punctuation in ->, => and |>.
@@ -750,7 +756,7 @@ fn analyze_unit(
             pending = NO_MATCH_POS;
         } else if matches!(kind, TokenKind::OpenParen | TokenKind::OpenBracket | TokenKind::OpenBrace) {
             if let Ok(open) = u32::try_from(ti) {
-                delim_stack.push((open, kind));
+                delim_stack.push((open, kind), alloc);
                 if let Some(t) = toks.get_mut(ti) {
                     t.angle = pending;
                 }
@@ -771,12 +777,12 @@ fn analyze_unit(
             }
         }
     }
-    delim_stack.free();
+    delim_stack.free(alloc);
 
     // Pass 1: discover all `fn` items, parse their `#[blaze::max_complexity(...)]` and
     // `#[expect(blaze::..., ...)]` attributes, and build the sorted callee complexity table.
-    let mut fns = Vec::<FnItem<'_>>::with_capacity(32);
-    let mut callees = Vec::<CalleeEntry<'_>>::with_capacity(16);
+    let mut fns = Vec::<FnItem<'_>>::with_capacity(32, alloc);
+    let mut callees = Vec::<CalleeEntry<'_>>::with_capacity(16, alloc);
     discover_functions(
         text,
         toks.as_slice(),
@@ -784,6 +790,7 @@ fn analyze_unit(
         &mut fns,
         &mut callees,
         &mut out,
+        alloc,
     );
 
     // The first entry for each (name, owner) has the highest declared complexity.
@@ -812,17 +819,18 @@ fn analyze_unit(
             fns[fi],
             config,
             &mut out,
+            alloc,
         );
         fi += 1;
     }
 
-    branches.free();
-    continues.free();
-    callees.free();
-    fns.free();
-    match_pos.free();
-    proof_lines.free();
-    toks.free();
+    branches.free(alloc);
+    continues.free(alloc);
+    callees.free(alloc);
+    fns.free(alloc);
+    match_pos.free(alloc);
+    proof_lines.free(alloc);
+    toks.free(alloc);
 
     out.sort_unstable_by(|a, b| {
         a.range
@@ -934,16 +942,17 @@ fn discover_functions<'t>(
     fns: &mut Vec<FnItem<'t>>,
     callees: &mut Vec<CalleeEntry<'t>>,
     out: &mut Vec<ComplexityFinding>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let n = toks.len();
     let mut i = 0usize;
-    let mut owners = Vec::<Owner<'_>>::with_capacity(8);
+    let mut owners = Vec::<Owner<'_>>::with_capacity(8, alloc);
     let mut header = 0usize;
     // Bounded: advances `i` strictly over `toks`.
     while i < n {
         match toks[i].kind() {
             K::P(b'{') => {
-                owners.push(block_owner(text, toks, match_pos, header, i));
+                owners.push(block_owner(text, toks, match_pos, header, i), alloc);
                 header = i + 1;
             }
             K::P(b'}') => {
@@ -997,7 +1006,7 @@ fn discover_functions<'t>(
                     Owner::Free | Owner::Module(_) | Owner::Method(_) | Owner::AnyMethod => block,
                 };
                 let (max_complexity, suppress_mask, comptime) =
-                    scan_fn_outer_attrs(text, toks, match_pos, i, name_span, out);
+                    scan_fn_outer_attrs(text, toks, match_pos, i, name_span, out, alloc);
                 // Keep malformed contract diagnostics, but neither charge a compile-time
                 // body to its caller nor index it as a runtime callee.
                 if comptime {
@@ -1017,13 +1026,14 @@ fn discover_functions<'t>(
                         body_close: bc,
                         max_complexity,
                         suppress_mask,
-                    });
+                    },
+                    alloc);
                 }
                 if let Some(class) = max_complexity {
                     let name = text_slice(text, name_span);
-                    callees.push(CalleeEntry { name, owner, class });
+                    callees.push(CalleeEntry { name, owner, class }, alloc);
                     if block != owner {
-                        callees.push(CalleeEntry { name, owner: block, class });
+                        callees.push(CalleeEntry { name, owner: block, class }, alloc);
                     }
                     // Index module imports and unknown receivers separately. Sorting
                     // puts the most expensive method first for each dot-call name.
@@ -1037,14 +1047,14 @@ fn discover_functions<'t>(
                         Owner::Free | Owner::Method(_) | Owner::TraitImpl { .. } | Owner::AnyMethod => None,
                     };
                     if let Some(owner) = alias {
-                        callees.push(CalleeEntry { name, owner, class });
+                        callees.push(CalleeEntry { name, owner, class }, alloc);
                     }
                 }
             }
         }
         i += 1;
     }
-    owners.free();
+    owners.free(alloc);
 }
 
 /// Walks backward from `fn_idx` over visibility, modifiers and ABI to read outer attributes.
@@ -1055,7 +1065,8 @@ fn scan_fn_outer_attrs(
     fn_idx: usize,
     fn_name: Span,
     out: &mut Vec<ComplexityFinding>,
-) -> (Option<ComplexityClass>, u8, bool) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> (Option<ComplexityClass>, u8, bool) {
     let mut cur = fn_idx;
     let mut comptime = false;
     // 1. Step backward over item qualifiers.
@@ -1129,7 +1140,8 @@ fn scan_fn_outer_attrs(
                             fn_name,
                             observed: 0,
                             limit: 0,
-                        });
+                        },
+                        alloc);
                     }
                 }
             } else {
@@ -1139,7 +1151,8 @@ fn scan_fn_outer_attrs(
                     fn_name,
                     observed: 0,
                     limit: 0,
-                });
+                },
+                alloc);
             }
         }
 
@@ -1198,19 +1211,21 @@ fn analyze_function(
     item: FnItem<'_>,
     config: ComplexityConfig,
     out: &mut Vec<ComplexityFinding>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let sig_start = item.sig_start.widen_to::<usize>();
     let body_open = item.body_open.widen_to::<usize>();
     let body_close = item.body_close.widen_to::<usize>();
 
-    let mut locals = Locals { text, stack: Vec::with_capacity(32), active: Map::new() };
-    let mut using_stack = Vec::<UsingAllocFrame>::with_capacity(4);
-    let mut loops = Vec::<LoopFrame>::with_capacity(8);
+    let mut locals = Locals { text, stack: Vec::with_capacity(32, alloc), active: Map::new() };
+    let mut using_stack = Vec::<UsingAllocFrame>::with_capacity(4, alloc);
+    let mut loops = Vec::<LoopFrame>::with_capacity(8, alloc);
     let mut pushes = PushWalk::new();
     let check_pushes = item.suppress_mask & SUPPRESS_INTERLEAVED == 0;
     let mut reservations = Vec::<(u32, usize)>::new();
     parse_fn_signature(
         text, toks, match_pos, sig_start, body_open, config, &mut locals, &mut using_stack,
+        alloc,
     );
 
     let mut brace_depth = 1u32;
@@ -1220,7 +1235,7 @@ fn analyze_function(
     let mut pending_binding = None;
     let mut conditional_binding = None;
     let mut pending_with_alloc = None;
-    let mut exits = Vec::<u32>::with_capacity(4);
+    let mut exits = Vec::<u32>::with_capacity(4, alloc);
 
     let mut i = body_open + 1;
     // Bounded: advances `i` strictly across the function body tokens.
@@ -1253,13 +1268,13 @@ fn analyze_function(
         }
 
         if check_pushes && non_const_loop_depth != 0 {
-            pushes.token(text, toks, match_pos, i, branches);
+            pushes.token(text, toks, match_pos, i, branches, alloc);
         }
         match tok.kind() {
             K::P(b'{') => {
                 brace_depth = brace_depth.saturating_add(1);
                 if let Some((_, binding)) = conditional_binding.filter(|(open, _)| *open == i) {
-                    locals.push(binding);
+                    locals.push(binding, alloc);
                     conditional_binding = None;
                 }
                 if let Some((header_span, is_small_const, header_proof)) =
@@ -1267,7 +1282,7 @@ fn analyze_function(
                 {
                     pending_loop = None;
                     if let Some(binding) = pending_binding.take() {
-                        locals.push(binding);
+                        locals.push(binding, alloc);
                     }
                     let body_first_proof =
                         toks.get(i + 1).is_some_and(|next| next.proof_before);
@@ -1276,7 +1291,7 @@ fn analyze_function(
                     if !is_small_const {
                         non_const_loop_depth = non_const_loop_depth.saturating_add(1);
                         if check_pushes {
-                            pushes.enter();
+                            pushes.enter(alloc);
                         }
                     }
                     if !is_small_const && !has_proof {
@@ -1291,7 +1306,8 @@ fn analyze_function(
                                 fn_name: item.name_span,
                                 observed: effective_loop_depth,
                                 limit: declared.max_loop_depth(),
-                            });
+                            },
+                            alloc);
                         }
                     }
                     let repeating = if is_small_const {
@@ -1306,16 +1322,17 @@ fn analyze_function(
                         body_brace_depth: brace_depth,
                         is_small_const,
                         has_proof,
-                    });
+                    },
+                    alloc);
                 }
                 // A break in a bounded inner loop still repeats with the outer loop.
                 if loops.last().is_some_and(|frame| !frame.is_small_const)
                     && exits_iteration(text, toks, match_pos, continues, i)
                 {
-                    exits.push(brace_depth);
+                    exits.push(brace_depth, alloc);
                 }
                 if let Some(group_id) = pending_with_alloc.take() {
-                    using_stack.push(UsingAllocFrame { brace_depth, group_id });
+                    using_stack.push(UsingAllocFrame { brace_depth, group_id }, alloc);
                 }
             }
             K::P(b'}') => {
@@ -1334,7 +1351,7 @@ fn analyze_function(
                     if check_pushes && !top.is_small_const {
                         let parent = loops.last().and_then(|frame| frame.repeating)
                             .and_then(|idx| loops.get(idx)).map(|frame| frame.body_open);
-                        pushes.leave(top, parent, item, out);
+                        pushes.leave(top, parent, item, out, alloc);
                     }
                 }
                 if using_stack.last().is_some_and(|u| u.brace_depth == brace_depth) {
@@ -1345,19 +1362,19 @@ fn analyze_function(
                         locals.stack[idx].reserved_at = None;
                     }
                 }
-                locals.leave(brace_depth);
+                locals.leave(brace_depth, alloc);
                 brace_depth = brace_depth.saturating_sub(1);
                 if let Some(bound) = length_fact_after_block(
                     text, toks, match_pos, i, brace_depth, config.small_const_loop_bound, &locals,
                 ) {
-                    locals.push(bound);
+                    locals.push(bound, alloc);
                 }
             }
             K::P(b';') => {
                 if let Some(bound) = asserted_size(
                     text, toks, match_pos, i, brace_depth, config.small_const_loop_bound, &locals,
                 ) {
-                    locals.push(bound);
+                    locals.push(bound, alloc);
                 }
                 // A semicolon inside the iterator (e.g. [x; N]) is part of the for header.
                 if pending_loop.is_some_and(|(header, _, _)| tok.start >= header.end) {
@@ -1389,7 +1406,7 @@ fn analyze_function(
                         } else {
                             LocalKind::Other
                         };
-                        locals.push(LocalVar::new(toks[i + 1], i, brace_depth, kind));
+                        locals.push(LocalVar::new(toks[i + 1], i, brace_depth, kind), alloc);
                     }
                     "let" if matches!(tok_str(text, toks[i - 1]), "if" | "while") => {
                         // A conditional binding is invisible in its initializer and after its block.
@@ -1410,12 +1427,14 @@ fn analyze_function(
                     "let" => {
                         parse_let_binding(
                             text, toks, match_pos, i, body_close, brace_depth, config, &mut locals,
+                            alloc,
                         );
                     }
                     "region" if i + 1 < body_close && toks[i + 1].kind == TokenKind::Ident => {
                         locals.push(LocalVar::new(
                             toks[i + 1], i, brace_depth, LocalKind::Bump(tok.start),
-                        ));
+                        ),
+                        alloc);
                     }
                     "with" if i + 3 < body_close
                         && is_ident(text, toks[i + 1], "alloc")
@@ -1496,6 +1515,7 @@ fn analyze_function(
                         &mut reservations,
                         &mut pushes.seen,
                         out,
+                        alloc,
                     );
                 }
 
@@ -1515,6 +1535,7 @@ fn analyze_function(
                         declared,
                         item,
                         out,
+                        alloc,
                     );
                 }
             }
@@ -1524,13 +1545,13 @@ fn analyze_function(
         i += 1;
     }
 
-    reservations.free();
-    pushes.free();
-    loops.free();
-    using_stack.free();
-    locals.stack.free();
-    locals.active.free();
-    exits.free();
+    reservations.free(alloc);
+    pushes.free(alloc);
+    loops.free(alloc);
+    using_stack.free(alloc);
+    locals.stack.free(alloc);
+    locals.active.free(alloc);
+    exits.free(alloc);
 }
 
 #[inline]
@@ -1595,7 +1616,8 @@ fn parse_fn_signature(
     config: ComplexityConfig,
     locals: &mut Locals<'_>,
     using_stack: &mut Vec<UsingAllocFrame>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     if at < body_open && toks[at].kind == TokenKind::Lt {
         at = skip_angle_group(toks, at, body_open);
     }
@@ -1629,10 +1651,10 @@ fn parse_fn_signature(
                         | LocalKind::Bounded | LocalKind::SmallCount | LocalKind::CheckedCount
                         | LocalKind::Array(_) | LocalKind::Other => None,
                     };
-                    using_stack.push(UsingAllocFrame { brace_depth: 0, group_id });
+                    using_stack.push(UsingAllocFrame { brace_depth: 0, group_id }, alloc);
                 }
                 if kind != LocalKind::Other {
-                    locals.push(LocalVar::new(toks[at], at, 0, kind));
+                    locals.push(LocalVar::new(toks[at], at, 0, kind), alloc);
                 }
             }
             at = comma + 1;
@@ -1889,7 +1911,8 @@ fn parse_let_binding(
     brace_depth: u32,
     config: ComplexityConfig,
     locals: &mut Locals<'_>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let mut at = let_idx + 1;
     if at < body_close && is_ident(text, toks[at], "mut") {
         at += 1;
@@ -1998,7 +2021,7 @@ fn parse_let_binding(
     if var.kind != LocalKind::Other
         || locals.lookup(tok_str(text, name)).is_some()
     {
-        locals.push(var);
+        locals.push(var, alloc);
     }
 }
 
@@ -2366,7 +2389,8 @@ fn handle_method_call(
     reservations: &mut Vec<(u32, usize)>,
     loop_pushes: &mut PushPaths,
     out: &mut Vec<ComplexityFinding>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let method = tok_str(text, toks[method_idx]);
     let reserve = matches!(method, "reserve" | "reserve_exact" | "try_reserve" | "try_reserve_exact" | "reserve_in");
     let shift_insert = matches!(method, "insert_shift" | "try_insert_shift"
@@ -2406,7 +2430,7 @@ fn handle_method_call(
             };
             if let Some(local) = locals.stack.get_mut(idx).filter(|v| v.reserved_at.is_none() && !zero) {
                 local.reserved_at = Some(brace_depth);
-                reservations.push((brace_depth, idx));
+                reservations.push((brace_depth, idx), alloc);
             }
         }
         return;
@@ -2430,7 +2454,7 @@ fn handle_method_call(
             Growth::Ambient => ambient,
         };
         if let Some(group) = group.filter(|_| item.suppress_mask & SUPPRESS_INTERLEAVED == 0) {
-            loop_pushes.record(group, lv.decl_tok);
+            loop_pushes.record(group, lv.decl_tok, alloc);
         }
     }
     if !quadratic || item.suppress_mask & SUPPRESS_QUADRATIC != 0 {
@@ -2449,7 +2473,8 @@ fn handle_method_call(
             fn_name: item.name_span,
             observed: non_const_loop_depth,
             limit: 0,
-        });
+        },
+        alloc);
         return;
     }
     let root = if search {
@@ -2541,7 +2566,8 @@ fn handle_method_call(
         fn_name: item.name_span,
         observed: non_const_loop_depth,
         limit: 0,
-    });
+    },
+    alloc);
 }
 
 // Index the same pair in both directions. Reporting drains one allocator,
@@ -2567,17 +2593,17 @@ impl PushPaths {
         self.groups.range((group, 0)..=(group, usize::MAX)).map(|(&(_, var), _)| var)
     }
 
-    fn record(&mut self, group: u32, var: usize) using alloc: Alloc<'_> {
-        let _previous = self.groups.insert((group, var), ());
+    fn record(&mut self, group: u32, var: usize, alloc: Alloc<'_>) {
+        let _previous = self.groups.insert((group, var), (), alloc);
         if self.receivers(group).nth(1).is_some() {
-            let _was_new = self.interleaved.insert(group);
+            let _was_new = self.interleaved.insert(group, alloc);
         }
-        let _was_new = self.declarations.insert((var, group));
+        let _was_new = self.declarations.insert((var, group), alloc);
     }
 
     // Both joins commute. Fold the smaller set of (declaration, allocator)
     // pairs into the larger to bound total moves by O(pushes log pushes).
-    fn merge(&mut self, mut other: Self, join: Join) using alloc: Alloc<'_> {
+    fn merge(&mut self, mut other: Self, join: Join, alloc: Alloc<'_>) {
         if self.declarations.len() < other.declarations.len() {
             swap_linear(self, &mut other);
         }
@@ -2586,34 +2612,34 @@ impl PushPaths {
         if matches!(join, Join::Sequence) {
             for &(var, group) in other.declarations.iter() {
                 if self.receivers(group).take(2).any(|seen| seen != var) {
-                    let _was_new = self.interleaved.insert(group);
+                    let _was_new = self.interleaved.insert(group, alloc);
                 }
             }
         }
         for &(var, group) in other.declarations.iter() {
-            let _was_new = self.declarations.insert((var, group));
-            let _previous = self.groups.insert((group, var), ());
+            let _was_new = self.declarations.insert((var, group), alloc);
+            let _previous = self.groups.insert((group, var), (), alloc);
         }
         for &group in other.interleaved.iter() {
-            let _was_new = self.interleaved.insert(group);
+            let _was_new = self.interleaved.insert(group, alloc);
         }
-        other.free();
+        other.free(alloc);
     }
 
-    fn retire(&mut self, parent_open: usize) using alloc: Alloc<'_> {
+    fn retire(&mut self, parent_open: usize, alloc: Alloc<'_>) {
         while let Some(&(var, group)) = self.declarations.last() {
             if var < parent_open {
                 break;
             }
-            let _ = self.declarations.pop_last();
-            let _removed = self.groups.remove(&(group, var));
+            let _ = self.declarations.pop_last(alloc);
+            let _removed = self.groups.remove(&(group, var), alloc);
         }
     }
 
-    fn free(self) using alloc: Alloc<'_> {
-        self.groups.free();
-        self.declarations.free();
-        self.interleaved.free();
+    fn free(self, alloc: Alloc<'_>) {
+        self.groups.free(alloc);
+        self.declarations.free(alloc);
+        self.interleaved.free(alloc);
     }
 }
 
@@ -2628,9 +2654,10 @@ struct Fork {
 // join. Delimiter jumps skip parenthesized and bracketed conditions.
 fn index_branch_ends(
     text: &str, toks: &[Tok], match_pos: &[u32], ends: &mut Vec<(usize, usize)>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let end = toks.len();
-    ends.resize(end + 1, (0, 0));
+    ends.resize(end + 1, (0, 0), alloc);
     for i in (0..end).rev() {
         let following = ends[i + 1];
         let pair = if toks[i].kind == TokenKind::OpenBrace {
@@ -2672,9 +2699,9 @@ impl PushWalk {
         Self { seen: PushPaths::new(), forks: Vec::new(), outer: Vec::new() }
     }
 
-    fn enter(&mut self) using alloc: Alloc<'_> {
+    fn enter(&mut self, alloc: Alloc<'_>) {
         let before = replace_linear(&mut self.seen, PushPaths::new());
-        self.outer.push((before, self.forks.len()));
+        self.outer.push((before, self.forks.len()), alloc);
     }
 
     fn token(
@@ -2684,14 +2711,15 @@ impl PushWalk {
         match_pos: &[u32],
         i: usize,
         ends: &mut Vec<(usize, usize)>,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         let is_match = is_ident(text, toks[i], "match");
         let has_else = toks[i].kind == TokenKind::OpenBrace
             && match_delim(match_pos, i).and_then(|close| toks.get(close + 1))
                 .is_some_and(|&next| is_ident(text, next, "else"));
         if is_match || has_else {
             if ends.is_empty() {
-                index_branch_ends(text, toks, match_pos, ends);
+                index_branch_ends(text, toks, match_pos, ends, alloc);
             }
             let (close, join) = ends[i];
             let split = if has_else && join > close {
@@ -2703,7 +2731,7 @@ impl PushWalk {
             };
             if let Some((split, end)) = split {
                 let before = replace_linear(&mut self.seen, PushPaths::new());
-                self.forks.push(Fork { before, arms: PushPaths::new(), split, end });
+                self.forks.push(Fork { before, arms: PushPaths::new(), split, end }, alloc);
             }
         }
         let floor = self.outer.last().map_or(0, |entry| entry.1);
@@ -2716,13 +2744,13 @@ impl PushWalk {
                 && toks.get(i + 1).is_some_and(|t| t.kind == TokenKind::Gt);
             if fork.split == Some(i) || (fork.split.is_none() && arrow) {
                 let arm = replace_linear(&mut self.seen, PushPaths::new());
-                fork.arms.merge(arm, Join::Alternatives);
+                fork.arms.merge(arm, Join::Alternatives, alloc);
             }
         }
         while self.forks.len() > floor && self.forks.last().is_some_and(|fork| fork.end == i) {
             if let Some(fork) = self.forks.pop() {
-                self.seen.merge(fork.arms, Join::Alternatives);
-                self.seen.merge(fork.before, Join::Sequence);
+                self.seen.merge(fork.arms, Join::Alternatives, alloc);
+                self.seen.merge(fork.before, Join::Sequence, alloc);
             }
         }
     }
@@ -2733,23 +2761,24 @@ impl PushWalk {
         parent: Option<usize>,
         item: FnItem<'_>,
         out: &mut Vec<ComplexityFinding>,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         let Some((before, floor)) = self.outer.pop() else { return };
         // Malformed, overlapping delimiters cannot prove mutual exclusion.
         while self.forks.len() > floor {
             if let Some(fork) = self.forks.pop() {
-                self.seen.merge(fork.arms, Join::Sequence);
-                self.seen.merge(fork.before, Join::Sequence);
+                self.seen.merge(fork.arms, Join::Sequence, alloc);
+                self.seen.merge(fork.before, Join::Sequence, alloc);
             }
         }
         let mut child = replace_linear(&mut self.seen, before);
-        while let Some(group) = child.interleaved.pop_first() {
+        while let Some(group) = child.interleaved.pop_first(alloc) {
             let mut observed = 0u32;
             loop {
                 let first = child.receivers(group).next();
                 let Some(var) = first else { break };
-                let _removed = child.groups.remove(&(group, var));
-                let _removed = child.declarations.remove(&(var, group));
+                let _removed = child.groups.remove(&(group, var), alloc);
+                let _removed = child.declarations.remove(&(var, group), alloc);
                 observed = observed.saturating_add(1);
             }
             if observed > 0 {
@@ -2759,28 +2788,29 @@ impl PushWalk {
                     fn_name: item.name_span,
                     observed,
                     limit: 1,
-                });
+                },
+                alloc);
             }
         }
         if let Some(open) = parent {
-            child.retire(open);
-            self.seen.merge(child, Join::Sequence);
+            child.retire(open, alloc);
+            self.seen.merge(child, Join::Sequence, alloc);
         } else {
-            child.free();
+            child.free(alloc);
         }
     }
 
-    fn free(mut self) using alloc: Alloc<'_> {
+    fn free(mut self, alloc: Alloc<'_>) {
         while let Some((paths, _)) = self.outer.pop() {
-            paths.free();
+            paths.free(alloc);
         }
         while let Some(fork) = self.forks.pop() {
-            fork.before.free();
-            fork.arms.free();
+            fork.before.free(alloc);
+            fork.arms.free(alloc);
         }
-        self.outer.free();
-        self.forks.free();
-        self.seen.free();
+        self.outer.free(alloc);
+        self.forks.free(alloc);
+        self.seen.free(alloc);
     }
 }
 
@@ -2916,7 +2946,8 @@ fn check_callee_complexity(
     declared: ComplexityClass,
     item: FnItem<'_>,
     out: &mut Vec<ComplexityFinding>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let tok = toks[ident_idx];
     let name = tok_str(text, tok);
     // Reject keywords and macro invocations.
@@ -2978,7 +3009,8 @@ fn check_callee_complexity(
             fn_name,
             observed: callee_class.rank(),
             limit: declared.rank(),
-        });
+        },
+        alloc);
         return;
     }
 
@@ -2995,7 +3027,8 @@ fn check_callee_complexity(
             fn_name,
             observed: callee_class.rank().saturating_add(effective_loop_depth),
             limit: declared.rank(),
-        });
+        },
+        alloc);
     }
 }
 
@@ -3017,10 +3050,10 @@ mod tests {
 
     fn run(src: &str) -> Rows<ComplexityFinding> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
-            let found = analyze_complexity(src);
+        {
+            let found = analyze_complexity(src, alloc);
             let out = Rows::from_iter(found.iter().copied());
-            found.free();
+            found.free(alloc);
             out
         }
     }
@@ -3797,10 +3830,10 @@ mod tests {
             for x in xs { [0; 3].iter().find(pred); [0; 3].contains(x); [0; 2].contains(x); }
         }";
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
-            let findings = analyze_complexity_with(src, ComplexityConfig { small_const_loop_bound: 2 });
+        {
+            let findings = analyze_complexity_with(src, ComplexityConfig { small_const_loop_bound: 2 }, alloc);
             assert_eq!(findings.len(), 3);
-            findings.free();
+            findings.free(alloc);
         }
     }
 

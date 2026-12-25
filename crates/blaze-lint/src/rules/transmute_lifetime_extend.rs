@@ -264,18 +264,18 @@ impl<'u> Stream<'u> {
         self.functions.drop_with(alloc);
     }
 
-    fn bind(&mut self, end: usize, name: &'u str, origin: Origin<'u>) using alloc: Alloc<'_> {
-        let previous = self.active.insert(name, self.names.len());
-        self.names.push(Binding { end, name, origin, previous });
+    fn bind(&mut self, end: usize, name: &'u str, origin: Origin<'u>, alloc: Alloc<'_>) {
+        let previous = self.active.insert(name, self.names.len(), alloc);
+        self.names.push(Binding { end, name, origin, previous }, alloc);
     }
 
     /// Item names are visible before their declaration. Visit just direct
     /// children of each scope, jumping nested delimiters in constant time.
-    fn declarations(&mut self, v: &View<'u, '_>, mut at: usize, end: usize) using alloc: Alloc<'_> {
+    fn declarations(&mut self, v: &View<'u, '_>, mut at: usize, end: usize, alloc: Alloc<'_>) {
         let first = self.names.len();
         while at < end {
             if v.is_ident(at, "fn") && v.path_ident(at + 1) == Some("transmute") {
-                self.bind(end, "transmute", Origin::Other);
+                self.bind(end, "transmute", Origin::Other, alloc);
             } else if v.is_ident(at, "use") {
                 let start = at + 1;
                 let root = start + 2 * usize::from(v.colons(start));
@@ -311,7 +311,7 @@ impl<'u> Stream<'u> {
                                 Some("transmute") => via.map_or(Origin::Other, Origin::FromModule),
                                 Some(_) | None => Origin::Other,
                             };
-                            self.bind(end, name, origin);
+                            self.bind(end, name, origin, alloc);
                         }
                     }
                     if !grouped {
@@ -337,9 +337,9 @@ impl<'u> Stream<'u> {
         }
     }
 
-    pub(crate) fn candidate(&mut self, v: &View<'u, '_>, i: usize) -> bool using alloc: Alloc<'_> {
+    pub(crate) fn candidate(&mut self, v: &View<'u, '_>, i: usize, alloc: Alloc<'_>) -> bool {
         if !self.indexed_root {
-            self.declarations(v, 0, v.len());
+            self.declarations(v, 0, v.len(), alloc);
             self.indexed_root = true;
         }
         let Some(tok) = v.tok(i) else { return false };
@@ -348,14 +348,14 @@ impl<'u> Stream<'u> {
         }
         if v.punct(i, b'{') {
             if let Some(end) = v.closing(i) {
-                self.declarations(v, i + 1, end);
+                self.declarations(v, i + 1, end, alloc);
             }
         }
         if v.punct(i, b'}') {
             while self.names.last().is_some_and(|n| n.end <= i) {
                 let Some(binding) = self.names.pop() else { break };
                 if let Some(previous) = binding.previous {
-                    let _shadow = self.active.insert(binding.name, previous);
+                    let _shadow = self.active.insert(binding.name, previous, alloc);
                 } else {
                     let _removed = self.active.remove(binding.name);
                 }
@@ -367,7 +367,7 @@ impl<'u> Stream<'u> {
         let Some(name) = v.path_ident(i) else { return false };
         if v.is_ident(i, "fn") {
             if let Some(f) = Function::parse(v, i) {
-                self.functions.push(f);
+                self.functions.push(f, alloc);
             }
             return false;
         }

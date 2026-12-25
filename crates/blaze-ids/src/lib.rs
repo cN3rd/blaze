@@ -11,7 +11,7 @@
 //!   section 3).
 
 // `min_specialization`: implementing `blaze_hash::PlainKey`, a specialization trait, needs it.
-#![feature(allocator_api, allocator_ext, min_specialization, portable_simd, register_tool)]
+#![feature(min_specialization, portable_simd, register_tool)]
 #![register_tool(blaze)]
 #![deny(unsafe_code)]
 
@@ -584,12 +584,12 @@ fn boxed_table<T, A: Allocator>(len: usize, alloc: A, init: impl Fn() -> T) -> b
     let erased = Erased::new(&alloc);
     let cx = erased.handle();
     let mut table = LinearGuard::new(
-        with alloc = cx { CapVec::<T>::with_capacity(len) },
+        { let alloc = cx; CapVec::<T>::with_capacity(len, alloc) },
         |v| v.drop_with(cx),
     );
-    with alloc = cx {
+    { let alloc = cx;
         for _ in 0..len {
-            table.push(init());
+            table.push(init(), alloc);
         }
     }
     // Check the layout before relinquishing the unwind guard.
@@ -710,7 +710,7 @@ impl<T: Send + Sync, A: Allocator + Clone + Send + Sync> Interner<T> for Sharded
                 }
             };
             if claimed.next == claimed.end {
-                let start = match self.next.fetch_update(Ordering::AcqRel, Ordering::Relaxed, |n| {
+                let start = match self.next.try_update(Ordering::AcqRel, Ordering::Relaxed, |n| {
                     n.checked_add(BLOCK)
                 }) {
                     Ok(start) => start,

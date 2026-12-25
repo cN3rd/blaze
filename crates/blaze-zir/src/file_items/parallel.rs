@@ -18,15 +18,16 @@ pub fn outline_parallel<'a>(
     extensions: Extensions,
     chunks: usize,
     par: &impl OutlinePar,
-) -> Outline<'a> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Outline<'a> {
     if chunks <= 1 {
         return super::outline_with_extensions(text, edition, bodies, extensions, alloc);
     }
     let shared = par.shared_alloc();
-    let ranges = with alloc = shared.local() {
-        split_top_level_par_with(text, chunks, skip_options(edition), par)
+    let ranges = { let alloc = shared.local();
+        split_top_level_par_with(text, chunks, skip_options(edition), par, alloc)
     };
-    outline_parts(text, edition, bodies, extensions, chunks, par, &ranges)
+    outline_parts(text, edition, bodies, extensions, chunks, par, &ranges, alloc)
 }
 
 /// [`outline_parallel`] plus the exact split ranges for hashing or incremental
@@ -38,10 +39,11 @@ pub fn outline_parallel_with_ranges<'a>(
     extensions: Extensions,
     chunks: usize,
     par: &impl OutlinePar,
-) -> (Outline<'a>, crate::Guarded<'a, Vec<Range>>) using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> (Outline<'a>, crate::Guarded<'a, Vec<Range>>) {
     // The CLI retains these ranges alongside its outline through this boundary.
-    let ranges = split_top_level_par_with(text, chunks, skip_options(edition), par);
-    let outline = outline_parts(text, edition, bodies, extensions, chunks, par, &ranges);
+    let ranges = split_top_level_par_with(text, chunks, skip_options(edition), par, alloc);
+    let outline = outline_parts(text, edition, bodies, extensions, chunks, par, &ranges, alloc);
     (outline, ranges)
 }
 
@@ -112,14 +114,15 @@ fn batches<'r, 'a>(
     mut rows: &'r mut [Option<SharedRows<'a>>],
     len: usize,
     count: usize,
-) -> Option<Guarded<'a, Vec<Job<'r, 'a>>>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Option<Guarded<'a, Vec<Job<'r, 'a>>>> {
     if count == 0 || count > ranges.len() || ranges.len() != rows.len() {
         return None;
     }
     let cap = (len / count + usize::from(len % count != 0)).max(1);
     let weight = |range: Range| range.to_usize().len().clamp(1, cap);
     let mut remaining = ranges.iter().copied().map(weight).try_fold(0usize, usize::checked_add)?;
-    let mut jobs = guard(Vec::<Job<'r, 'a>>::with_capacity(count.min(super::INITIAL_ROWS)), alloc);
+    let mut jobs = guard(Vec::<Job<'r, 'a>>::with_capacity(count.min(super::INITIAL_ROWS), alloc), alloc);
     for jobs_left in (1..=count).rev() {
         let target = remaining / jobs_left + usize::from(remaining % jobs_left != 0);
         let mut end = 1;
@@ -138,7 +141,7 @@ fn batches<'r, 'a>(
         }
         let (batch, rest) = ranges.split_at(end);
         let (slots, tail) = rows.split_at_mut(end);
-        jobs.push(Job { ranges: batch, rows: slots });
+        jobs.push(Job { ranges: batch, rows: slots }, alloc);
         rows = tail;
         ranges = rest;
         remaining = remaining.checked_sub(bytes)?;
@@ -154,11 +157,12 @@ fn outline_parts<'a>(
     chunks: usize,
     par: &impl OutlinePar,
     ranges: &[Range],
-) -> Outline<'a> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Outline<'a> {
     let count = chunks.min(ranges.len());
     if count > 1 {
         if let Some(outline) =
-            try_outline_parts(text, edition, bodies, extensions, count, par, ranges)
+            try_outline_parts(text, edition, bodies, extensions, count, par, ranges, alloc)
         {
             return outline;
         }
@@ -174,12 +178,13 @@ fn try_outline_parts<'a>(
     count: usize,
     par: &impl OutlinePar,
     ranges: &[Range],
-) -> Option<Outline<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Option<Outline<'a>> {
     let shared = par.shared_alloc();
     let mut rows = vector::<Option<SharedRows<'_>>>(shared.local());
-    let mut jobs = with alloc = shared.local() {
-        rows.extend_from_iter(ranges.iter().map(|_| None));
-        batches(ranges, rows.as_mut_slice(), text.len(), count)?
+    let mut jobs = { let alloc = shared.local();
+        rows.extend_from_iter(ranges.iter().map(|_| None), alloc);
+        batches(ranges, rows.as_mut_slice(), text.len(), count, alloc)?
     };
     let edition = parser_edition(edition);
     let verification = crate::detect_verification_enabled(text);
@@ -221,17 +226,17 @@ fn try_outline_parts<'a>(
     });
     drop(jobs);
     let mut outlines = vector::<Outline<'_>>(shared.local());
-    with alloc = shared.local() {
-        outlines.reserve_exact(rows.len().min(super::INITIAL_ROWS));
+    { let alloc = shared.local();
+        outlines.reserve_exact(rows.len().min(super::INITIAL_ROWS), alloc);
         for slot in rows.iter_mut() {
             let part = blaze_own::take_option(slot)?;
-            outlines.push(part.into_outline());
+            outlines.push(part.into_outline(), alloc);
         }
     }
     drop(rows);
     let parts = ranges.iter().zip(outlines.iter()).map(|(range, out)| (range.start, out));
-    let assembled = with alloc = shared.local() { Assembled::new(parts) };
-    Some(assembled.to_outline())
+    let assembled = { let alloc = shared.local(); Assembled::new(parts, alloc) };
+    Some(assembled.to_outline(alloc))
 }
 
 #[cfg(test)]

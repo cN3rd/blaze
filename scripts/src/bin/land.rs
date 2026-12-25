@@ -10,6 +10,8 @@
 //!     blaze run -q -p scripts --bin land -- selftest
 
 #![forbid(unsafe_code)]
+#![feature(register_tool)]
+#![register_tool(blaze)]
 
 use std::{
     fmt::Write as _,

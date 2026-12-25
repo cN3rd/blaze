@@ -340,7 +340,7 @@ pub(crate) fn select_from(
 /// the supplied allocation context; refused with nothing written past what a refusal names. The bytes
 /// written. Equal ids and universe give equal bytes. A caller with an iterator collects it
 /// into a slice first: the low bits are packed by index.
-pub fn encode_sorted_ids(ids: &[u64], universe: u64, out: &mut Vec<u8>) -> Result<usize, BuildError> using alloc: Alloc<'_> {
+pub fn encode_sorted_ids(ids: &[u64], universe: u64, out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<usize, BuildError> {
     let n = ids.len();
     if n > MOST_IDS {
         return Err(BuildError::Enc(EncError::TooLong { what: "a sorted id list", len: n }));
@@ -376,7 +376,7 @@ pub fn encode_sorted_ids(ids: &[u64], universe: u64, out: &mut Vec<u8>) -> Resul
     let count = len32(n, "a sorted id list")?;
     let upper_len = len32(upper_bits, "a sorted id list's upper bits")?;
     // Use only offsets from the checked layout, relative to this column.
-    let bytes = out.zeros(layout.total)?;
+    let bytes = out.zeros(layout.total, alloc)?;
     bytes.get_mut(..2).ok_or(corrupt(SHORT, 0))?.copy_from_slice(&[KIND_SORTED_IDS, w]);
     patch32(bytes, 2, count)?;
     bytes.get_mut(6..14).ok_or(corrupt(SHORT, 6))?.copy_from_slice(&universe.to_le_bytes());
@@ -778,7 +778,7 @@ mod tests {
         ids: &[u64], universe: u64, alloc: Alloc<'a>,
     ) -> Result<LinearGuard<Vec<u8>, impl FnOnce(Vec<u8>)>, Broke> {
         let mut out = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
-        with alloc = alloc { encode_sorted_ids(ids, universe, &mut out) }
+        ({ encode_sorted_ids(ids, universe, &mut out, alloc) })
             .map_err(|e| oracle(format!("encode of {} ids refused: {e}", ids.len())))?;
         Ok(out)
     }
@@ -929,15 +929,15 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let mut out = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
         assert_eq!(
-            with alloc = alloc { encode_sorted_ids(&[3, 3], 10, &mut out) },
+            { encode_sorted_ids(&[3, 3], 10, &mut out, alloc) },
             Err(BuildError::NotIncreasing { index: 1, previous: 3, id: 3 })
         );
         assert_eq!(
-            with alloc = alloc { encode_sorted_ids(&[5, 4], 10, &mut out) },
+            { encode_sorted_ids(&[5, 4], 10, &mut out, alloc) },
             Err(BuildError::NotIncreasing { index: 1, previous: 5, id: 4 })
         );
-        assert_eq!(with alloc = alloc { encode_sorted_ids(&[0, 10], 10, &mut out) }, Err(BuildError::NotBelow { index: 1, id: 10, universe: 10 }));
-        assert_eq!(with alloc = alloc { encode_sorted_ids(&[0], 0, &mut out) }, Err(BuildError::NotBelow { index: 0, id: 0, universe: 0 }));
+        assert_eq!({ encode_sorted_ids(&[0, 10], 10, &mut out, alloc) }, Err(BuildError::NotBelow { index: 1, id: 10, universe: 10 }));
+        assert_eq!({ encode_sorted_ids(&[0], 0, &mut out, alloc) }, Err(BuildError::NotBelow { index: 0, id: 0, universe: 0 }));
         assert!(out.is_empty(), "a refused list wrote {} bytes", out.len());
     }
 

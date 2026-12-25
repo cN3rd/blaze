@@ -529,7 +529,7 @@ impl Write for CapStringWriter<'_, '_> {
         if self.failure.is_some() {
             return Err(fmt::Error);
         }
-        let result = with alloc = self.alloc { self.buf.try_push_str(text) };
+        let result = { self.buf.try_push_str(text, self.alloc) };
         result.map_err(|error| {
             self.failure = Some(error);
             fmt::Error
@@ -547,8 +547,9 @@ pub fn format_into<A: FmtArgs, F: FmtInput<A>>(
     out: &mut cap::String,
     fmt: F,
     args: A,
+    alloc: Alloc<'_>,
 ) -> Result<(), FmtError>
-using alloc: Alloc<'_> {
+{
     let mut writer = CapStringWriter { buf: out, alloc, failure: None };
     let result = format_to(&mut writer, fmt, args);
     match writer.failure {
@@ -558,24 +559,24 @@ using alloc: Alloc<'_> {
 }
 
 /// Allocate the result through the caller's capability. Free any partial result on error.
-pub fn format<A: FmtArgs, F: FmtInput<A>>(fmt: F, args: A) -> Result<cap::String, FmtError>
-using alloc: Alloc<'_> {
+pub fn format<A: FmtArgs, F: FmtInput<A>>(fmt: F, args: A, alloc: Alloc<'_>) -> Result<cap::String, FmtError>
+{
     let mut buf = LinearGuard::new(cap::String::new(), |s| {
-        with alloc = alloc { s.free() }
+        s.free(alloc)
     });
-    format_into(&mut buf, fmt, args)?;
+    format_into(&mut buf, fmt, args, alloc)?;
     Ok(LinearGuard::dismiss(buf))
 }
 
 /// Print to the supplied output capability.
-pub fn print<A: FmtArgs, F: FmtInput<A>>(fmt: F, args: A) -> Result<(), PrintError>
-using out: &Out, cx: &Cx {
+pub fn print<A: FmtArgs, F: FmtInput<A>>(fmt: F, args: A, out: &Out, cx: &Cx) -> Result<(), PrintError>
+{
     out.print(cx, fmt, args)
 }
 
 /// Print to the supplied output capability and append a line feed.
-pub fn println<A: FmtArgs, F: FmtInput<A>>(fmt: F, args: A) -> Result<(), PrintError>
-using out: &Out, cx: &Cx {
+pub fn println<A: FmtArgs, F: FmtInput<A>>(fmt: F, args: A, out: &Out, cx: &Cx) -> Result<(), PrintError>
+{
     out.println(cx, fmt, args)
 }
 
@@ -659,17 +660,17 @@ mod tests {
         assert_eq!(text.as_str(), "123/1234/12345/123456/1234567/12345678");
     }
 
-    fn check_owned(used: impl Fn() -> usize) using alloc: Alloc<'_> {
+    fn check_owned(used: impl Fn() -> usize, alloc: Alloc<'_>) {
         let before = used();
-        let mut text: crate::cap::String = success(format(SPEC_2, (9, "λ")));
+        let mut text: crate::cap::String = success(format(SPEC_2, (9, "λ"), alloc));
         assert_eq!(text.as_str(), "x=9, y=\"λ\"");
-        success(format_into(&mut text, ESCAPED, ("中",)));
-        assert!(matches!(format_into(&mut text, "prefix {", ()), Err(FmtError::Spec(
+        success(format_into(&mut text, ESCAPED, ("中",), alloc));
+        assert!(matches!(format_into(&mut text, "prefix {", (), alloc), Err(FmtError::Spec(
             FmtSpecError::UnmatchedOpenBrace { byte_offset: 7 }
         ))));
         assert_eq!(text.as_str(), "x=9, y=\"λ\"{ 中 }");
         assert!(used() > before);
-        text.free();
+        text.free(alloc);
     }
 
     #[test]
@@ -678,18 +679,18 @@ mod tests {
         assert_eq!(size_of::<crate::cap::String>(), 3 * size_of::<usize>());
         let inline = Inline::<256>::new();
         let erased = Erased::new(&inline);
-        with alloc = erased.handle() { check_owned(|| inline.used()) }
+        { let alloc = erased.handle(); check_owned(|| inline.used(), alloc) }
 
         let io = Io::sim(7);
         let cx = success(io.cx(Duration::from_secs(1), TASK_FRAME));
         let frame = cx.frame();
         let erased = Erased::new(frame);
-        with alloc = erased.handle() { check_owned(|| frame.used()) }
+        { let alloc = erased.handle(); check_owned(|| frame.used(), alloc) }
 
         let Some(mem) = io.mem() else { panic!("simulation requires memory") };
         let arena = success(mem.arena("fmt", 256));
         let erased = Erased::new(arena.alloc());
-        with alloc = erased.handle() { check_owned(|| arena.used()) }
+        { let alloc = erased.handle(); check_owned(|| arena.used(), alloc) }
     }
 
     #[derive(Debug)]
@@ -707,21 +708,21 @@ mod tests {
         let failing = FailAt::at(&counting, 1);
         let erased = Erased::new(&failing);
         let long = success(core::str::from_utf8(&[b'x'; 256]));
-        with alloc = erased.handle() {
-            let invalid = format("prefix {", ()).map(|s| s.free());
+        { let alloc = erased.handle();
+            let invalid = format("prefix {", (), alloc).map(|s| s.free(alloc));
             assert!(matches!(invalid, Err(FmtError::Spec(
                 FmtSpecError::UnmatchedOpenBrace { byte_offset: 7 }
             ))));
             assert_eq!(failing.seen(), 0);
-            let refused = format("prefix {}", (long,)).map(|s| s.free());
+            let refused = format("prefix {}", (long,), alloc).map(|s| s.free(alloc));
             assert!(matches!(refused, Err(FmtError::Alloc(AllocFailure::Refused { .. }))));
         }
         assert_eq!(failing.seen(), 2);
         counting.assert_empty();
         let before = counting.allocations();
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
-            let broken = format("prefix {}", (Broken,)).map(|s| s.free());
+        { let alloc = erased.handle();
+            let broken = format("prefix {}", (Broken,), alloc).map(|s| s.free(alloc));
             assert_eq!(broken, Err(FmtError::Write));
         }
         assert!(counting.allocations() > before);
@@ -744,11 +745,11 @@ mod tests {
         success(stream.print(&cx, SPEC_0, ()));
         success(stream.println(&cx, &SPEC_2, (3, "a")));
         let out = Out::with_sink_in(Stream::Out, Tty::NotTerminal, Forward(stream), heap().shared());
-        with out = &out {
-            with cx = &cx {
-                success(print(ESCAPED, ("λ",)));
-                success(println("{}", (true,)));
-                assert!(matches!(println("prefix {} }", (0,)), Err(PrintError::Spec(
+        { let out = &out;
+            { let cx = &cx;
+                success(print(ESCAPED, ("λ",), out, cx));
+                success(println("{}", (true,), out, cx));
+                assert!(matches!(println("prefix {} }", (0,), out, cx), Err(PrintError::Spec(
                     FmtSpecError::UnmatchedCloseBrace { byte_offset: 10 }
                 ))));
             }

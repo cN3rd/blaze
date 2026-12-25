@@ -42,7 +42,7 @@
 use core::fmt;
 use core::marker::PhantomData;
 use core::mem::size_of;
-use core::mem::type_info::{self, Type, TypeKind};
+use core::mem::type_info::{self, TypeKind};
 use core::ops::Deref;
 
 use crate::declared::Declared;
@@ -226,7 +226,7 @@ impl Found {
 }
 
 impl<S: 'static, F: 'static, const OFFSET: usize> FieldAt<S, F, OFFSET> {
-    const FOUND: Found = if let TypeKind::Struct = Type::of::<S>().kind {
+    const FOUND: Found = if let TypeKind::Struct = TypeKind::of::<S>() {
         let id = type_info::of::<S>();
         let (count, mut index, mut found) = (id.fields(0), 0, Found::NoField);
         while index < count {

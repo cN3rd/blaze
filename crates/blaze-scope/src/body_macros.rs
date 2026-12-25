@@ -83,7 +83,7 @@ pub fn macro_lookup_error(error: MacroDefError<'_>) -> MacroLookupError<'_> {
 }
 
 /// The macro names of one module: see the module's doc.
-pub struct Scoped<'d, 'p: 'd> {
+pub struct Scoped<'d, 'p> {
     /// The names, and every definition built from them, live for `'p` (the build's); this
     /// body's resolver is borrowed for `'d`.
     pub names: &'d Names<'p>,
@@ -109,7 +109,7 @@ where
 }
 
 /// A module lookup tied to one body's source position, including calls without a block module.
-pub struct BodyScoped<'d, 'p: 'd> {
+pub struct BodyScoped<'d, 'p> {
     scope: Scoped<'d, 'p>,
     cut: u32,
 }
@@ -127,10 +127,8 @@ impl<'d, 'p: 'd> Scoped<'d, 'p> {
     where
         'd: 'a,
     {
-        let mut segments = LinearGuard::new(Vec::new(), move |v: Vec<&str>| with alloc = alloc { v.free() });
-        with alloc = alloc {
-            segments.extend_from_iter(path.split(|c: char| c == ':' || c.is_whitespace()).filter(|s| !s.is_empty()));
-        }
+        let mut segments = LinearGuard::new(Vec::new(), move |v: Vec<&str>| { v.free(alloc) });
+        segments.extend_from_iter(path.split(|c: char| c == ':' || c.is_whitespace()).filter(|s| !s.is_empty()), alloc);
         let absolute = path.trim_start().starts_with(':');
         let Some(&first) = segments.first() else { return Err(NoMacro::NotAPath) };
         if segments.iter().skip(1).any(|s| matches!(*s, "$crate" | "crate")) {

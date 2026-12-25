@@ -298,7 +298,7 @@ pub struct UniformLayoutSpec<'a> {
 impl UniformLayoutSpec<'_> {
     // Field types are opaque hashes. The producer supplies target-specific alignments
     // and strides. Check the resulting byte ranges independently of declaration order.
-    fn validate(&self, expected: UniformSchemaHash) -> Result<(), EmitError> using alloc: Alloc<'_> {
+    fn validate(&self, expected: UniformSchemaHash, alloc: Alloc<'_>) -> Result<(), EmitError> {
         if self.schema_hash == UniformSchemaHash::NONE || self.schema_hash != expected {
             return Err(EmitError::InvalidUniformLayout { what: "uniform binding schema mismatch" });
         }
@@ -307,31 +307,31 @@ impl UniformLayoutSpec<'_> {
                 what: "invalid uniform struct alignment or tail padding",
             });
         }
-        let mut ranges = Vec::try_with_capacity(self.fields.len()).map_err(EmitError::Allocation)?;
+        let mut ranges = Vec::try_with_capacity(self.fields.len(), alloc).map_err(EmitError::Allocation)?;
         for field in self.fields {
             if !field.align.is_power_of_two()
                 || field.align > self.align
                 || field.offset % field.align != 0
                 || field.size == 0
             {
-                ranges.free();
+                ranges.free(alloc);
                 return Err(EmitError::InvalidUniformLayout {
                     what: "invalid uniform field size or alignment",
                 });
             }
             let Some(end) = field.offset.checked_add(field.size).filter(|&end| end <= self.size) else {
-                ranges.free();
+                ranges.free(alloc);
                 return Err(EmitError::InvalidUniformLayout {
                     what: "uniform field exceeds struct size",
                 });
             };
-            ranges.push((field.offset, end, field.name));
+            ranges.push((field.offset, end, field.name), alloc);
         }
         ranges.as_mut_slice().sort_unstable_by_key(|range| range.0);
         let sorted = ranges.as_slice();
         let overlap = sorted.iter().zip(sorted.iter().skip(1)).any(|(a, b)| a.1 > b.0);
         if overlap {
-            ranges.free();
+            ranges.free(alloc);
             return Err(EmitError::InvalidUniformLayout { what: "overlapping uniform fields" });
         }
         // Snapshot diffs identify fields by name, so two disjoint ranges must
@@ -339,7 +339,7 @@ impl UniformLayoutSpec<'_> {
         ranges.as_mut_slice().sort_unstable_by_key(|range| range.2);
         let sorted = ranges.as_slice();
         let duplicate = sorted.iter().zip(sorted.iter().skip(1)).any(|(a, b)| a.2 == b.2);
-        ranges.free();
+        ranges.free(alloc);
         if duplicate {
             return Err(EmitError::InvalidUniformLayout { what: "duplicate uniform field name" });
         }
@@ -390,21 +390,22 @@ pub struct UniformLayoutSnapshot {
 
 impl UniformLayoutSnapshot {
     /// Clones a borrowed [`UniformLayoutSpec`] into owned storage.
-    pub fn from_spec(spec: &UniformLayoutSpec<'_>) -> Result<Self, AllocFailure>
-    using alloc: Alloc<'_> {
+    pub fn from_spec(spec: &UniformLayoutSpec<'_>, alloc: Alloc<'_>) -> Result<Self, AllocFailure>
+{
         let mut fields = LinearGuard::new(
-            Vec::try_with_capacity(spec.fields.len())?,
+            Vec::try_with_capacity(spec.fields.len(), alloc)?,
             move |v: Vec<UniformFieldOwned>| v.drop_with_alloc_elems(alloc),
         );
         for f in spec.fields {
-            let name = String::try_from_str(f.name)?;
+            let name = String::try_from_str(f.name, alloc)?;
             fields.push(UniformFieldOwned {
                 name,
                 field_type_hash: f.field_type_hash,
                 offset: f.offset,
                 size: f.size,
                 align: f.align,
-            });
+            },
+            alloc);
         }
         Ok(Self {
             schema_hash: spec.schema_hash,
@@ -528,11 +529,12 @@ pub fn compile_shader_blob(
     verified: &VerifiedGpuAir,
     func_idx: usize,
     opts: ShaderBlobOpts<'_>,
-) -> Result<CompiledShaderBlob, EmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<CompiledShaderBlob, EmitError> {
     if let Some(layout) = opts.uniform_layout {
-        layout.validate(opts.uniform_schema_hash)?;
+        layout.validate(opts.uniform_schema_hash, alloc)?;
     }
-    let safe = verify_safe_gpu_air(module, verified, func_idx, opts.safety_policy)?;
+    let safe = verify_safe_gpu_air(module, verified, func_idx, opts.safety_policy, alloc)?;
     let safety_cert = *safe.cert();
     let [x, y, z] = opts.workgroup_size;
     let emit_opts = GpuEmitOpts::new()
@@ -542,21 +544,21 @@ pub fn compile_shader_blob(
 
     let source_bytes = match opts.target {
         ShaderTarget::Wgsl => {
-            emit_wgsl(module, safe.verified(), safe.func_idx(), emit_opts)?.into_bytes()
+            emit_wgsl(module, safe.verified(), safe.func_idx(), emit_opts, alloc)?.into_bytes()
         }
         ShaderTarget::Msl => {
-            emit_msl(module, safe.verified(), safe.func_idx(), emit_opts)?.into_bytes()
+            emit_msl(module, safe.verified(), safe.func_idx(), emit_opts, alloc)?.into_bytes()
         }
         ShaderTarget::Spirv => {
             let spv = LinearGuard::new(
-                emit_spirv(module, safe.verified(), safe.func_idx(), emit_opts)?,
+                emit_spirv(module, safe.verified(), safe.func_idx(), emit_opts, alloc)?,
                 move |v: crate::SpirvModule| v.drop_with(alloc),
             );
-            validate_spirv(spv.as_words())?;
-            let mut bytes = Vec::try_with_capacity(core::mem::size_of_val(spv.as_words()))
+            validate_spirv(spv.as_words(), alloc)?;
+            let mut bytes = Vec::try_with_capacity(core::mem::size_of_val(spv.as_words()), alloc)
                 .map_err(EmitError::Allocation)?;
             for &word in spv.as_words() {
-                bytes.extend_from_slice(&word.to_le_bytes());
+                bytes.extend_from_slice(&word.to_le_bytes(), alloc);
             }
             bytes
         }
@@ -568,7 +570,7 @@ pub fn compile_shader_blob(
                 .with_entry_name(opts.entry_point)
                 .with_target(opts.ptx_target)
                 .with_workgroup_size(x, y, z);
-            emit_ptx(module, safe.verified(), safe.func_idx(), ptx_opts)?.into_bytes()
+            emit_ptx(module, safe.verified(), safe.func_idx(), ptx_opts, alloc)?.into_bytes()
         }
     };
 
@@ -583,11 +585,11 @@ pub fn compile_shader_blob(
 
     let source_bytes = LinearGuard::new(source_bytes, move |v: Vec<u8>| v.drop_with(alloc));
     let entry_point = LinearGuard::new(
-        String::try_from_str(opts.entry_point).map_err(EmitError::Allocation)?,
+        String::try_from_str(opts.entry_point, alloc).map_err(EmitError::Allocation)?,
         move |s: String| s.drop_with(alloc),
     );
     let uniform_layout = match opts.uniform_layout {
-        Some(spec) => Some(UniformLayoutSnapshot::from_spec(spec).map_err(EmitError::Allocation)?),
+        Some(spec) => Some(UniformLayoutSnapshot::from_spec(spec, alloc).map_err(EmitError::Allocation)?),
         None => None,
     };
 
@@ -634,7 +636,8 @@ impl ComptimeConstBlob {
         canonical_path: &str,
         schema_hash: u128,
         raw_bytes: &[u8],
-    ) -> Result<Self, AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Self, AllocFailure> {
         let mut id_h = Hasher::new_derive_key(COMPTIME_CONST_DOMAIN);
         hash_part(&mut id_h, b"const_id");
         hash_part(&mut id_h, canonical_path.as_bytes());
@@ -647,10 +650,10 @@ impl ComptimeConstBlob {
         let content_hash = digest_to_u128(content_h.finalize());
 
         let name = LinearGuard::new(
-            String::try_from_str(canonical_path)?,
+            String::try_from_str(canonical_path, alloc)?,
             move |s: String| s.drop_with(alloc),
         );
-        let bytes = Vec::try_from_slice(raw_bytes)?;
+        let bytes = Vec::try_from_slice(raw_bytes, alloc)?;
 
         Ok(Self { const_id, name: LinearGuard::dismiss(name), schema_hash, content_hash, bytes })
     }
@@ -826,19 +829,20 @@ fn pair_snapshots<'a, T, K: Copy + Ord>(
     old: &'a [T],
     new: &'a [T],
     key: impl Fn(&'a T) -> K,
-) -> Result<Vec<SnapshotPair<(usize, &'a T)>>, AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<SnapshotPair<(usize, &'a T)>>, AllocFailure> {
     let mut keys = LinearGuard::new(
-        Vec::try_with_capacity(old.len().saturating_add(new.len()))?,
+        Vec::try_with_capacity(old.len().saturating_add(new.len()), alloc)?,
         move |v: Vec<(K, bool, (usize, &'a T))>| v.drop_with(alloc),
     );
     for (index, item) in old.iter().enumerate() {
-        keys.push((key(item), false, (index, item)));
+        keys.push((key(item), false, (index, item)), alloc);
     }
     for (index, item) in new.iter().enumerate() {
-        keys.push((key(item), true, (index, item)));
+        keys.push((key(item), true, (index, item)), alloc);
     }
     keys.as_mut_slice().sort_unstable_by_key(|row| (row.0, row.1, (row.2).0));
-    let mut pairs = Vec::try_with_capacity(keys.len())?;
+    let mut pairs = Vec::try_with_capacity(keys.len(), alloc)?;
     let mut remaining = keys.as_slice();
     while let Some((first, tail)) = remaining.split_first() {
         let len = 1 + tail.iter().take_while(|row| row.0 == first.0).count();
@@ -847,11 +851,11 @@ fn pair_snapshots<'a, T, K: Copy + Ord>(
         if group.iter().any(|row| row.1) {
             let old = (!first.1).then_some(first.2);
             for &(_, _, new) in group.iter().filter(|row| row.1) {
-                pairs.push(SnapshotPair::Present { old, new });
+                pairs.push(SnapshotPair::Present { old, new }, alloc);
             }
         } else {
             for &(_, _, old) in group {
-                pairs.push(SnapshotPair::Removed(old));
+                pairs.push(SnapshotPair::Removed(old), alloc);
             }
         }
     }
@@ -863,14 +867,15 @@ fn diff_uniform_snapshots(
     new_hash: UniformSchemaHash,
     old_layout: Option<&UniformLayoutSnapshot>,
     new_layout: Option<&UniformLayoutSnapshot>,
-) -> Result<UniformLayoutChange, AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<UniformLayoutChange, AllocFailure> {
     let mut field_diffs = LinearGuard::new(
         Vec::new(),
         move |v: Vec<UniformFieldDiff>| v.drop_with_alloc_elems(alloc),
     );
     if let (Some(ol), Some(nl)) = (old_layout, new_layout) {
         let mut pairs = LinearGuard::new(
-            pair_snapshots(ol.fields.as_slice(), nl.fields.as_slice(), |f| f.name.as_str())?,
+            pair_snapshots(ol.fields.as_slice(), nl.fields.as_slice(), |f| f.name.as_str(), alloc)?,
             move |v: Vec<SnapshotPair<(usize, &UniformFieldOwned)>>| v.drop_with(alloc),
         );
         // Report fields in declaration order, with removals last.
@@ -900,9 +905,9 @@ fn diff_uniform_snapshots(
                     (of, UniformFieldDiffKind::Removed { old_offset: of.offset, size: of.size })
                 }
             };
-            field_diffs.try_reserve(1)?;
-            let name = String::try_from_str(field.name.as_str())?;
-            field_diffs.push(UniformFieldDiff { name, kind });
+            field_diffs.try_reserve(1, alloc)?;
+            let name = String::try_from_str(field.name.as_str(), alloc)?;
+            field_diffs.push(UniformFieldDiff { name, kind }, alloc);
         }
     }
     Ok(UniformLayoutChange {
@@ -921,8 +926,9 @@ fn diff_uniform_snapshots(
 pub fn diff_shader_blobs(
     old: &[CompiledShaderBlob],
     new: &[CompiledShaderBlob],
-) -> Result<ShaderDelta, AllocFailure> using alloc: Alloc<'_> {
-    diff_shader_and_const_blobs(old, new, &[], &[])
+    alloc: Alloc<'_>,
+) -> Result<ShaderDelta, AllocFailure> {
+    diff_shader_and_const_blobs(old, new, &[], &[], alloc)
 }
 
 /// Computes the minimal, deterministically sorted [`ShaderDelta`] across both compiled GPU shaders
@@ -932,9 +938,10 @@ pub fn diff_shader_and_const_blobs(
     new_shaders: &[CompiledShaderBlob],
     old_consts: &[ComptimeConstBlob],
     new_consts: &[ComptimeConstBlob],
-) -> Result<ShaderDelta, AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ShaderDelta, AllocFailure> {
     let plan = LinearGuard::new(
-        pair_snapshots(old_shaders, new_shaders, |s| s.shader_id)?,
+        pair_snapshots(old_shaders, new_shaders, |s| s.shader_id, alloc)?,
         move |v: Vec<SnapshotPair<(usize, &CompiledShaderBlob)>>| v.drop_with(alloc),
     );
     let mut unchanged_shaders = 0u32;
@@ -951,6 +958,7 @@ pub fn diff_shader_and_const_blobs(
                         nb.uniform_schema_hash,
                         ob.uniform_layout.as_ref(),
                         nb.uniform_layout.as_ref(),
+                        alloc,
                     )?)
                 } else if ob.content_hash != nb.content_hash {
                     ShaderChangeKind::HotSwapLive
@@ -975,7 +983,8 @@ pub fn diff_shader_and_const_blobs(
             new_content_hash: new_index.map(|_| shader.content_hash),
             new_index,
             kind,
-        }) {
+        },
+        alloc) {
             refused.value.drop_with(alloc);
             return Err(refused.why);
         }
@@ -983,7 +992,7 @@ pub fn diff_shader_and_const_blobs(
     drop(plan);
 
     let plan = LinearGuard::new(
-        pair_snapshots(old_consts, new_consts, |c| c.const_id)?,
+        pair_snapshots(old_consts, new_consts, |c| c.const_id, alloc)?,
         move |v: Vec<SnapshotPair<(usize, &ComptimeConstBlob)>>| v.drop_with(alloc),
     );
     let mut const_changes = LinearGuard::new(
@@ -1012,7 +1021,8 @@ pub fn diff_shader_and_const_blobs(
             new_content_hash: new_index.map(|_| table.content_hash),
             new_index,
             schema_compatible,
-        }).map_err(|refused| refused.why)?;
+        },
+        alloc).map_err(|refused| refused.why)?;
     }
 
     Ok(ShaderDelta {
@@ -1049,7 +1059,7 @@ mod tests {
         let failing = FailAt::at(&counting, 2);
         let erased = Erased::new(&failing);
         let handle = erased.handle();
-        with alloc = handle {
+        { let alloc = handle;
             let fields = [
                 UniformFieldSpec { name: "x", field_type_hash: 1, offset: 0, size: 4, align: 4 },
                 UniformFieldSpec { name: "y", field_type_hash: 1, offset: 4, size: 4, align: 4 },
@@ -1060,7 +1070,7 @@ mod tests {
                 align: 4,
                 fields: &fields,
             };
-            let snapshot = super::UniformLayoutSnapshot::from_spec(&spec);
+            let snapshot = super::UniformLayoutSnapshot::from_spec(&spec, alloc);
             assert!(snapshot.is_err());
             snapshot.drop_with(handle);
         }
@@ -1071,7 +1081,7 @@ mod tests {
     fn uniform_layout_checks_offsets_padding_and_schema() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let hash = super::UniformSchemaHash(1);
             let vector = UniformFieldSpec {
                 name: "v", field_type_hash: 1, offset: 0, size: 12, align: 16,
@@ -1081,9 +1091,9 @@ mod tests {
             };
             let fields = [scalar, vector];
             let layout = UniformLayoutSpec { schema_hash: hash, size: 16, align: 16, fields: &fields };
-            assert_eq!(layout.validate(hash), Ok(()));
-            assert!(layout.validate(super::UniformSchemaHash(2)).is_err());
-            assert!(UniformLayoutSpec { size: 20, ..layout }.validate(hash).is_err());
+            assert_eq!(layout.validate(hash, alloc), Ok(()));
+            assert!(layout.validate(super::UniformSchemaHash(2), alloc).is_err());
+            assert!(UniformLayoutSpec { size: 20, ..layout }.validate(hash, alloc).is_err());
             for bad in [
                 UniformFieldSpec { name: "v", ..scalar },
                 UniformFieldSpec { offset: 8, ..scalar },
@@ -1093,7 +1103,7 @@ mod tests {
                 UniformFieldSpec { align: 3, ..scalar },
             ] {
                 let invalid = [vector, bad];
-                assert!(UniformLayoutSpec { fields: &invalid, ..layout }.validate(hash).is_err());
+                assert!(UniformLayoutSpec { fields: &invalid, ..layout }.validate(hash, alloc).is_err());
             }
         }
         counting.assert_empty();
@@ -1103,8 +1113,8 @@ mod tests {
     fn snapshot_pairs_preserve_first_matches_and_order_by_key() -> Result<(), blaze_own::AllocFailure> {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
-            let pairs = pair_snapshots(&[3, 1, 3, 4], &[3, 2, 3], |value| *value)?;
+        { let alloc = erased.handle();
+            let pairs = pair_snapshots(&[3, 1, 3, 4], &[3, 2, 3], |value| *value, alloc)?;
             assert_eq!(pairs.as_slice(), &[
                 SnapshotPair::Removed((1, &1)),
                 SnapshotPair::Present { old: None, new: (1, &2) },
@@ -1112,13 +1122,13 @@ mod tests {
                 SnapshotPair::Present { old: Some((0, &3)), new: (2, &3) },
                 SnapshotPair::Removed((3, &4)),
             ]);
-            pairs.free();
+            pairs.free(alloc);
         }
         counting.assert_empty();
         Ok(())
     }
 
-    fn make_compute_shader(add_const: i32) -> AirGpuModule using alloc: Alloc<'_> {
+    fn make_compute_shader(add_const: i32, alloc: Alloc<'_>) -> AirGpuModule {
         let mut m = AirGpuModule::new();
         let root = m.create_region(
             RegionKind::FuncRoot,
@@ -1135,6 +1145,7 @@ mod tests {
                 ),
                 (AirGpuTy::State, Uniformity::Uniform, EffectMask::PURE),
             ],
+            alloc,
         );
         let buf = m.region_params(root)[0];
         let uni = m.region_params(root)[1];
@@ -1146,6 +1157,7 @@ mod tests {
             Uniformity::Divergent,
             NumericPolicy::STRICT,
             &[(AirGpuTy::U32, Uniformity::Divergent, EffectMask::PURE)],
+            alloc,
         );
         let idx0 = m.push_node(
             NodeKind::ConstU32(0),
@@ -1153,6 +1165,7 @@ mod tests {
             Uniformity::Uniform,
             NumericPolicy::STRICT,
             &[(AirGpuTy::U32, Uniformity::Uniform, EffectMask::PURE)],
+            alloc,
         );
         let u_ld = m.push_node(
             NodeKind::Load { buf: uni, idx: m.node_outputs(idx0)[0], state: s0 },
@@ -1163,6 +1176,7 @@ mod tests {
                 (AirGpuTy::I32, Uniformity::Uniform, EffectMask::PURE),
                 (AirGpuTy::State, Uniformity::Uniform, EffectMask::READ_MEM),
             ],
+            alloc,
         );
         let u_val = m.node_outputs(u_ld)[0];
         let s1 = m.node_outputs(u_ld)[1];
@@ -1173,6 +1187,7 @@ mod tests {
             Uniformity::Uniform,
             NumericPolicy::STRICT,
             &[(AirGpuTy::I32, Uniformity::Uniform, EffectMask::PURE)],
+            alloc,
         );
         let sum = m.push_node(
             NodeKind::Binary { op: BinaryOp::Add, lhs: u_val, rhs: m.node_outputs(k)[0] },
@@ -1180,6 +1195,7 @@ mod tests {
             Uniformity::Uniform,
             NumericPolicy::STRICT,
             &[(AirGpuTy::I32, Uniformity::Uniform, EffectMask::PURE)],
+            alloc,
         );
         let st = m.push_node(
             NodeKind::Store {
@@ -1192,10 +1208,11 @@ mod tests {
             Uniformity::Divergent,
             NumericPolicy::STRICT,
             &[(AirGpuTy::State, Uniformity::Divergent, EffectMask::WRITE_MEM)],
+            alloc,
         );
         let s2 = m.node_outputs(st)[0];
-        m.seal_region(root, &[gid, idx0, u_ld, k, sum, st], &[s2]);
-        m.push_func("compute_main", root, true, [64, 1, 1]);
+        m.seal_region(root, &[gid, idx0, u_ld, k, sum, st], &[s2], alloc);
+        m.push_func("compute_main", root, true, [64, 1, 1], alloc);
         m
     }
 
@@ -1205,7 +1222,7 @@ mod tests {
 
         let erased = Erased::new(&counting);
         let handle = erased.handle();
-        with alloc = handle {
+        { let alloc = handle;
             let u_fields_v1 = [
                 UniformFieldSpec {
                     name: "time",
@@ -1254,13 +1271,13 @@ mod tests {
                 fields: &u_fields_v2_changed,
             };
 
-            let m_unchanged = LinearGuard::new(make_compute_shader(10), |m| m.drop_with(handle));
-            let m_edited_v1 = LinearGuard::new(make_compute_shader(20), |m| m.drop_with(handle));
-            let m_edited_v2 = LinearGuard::new(make_compute_shader(99), |m| m.drop_with(handle));
+            let m_unchanged = LinearGuard::new(make_compute_shader(10, alloc), |m| m.drop_with(handle));
+            let m_edited_v1 = LinearGuard::new(make_compute_shader(20, alloc), |m| m.drop_with(handle));
+            let m_edited_v2 = LinearGuard::new(make_compute_shader(99, alloc), |m| m.drop_with(handle));
 
-            let v_unchanged = verify_module(&m_unchanged)?;
-            let v_edited_v1 = verify_module(&m_edited_v1)?;
-            let v_edited_v2 = verify_module(&m_edited_v2)?;
+            let v_unchanged = verify_module(&m_unchanged, alloc)?;
+            let v_edited_v1 = verify_module(&m_edited_v1, alloc)?;
+            let v_edited_v2 = verify_module(&m_edited_v2, alloc)?;
 
             // Build snapshot 1 (2 shaders: one WGSL unchanged, one MSL edited)
             let b_wgsl_old = compile_shader_blob(
@@ -1278,6 +1295,7 @@ mod tests {
                     safety_policy: GpuSafetyPolicy::default(),
                     ptx_target: PtxTarget::Sm80,
                 },
+                alloc,
             )?;
             let b_wgsl_old = LinearGuard::new(b_wgsl_old, |blob| blob.drop_with(handle));
             let b_msl_old = compile_shader_blob(
@@ -1295,6 +1313,7 @@ mod tests {
                     safety_policy: GpuSafetyPolicy::default(),
                     ptx_target: PtxTarget::Sm80,
                 },
+                alloc,
             )?;
             let b_msl_old = LinearGuard::new(b_msl_old, |blob| blob.drop_with(handle));
 
@@ -1314,6 +1333,7 @@ mod tests {
                     safety_policy: GpuSafetyPolicy::default(),
                     ptx_target: PtxTarget::Sm80,
                 },
+                alloc,
             )?;
             let b_wgsl_new = LinearGuard::new(b_wgsl_new, |blob| blob.drop_with(handle));
             let b_msl_new_compat = compile_shader_blob(
@@ -1331,34 +1351,36 @@ mod tests {
                     safety_policy: GpuSafetyPolicy::default(),
                     ptx_target: PtxTarget::Sm80,
                 },
+                alloc,
             )?;
             let b_msl_new_compat = LinearGuard::new(b_msl_new_compat, |blob| blob.drop_with(handle));
 
             let lut_old =
-                ComptimeConstBlob::from_bytes("scene::BRDF_LUT", 0xABCD, &[1, 2, 3, 4])
+                ComptimeConstBlob::from_bytes("scene::BRDF_LUT", 0xABCD, &[1, 2, 3, 4], alloc)
                     .map_err(EmitError::Allocation)?;
             let lut_old = LinearGuard::new(lut_old, |lut| lut.drop_with(handle));
             let lut_new =
-                ComptimeConstBlob::from_bytes("scene::BRDF_LUT", 0xABCD, &[1, 2, 9, 4])
+                ComptimeConstBlob::from_bytes("scene::BRDF_LUT", 0xABCD, &[1, 2, 9, 4], alloc)
                     .map_err(EmitError::Allocation)?;
             let lut_new = LinearGuard::new(lut_new, |lut| lut.drop_with(handle));
 
             let mut old_blobs = LinearGuard::new(CompactVec::new(), |v: CompactVec<CompiledShaderBlob>| {
                 v.drop_with_alloc_elems(handle);
             });
-            old_blobs.push(LinearGuard::dismiss(b_wgsl_old));
-            old_blobs.push(LinearGuard::dismiss(b_msl_old));
+            old_blobs.push(LinearGuard::dismiss(b_wgsl_old), alloc);
+            old_blobs.push(LinearGuard::dismiss(b_msl_old), alloc);
             let mut new_compat_blobs = LinearGuard::new(CompactVec::new(), |v: CompactVec<CompiledShaderBlob>| {
                 v.drop_with_alloc_elems(handle);
             });
-            new_compat_blobs.push(LinearGuard::dismiss(b_msl_new_compat));
-            new_compat_blobs.push(LinearGuard::dismiss(b_wgsl_new)); // reversed order tests determinism
+            new_compat_blobs.push(LinearGuard::dismiss(b_msl_new_compat), alloc);
+            new_compat_blobs.push(LinearGuard::dismiss(b_wgsl_new), alloc); // reversed order tests determinism
 
             let delta = diff_shader_and_const_blobs(
                 old_blobs.as_slice(),
                 new_compat_blobs.as_slice(),
                 core::slice::from_ref(&*lut_old),
                 core::slice::from_ref(&*lut_new),
+                alloc,
             )
             .map_err(EmitError::Allocation)?;
             assert_eq!(delta.unchanged_shaders, 1, "unchanged WGSL shader must not be re-uploaded");
@@ -1388,12 +1410,14 @@ mod tests {
                     safety_policy: GpuSafetyPolicy::default(),
                     ptx_target: PtxTarget::Sm80,
                 },
+                alloc,
             )?;
             let b_msl_new_incompat = LinearGuard::new(b_msl_new_incompat, |blob| blob.drop_with(handle));
 
             let incompat_delta = diff_shader_blobs(
                 &old_blobs.as_slice()[1..2],
                 core::slice::from_ref(&*b_msl_new_incompat),
+                alloc,
             )
             .map_err(EmitError::Allocation)?;
             assert!(!incompat_delta.all_live_hot_swappable());

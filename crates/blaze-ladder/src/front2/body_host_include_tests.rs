@@ -194,7 +194,7 @@ fn encode<'a>(
             aligned(&crate::must_ok(items_record::encode(krate, bump.alloc()), "items record"), bump)
         })),
         original,
-        made: (call, made.text, crate::must_some(made.origins, "the make! origins")),
+        made: (call, made.text, crate::must_some(made.origins.ok(), "the make! origins")),
     }
 }
 

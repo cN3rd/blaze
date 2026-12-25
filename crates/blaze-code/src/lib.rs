@@ -5,12 +5,14 @@
 //! `encode`, `read`, `place`) lives in `blaze-tier::record`.
 
 #![no_std]
-#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 #![deny(blaze::std_use)]
 #![forbid(unsafe_code)]
+
+extern crate alloc;
 
 pub mod a64;
 pub mod datum;
@@ -37,6 +39,22 @@ pub trait ByteSink {
     }
 }
 
+/// The standard vector on the global allocator: the sink owns its allocation, so encoders
+/// writing to it take no allocator.
+impl ByteSink for alloc::vec::Vec<u8> {
+    fn bytes_mut(&mut self) -> &mut [u8] {
+        self.as_mut_slice()
+    }
+
+    fn clear(&mut self) {
+        alloc::vec::Vec::clear(self);
+    }
+
+    fn extend_from_slice(&mut self, bytes: &[u8]) {
+        alloc::vec::Vec::extend_from_slice(self, bytes);
+    }
+}
+
 impl ByteSink for (&mut blaze_own::cap::Vec<u8>, blaze_own::Alloc<'_>) {
     fn bytes_mut(&mut self) -> &mut [u8] {
         self.0.as_mut_slice()
@@ -47,7 +65,7 @@ impl ByteSink for (&mut blaze_own::cap::Vec<u8>, blaze_own::Alloc<'_>) {
     }
 
     fn extend_from_slice(&mut self, bytes: &[u8]) {
-        with alloc = self.1 { self.0.extend_from_slice(bytes) }
+        { let alloc = self.1; self.0.extend_from_slice(bytes, alloc) }
     }
 }
 

@@ -54,8 +54,8 @@ fn emit_pred(
 ) -> Result<Guarded<'static, CapVec<u8>>, NotCertifiable> {
     let mut out = guard(CapVec::new(), alloc());
     let (buf, output_alloc) = out.parts_mut();
-    with alloc = output_alloc {
-        em.emit(&mut fx.solver, &mut fx.tys, &fx.world, TypingMode::Analysis, fx.env, pred, buf)?;
+    { let alloc = output_alloc;
+        em.emit(&mut fx.solver, &mut fx.tys, &fx.world, TypingMode::Analysis, fx.env, pred, buf, alloc)?;
     }
     Ok(out)
 }
@@ -280,8 +280,8 @@ fn auto_choice_questions_survive_rechecking() {
         let view = View::read(b.as_slice()).unwrap_or_else(|e| panic!("{e}"));
         let mut checker = Checker::new_in(alloc());
         let checked = checker.check(view, &mut fx.tys, &fx.world, fx.solver.env_clauses(fx.env)).unwrap_or_else(|e| panic!("{e}"));
-        let qs = with alloc = alloc() {
-            Questions::from_solve(reads.as_slice(), &checked).unwrap_or_else(|e| panic!("{e}"))
+        let qs = { let alloc = alloc();
+            Questions::from_solve(reads.as_slice(), &checked, alloc).unwrap_or_else(|e| panic!("{e}"))
         };
         assert!(checked.reads().iter().any(|r| r.question == question), "{question:?}");
         assert!(qs.reads().iter().any(|r| r.question == question), "{question:?}");
@@ -372,8 +372,8 @@ fn fn_ptr_emission_preserves_header_binder_and_effects_and_requires_an_output() 
     let view = View::read(bytes.as_slice()).expect("pointer bytes");
     let mut words = guard(CapVec::new(), alloc());
     let (buf, word_alloc) = words.parts_mut();
-    with alloc = word_alloc {
-        view.goal(StepId(0)).copy_into(buf);
+    { let alloc = word_alloc;
+        view.goal(StepId(0)).copy_into(buf, alloc);
     }
     let decoded = Decode::new_in(alloc()).run(&mut fx.tys, words.as_slice()).expect("decode pointer");
     assert_eq!(decoded, Some(pred));
@@ -438,8 +438,8 @@ fn output_allocation_failure_rolls_back_bindings() {
     let mut out = guard(CapVec::new(), erased.handle());
     let (buf, output_alloc) = out.parts_mut();
     let fx = &mut check.fx;
-    with alloc = output_alloc {
-        check.em.emit(&mut fx.solver, &mut fx.tys, &fx.world, TypingMode::Analysis, fx.env, pred, buf)
+    { let alloc = output_alloc;
+        check.em.emit(&mut fx.solver, &mut fx.tys, &fx.world, TypingMode::Analysis, fx.env, pred, buf, alloc)
             .unwrap_or_else(|e| panic!("{e:?}"));
     }
 }

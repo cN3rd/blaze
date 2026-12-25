@@ -184,19 +184,19 @@ impl<'a> BuildArgs<'a> {
         }
     }
 
-    fn set_check_item(&mut self, value: Text<'a>) -> Result<(), BootstrapError<'a>> using alloc: Alloc<'a> {
+    fn set_check_item(&mut self, value: Text<'a>, alloc: Alloc<'a>) -> Result<(), BootstrapError<'a>> {
         if self.check_items.is_some() {
             return Err(BootstrapError::Cli(fmt_msg(format_args!("duplicate --check-item"), alloc)));
         }
         let mut selectors: Buffer<'a, CheckItem<'a>> = Buffer::new_in(alloc);
         for selector in value.as_str().split(',') {
-            selectors.push(CheckItem::parse(selector)?);
+            selectors.push(CheckItem::parse(selector, alloc)?);
         }
         self.check_items = Some(selectors);
         Ok(())
     }
 
-    fn set_cache_dir(&mut self, path: Text<'a>) -> Result<(), BootstrapError<'a>> using alloc: Alloc<'a> {
+    fn set_cache_dir(&mut self, path: Text<'a>, alloc: Alloc<'a>) -> Result<(), BootstrapError<'a>> {
         if self.cache_dir.is_some() {
             return Err(BootstrapError::Cli(fmt_msg(format_args!("duplicate --cache-dir"), alloc)));
         }
@@ -207,7 +207,7 @@ impl<'a> BuildArgs<'a> {
         Ok(())
     }
 
-    fn set_check_changes(&mut self, path: Text<'a>) -> Result<(), BootstrapError<'a>> using alloc: Alloc<'a> {
+    fn set_check_changes(&mut self, path: Text<'a>, alloc: Alloc<'a>) -> Result<(), BootstrapError<'a>> {
         if self.check_changes.is_some() {
             return Err(BootstrapError::Cli(fmt_msg(format_args!("duplicate --check-changes"), alloc)));
         }
@@ -220,7 +220,7 @@ impl<'a> BuildArgs<'a> {
 }
 
 impl<'a> CheckItem<'a> {
-    fn parse(selector: &str) -> Result<Self, BootstrapError<'a>> using alloc: Alloc<'a> {
+    fn parse(selector: &str, alloc: Alloc<'a>) -> Result<Self, BootstrapError<'a>> {
         let malformed = || BootstrapError::Cli(fmt_msg(
             format_args!("--check-item expects 32 hex digits or crate::function, got `{selector}`"), alloc,
         ));
@@ -243,10 +243,10 @@ impl<'a> CheckItem<'a> {
 
 /// Parses `argv` (excluding argv[0]) into a typed [`CliAction`].
 pub fn parse_args<'a>(args: &[&str], alloc: Alloc<'a>) -> Result<CliAction<'a>, BootstrapError<'a>> {
-    with alloc = alloc { parse_action(args) }
+    parse_action(args, alloc)
 }
 
-fn parse_action<'a>(args: &[&str]) -> Result<CliAction<'a>, BootstrapError<'a>> using alloc: Alloc<'a> {
+fn parse_action<'a>(args: &[&str], alloc: Alloc<'a>) -> Result<CliAction<'a>, BootstrapError<'a>> {
     let Some((&first, rest)) = args.split_first() else {
         return Err(BootstrapError::Cli(fmt_msg(
             format_args!("expected subcommand `build` or `run` (pass --help for usage)"),
@@ -291,58 +291,58 @@ fn parse_action<'a>(args: &[&str]) -> Result<CliAction<'a>, BootstrapError<'a>> 
                 i += 1;
             }
             "--check-item" if !run => {
-                let val = take_value(rest, &mut i, arg)?;
-                parsed.set_check_item(val)?;
+                let val = take_value(rest, &mut i, arg, alloc)?;
+                parsed.set_check_item(val, alloc)?;
             }
             "--check-changes" if !run => {
-                let val = take_value(rest, &mut i, arg)?;
-                parsed.set_check_changes(val)?;
+                let val = take_value(rest, &mut i, arg, alloc)?;
+                parsed.set_check_changes(val, alloc)?;
             }
             "--manifest-path" => {
-                let val = take_value(rest, &mut i, "--manifest-path")?;
+                let val = take_value(rest, &mut i, "--manifest-path", alloc)?;
                 parsed.manifest_path = Some(val);
             }
             "-p" | "--package" => {
-                let val = take_value(rest, &mut i, arg)?;
+                let val = take_value(rest, &mut i, arg, alloc)?;
                 parsed.package = Some(val);
             }
             "--bin" => {
-                let val = take_value(rest, &mut i, "--bin")?;
+                let val = take_value(rest, &mut i, "--bin", alloc)?;
                 parsed.bin = Some(val);
             }
             "--target" => {
-                let val = take_value(rest, &mut i, "--target")?;
+                let val = take_value(rest, &mut i, "--target", alloc)?;
                 parsed.target = Some(val);
             }
             "-o" | "--out" if !run => {
-                let val = take_value(rest, &mut i, arg)?;
+                let val = take_value(rest, &mut i, arg, alloc)?;
                 parsed.out = Some(val);
             }
             "--out-dir" if !run => {
-                let val = take_value(rest, &mut i, "--out-dir")?;
+                let val = take_value(rest, &mut i, "--out-dir", alloc)?;
                 parsed.out_dir = Some(val);
             }
             "--cache-dir" => {
-                let val = take_value(rest, &mut i, arg)?;
-                parsed.set_cache_dir(val)?;
+                let val = take_value(rest, &mut i, arg, alloc)?;
+                parsed.set_cache_dir(val, alloc)?;
             }
             "--sysroot" => {
-                let val = take_value(rest, &mut i, "--sysroot")?;
+                let val = take_value(rest, &mut i, "--sysroot", alloc)?;
                 parsed.sysroot = Some(val);
             }
             other => {
                 if let Some((flag, val)) = other.split_once('=') {
                     let s = Text::from_str_in(val, alloc);
                     match flag {
-                        "--check-item" if !run => parsed.set_check_item(s)?,
-                        "--check-changes" if !run => parsed.set_check_changes(s)?,
+                        "--check-item" if !run => parsed.set_check_item(s, alloc)?,
+                        "--check-changes" if !run => parsed.set_check_changes(s, alloc)?,
                         "--manifest-path" => parsed.manifest_path = Some(s),
                         "--package" => parsed.package = Some(s),
                         "--bin" => parsed.bin = Some(s),
                         "--target" => parsed.target = Some(s),
                         "--out" if !run => parsed.out = Some(s),
                         "--out-dir" if !run => parsed.out_dir = Some(s),
-                        "--cache-dir" => parsed.set_cache_dir(s)?,
+                        "--cache-dir" => parsed.set_cache_dir(s, alloc)?,
                         "--sysroot" => parsed.sysroot = Some(s),
                         unknown => {
                             return Err(BootstrapError::Cli(fmt_msg(
@@ -391,7 +391,8 @@ fn take_value<'a>(
     rest: &[&str],
     index: &mut usize,
     flag: &str,
-) -> Result<Text<'a>, BootstrapError<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Text<'a>, BootstrapError<'a>> {
     let next = *index + 1;
     let Some(&value) = rest.get(next) else {
         return Err(BootstrapError::Cli(fmt_msg(

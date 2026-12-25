@@ -42,8 +42,8 @@ impl<'n, 's, S: NamesSource<'n>> SurfaceNames<'n, 's, S> {
     fn keep(&self, at: MacroAt<'n>) -> ItemKey {
         if let Some(src) = at.src {
             let mut sources = self.sources.borrow_mut();
-            with alloc = sources.get().1 {
-                sources.insert(at.def.key, src);
+            { let alloc = sources.get().1;
+                sources.insert(at.def.key, src, alloc);
             }
         }
         at.def.key

@@ -11,8 +11,9 @@
 //! elements interns them as a batch, prefetched (`Tys::intern_many`), so their misses overlap.
 
 #![forbid(unsafe_code)]
-#![feature(allocator_api)]
+#![feature(register_tool)]
 #![expect(clippy::print_stdout, reason = "a measurement tool prints its table")]
+#![register_tool(blaze)]
 
 use std::time::Instant;
 

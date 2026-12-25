@@ -85,13 +85,13 @@ pub const ALL_REFS: &[RefEntry] = &[
     RefEntry { key: "nl2postcond", href: "https://arxiv.org/abs/2310.01831", label: "nl2postcond: natural language intent to postconditions", note: "Endres et al.: can LLMs turn intent in comments into checkable postconditions?" },
 ];
 
-pub(crate) fn populate_refs<'a>(w: &mut World<'a>) -> Result<Entity, SiteGenError>
-using alloc: Alloc<'a> {
-    let refs_root = w.spawn_named("refs")?;
+pub(crate) fn populate_refs<'a>(w: &mut World<'a>, alloc: Alloc<'a>) -> Result<Entity, SiteGenError>
+{
+    let refs_root = w.spawn_named("refs", alloc)?;
     for &entry in ALL_REFS {
-        let e = w.spawn()?;
-        w.set_parent(e, refs_root)?;
-        w.set(e, entry)?;
+        let e = w.spawn(alloc)?;
+        w.set_parent(e, refs_root, alloc)?;
+        w.set(e, entry, alloc)?;
     }
     Ok(refs_root)
 }
@@ -103,32 +103,33 @@ fn add_chapter<'a>(
     texts: &[(&'static str, &'static str)],
     nums: &[(&'static str, f64)],
     beats: &[FilmBeat],
+    alloc: Alloc<'a>,
 ) -> Result<(), SiteGenError>
-using alloc: Alloc<'a> {
-    let e = w.spawn()?;
-    w.set_parent(e, film_root)?;
-    w.set(e, ch)?;
+{
+    let e = w.spawn(alloc)?;
+    w.set_parent(e, film_root, alloc)?;
+    w.set(e, ch, alloc)?;
     for &(key, text) in texts {
-        let t = w.spawn()?;
-        w.set_parent(t, e)?;
-        w.set(t, FilmText { key, text })?;
+        let t = w.spawn(alloc)?;
+        w.set_parent(t, e, alloc)?;
+        w.set(t, FilmText { key, text }, alloc)?;
     }
     for &(key, value) in nums {
-        let n = w.spawn()?;
-        w.set_parent(n, e)?;
-        w.set(n, FilmNum { key, value })?;
+        let n = w.spawn(alloc)?;
+        w.set_parent(n, e, alloc)?;
+        w.set(n, FilmNum { key, value }, alloc)?;
     }
     for &b in beats {
-        let be = w.spawn()?;
-        w.set_parent(be, e)?;
-        w.set(be, b)?;
+        let be = w.spawn(alloc)?;
+        w.set_parent(be, e, alloc)?;
+        w.set(be, b, alloc)?;
     }
     Ok(())
 }
 
-pub(crate) fn populate_film<'a>(w: &mut World<'a>) -> Result<Entity, SiteGenError>
-using alloc: Alloc<'a> {
-    let film_root = w.spawn_named("film")?;
+pub(crate) fn populate_film<'a>(w: &mut World<'a>, alloc: Alloc<'a>) -> Result<Entity, SiteGenError>
+{
+    let film_root = w.spawn_named("film", alloc)?;
 
     add_chapter(
         w,
@@ -141,6 +142,7 @@ using alloc: Alloc<'a> {
             FilmBeat { text: "Someone showed you how.", from: 6.4, to: 8.8, card: false },
             FilmBeat { text: "A few lines of code. And something *moved*.", from: 9.1, to: 11.7, card: false },
         ],
+        alloc,
     )?;
 
     add_chapter(
@@ -158,6 +160,7 @@ using alloc: Alloc<'a> {
             FilmBeat { text: "Then the work got real.", from: 0.4, to: 3.0, card: false },
             FilmBeat { text: "Fast to write, or fast to run. You had to *choose*.", from: 3.4, to: 8.7, card: false },
         ],
+        alloc,
     )?;
 
     add_chapter(
@@ -172,6 +175,7 @@ using alloc: Alloc<'a> {
             FilmBeat { text: "The spark was never the *code*.", from: 7.6, to: 10.2, card: true },
             FilmBeat { text: "It was *you*.", from: 10.5, to: 12.3, card: true },
         ],
+        alloc,
     )?;
 
     add_chapter(
@@ -185,6 +189,7 @@ using alloc: Alloc<'a> {
             FilmBeat { text: "Nothing between your idea and the machine.", from: 3.1, to: 5.7, card: false },
             FilmBeat { text: "One edit to bevy: *0.88 s*. With cargo, 22.8 s.", from: 6.0, to: 9.3, card: false },
         ],
+        alloc,
     )?;
 
     add_chapter(
@@ -198,6 +203,7 @@ using alloc: Alloc<'a> {
             FilmBeat { text: "If it can't, that's *our bug*.", from: 3.7, to: 6.0, card: false },
             FilmBeat { text: "And the mistakes are caught *before* the code runs.", from: 6.3, to: 9.2, card: false },
         ],
+        alloc,
     )?;
 
     add_chapter(
@@ -211,6 +217,7 @@ using alloc: Alloc<'a> {
             FilmBeat { text: "Server. Desktop. GPU. Firmware. *Neural chip.*", from: 3.5, to: 8.0, card: false },
             FilmBeat { text: "Servers and desktops today. The rest is *next*.", from: 8.4, to: 11.7, card: false },
         ],
+        alloc,
     )?;
 
     add_chapter(
@@ -224,6 +231,7 @@ using alloc: Alloc<'a> {
             FilmBeat { text: "Your Rust project already works. Nothing to rewrite.", from: 3.3, to: 6.4, card: false },
             FilmBeat { text: "Then it keeps getting *faster*.", from: 6.7, to: 9.2, card: false },
         ],
+        alloc,
     )?;
 
     add_chapter(
@@ -239,6 +247,7 @@ using alloc: Alloc<'a> {
             FilmBeat { text: "Someone showed you how.", from: 1.6, to: 4.4, card: false },
             FilmBeat { text: "Go make the *next* one.", from: 5.0, to: 11.8, card: false },
         ],
+        alloc,
     )?;
 
     Ok(film_root)

@@ -13,35 +13,33 @@ use blaze_spawn::{Input, SpawnRequest, Tool, fixed_env};
 
 use crate::c_request::{CContext, CRequestError, to_spawn};
 
-fn tool(name: &str, byte: u8, guest_path: &str) -> Tool using alloc: Alloc<'_> {
-    Tool { name: String::from_str(name), digest: [byte; 32], guest_path: String::from_str(guest_path) }
+fn tool(name: &str, byte: u8, guest_path: &str, alloc: Alloc<'_>) -> Tool {
+    Tool { name: String::from_str(name, alloc), digest: [byte; 32], guest_path: String::from_str(guest_path, alloc) }
 }
 
 /// The pinned tools besides `clang`, sorted by name.
 fn others() -> impl Deref<Target = [Tool; 2]> {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
-        LinearGuard::new(
-            [tool("clang++", 2, "/toolchain/bin/clang++"), tool("llvm-ar", 3, "/toolchain/bin/llvm-ar")],
-            move |[cpp, ar]| {
-                cpp.drop_with(alloc);
-                ar.drop_with(alloc);
-            },
-        )
-    }
+    LinearGuard::new(
+        [tool("clang++", 2, "/toolchain/bin/clang++", alloc), tool("llvm-ar", 3, "/toolchain/bin/llvm-ar", alloc)],
+        move |[cpp, ar]| {
+            cpp.drop_with(alloc);
+            ar.drop_with(alloc);
+        },
+    )
 }
 
 fn context<'c>(tools: &'c [Tool], present: &'c [(&'c str, ContentId)]) -> impl Deref<Target = CContext<'c>> {
     let alloc = blaze_own::testing::heap().alloc();
-    let at = with alloc = alloc {
+    let at = {
         CContext {
             step: ContentId::of("c_request test step", b"zstd-sys build script"),
-            clang: tool("clang", 1, "/toolchain/bin/clang"),
+            clang: tool("clang", 1, "/toolchain/bin/clang", alloc),
             tools,
             seen: SeenRoot::Package,
             package_tree: ContentId::of("c_request test tree", b"zstd-sys 2.0.16"),
             sysroot: Input::Tree {
-                path: String::from_str("/sdk"),
+                path: String::from_str("/sdk", alloc),
                 digest: ContentId::of("c_request test sdk", b"MacOSX26.1.sdk"),
             },
             out_present: present,
@@ -79,7 +77,7 @@ fn joined(argv: &[&str]) -> std::string::String {
 
 fn request(argv: &str, at: &CContext<'_>) -> impl Deref<Target = SpawnRequest> {
     let alloc = blaze_own::testing::heap().alloc();
-    let result = with alloc = alloc { to_spawn(argv, at) };
+    let result = { to_spawn(argv, at, alloc) };
     match result {
         Ok(request) => LinearGuard::new(request, move |request| request.drop_with(alloc)),
         Err(error) => panic!("{}", error.show(argv)),
@@ -88,7 +86,7 @@ fn request(argv: &str, at: &CContext<'_>) -> impl Deref<Target = SpawnRequest> {
 
 fn refused(argv: &str, at: &CContext<'_>) -> CRequestError {
     let alloc = blaze_own::testing::heap().alloc();
-    let result = with alloc = alloc { to_spawn(argv, at) };
+    let result = { to_spawn(argv, at, alloc) };
     match result {
         Err(error) => error,
         Ok(request) => {

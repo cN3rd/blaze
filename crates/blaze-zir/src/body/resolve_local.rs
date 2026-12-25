@@ -85,7 +85,8 @@ impl<'a> Items<'a> {
     /// Nearest value and whether any strictly inner block can shadow it by import.
     pub(super) fn lookup(
         &mut self, v: &ZirBodyView<'_>, scope: ScopeId, name: u64,
-    ) -> Result<(Option<(ScopeId, ValueName)>, bool), TextAt> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(Option<(ScopeId, ValueName)>, bool), TextAt> {
         let mut at = Some(scope);
         let mut uses = false;
         for _ in 0..=v.scopes.len() {
@@ -103,12 +104,12 @@ impl<'a> Items<'a> {
                         if let Some(answer) = value(v, item, n)? {
                             let key = (s.0, v.name(n)?);
                             if !self.values.contains_key(&key) {
-                                self.values.insert(key, answer);
+                                self.values.insert(key, answer, alloc);
                             }
                         }
                     }
                 }
-                self.imports.insert(s.0, found);
+                self.imports.insert(s.0, found, alloc);
                 found
             };
             if let Some(&answer) = self.values.get(&(s.0, name)) {

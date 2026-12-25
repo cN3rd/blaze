@@ -32,7 +32,7 @@ fn literal_rules_apply_in_brace_groups_and_at_top_level() {
         (r#"const C: T = f"{f"{ "{" }"}"; fn b() {}"#, SkipOptions::RUST_2021),
         (r#"m!(f"{f"{ "{" }"}"); fn b() {}"#, SkipOptions::CURRENT),
     ] {
-        let ranges = with alloc = alloc { split_top_level_with(text, options) };
+        let ranges = { split_top_level_with(text, options, alloc) };
         assert_eq!(ranges.len(), 2, "{text}");
         assert_eq!(&text[ranges[1].to_usize()], " fn b() {}", "{text}");
     }
@@ -42,14 +42,14 @@ fn literal_rules_apply_in_brace_groups_and_at_top_level() {
 fn prefix_recovery_preserves_item_boundaries_by_edition() {
     let forced = r##"m!(k#r#"a" ); fn fake() {} "#); fn b() {}"##;
     let guarded = r#"m!(#"{"); fn b() {}"#;
-    with alloc = heap().alloc() {
+    { let alloc = heap().alloc();
         for options in [SkipOptions::RUST_2015, SkipOptions::RUST_2021, SkipOptions::CURRENT] {
-            let parts = split_top_level_with(forced, options);
+            let parts = split_top_level_with(forced, options, alloc);
             assert_eq!(parts.len(), 2);
             assert_eq!(&forced[parts[1].to_usize()], " fn b() {}");
         }
-        assert_eq!(split_top_level_with(guarded, SkipOptions::RUST_2021).len(), 2);
-        assert_eq!(split_top_level_with(guarded, SkipOptions::CURRENT).len(), 1);
+        assert_eq!(split_top_level_with(guarded, SkipOptions::RUST_2021, alloc).len(), 2);
+        assert_eq!(split_top_level_with(guarded, SkipOptions::CURRENT, alloc).len(), 1);
     }
 }
 
@@ -81,16 +81,16 @@ fn expression_prefixes_follow_edition_rules() {
 
 #[test]
 fn appending_to_a_token_can_invalidate_the_preceding_cut() {
-    with alloc = heap().alloc() {
+    { let alloc = heap().alloc();
         for (old, new) in [
             ("fn a() {} f", r#"fn a() {} f"x""#),
             ("fn a() {} re", r##"fn a() {} re#"}"#"##),
             ("fn a() {} els", "fn a() {} else"),
         ] {
-            let prev = parts(old);
+            let prev = parts(old, alloc);
             assert_eq!(prev.len(), 2, "{old}");
-            let edited = resplit_with(old, &prev, new, SkipOptions::CURRENT);
-            let want = parts(new);
+            let edited = resplit_with(old, &prev, new, SkipOptions::CURRENT, alloc);
+            let want = parts(new, alloc);
             assert_eq!(want.len(), 1, "{new}");
             assert_eq!(&edited.parts[..], &want[..], "{new}");
         }
@@ -105,8 +105,8 @@ fn missing_raw_terminator_is_edition_specific() {
         (r#"fn a() { re#"}" } fn b() {}"#, SkipOptions::RUST_2021, SkipOptions::CURRENT),
     ] {
         let alloc = heap().alloc();
-        let ordinary = with alloc = alloc { split_top_level_with(text, old) };
-        let raw = with alloc = alloc { split_top_level_with(text, new) };
+        let ordinary = { split_top_level_with(text, old, alloc) };
+        let raw = { split_top_level_with(text, new, alloc) };
         assert_eq!(ordinary.len(), 2, "{text}");
         assert_eq!(raw.len(), 1, "{text}");
     }
@@ -116,11 +116,11 @@ fn missing_raw_terminator_is_edition_specific() {
 fn incremental_and_speculative_rescans_keep_legacy_rules() -> Result<(), &'static str> {
     let text = r#"fn a() {} m!(cr#"}"); fn b() {}"#;
     let options = SkipOptions::RUST_2015;
-    with alloc = heap().alloc() {
-        let want = split_top_level_with(text, options);
+    { let alloc = heap().alloc();
+        let want = split_top_level_with(text, options, alloc);
         assert_eq!(want.len(), 3);
-        let prev = parts("fn a() {} fn b() {}");
-        let edited = resplit_with("fn a() {} fn b() {}", &prev, text, options);
+        let prev = parts("fn a() {} fn b() {}", alloc);
+        let edited = resplit_with("fn a() {} fn b() {}", &prev, text, options, alloc);
         assert!(edited.parts.iter().map(|part| part.range).eq(want.iter().copied()));
 
         let end = u32::try_from(text.len()).map_err(|_| "fixture exceeds u32")?;
@@ -128,10 +128,10 @@ fn incremental_and_speculative_rescans_keep_legacy_rules() -> Result<(), &'stati
         let guess = u32::try_from(text.find("cr#").ok_or("missing legacy prefix")?)
             .map_err(|_| "fixture exceeds u32")?;
         let chunks = [
-            speculate_with(text, 0, 1, options),
-            speculate_with(text, guess, end, options),
+            speculate_with(text, 0, 1, options, alloc),
+            speculate_with(text, guess, end, options, alloc),
         ];
-        let (joined, again) = join_with(text, &chunks, options);
+        let (joined, again) = join_with(text, &chunks, options, alloc);
         assert!(again > 0);
         assert_eq!(&joined[..], &want[..]);
     }
@@ -170,10 +170,10 @@ fn both_scanners_keep_continuations_and_cut_after_complete_items() {
         "fn diverge() -> ! { loop {} } fn next() {}",
         "/// doc\n#[cfg(x)] m::emit!{} fn next() {}",
     ] {
-        let parts = with alloc = alloc { split_top_level(text) };
+        let parts = { split_top_level(text, alloc) };
         assert_eq!(parts.len(), 2, "{text}");
         assert_eq!(&text[parts[1].to_usize()], " fn next() {}", "{text}");
-        let plan = with alloc = alloc { split_source_chunks_with(text, cfg) };
+        let plan = { split_source_chunks_with(text, cfg, alloc) };
         let Ok(plan) = plan else { panic!("small valid fixture: {text}") };
         assert!(!plan.is_fast_path());
         assert_eq!(plan.chunks(), &parts[..], "{text}");
@@ -190,11 +190,11 @@ fn contextual_macros_between_functions_have_both_cuts() -> Result<(), &'static s
         ("fn a() {} ensures!{} fn next() {}", " ensures!{}"),
         ("fn a() {} decreases!{} fn next() {}", " decreases!{}"),
     ] {
-        with alloc = heap().alloc() {
-            let parts = split_top_level(text);
+        { let alloc = heap().alloc();
+            let parts = split_top_level(text, alloc);
             let expected = [Some("fn a() {}"), Some(invocation), Some(" fn next() {}")];
             assert!(parts.iter().map(|part| text.get(part.to_usize())).eq(expected), "{text}");
-            let plan = split_source_chunks_with(text, cfg).map_err(|_| "valid contextual macro")?;
+            let plan = split_source_chunks_with(text, cfg, alloc).map_err(|_| "valid contextual macro")?;
             assert_eq!(plan.chunks(), parts.as_slice(), "{text}");
         }
     }
@@ -205,14 +205,14 @@ fn contextual_macros_between_functions_have_both_cuts() -> Result<(), &'static s
 fn raw_identifier_macro_between_functions_has_both_cuts() {
     let text = "fn a() {}\nr#m!{}\nfn next() {}";
     let alloc = heap().alloc();
-    let parts = with alloc = alloc { split_top_level(text) };
+    let parts = { split_top_level(text, alloc) };
     assert_eq!(parts.len(), 3);
     assert_eq!(&text[parts[0].to_usize()], "fn a() {}");
     assert_eq!(&text[parts[1].to_usize()], "\nr#m!{}");
     assert_eq!(&text[parts[2].to_usize()], "\nfn next() {}");
 
     let cfg = SplitConfig { threshold_bytes: 0, target_chunk_bytes: 1 };
-    let plan = with alloc = alloc { split_source_chunks_with(text, cfg) };
+    let plan = { split_source_chunks_with(text, cfg, alloc) };
     let Ok(plan) = plan else { panic!("valid raw identifier macro") };
     assert_eq!(plan.chunks(), &parts[..]);
 }
@@ -224,7 +224,7 @@ fn inner_docs_and_attributes_preserve_standalone_macro_cuts() {
         "/*! docs */\nm!{}\nn!{}\nfn next() {}",
         "#![cfg(all(x, y))]\nm!{}\nn!{}\nfn next() {}",
     ] {
-        let parts = with alloc = heap().alloc() { split_top_level(text) };
+        let parts = { let alloc = heap().alloc(); split_top_level(text, alloc) };
         assert_eq!(parts.len(), 3, "{text}");
         assert_eq!(&text[parts[1].to_usize()], "\nn!{}", "{text}");
         assert_eq!(&text[parts[2].to_usize()], "\nfn next() {}", "{text}");
@@ -269,12 +269,12 @@ const FRAGMENTS: [&str; 14] = [
     "struct Q;\n",
 ];
 
-fn file<'a>(tape: &Tape) -> Result<Guarded<'a, String>, Broke> using alloc: Alloc<'a> {
+fn file<'a>(tape: &Tape, alloc: Alloc<'a>) -> Result<Guarded<'a, String>, Broke> {
     let mut text = string(alloc);
     for snippet in
         tape.vec(0..=12, "snippets", |tape| tape.pick(&SNIPPETS, "snippet").copied())
     {
-        text.push_str(snippet.ok_or_else(|| Broke::oracle("missing snippet"))?);
+        text.push_str(snippet.ok_or_else(|| Broke::oracle("missing snippet"))?, alloc);
     }
     Ok(text)
 }
@@ -289,19 +289,19 @@ fn boundary(text: &str, mut at: usize) -> usize {
 }
 
 /// Where an edit goes: anywhere, at a cut, inside a string, or inside a comment.
-fn place(tape: &Tape, text: &str) -> usize using alloc: Alloc<'_> {
+fn place(tape: &Tape, text: &str, alloc: Alloc<'_>) -> usize {
     let kind = tape.index(5, "where");
     if kind == 4 {
         return boundary(text, tape.index(text.len() + 1, "anywhere"));
     }
     let mut choices = vector::<usize>(alloc);
     if kind == 0 {
-        super::serial_ranges(text, SkipOptions::CURRENT, |range| with alloc = alloc {
-            choices.push(range.to_usize().start);
+        super::serial_ranges(text, SkipOptions::CURRENT, |range| {
+            choices.push(range.to_usize().start, alloc);
         });
     } else {
         let needle = ["\"", "/*", "//"][kind - 1];
-        choices.extend_from_iter(text.match_indices(needle).map(|(at, _)| at + needle.len()));
+        choices.extend_from_iter(text.match_indices(needle).map(|(at, _)| at + needle.len()), alloc);
     }
     let at = match tape.pick(&choices, "at") {
         Some(&at) => at,
@@ -310,45 +310,46 @@ fn place(tape: &Tape, text: &str) -> usize using alloc: Alloc<'_> {
     boundary(text, at)
 }
 
-fn edit<'a>(tape: &Tape, text: &str) -> Result<Guarded<'a, String>, Broke> using alloc: Alloc<'a> {
-    let at = place(tape, text);
+fn edit<'a>(tape: &Tape, text: &str, alloc: Alloc<'a>) -> Result<Guarded<'a, String>, Broke> {
+    let at = place(tape, text, alloc);
     let fragment = *tape.pick(&FRAGMENTS, "fragment").ok_or_else(|| Broke::oracle("missing fragment"))?;
     let cut_to = boundary(text, at + tape.index(8, "length"));
     let mut out = string(alloc);
     let kind = tape.below(3, "edit");
-    out.push_str(&text[..at]);
+    out.push_str(&text[..at], alloc);
     if kind != 1 {
-        out.push_str(fragment);
+        out.push_str(fragment, alloc);
     }
     let suffix = if kind == 0 { at } else { cut_to };
-    out.push_str(&text[suffix..]);
+    out.push_str(&text[suffix..], alloc);
     Ok(out)
 }
 
-fn parts<'a>(text: &str) -> Guarded<'a, Vec<Part>> using alloc: Alloc<'a> {
+fn parts<'a>(text: &str, alloc: Alloc<'a>) -> Guarded<'a, Vec<Part>> {
     let mut parts = vector::<Part>(alloc);
-    super::serial_ranges(text, SkipOptions::CURRENT, |range| with alloc = alloc {
+    super::serial_ranges(text, SkipOptions::CURRENT, |range| {
         parts.push(Part {
             range,
             digest: part_digest(&text.as_bytes()[range.to_usize()]),
-        });
+        },
+        alloc);
     });
     parts
 }
 
 fn resplit_equals_split(tape: &Tape, plant: Plant) -> Result<(), Broke> {
-    with alloc = heap().alloc() { check_resplit(tape, plant) }
+    { let alloc = heap().alloc(); check_resplit(tape, plant, alloc) }
 }
 
-fn check_resplit(tape: &Tape, plant: Plant) -> Result<(), Broke> using alloc: Alloc<'_> {
-    let before = file(tape)?;
-    let mut after = edit(tape, &before)?;
+fn check_resplit(tape: &Tape, plant: Plant, alloc: Alloc<'_>) -> Result<(), Broke> {
+    let before = file(tape, alloc)?;
+    let mut after = edit(tape, &before, alloc)?;
     if tape.coin("two edits") {
-        after = edit(tape, &after)?;
+        after = edit(tape, &after, alloc)?;
     }
-    let prev = parts(&before);
-    let made = resplit_in(&before, &prev, &after, SkipOptions::CURRENT, plant);
-    let want = parts(&after);
+    let prev = parts(&before, alloc);
+    let made = resplit_in(&before, &prev, &after, SkipOptions::CURRENT, plant, alloc);
+    let want = parts(&after, alloc);
     if made.parts[..] != want[..] {
         let mut why = string(alloc);
         write!(
@@ -384,15 +385,15 @@ fn the_oracle_catches_a_suffix_kept_unsynced() {
 }
 
 /// `join` of speculative scans from any starts (char boundaries, mid-token too) is the split.
-fn joined_equals_split(text: &str, starts: &[u32]) -> Result<(), Broke> using alloc: Alloc<'_> {
+fn joined_equals_split(text: &str, starts: &[u32], alloc: Alloc<'_>) -> Result<(), Broke> {
     let len = u32::try_from(text.len()).map_err(|_| Broke::oracle("source exceeds u32"))?;
     let mut chunks = vector::<super::Speculated<'_>>(alloc);
-    chunks.reserve(starts.len());
+    chunks.reserve(starts.len(), alloc);
     for (at, &start) in starts.iter().enumerate() {
-        chunks.push(speculate(text, start, starts.get(at + 1).copied().unwrap_or(len)));
+        chunks.push(speculate(text, start, starts.get(at + 1).copied().unwrap_or(len), alloc), alloc);
     }
-    let (joined, _) = join(text, &chunks);
-    let want = split_top_level(text);
+    let (joined, _) = join(text, &chunks, alloc);
+    let want = split_top_level(text, alloc);
     if joined[..] != want[..] {
         let mut why = string(alloc);
         write!(
@@ -409,14 +410,14 @@ fn joined_equals_split(text: &str, starts: &[u32]) -> Result<(), Broke> using al
 #[test]
 fn join_counts_rescans_across_seams_and_the_tail() {
     let text = "a; b; c;";
-    with alloc = heap().alloc() {
+    { let alloc = heap().alloc();
         let chunks = [
-            speculate(text, 0, 2),
-            speculate(text, 2, 5),
-            speculate(text, 5, 8),
+            speculate(text, 0, 2, alloc),
+            speculate(text, 2, 5, alloc),
+            speculate(text, 5, 8, alloc),
         ];
-        let (joined, again) = join(text, &chunks);
-        assert_eq!(&joined[..], &split_top_level(text)[..]);
+        let (joined, again) = join(text, &chunks, alloc);
+        assert_eq!(&joined[..], &split_top_level(text, alloc)[..]);
         // The scan resumes at 2, syncs at 5, then scans the remaining tail.
         assert_eq!(again, 6);
     }
@@ -425,14 +426,15 @@ fn join_counts_rescans_across_seams_and_the_tail() {
 #[test]
 fn join_equals_split_from_any_starts() {
     let alloc = heap().alloc();
-    blaze_sim::check(Config::cases(2000), |tape| with alloc = alloc {
-        let text = file(tape)?;
+    blaze_sim::check(Config::cases(2000), |tape| {
+        let text = file(tape, alloc)?;
         let mut starts = vector::<u32>(alloc);
-        starts.push(0u32);
+        starts.push(0u32, alloc);
         for _ in 0..tape.below(6, "chunks") {
             starts.push(
                 u32::try_from(boundary(&text, tape.index(text.len() + 1, "start")))
                     .map_err(|_| Broke::oracle("source exceeds u32"))?,
+                    alloc,
             );
         }
         starts.sort_unstable();
@@ -445,6 +447,6 @@ fn join_equals_split_from_any_starts() {
             }
         }
         starts.truncate(kept);
-        joined_equals_split(&text, &starts)
+        joined_equals_split(&text, &starts, alloc)
     });
 }

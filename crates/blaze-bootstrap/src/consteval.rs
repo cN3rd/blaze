@@ -43,12 +43,10 @@ pub struct OwnedLits<'a> {
 impl Drop for OwnedLits<'_> {
     fn drop(&mut self) {
         blaze_own::replace_linear(&mut self.text, String::new()).drop_with(self.alloc);
-        with alloc = self.alloc {
-            self.expr_ids.clear_and_free();
-            self.expr_ranges.clear_and_free();
-            self.pat_ids.clear_and_free();
-            self.pat_ranges.clear_and_free();
-        }
+        self.expr_ids.clear_and_free(self.alloc);
+        self.expr_ranges.clear_and_free(self.alloc);
+        self.pat_ids.clear_and_free(self.alloc);
+        self.pat_ranges.clear_and_free(self.alloc);
     }
 }
 
@@ -64,13 +62,13 @@ impl<'a> OwnedLits<'a> {
         }
     }
 
-    fn append(&mut self, literal: &str) -> Result<Range, BuildError> using alloc: Alloc<'_> {
+    fn append(&mut self, literal: &str, alloc: Alloc<'_>) -> Result<Range, BuildError> {
         let what = "literal spelling table exceeds u32 offsets";
         let start = self.text.len();
         let end = start.checked_add(literal.len()).ok_or(BuildError::Malformed { what })?;
         let end = u32::try_from(end).map_err(|_| BuildError::Malformed { what })?;
         let start = u32::try_from(start).map_err(|_| BuildError::Malformed { what })?;
-        self.text.push_str(literal);
+        self.text.push_str(literal, alloc);
         Ok(Range { start, end })
     }
 
@@ -79,7 +77,8 @@ impl<'a> OwnedLits<'a> {
     pub fn from_body(
         zir: &ZirBody<'_, '_>,
         tc_body: &TypeckBody,
-    ) -> Result<Self, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Self, BuildError> {
         let view = zir.view();
         let mut lits = Self::empty(alloc);
 
@@ -90,9 +89,9 @@ impl<'a> OwnedLits<'a> {
                 })?);
                 let r = view.expr_range(eid).map_err(|_| BuildError::NoLiteralValue { expr: eid })?;
                 let text = view.text_at(r).map_err(|_| BuildError::NoLiteralValue { expr: eid })?;
-                let range = lits.append(text)?;
-                lits.expr_ids.push(eid);
-                lits.expr_ranges.push(range);
+                let range = lits.append(text, alloc)?;
+                lits.expr_ids.push(eid, alloc);
+                lits.expr_ranges.push(range, alloc);
             }
         }
 
@@ -103,9 +102,9 @@ impl<'a> OwnedLits<'a> {
                 })?);
                 let r = view.pat_range(pid).map_err(|_| BuildError::NoPatValue { pat: pid })?;
                 let text = view.text_at(r).map_err(|_| BuildError::NoPatValue { pat: pid })?;
-                let range = lits.append(text)?;
-                lits.pat_ids.push(pid);
-                lits.pat_ranges.push(range);
+                let range = lits.append(text, alloc)?;
+                lits.pat_ids.push(pid, alloc);
+                lits.pat_ranges.push(range, alloc);
             }
         }
 
@@ -170,20 +169,17 @@ impl<'a> CheckedBodyEntry<'a> {
         let hash = ContentId::of("blaze-bootstrap body text 1", text.as_bytes());
         // Count and extract in one pass. Only the exact column lengths and spelling
         // bytes survive in the body arena, including for sparse literal tables.
-        let rows = with alloc = scratch { OwnedLits::from_body(&zir, &tc_body) }?;
+        let rows = { OwnedLits::from_body(&zir, &tc_body, scratch) }?;
         let mut lits = OwnedLits::empty(alloc);
-        with alloc = alloc {
-            // Keep completed columns guarded even if a later allocation fails.
-            blaze_own::replace_linear(&mut lits.text, String::from_str(rows.text.as_str())).drop_with(alloc);
-            lits.expr_ids.reserve_exact(rows.expr_ids.len());
-            lits.expr_ids.extend_from_slice(&rows.expr_ids);
-            lits.expr_ranges.reserve_exact(rows.expr_ranges.len());
-            lits.expr_ranges.extend_from_slice(&rows.expr_ranges);
-            lits.pat_ids.reserve_exact(rows.pat_ids.len());
-            lits.pat_ids.extend_from_slice(&rows.pat_ids);
-            lits.pat_ranges.reserve_exact(rows.pat_ranges.len());
-            lits.pat_ranges.extend_from_slice(&rows.pat_ranges);
-        }
+        blaze_own::replace_linear(&mut lits.text, String::from_str(rows.text.as_str(), alloc)).drop_with(alloc);
+        lits.expr_ids.reserve_exact(rows.expr_ids.len(), alloc);
+        lits.expr_ids.extend_from_slice(&rows.expr_ids, alloc);
+        lits.expr_ranges.reserve_exact(rows.expr_ranges.len(), alloc);
+        lits.expr_ranges.extend_from_slice(&rows.expr_ranges, alloc);
+        lits.pat_ids.reserve_exact(rows.pat_ids.len(), alloc);
+        lits.pat_ids.extend_from_slice(&rows.pat_ids, alloc);
+        lits.pat_ranges.reserve_exact(rows.pat_ranges.len(), alloc);
+        lits.pat_ranges.extend_from_slice(&rows.pat_ranges, alloc);
 
         let closure_count = checked.closures.len();
         let mut build_closures = Buffer::with_capacity_in(closure_count, alloc);
@@ -201,7 +197,7 @@ impl<'a> CheckedBodyEntry<'a> {
         {
             use blaze_typeck::{CoroutineWitness, InteriorIs};
 
-            let exec = with alloc = scratch { blaze_typeck::project_exec(&bv, &checked) }
+            let exec = { blaze_typeck::project_exec(&bv, &checked, scratch) }
                 .map_err(BuildError::Erasure)?;
             if let Some(exec) = exec {
                 let exec_body = exec.body();

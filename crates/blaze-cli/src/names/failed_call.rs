@@ -46,10 +46,8 @@ where
         return own;
     }
     let alloc = bump.alloc();
-    let mut calls = with alloc = alloc { crate::guarded::Scratch::new() };
-    with alloc = alloc {
-        calls.extend_from_iter(c.expansions.iter().filter(|(_, e)| e.refused().is_some()).map(|(call, _)| *call));
-    }
+    let mut calls = { crate::guarded::Scratch::new(alloc) };
+    calls.extend_from_iter(c.expansions.iter().filter(|(_, e)| e.refused().is_some()).map(|(call, _)| *call), alloc);
     calls.sort_unstable();
     for call in calls.iter() {
         let Some(row) = blaze_scope::names_record::refused_row(c, *call, bump) else { continue };

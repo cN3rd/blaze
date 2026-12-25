@@ -618,8 +618,9 @@ struct FusibleChain {
 pub fn fuse_module(
     module: &AirGpuModule,
     verified: &VerifiedGpuAir,
-) -> Result<(AirGpuModule, VerifiedGpuAir, FusionStats), FuseError> using alloc: Alloc<'_> {
-    fuse_module_for_target(module, verified, &TargetMemHierarchy::apple_m4())
+    alloc: Alloc<'_>,
+) -> Result<(AirGpuModule, VerifiedGpuAir, FusionStats), FuseError> {
+    fuse_module_for_target(module, verified, &TargetMemHierarchy::apple_m4(), alloc)
 }
 
 /// Performs Welder traffic-guided tree-level combinator fusion across every region of `module`
@@ -631,12 +632,13 @@ pub fn fuse_module_for_target(
     module: &AirGpuModule,
     verified: &VerifiedGpuAir,
     target: &TargetMemHierarchy,
-) -> Result<(AirGpuModule, VerifiedGpuAir, FusionStats), FuseError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(AirGpuModule, VerifiedGpuAir, FusionStats), FuseError> {
     if !verified.matches_module(module) {
         return Err(FuseError::Verify(GpuAirVerifyError::ProofMismatch));
     }
     // Clone the existing module tables into a fresh mutable module (zero stored allocators).
-    let mut out = LinearGuard::new(clone_module(module), |m| m.drop_with(alloc));
+    let mut out = LinearGuard::new(clone_module(module, alloc), |m| m.drop_with(alloc));
     let mut stats = FusionStats::default();
 
     let n_count = out.node_count();
@@ -645,12 +647,12 @@ pub fn fuse_module_for_target(
 
     // Count value uses across the entire module so we only fuse single-consumer streams.
     let mut use_counts = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
-    use_counts.resize(v_count, 0);
+    use_counts.resize(v_count, 0, alloc);
     count_value_uses(&out, use_counts.as_mut_slice());
 
     // Record enclosing `NodeKind::Tile` dimensions per region for Welder tile-traffic scoring.
     let mut region_tiles = LinearGuard::new(CompactVec::<[u32; 3]>::new(), |v| v.drop_with(alloc));
-    region_tiles.resize(r_count, [1, 1, 1]);
+    region_tiles.resize(r_count, [1, 1, 1], alloc);
     for &kind in out.node_kinds() {
         if let NodeKind::Tile { tile_m, tile_n, tile_k, body_region, .. } = kind {
             if let Some(slot) = region_tiles.as_mut_slice().get_mut(body_region.index()) {
@@ -661,14 +663,14 @@ pub fn fuse_module_for_target(
 
     // Track per-value and per-node remappings created when replacing chains.
     let mut val_remap = LinearGuard::new(CompactVec::<ValId>::new(), |v| v.drop_with(alloc));
-    val_remap.resize(v_count, ValId(u32::MAX));
+    val_remap.resize(v_count, ValId(u32::MAX), alloc);
 
     let mut node_remap = LinearGuard::new(CompactVec::<NodeId>::new(), |v| v.drop_with(alloc));
-    node_remap.resize(n_count, NodeId(u32::MAX));
+    node_remap.resize(n_count, NodeId(u32::MAX), alloc);
 
     // Track nodes eliminated from region node lists.
     let mut node_dead = LinearGuard::new(CompactVec::<bool>::new(), |v| v.drop_with(alloc));
-    node_dead.resize(n_count, false);
+    node_dead.resize(n_count, false, alloc);
 
     // Process every region in the module.
     for r_idx in 0..r_count {
@@ -711,7 +713,7 @@ pub fn fuse_module_for_target(
                         }
                     }
                 }
-                chains.push(chain);
+                chains.push(chain, alloc);
                 region_changed = true;
             }
         }
@@ -739,11 +741,11 @@ pub fn fuse_module_for_target(
                 let capacity = |err| {
                     FuseError::table_allocation(err, "fused pipeline exceeds AIR table capacity")
                 };
-                out.fused_stages.try_reserve(stage_slice.len()).map_err(capacity)?;
-                out.nodes.try_reserve(1).map_err(capacity)?;
-                out.vals.try_reserve(2).map_err(capacity)?;
-                out.val_pool.try_reserve(2).map_err(capacity)?;
-                let stage_range = out.push_fused_stages(stage_slice);
+                out.fused_stages.try_reserve(stage_slice.len(), alloc).map_err(capacity)?;
+                out.nodes.try_reserve(1, alloc).map_err(capacity)?;
+                out.vals.try_reserve(2, alloc).map_err(capacity)?;
+                out.val_pool.try_reserve(2, alloc).map_err(capacity)?;
+                let stage_range = out.push_fused_stages(stage_slice, alloc);
                 let effects = match chain.sink {
                     FusedSink::Reduce { .. } => EffectMask::READ_MEM,
                     FusedSink::Scan { .. } | FusedSink::Store { .. } => {
@@ -767,6 +769,7 @@ pub fn fuse_module_for_target(
                         (out_ty, out_unif, EffectMask::PURE),
                         (AirGpuTy::State, Uniformity::Uniform, effects),
                     ],
+                    alloc,
                 );
                 let &[new_val, new_state] = out.node_outputs(fused_nid) else {
                     return Err(FuseError::Verify(GpuAirVerifyError::ArityMismatch {
@@ -778,10 +781,10 @@ pub fn fuse_module_for_target(
 
                 // Extend remap tables to cover newly created values & nodes.
                 while val_remap.len() < out.val_count() {
-                    val_remap.push(ValId(u32::MAX));
+                    val_remap.push(ValId(u32::MAX), alloc);
                 }
                 while node_remap.len() < out.node_count() {
-                    node_remap.push(NodeId(u32::MAX));
+                    node_remap.push(NodeId(u32::MAX), alloc);
                 }
                 if let Some(slot) = val_remap.as_mut_slice().get_mut(old_sink_out.index()) {
                     *slot = new_val;
@@ -809,16 +812,16 @@ pub fn fuse_module_for_target(
                 stats.hbm_bytes_saved = stats.hbm_bytes_saved.saturating_add(chain.hbm_bytes_saved);
                 stats.last_selected_level = Some(chain.selected_level);
 
-                new_nodes.push(fused_nid);
+                new_nodes.push(fused_nid, alloc);
             } else {
-                new_nodes.push(nid);
+                new_nodes.push(nid, alloc);
             }
         }
 
-        out.node_pool.try_reserve(new_nodes.len()).map_err(|err| {
+        out.node_pool.try_reserve(new_nodes.len(), alloc).map_err(|err| {
             FuseError::table_allocation(err, "fused region exceeds AIR node pool capacity")
         })?;
-        let new_range = out.push_node_list(new_nodes.as_slice());
+        let new_range = out.push_node_list(new_nodes.as_slice(), alloc);
         if let Some(slot) = out.regions.column_mut::<2>().get_mut(r_idx) {
             *slot = new_range;
         }
@@ -830,7 +833,7 @@ pub fn fuse_module_for_target(
         apply_event_node_remaps(&mut out, node_remap.as_slice());
     }
 
-    let verified = verify_module(&out).map_err(FuseError::Verify)?;
+    let verified = verify_module(&out, alloc).map_err(FuseError::Verify)?;
     Ok((LinearGuard::dismiss(out), verified, stats))
 }
 
@@ -1420,39 +1423,39 @@ fn apply_event_node_remaps(module: &mut AirGpuModule, remap: &[NodeId]) {
     }
 }
 
-fn clone_module(src: &AirGpuModule) -> AirGpuModule using alloc: Alloc<'_> {
+fn clone_module(src: &AirGpuModule, alloc: Alloc<'_>) -> AirGpuModule {
     let mut dst = LinearGuard::new(AirGpuModule::new(), |m| m.drop_with(alloc));
     for &f in src.funcs.as_slice() {
-        dst.funcs.push(f);
+        dst.funcs.push(f, alloc);
     }
-    dst.shared_tiles.extend_from_slice(src.shared_tiles.as_slice());
-    dst.names.push_str(src.names.as_str());
+    dst.shared_tiles.extend_from_slice(src.shared_tiles.as_slice(), alloc);
+    dst.names.push_str(src.names.as_str(), alloc);
     for (&ty, &unif, &eff, &def) in src.vals.iter() {
-        dst.vals.push((ty, unif, eff, def));
+        dst.vals.push((ty, unif, eff, def), alloc);
     }
     for (&kind, &outs, &eff, &unif, &pol) in src.nodes.iter() {
-        dst.nodes.push((kind, outs, eff, unif, pol));
+        dst.nodes.push((kind, outs, eff, unif, pol), alloc);
     }
     for (&rk, &pr, &nr, &rr) in src.regions.iter() {
-        dst.regions.push((rk, pr, nr, rr));
+        dst.regions.push((rk, pr, nr, rr), alloc);
     }
     for &v in src.val_pool.as_slice() {
-        dst.val_pool.push(v);
+        dst.val_pool.push(v, alloc);
     }
     for &ty in src.type_pool.as_slice() {
-        dst.type_pool.push(ty);
+        dst.type_pool.push(ty, alloc);
     }
     for &n in src.node_pool.as_slice() {
-        dst.node_pool.push(n);
+        dst.node_pool.push(n, alloc);
     }
     for &a in src.switch_arms.as_slice() {
-        dst.switch_arms.push(a);
+        dst.switch_arms.push(a, alloc);
     }
     for &s in src.fused_stages.as_slice() {
-        dst.fused_stages.push(s);
+        dst.fused_stages.push(s, alloc);
     }
     for &ev in src.events.as_slice() {
-        dst.events.ops.push(ev);
+        dst.events.ops.push(ev, alloc);
     }
     dst.events.next_event = src.events.next_event;
     LinearGuard::dismiss(dst)

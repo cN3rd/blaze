@@ -8,8 +8,10 @@
 //! Scratch storage is guarded so parser recovery and unwinding release each column.
 #![no_std]
 #![forbid(unsafe_code)]
-#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![feature(register_tool, custom_inner_attributes)]
 #![feature(fn_traits, unboxed_closures)]
+// Tests build `TestArenaOpts { .. }` from its field defaults.
+#![cfg_attr(test, feature(default_field_values))]
 #![register_tool(blaze)]
 #![blaze::sans_io]
 #![deny(blaze::std_use)]
@@ -830,8 +832,8 @@ pub struct ZirFile {
 
 impl ZirFile {
     /// Eagerly lower a source file, including its function bodies.
-    pub fn parse(text: &str) -> Result<Self, ParseError> using alloc: Alloc<'_> {
-        lower::parse(text, Edition::CURRENT, Extensions::NONE, detect_verification_enabled(text), false)
+    pub fn parse(text: &str, alloc: Alloc<'_>) -> Result<Self, ParseError> {
+        lower::parse(text, Edition::CURRENT, Extensions::NONE, detect_verification_enabled(text), false, alloc)
     }
 
     pub fn token_text(&self, index: usize) -> &str { self.view().token_text(index) }
@@ -842,7 +844,7 @@ impl ZirFile {
 
     /// Lower only the requested outlined function body. The parent remains byte-identical.
     /// A body slab has the same record schema as a file or macro expansion slab.
-    pub fn lower_body(&self, item: ItemIdx) -> Result<ZirSlab, ParseError> using alloc: Alloc<'_> {
+    pub fn lower_body(&self, item: ItemIdx, alloc: Alloc<'_>) -> Result<ZirSlab, ParseError> {
         let i = wide(item.0);
         if self.item_kind.get(i) != Some(&ItemKind::Fn.byte())
             || self.item_flags.get(i).copied().unwrap_or_default() & item_flags::LAZY_BODY == 0 {
@@ -886,19 +888,20 @@ impl ZirFile {
                     return Err(invalid());
                 }
                 previous = local.end;
-                file.token_ranges.try_push(local).map_err(ParseError::refused)?;
+                file.token_ranges.try_push(local, alloc).map_err(ParseError::refused)?;
             }
-            file.strings.try_extend_from_slice(bytes).map_err(ParseError::allocation)?;
-            file.raw_tokens.try_extend_from_slice(words).map_err(ParseError::allocation)?;
+            file.strings.try_extend_from_slice(bytes, alloc).map_err(ParseError::allocation)?;
+            file.raw_tokens.try_extend_from_slice(words, alloc).map_err(ParseError::allocation)?;
             if self.rendered_expansion {
-                file.hygiene.try_extend_from_slice(&self.hygiene).map_err(ParseError::allocation)?;
+                file.hygiene.try_extend_from_slice(&self.hygiene, alloc).map_err(ParseError::allocation)?;
                 // These indexes are relative to the original expansion stream. Keep that coordinate
                 // space even though the body owns only its slice of parser words.
-                file.token_contexts.try_extend_from_slice(&self.token_contexts).map_err(ParseError::allocation)?;
-                file.origin_map.try_extend_from_slice(&self.origin_map).map_err(ParseError::allocation)?;
+                file.token_contexts.try_extend_from_slice(&self.token_contexts, alloc).map_err(ParseError::allocation)?;
+                file.origin_map.try_extend_from_slice(&self.origin_map, alloc).map_err(ParseError::allocation)?;
                 for token in tokens.start..tokens.end {
                     file.token_inputs.try_push(parent.token_input(token)
-                        .ok_or(ParseError::BadExpansion("missing body token provenance"))?)
+                        .ok_or(ParseError::BadExpansion("missing body token provenance"))?,
+                        alloc)
                         .map_err(ParseError::refused)?;
                 }
                 let first = self.holes.partition_point(|hole| hole.token < tokens.start);
@@ -906,13 +909,14 @@ impl ZirFile {
                 for hole in self.holes.get(first..end).ok_or_else(invalid)? {
                     if hole.token >= tokens.end { return Err(invalid()); }
                     let token = hole.token.checked_sub(tokens.start).ok_or_else(invalid)?;
-                    file.holes.try_push(Hole { token, ..*hole }).map_err(ParseError::refused)?;
+                    file.holes.try_push(Hole { token, ..*hole }, alloc).map_err(ParseError::refused)?;
                 }
             }
             Ok(())
-        })?;
+        },
+        alloc)?;
         let comptime = self.extensions != Extensions::ALL_BLAZE && fingerprint::has_comptime_qualifier(parent, i);
-        let file = lower::lower_tokens(file, parser::TopEntryPoint::Expr, comptime)?;
+        let file = lower::lower_tokens(file, parser::TopEntryPoint::Expr, comptime, alloc)?;
         Ok(ZirSlab { file })
     }
 
@@ -942,7 +946,7 @@ fn deferred_bodies_select_only_their_own_rendered_holes() -> Result<(), &'static
     use crate::scratch::guard;
 
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let text = "fn a(){0u32} fn b(){} fn c(){0u32}";
         let places = [
             (0, 2, 0), (3, 4, 1), (4, 5, 2), (5, 6, 3), (6, 7, 4), (7, 11, 5), (11, 12, 6),
@@ -953,16 +957,17 @@ fn deferred_bodies_select_only_their_own_rendered_holes() -> Result<(), &'static
         let tokens = blaze_expand::lex(text, blaze_expand::Edition::E2021, alloc)
             .map_err(|_| "lex rendered holes")?;
         let origins = places.iter().map(|&(_, _, index)| TokenOrigin::Def(index));
-        let mut expansion = expand::test_expansion(tokens, origins, Some(18));
+        let mut expansion = expand::test_expansion(tokens, origins, Some(18), alloc);
         expansion.holes.push(blaze_expand::Hole { token: 5, of: HoleOf::Column });
         let mut scratch = OutlineScratch::new_in(alloc);
         let slab = guard(ZirSlab::from_expansion(
             &expansion, Edition::Edition2021, Extensions::NONE, VerificationEnabled::Disabled,
             RenderedItems { text, columns: None, places: &places, scratch: &mut scratch },
+            alloc,
         ).map_err(|_| "lower rendered expansion")?, alloc);
-        let first = guard(slab.file.lower_body(ItemIdx(0)).map_err(|_| "lower first body")?, alloc);
-        let middle = guard(slab.file.lower_body(ItemIdx(1)).map_err(|_| "lower middle body")?, alloc);
-        let last = guard(slab.file.lower_body(ItemIdx(2)).map_err(|_| "lower last body")?, alloc);
+        let first = guard(slab.file.lower_body(ItemIdx(0), alloc).map_err(|_| "lower first body")?, alloc);
+        let middle = guard(slab.file.lower_body(ItemIdx(1), alloc).map_err(|_| "lower middle body")?, alloc);
+        let last = guard(slab.file.lower_body(ItemIdx(2), alloc).map_err(|_| "lower last body")?, alloc);
         assert_eq!(first.view().holes, &[Hole::new(1, HoleOf::Column)]);
         assert!(middle.view().holes.is_empty());
         assert_eq!(last.view().holes, &[Hole::new(1, HoleOf::Line)]);
@@ -993,11 +998,11 @@ impl DropWith<Alloc<'_>> for ZirFile {
 }
 
 /// The outlining entry point: function bodies stay token slices until requested.
-pub fn lower_file(bytes: &[u8], edition: Edition, ext: Extensions) -> Result<ZirFile, ParseError>
-using alloc: Alloc<'_> {
+pub fn lower_file(bytes: &[u8], edition: Edition, ext: Extensions, alloc: Alloc<'_>) -> Result<ZirFile, ParseError>
+{
     if u32::try_from(bytes.len()).is_err() { return Err(ParseError::TooLarge); }
     let text = core::str::from_utf8(bytes).map_err(ParseError::Utf8)?;
-    lower::parse(text, edition, ext, detect_verification_enabled(text), true)
+    lower::parse(text, edition, ext, detect_verification_enabled(text), true, alloc)
 }
 
 /// An expansion or deferred body is a side slab, never a splice into the parent.

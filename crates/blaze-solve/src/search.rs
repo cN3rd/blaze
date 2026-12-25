@@ -294,25 +294,25 @@ impl<'a> Inputs<'a> {
         let end = crate::error::row(self.words.len().saturating_add(w.len()))?;
         // No column may acquire a new row until all of them can grow.
         self.map.try_reserve(1).map_err(SolveError::Allocation)?;
-        with alloc = *self.map.allocator() {
-            self.rows.try_reserve(1).map_err(SolveError::Allocation)?;
-            self.next.try_reserve(1).map_err(SolveError::Allocation)?;
-            self.success.try_reserve(1).map_err(SolveError::Allocation)?;
-            self.answer_epoch.try_reserve(1).map_err(SolveError::Allocation)?;
-            self.on_stack.try_reserve(1).map_err(SolveError::Allocation)?;
-            self.prov_ends.try_reserve(1).map_err(SolveError::Allocation)?;
-            self.seed_val.try_reserve(1).map_err(SolveError::Allocation)?;
-            self.seed_scope.try_reserve(1).map_err(SolveError::Allocation)?;
-            self.words.try_extend_from_slice(w).map_err(SolveError::Allocation)?;
-            self.rows.push(end);
+        { let alloc = *self.map.allocator();
+            self.rows.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
+            self.next.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
+            self.success.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
+            self.answer_epoch.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
+            self.on_stack.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
+            self.prov_ends.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
+            self.seed_val.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
+            self.seed_scope.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
+            self.words.try_extend_from_slice(w, alloc).map_err(SolveError::Allocation)?;
+            self.rows.push(end, alloc);
             let head = self.map.insert(h, id).unwrap_or(NONE);
-            self.next.push(head);
-            self.success.push(None);
-            self.answer_epoch.push(0);
-            self.on_stack.push(NONE);
-            self.prov_ends.push((NONE, NONE));
-            self.seed_val.push(None);
-            self.seed_scope.push(NONE);
+            self.next.push(head, alloc);
+            self.success.push(None, alloc);
+            self.answer_epoch.push(0, alloc);
+            self.on_stack.push(NONE, alloc);
+            self.prov_ends.push((NONE, NONE), alloc);
+            self.seed_val.push(None, alloc);
+            self.seed_scope.push(NONE, alloc);
         }
         Ok(id)
     }
@@ -379,8 +379,8 @@ impl<'a> Inputs<'a> {
             } else {
                 let at = crate::error::row(self.overflow.len())?;
                 self.overflow_index.try_reserve(1).map_err(SolveError::Allocation)?;
-                with alloc = *self.map.allocator() {
-                    self.overflow.try_reserve(1).map_err(SolveError::Allocation)?;
+                { let alloc = *self.map.allocator();
+                    self.overflow.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
                 }
                 Target::Append(at)
             }
@@ -398,12 +398,12 @@ impl<'a> Inputs<'a> {
             let end = crate::error::row(self.nested_pool.len().saturating_add(nested.len()))?;
             (s, end - s)
         };
-        with alloc = *self.map.allocator() {
-            self.reads_pool.try_reserve(reads.len()).map_err(SolveError::Allocation)?;
+        { let alloc = *self.map.allocator();
+            self.reads_pool.try_reserve(reads.len(), alloc).map_err(SolveError::Allocation)?;
             if nested_range.1 != u32::MAX {
-                self.nested_pool.try_extend_from_slice(nested).map_err(SolveError::Allocation)?;
+                self.nested_pool.try_extend_from_slice(nested, alloc).map_err(SolveError::Allocation)?;
             }
-            self.reads_pool.extend_from_slice(reads);
+            self.reads_pool.extend_from_slice(reads, alloc);
         }
         let entry = Entry { ans, required_depth, nested: nested_range, reads: (rs, reads_end - rs), overflow };
         match target {
@@ -413,7 +413,7 @@ impl<'a> Inputs<'a> {
             }
             Target::Replace(slot) => slot.entry = entry,
             Target::Append(at) => {
-                with alloc = *self.map.allocator() { self.overflow.push(OverflowEntry { input, depth, entry }); }
+                { let alloc = *self.map.allocator(); self.overflow.push(OverflowEntry { input, depth, entry }, alloc); }
                 self.overflow_index.insert((input, depth), at);
             }
         }
@@ -487,10 +487,10 @@ impl<'a> Inputs<'a> {
         if self.prov.is_empty() || p.highest > self.prov_max_highest {
             self.prov_max_highest = p.highest;
         }
-        with alloc = *self.map.allocator() {
-            self.prov.push(p);
-            self.prov_depth.push((depth, required));
-            self.prov_next.push(NONE);
+        { let alloc = *self.map.allocator();
+            self.prov.push(p, alloc);
+            self.prov_depth.push((depth, required), alloc);
+            self.prov_next.push(NONE, alloc);
         }
     }
 
@@ -614,7 +614,7 @@ impl<'a> Inputs<'a> {
         }
         let (Some(value), Some(owner)) = (self.seed_val.get_mut(idx), self.seed_scope.get_mut(idx)) else { return };
         if value.is_none() {
-            with alloc = *self.map.allocator() { self.seeded.push(input); }
+            { let alloc = *self.map.allocator(); self.seeded.push(input, alloc); }
             *owner = scope;
         } else if scope < *owner {
             *owner = scope;

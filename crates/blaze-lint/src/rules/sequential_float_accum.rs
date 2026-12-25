@@ -130,8 +130,8 @@ impl<'u> Stream<'u> {
             }
         }
         if entry.len > 0 {
-            with alloc = sink.alloc {
-                let _recorded = sink.record(self.loops.try_push(entry));
+            { let alloc = sink.alloc;
+                let _recorded = sink.record(self.loops.try_push(entry, alloc));
             }
         }
     }

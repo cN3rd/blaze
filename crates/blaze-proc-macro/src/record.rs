@@ -218,7 +218,8 @@ impl OnDir {
         whole: &[u8],
         limit: Option<u64>,
         single_read_plant: bool,
-    ) -> Result<(), FilesError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), FilesError> {
         let guard = self.lock_exclusive(&lock)?;
         let result = self.cx(name).and_then(|cx| {
             // For ordinary records, a file too large for the read buffer is an error.
@@ -795,7 +796,7 @@ impl DirStore {
         let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).map_err(|cause| FilesError::Stopped { name, cause: RecordStop::Frame(cause) })?;
         let erased = blaze_own::Erased::new(&frame);
         let alloc = erased.handle();
-        let mut whole = with alloc = alloc { sealed_probe(bytes) };
+        let mut whole = { sealed_probe(bytes, alloc) };
         if self.plant == RecordPlant::BlindOverwrite {
             return self.files.publish(&name, whole.as_slice());
         }
@@ -811,15 +812,15 @@ impl DirStore {
         if let Some((held, len)) = held {
             return if held.as_slice().get(..len) == Some(bytes) { Ok(()) } else { Err(FilesError::OtherBytes { name }) };
         }
-        with alloc = alloc { self.repair_c_probe_after_invalid(&name, bytes) }
+        self.repair_c_probe_after_invalid(&name, bytes, alloc)
     }
 
     /// Repair path taken after `publish_if_absent` saw an existing entry and the initial bounded
     /// read found it invalid (torn/corrupted/oversized): acquires `c-probe/.repair.lock`, re-checks
     /// under the lock so a concurrent valid repair is never overwritten, and atomically publishes.
     #[cfg(feature = "runtime")]
-    fn repair_c_probe_after_invalid(&self, name: &RecordName, bytes: &[u8]) -> Result<(), FilesError> using alloc: Alloc<'_> {
-        let whole = sealed_probe(bytes);
+    fn repair_c_probe_after_invalid(&self, name: &RecordName, bytes: &[u8], alloc: Alloc<'_>) -> Result<(), FilesError> {
+        let whole = sealed_probe(bytes, alloc);
         let lock_name = RecordName::from_ascii(b"c-probe/.repair.lock");
         if self.plant == RecordPlant::UnserializedRepair {
             return self.files.publish(name, whole.as_slice());
@@ -827,6 +828,7 @@ impl DirStore {
         self.files.repair_sealed(
             lock_name, name, bytes, whole.as_slice(),
             Some(crate::probe_clang::MAX_RECORD_BYTES), self.plant == RecordPlant::SingleReadCProbe,
+            alloc,
         )
     }
 
@@ -858,20 +860,16 @@ impl DirStore {
         let len = name.sealed_len(bytes.len(), MAX_RECORD)?;
         let alloc = Alloc::global();
         let mut whole = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
-        with alloc = alloc {
-            whole.0.try_reserve_exact(len).map_err(|cause| FilesError::Stopped { name, cause: RecordStop::Alloc(cause) })?;
-            whole.0.extend_from_slice(bytes);
-            whole.0.extend_from_slice(&ContentId::of(SEAL, bytes).0);
-        }
+        whole.0.try_reserve_exact(len, alloc).map_err(|cause| FilesError::Stopped { name, cause: RecordStop::Alloc(cause) })?;
+        whole.0.extend_from_slice(bytes, alloc);
+        whole.0.extend_from_slice(&ContentId::of(SEAL, bytes).0, alloc);
         if self.files.publish_if_absent(&name, &whole.0)? {
             return Ok(());
         }
         // Another writer may have won after the initial miss. Serialize repairs and
         // compare again through the lock before replacing a torn record.
         let lock = RecordName::from_ascii(b".record-repair.lock");
-        with alloc = alloc {
-            self.files.repair_sealed(lock, &name, bytes, &whole.0, None, false)
-        }
+        self.files.repair_sealed(lock, &name, bytes, &whole.0, None, false, alloc)
     }
 }
 
@@ -1321,13 +1319,13 @@ impl<'b> Cursor<'b> {
 }
 
 /// Fill blaze-expand's own output buffers directly for live, loose and dense answers.
-pub(crate) fn new_produced<'a>(tokens: TokenStream<'a>, reads: Reads<'a>) -> Produced<'a> using alloc: Alloc<'a> {
+pub(crate) fn new_produced<'a>(tokens: TokenStream<'a>, reads: Reads<'a>, alloc: Alloc<'a>) -> Produced<'a> {
     Produced {
         tokens,
         reads,
-        origins: blaze_expand::GuardedVec::empty(),
-        diagnostics: blaze_expand::GuardedVec::empty(),
-        text: blaze_expand::GuardedVec::empty(),
+        origins: blaze_expand::GuardedVec::empty(alloc),
+        diagnostics: blaze_expand::GuardedVec::empty(alloc),
+        text: blaze_expand::GuardedVec::empty(alloc),
     }
 }
 
@@ -1343,7 +1341,7 @@ fn answer_of<'a>(mut c: Cursor<'_>, reads: Reads<'a>, edition: Edition, alloc: A
         let text = c.str("a token's text")?;
         tokens.push(kind, text, ctx).map_err(Corrupt::Stream)?;
     }
-    let mut out = with alloc = alloc { new_produced(tokens, reads) };
+    let mut out = { new_produced(tokens, reads, alloc) };
     for _ in 0..count {
         out.origins.push(c.origin()?);
     }
@@ -1397,9 +1395,9 @@ fn tail_of(mut c: Cursor<'_>, out: &mut Produced<'_>) -> Result<(), Corrupt> {
 }
 
 #[cfg(feature = "runtime")]
-fn sealed_probe<'a>(body: &[u8]) -> GuardedVec<'a, u8> using alloc: Alloc<'a> {
+fn sealed_probe<'a>(body: &[u8], alloc: Alloc<'a>) -> GuardedVec<'a, u8> {
     // put_c_probe bounds the body by MAX_RECORD_BYTES minus the seal before either write path.
-    let mut whole = GuardedVec::with_capacity(body.len() + SEAL_LEN + 1);
+    let mut whole = GuardedVec::with_capacity(body.len() + SEAL_LEN + 1, alloc);
     whole.extend_from_slice(body);
     whole.extend_from_slice(&ContentId::of(SEAL, body).0);
     whole

@@ -290,7 +290,8 @@ pub fn resign_macho_after_patch(
     bytes: &mut blaze_own::cap::Vec<u8>,
     slot_offset: usize,
     slot_len: usize,
-) -> Result<(), &'static str> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), &'static str> {
     const MH_MAGIC_64: u32 = 0xFEED_FACF;
     const LC_SEGMENT_64: u32 = 0x19;
     const LC_CODE_SIGNATURE: u32 = 0x1D;
@@ -387,7 +388,7 @@ pub fn resign_macho_after_patch(
     bytes.get_mut(linkedit_off + 48..linkedit_off + 56).ok_or("truncated __LINKEDIT filesize")?
         .copy_from_slice(&new_linkedit_filesize.to_le_bytes());
     bytes.truncate(sig_off);
-    if !blaze_export::sign::sign(bytes, "blaze-launcher", text_len, true) {
+    if !blaze_export::sign::sign(bytes, "blaze-launcher", text_len, true, alloc) {
         return Err("could not append launcher Mach-O signature");
     }
     Ok(())
@@ -679,9 +680,9 @@ pub fn read_geometry_sidecar(sidecar_path: &str) -> Option<LauncherGeometry> {
     LauncherGeometry::decode(&bytes)
 }
 
-fn sidecar_temp<'a>(sidecar_path: &str, pid: u32) -> Guarded<'a, String> using alloc: Alloc<'a> {
-    let mut tmp = guard(String::with_capacity(sidecar_path.len().saturating_add(24)), alloc);
-    format_into(&mut tmp.0, format_args!("{sidecar_path}.tmp.{pid}"));
+fn sidecar_temp<'a>(sidecar_path: &str, pid: u32, alloc: Alloc<'a>) -> Guarded<'a, String> {
+    let mut tmp = guard(String::with_capacity(sidecar_path.len().saturating_add(24), alloc), alloc);
+    format_into(&mut tmp.0, format_args!("{sidecar_path}.tmp.{pid}"), alloc);
     tmp
 }
 
@@ -724,7 +725,7 @@ pub fn write_geometry_sidecar(
     use blaze_sys::posix::io::{CWD, OpenFlags, openat};
     use blaze_sys::posix::proc::rename_at;
 
-    let path = with alloc = alloc { sidecar_temp(sidecar_path, pid) };
+    let path = { sidecar_temp(sidecar_path, pid, alloc) };
     let tmp = &path.0;
     remove_staged(tmp.as_str())?;
     let flags = OpenFlags::WRITE
@@ -764,7 +765,7 @@ pub fn write_geometry_sidecar(
     if sidecar_path.is_empty() || sidecar_path.as_bytes().contains(&0) {
         return Err(ReadFileError::InvalidPath);
     }
-    let path = with alloc = alloc { sidecar_temp(sidecar_path, pid) };
+    let path = { sidecar_temp(sidecar_path, pid, alloc) };
     let tmp = &path.0;
     let encoded = geom.encode();
     std::fs::write(tmp.as_str(), encoded).map_err(|_| ReadFileError::Os(blaze_sys::Errno::Io))?;
@@ -924,11 +925,11 @@ pub fn clone_and_patch_launcher(
     let slot = expected.bytes.get(off..off.saturating_add(STUB_SLOT_SIZE))
         .ok_or(ClonePatchError::Slot("slot out of bounds"))?;
 
-    let path = with alloc = alloc {
-        let mut path = guard(String::with_capacity(output_path.len().saturating_add(32)), alloc);
+    let path = {
+        let mut path = guard(String::with_capacity(output_path.len().saturating_add(32), alloc), alloc);
         match output_path.rsplit_once('/') {
-            Some((dir, file)) => format_into(&mut path.0, format_args!("{dir}/.{file}.blaze-jit-{pid}.tmp")),
-            None => format_into(&mut path.0, format_args!(".{output_path}.blaze-jit-{pid}.tmp")),
+            Some((dir, file)) => format_into(&mut path.0, format_args!("{dir}/.{file}.blaze-jit-{pid}.tmp"), alloc),
+            None => format_into(&mut path.0, format_args!(".{output_path}.blaze-jit-{pid}.tmp"), alloc),
         }
         path
     };
@@ -1196,13 +1197,14 @@ impl fmt::Display for JitManifestError {
 impl<'a> JitBuildManifest<'a> {
     /// Serializes this manifest into deterministic `key=value\n` UTF-8 text (all paths hex-encoded
     /// so arbitrary spaces/newlines never corrupt line parsing).
-    pub fn encode<'b>(&self) -> Guarded<'b, String> using alloc: Alloc<'b> {
+    pub fn encode<'b>(&self, alloc: Alloc<'b>) -> Guarded<'b, String> {
         let mut text = guard(String::new(), alloc);
         let out = &mut text.0;
         format_into(out, format_args!(
             "mode=jit-exec\nversion={JIT_MANIFEST_VERSION}\nblaze_hex={}\ncheckout_hex={}\n",
             Hex(self.blaze.as_bytes()), Hex(self.checkout.as_bytes()),
-        ));
+        ),
+        alloc);
         for (key, value) in [
             ("store_home_hex", self.store_home),
             ("blaze_home_hex", self.blaze_home),
@@ -1210,7 +1212,7 @@ impl<'a> JitBuildManifest<'a> {
             ("sdk_root_hex", self.sdk_root),
         ] {
             if let Some(path) = value {
-                format_into(out, format_args!("{key}={}\n", Hex(path.as_bytes())));
+                format_into(out, format_args!("{key}={}\n", Hex(path.as_bytes())), alloc);
             }
         }
         let patch_mode = match self.reflect_patches {
@@ -1223,7 +1225,8 @@ impl<'a> JitBuildManifest<'a> {
             Hex(&self.cert), Hex(self.package.as_bytes()), Hex(self.bin.as_bytes()),
             Hex(self.manifest.as_bytes()), Hex(self.root.as_bytes()), Hex(self.edition.as_bytes()),
             self.scope_kind.as_str(), Hex(&self.toolchain), Hex(&self.pgo_key), Hex(&self.launcher_digest),
-        ));
+        ),
+        alloc);
         text
     }
 
@@ -1375,7 +1378,7 @@ mod tests {
             pgo_key: [0x33; 32],
             launcher_digest: [0x44; 32],
         };
-        let payload = with alloc = alloc { original.encode() };
+        let payload = { original.encode(alloc) };
         let encoded = &payload.0;
         assert!(encoded.len() < STUB_SLOT_SIZE - STUB_SLOT_HEADER);
         assert!(encoded.as_str().contains("\npackage_hex=68656c6c6f\nbin_hex=68656c6c6f\n"));
@@ -1392,7 +1395,7 @@ mod tests {
             sdk_root: None,
             ..original.clone()
         };
-        let only_encoded = with alloc = alloc { blaze_home_only.encode() };
+        let only_encoded = { blaze_home_only.encode(alloc) };
         let only_decoded = JitBuildManifest::decode(only_encoded.0.as_bytes(), &frame)
             .map_err(|err| err.to_string())?;
         assert_eq!(only_decoded, blaze_home_only);

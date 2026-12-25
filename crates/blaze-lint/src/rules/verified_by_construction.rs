@@ -110,8 +110,8 @@ impl Stream {
         }
         if view.is_ident(i, "struct") {
             if let Some((open, close)) = checked_fields(view, sink, i) {
-                with alloc = sink.alloc {
-                    self.fields.push(Frame { open, close, skip_to: 0 });
+                { let alloc = sink.alloc;
+                    self.fields.push(Frame { open, close, skip_to: 0 }, alloc);
                 }
             }
         } else if view.is_ident(i, "fn")
@@ -119,8 +119,8 @@ impl Stream {
             && !is_locally_allowed(view, i, "verified_by_construction")
         {
             if let Some((_, _, open, close)) = find_fn_parts(view, i) {
-                with alloc = sink.alloc {
-                    self.ctors.push(Frame { open, close, skip_to: 0 });
+                { let alloc = sink.alloc;
+                    self.ctors.push(Frame { open, close, skip_to: 0 }, alloc);
                 }
             }
         }

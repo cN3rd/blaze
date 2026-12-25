@@ -28,18 +28,18 @@ const TAB_OPTIONS: WriteOptions = WriteOptions {
     most_depth: Limits::MOST_DEPTH,
 };
 
-fn key<'a>(name: &str) -> String<Alloc<'a>> using alloc: Alloc<'a> {
+fn key<'a>(name: &str, alloc: Alloc<'a>) -> String<Alloc<'a>> {
     String::from_str_in(name, alloc)
 }
 
-fn text<'a>(value: &str) -> Value<Alloc<'a>> using alloc: Alloc<'a> {
+fn text<'a>(value: &str, alloc: Alloc<'a>) -> Value<Alloc<'a>> {
     Value::Text(String::from_str_in(value, alloc))
 }
 
-fn report_error<'a>(reason: &str) -> Value<Alloc<'a>> using alloc: Alloc<'a> {
+fn report_error<'a>(reason: &str, alloc: Alloc<'a>) -> Value<Alloc<'a>> {
     let mut map = Map::with_capacity_in(2, alloc);
-    map.insert(key("error"), text(reason));
-    map.insert(key("certified"), Value::Bool(false));
+    map.insert(key("error", alloc), text(reason, alloc));
+    map.insert(key("certified", alloc), Value::Bool(false));
     Value::Map(map)
 }
 
@@ -51,7 +51,7 @@ fn u32_val<'a>(value: u32) -> Value<Alloc<'a>> {
     Value::Int(DataInt::from_u64(u64::from(value)))
 }
 
-fn digest_val<'a>(digest: u64) -> Value<Alloc<'a>> using alloc: Alloc<'a> {
+fn digest_val<'a>(digest: u64, alloc: Alloc<'a>) -> Value<Alloc<'a>> {
     let mut bytes = Vec::with_capacity_in(8, alloc);
     bytes.extend_from_slice(&digest.to_be_bytes());
     Value::Bytes(bytes)
@@ -68,49 +68,51 @@ fn pct_tenths(numerator: u32, denominator: u32) -> f64 {
     f64::from(u16::try_from(tenths).unwrap_or(1000)) / 10.0
 }
 
-fn stage_cutoffs_value<'a>(stats: &[StageCutoffStats]) -> Value<Alloc<'a>> using alloc: Alloc<'a> {
+fn stage_cutoffs_value<'a>(stats: &[StageCutoffStats], alloc: Alloc<'a>) -> Value<Alloc<'a>> {
     let mut list = Vec::new_in(alloc);
     for slot in stats {
         if slot.entered == 0 {
             continue;
         }
         let mut row = Map::with_capacity_in(6, alloc);
-        row.insert(key("stage"), text(slot.stage.as_str()));
-        row.insert(key("entered"), u32_val(slot.entered));
-        row.insert(key("identical"), u32_val(slot.identical));
-        row.insert(key("cutoff_pct"), Value::Float(pct_tenths(slot.identical, slot.entered)));
-        row.insert(key("wasted_dur_ns"), u64_val(slot.wasted_dur_ns));
-        row.insert(key("total_dur_ns"), u64_val(slot.total_dur_ns));
+        row.insert(key("stage", alloc), text(slot.stage.as_str(), alloc));
+        row.insert(key("entered", alloc), u32_val(slot.entered));
+        row.insert(key("identical", alloc), u32_val(slot.identical));
+        row.insert(key("cutoff_pct", alloc), Value::Float(pct_tenths(slot.identical, slot.entered)));
+        row.insert(key("wasted_dur_ns", alloc), u64_val(slot.wasted_dur_ns));
+        row.insert(key("total_dur_ns", alloc), u64_val(slot.total_dur_ns));
         list.push(Value::Map(row));
     }
     Value::List(list)
 }
 
-fn query_error<'a>(failure: AllocFailure) -> Value<Alloc<'a>> using alloc: Alloc<'a> {
+fn query_error<'a>(failure: AllocFailure, alloc: Alloc<'a>) -> Value<Alloc<'a>> {
     report_error(match failure {
         AllocFailure::CapacityOverflow { .. } => "causal query capacity overflow",
         AllocFailure::Refused { .. } => "allocator refused causal query storage",
-    })
+    },
+    alloc)
 }
 
 fn overbroad_cells_value<'a, A: Allocator + Copy>(
     graph: &CausalGraph<A>,
     limit: usize,
-) -> Result<Value<Alloc<'a>>, AllocFailure> using alloc: Alloc<'a> {
-    let cells = LinearGuard::new(graph.overbroad_cells(limit)?, |v| v.drop_with(alloc));
+    alloc: Alloc<'a>,
+) -> Result<Value<Alloc<'a>>, AllocFailure> {
+    let cells = LinearGuard::new(graph.overbroad_cells(limit, alloc)?, |v| v.drop_with(alloc));
     let mut list = Vec::with_capacity_in(cells.len().min(crate::graph::INITIAL_ROWS), alloc);
     for cell in cells.iter() {
         let mut row = Map::with_capacity_in(7, alloc);
-        row.insert(key("definer_label"), text(cell.definer_label.as_str()));
-        row.insert(key("cell_kind"), text(cell.cell_kind.as_str()));
-        row.insert(key("identical_triggers"), u32_val(cell.identical_triggers));
-        row.insert(key("triggered_total"), u32_val(cell.triggered_total));
+        row.insert(key("definer_label", alloc), text(cell.definer_label.as_str(), alloc));
+        row.insert(key("cell_kind", alloc), text(cell.cell_kind.as_str(), alloc));
+        row.insert(key("identical_triggers", alloc), u32_val(cell.identical_triggers));
+        row.insert(key("triggered_total", alloc), u32_val(cell.triggered_total));
         row.insert(
-            key("waste_pct"),
+            key("waste_pct", alloc),
             Value::Float(pct_tenths(cell.identical_triggers, cell.triggered_total)),
         );
-        row.insert(key("wasted_dur_ns"), u64_val(cell.wasted_dur_ns));
-        row.insert(key("total_dur_ns"), u64_val(cell.total_dur_ns));
+        row.insert(key("wasted_dur_ns", alloc), u64_val(cell.wasted_dur_ns));
+        row.insert(key("total_dur_ns", alloc), u64_val(cell.total_dur_ns));
         list.push(Value::Map(row));
     }
     Ok(Value::List(list))
@@ -120,35 +122,37 @@ fn overbroad_cells_value<'a, A: Allocator + Copy>(
 pub fn top_roots_to_value<'a, A: Allocator + Copy>(
     graph: &CausalGraph<A>,
     limit: usize,
-) -> Value<Alloc<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Value<Alloc<'a>> {
     if !graph.is_valid() {
-        return report_error("invalid causal forest");
+        return report_error("invalid causal forest", alloc);
     }
-    match ranked_roots_value(graph, limit) {
+    match ranked_roots_value(graph, limit, alloc) {
         Ok(value) => value,
-        Err(failure) => query_error(failure),
+        Err(failure) => query_error(failure, alloc),
     }
 }
 
 fn ranked_roots_value<'a, A: Allocator + Copy>(
     graph: &CausalGraph<A>,
     limit: usize,
-) -> Result<Value<Alloc<'a>>, AllocFailure> using alloc: Alloc<'a> {
-    let roots = LinearGuard::new(graph.top_roots(limit)?, |v| v.drop_with(alloc));
+    alloc: Alloc<'a>,
+) -> Result<Value<Alloc<'a>>, AllocFailure> {
+    let roots = LinearGuard::new(graph.top_roots(limit, alloc)?, |v| v.drop_with(alloc));
     let mut list = Vec::with_capacity_in(roots.len().min(crate::graph::INITIAL_ROWS), alloc);
     for root in roots.iter() {
         let mut row = Map::with_capacity_in(11, alloc);
-        row.insert(key("root_idx"), u32_val(root.root_idx));
-        row.insert(key("label"), text(root.label.as_str()));
-        row.insert(key("crate"), text(root.crate_name.as_str()));
-        row.insert(key("stage"), text(root.stage.as_str()));
-        row.insert(key("cause"), text(root.cause_kind.as_str()));
-        row.insert(key("dur_ns"), u64_val(root.dur_ns));
-        row.insert(key("subtree_dur_ns"), u64_val(root.subtree_dur_ns));
-        row.insert(key("fanout_direct"), u32_val(root.fanout_direct));
-        row.insert(key("fanout_total"), u32_val(root.fanout_total));
-        row.insert(key("wasted"), u32_val(root.wasted_descendants));
-        row.insert(key("failed"), Value::Bool(root.failed));
+        row.insert(key("root_idx", alloc), u32_val(root.root_idx));
+        row.insert(key("label", alloc), text(root.label.as_str(), alloc));
+        row.insert(key("crate", alloc), text(root.crate_name.as_str(), alloc));
+        row.insert(key("stage", alloc), text(root.stage.as_str(), alloc));
+        row.insert(key("cause", alloc), text(root.cause_kind.as_str(), alloc));
+        row.insert(key("dur_ns", alloc), u64_val(root.dur_ns));
+        row.insert(key("subtree_dur_ns", alloc), u64_val(root.subtree_dur_ns));
+        row.insert(key("fanout_direct", alloc), u32_val(root.fanout_direct));
+        row.insert(key("fanout_total", alloc), u32_val(root.fanout_total));
+        row.insert(key("wasted", alloc), u32_val(root.wasted_descendants));
+        row.insert(key("failed", alloc), Value::Bool(root.failed));
         list.push(Value::Map(row));
     }
     Ok(Value::List(list))
@@ -160,7 +164,7 @@ pub fn render_top_roots_tab<'a, A: Allocator + Copy>(
     limit: usize,
     alloc: Alloc<'a>,
 ) -> Result<String<Alloc<'a>>, WriteError<Alloc<'a>>> {
-    let value = with (alloc = alloc) { top_roots_to_value(graph, limit) };
+    let value = { top_roots_to_value(graph, limit, alloc) };
     blaze_tab::write_with(&value, TAB_OPTIONS, alloc)
 }
 
@@ -168,18 +172,19 @@ pub fn render_top_roots_tab<'a, A: Allocator + Copy>(
 pub fn wasted_to_value<'a, A: Allocator + Copy>(
     graph: &CausalGraph<A>,
     limit: usize,
-) -> Value<Alloc<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Value<Alloc<'a>> {
     if !graph.is_valid() {
-        return report_error("invalid causal forest");
+        return report_error("invalid causal forest", alloc);
     }
     let stages = graph.stage_cutoffs();
     let mut map = Map::with_capacity_in(2, alloc);
-    map.insert(key("stages"), stage_cutoffs_value(&stages));
-    let cells = match overbroad_cells_value(graph, limit) {
+    map.insert(key("stages", alloc), stage_cutoffs_value(&stages, alloc));
+    let cells = match overbroad_cells_value(graph, limit, alloc) {
         Ok(cells) => cells,
-        Err(failure) => return query_error(failure),
+        Err(failure) => return query_error(failure, alloc),
     };
-    map.insert(key("overbroad_cells"), cells);
+    map.insert(key("overbroad_cells", alloc), cells);
     Value::Map(map)
 }
 
@@ -189,7 +194,7 @@ pub fn render_wasted_tab<'a, A: Allocator + Copy>(
     limit: usize,
     alloc: Alloc<'a>,
 ) -> Result<String<Alloc<'a>>, WriteError<Alloc<'a>>> {
-    let value = with (alloc = alloc) { wasted_to_value(graph, limit) };
+    let value = { wasted_to_value(graph, limit, alloc) };
     blaze_tab::write_with(&value, TAB_OPTIONS, alloc)
 }
 
@@ -197,29 +202,30 @@ pub fn render_wasted_tab<'a, A: Allocator + Copy>(
 pub fn path_to_value<'a, A: Allocator + Copy>(
     graph: &CausalGraph<A>,
     task_idx: u32,
-) -> Value<Alloc<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Value<Alloc<'a>> {
     if !graph.is_valid() {
-        return report_error("invalid causal forest");
+        return report_error("invalid causal forest", alloc);
     }
     let hops = graph.shortest_path_to(task_idx);
     if hops.is_empty() {
-        return report_error("no rooted path for requested task index");
+        return report_error("no rooted path for requested task index", alloc);
     }
     let mut list = Vec::with_capacity_in(hops.len().min(crate::graph::INITIAL_ROWS), alloc);
     for hop in hops.iter() {
         let mut row = Map::with_capacity_in(12, alloc);
-        row.insert(key("depth"), u32_val(hop.depth));
-        row.insert(key("task_idx"), u32_val(hop.task_idx));
-        row.insert(key("label"), text(hop.label.as_str()));
-        row.insert(key("crate"), text(hop.crate_name.as_str()));
-        row.insert(key("stage"), text(hop.stage.as_str()));
-        row.insert(key("cause"), text(hop.cause_kind.as_str()));
-        row.insert(key("definer_label"), text(hop.definer_label.as_str()));
-        row.insert(key("cell_kind"), text(hop.cell_kind.as_str()));
-        row.insert(key("was_digest"), digest_val(hop.was_digest));
-        row.insert(key("now_digest"), digest_val(hop.now_digest));
-        row.insert(key("dur_ns"), u64_val(hop.dur_ns));
-        row.insert(key("identical"), Value::Bool(hop.identical));
+        row.insert(key("depth", alloc), u32_val(hop.depth));
+        row.insert(key("task_idx", alloc), u32_val(hop.task_idx));
+        row.insert(key("label", alloc), text(hop.label.as_str(), alloc));
+        row.insert(key("crate", alloc), text(hop.crate_name.as_str(), alloc));
+        row.insert(key("stage", alloc), text(hop.stage.as_str(), alloc));
+        row.insert(key("cause", alloc), text(hop.cause_kind.as_str(), alloc));
+        row.insert(key("definer_label", alloc), text(hop.definer_label.as_str(), alloc));
+        row.insert(key("cell_kind", alloc), text(hop.cell_kind.as_str(), alloc));
+        row.insert(key("was_digest", alloc), digest_val(hop.was_digest, alloc));
+        row.insert(key("now_digest", alloc), digest_val(hop.now_digest, alloc));
+        row.insert(key("dur_ns", alloc), u64_val(hop.dur_ns));
+        row.insert(key("identical", alloc), Value::Bool(hop.identical));
         list.push(Value::Map(row));
     }
     Value::List(list)
@@ -231,7 +237,7 @@ pub fn render_path_tab<'a, A: Allocator + Copy>(
     task_idx: u32,
     alloc: Alloc<'a>,
 ) -> Result<String<Alloc<'a>>, WriteError<Alloc<'a>>> {
-    let value = with (alloc = alloc) { path_to_value(graph, task_idx) };
+    let value = { path_to_value(graph, task_idx, alloc) };
     blaze_tab::write_with(&value, TAB_OPTIONS, alloc)
 }
 
@@ -241,15 +247,16 @@ pub fn summary_to_value<'a, A: Allocator + Copy>(
     graph: &CausalGraph<A>,
     meta: &CausalMeta,
     top_limit: usize,
-) -> Value<Alloc<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Value<Alloc<'a>> {
     if !graph.is_valid() {
-        return report_error("invalid causal forest");
+        return report_error("invalid causal forest", alloc);
     }
     if meta.schema != CAUSAL_SCHEMA {
-        return report_error("unsupported causal schema");
+        return report_error("unsupported causal schema", alloc);
     }
     if graph.len() > meta.total_tasks.widen_to::<usize>() {
-        return report_error("causal row count exceeds total_tasks");
+        return report_error("causal row count exceeds total_tasks", alloc);
     }
     // A valid forest bounds both the row count and the sum of all durations.
     let mut root_count = 0u32;
@@ -274,27 +281,27 @@ pub fn summary_to_value<'a, A: Allocator + Copy>(
 
     let stages = graph.stage_cutoffs();
     let mut map = Map::with_capacity_in(13, alloc);
-    map.insert(key("schema"), text(meta.schema));
-    map.insert(key("request_gen"), u64_val(meta.request_gen));
-    map.insert(key("wall_ns"), u64_val(meta.wall_ns));
-    map.insert(key("total_tasks"), u32_val(meta.total_tasks));
-    map.insert(key("certified"), Value::Bool(meta.certified));
-    map.insert(key("roots"), u32_val(root_count));
-    map.insert(key("identical_tasks"), u32_val(identical_count));
-    map.insert(key("failed_tasks"), u32_val(failed_count));
-    map.insert(key("total_dur_ns"), u64_val(total_dur_ns));
-    map.insert(key("wasted_dur_ns"), u64_val(wasted_dur_ns));
-    map.insert(key("stages"), stage_cutoffs_value(&stages));
-    let roots = match ranked_roots_value(graph, top_limit) {
+    map.insert(key("schema", alloc), text(meta.schema, alloc));
+    map.insert(key("request_gen", alloc), u64_val(meta.request_gen));
+    map.insert(key("wall_ns", alloc), u64_val(meta.wall_ns));
+    map.insert(key("total_tasks", alloc), u32_val(meta.total_tasks));
+    map.insert(key("certified", alloc), Value::Bool(meta.certified));
+    map.insert(key("roots", alloc), u32_val(root_count));
+    map.insert(key("identical_tasks", alloc), u32_val(identical_count));
+    map.insert(key("failed_tasks", alloc), u32_val(failed_count));
+    map.insert(key("total_dur_ns", alloc), u64_val(total_dur_ns));
+    map.insert(key("wasted_dur_ns", alloc), u64_val(wasted_dur_ns));
+    map.insert(key("stages", alloc), stage_cutoffs_value(&stages, alloc));
+    let roots = match ranked_roots_value(graph, top_limit, alloc) {
         Ok(roots) => roots,
-        Err(failure) => return query_error(failure),
+        Err(failure) => return query_error(failure, alloc),
     };
-    let cells = match overbroad_cells_value(graph, top_limit) {
+    let cells = match overbroad_cells_value(graph, top_limit, alloc) {
         Ok(cells) => cells,
-        Err(failure) => return query_error(failure),
+        Err(failure) => return query_error(failure, alloc),
     };
-    map.insert(key("top_roots"), roots);
-    map.insert(key("overbroad_cells"), cells);
+    map.insert(key("top_roots", alloc), roots);
+    map.insert(key("overbroad_cells", alloc), cells);
     Value::Map(map)
 }
 
@@ -314,6 +321,6 @@ pub fn render_summary_tab_with_limit<'a, A: Allocator + Copy>(
     top_limit: usize,
     alloc: Alloc<'a>,
 ) -> Result<String<Alloc<'a>>, WriteError<Alloc<'a>>> {
-    let value = with (alloc = alloc) { summary_to_value(graph, meta, top_limit) };
+    let value = { summary_to_value(graph, meta, top_limit, alloc) };
     blaze_tab::write_with(&value, TAB_OPTIONS, alloc)
 }

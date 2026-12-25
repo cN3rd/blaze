@@ -20,7 +20,8 @@ pub(crate) const RULE: Module = Module {
 
 pub(super) fn check_at(
     view: &View<'_, '_>, cands: &mut Vec<Cand>, i: usize,
-) -> Result<(), LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LintError> {
     if !view.is_ident(i, "use") || !view.scope.blaze_edition || view.safety_allowed(i, RULE.rule) {
         return Ok(());
     }
@@ -50,7 +51,8 @@ pub(super) fn check_at(
                 range: view.span(first, at),
                 arg: Some(Arg::Int(0)),
                 plan: Plan::None,
-            })?;
+            },
+            alloc)?;
         } else if !matches!(tok.k, K::Ident | K::Raw | K::P(b':')) {
             return Ok(());
         }

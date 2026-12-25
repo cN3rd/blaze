@@ -317,12 +317,10 @@ impl<'k> SetEntry<'k> {
     /// The expansion, decoded once from the set's columns into `alloc`: equal to the one that
     /// was kept. A byte this crate does not write is a [`RecordError`] naming the column.
     pub fn expansion<'a>(&self, alloc: Alloc<'a>) -> Result<Expansion<'a>, RecordError> {
-        with alloc = alloc {
-            self.expansion_in()
-        }
+        self.expansion_in(alloc)
     }
 
-    fn expansion_in<'a>(&self) -> Result<Expansion<'a>, RecordError> using alloc: Alloc<'a> {
+    fn expansion_in<'a>(&self, alloc: Alloc<'a>) -> Result<Expansion<'a>, RecordError> {
         let set = &self.set;
         let range = |column, record| set.range(column, self.index)
             .map_err(|error| RecordError::Kept { column: record, index: self.index, error });
@@ -373,7 +371,7 @@ impl<'k> SetEntry<'k> {
             if ctx.node() != Some(index(nodes.0.len())) {
                 return Err(bad(column, start, "a context the table already holds"));
             }
-            nodes.0.try_push(ctx).map_err(|failure| RecordError::Allocation { column, at: start, error: failure.why })?;
+            nodes.0.try_push(ctx, alloc).map_err(|failure| RecordError::Allocation { column, at: start, error: failure.why })?;
         }
         // Each token's context first (a LEB128 column), then the rows in one pass through the
         // atom table: room made once ([`Atoms::extend_rows`]), nothing pushed one by one.
@@ -383,7 +381,7 @@ impl<'k> SetEntry<'k> {
             let ctx_start = ctx_at;
             let raw_ctx = leb_in(ctxs, &mut ctx_at, RecordColumn::Ctxs)?;
             let ctx = ctx_of(raw_ctx, &nodes.0).ok_or_else(|| bad(RecordColumn::Ctxs, ctx_start, "a token's context its table does not have"))?;
-            token_ctxs.0.try_push(ctx).map_err(|failure| RecordError::Allocation {
+            token_ctxs.0.try_push(ctx, alloc).map_err(|failure| RecordError::Allocation {
                 column: RecordColumn::Ctxs, at: ctx_start, error: failure.why,
             })?;
         }
@@ -454,7 +452,7 @@ struct Uses<'b> {
 /// `uses`. A made entry's columns are the record's (a literal's suffix length from the record's
 /// suffix column, into its atom); a kept one's are the earlier set's, its atoms and key ids
 /// looked up there.
-fn gather<'s>(source: SetSource<'s>, index: usize, uses: &mut Uses<'_>) -> Result<Shape<'s>, KeptError> using alloc: Alloc<'_> {
+fn gather<'s>(source: SetSource<'s>, index: usize, uses: &mut Uses<'_>, alloc: Alloc<'_>) -> Result<Shape<'s>, KeptError> {
     let bad = |what: &'static str| KeptError::Table { what, index };
     let atoms_error = |error| KeptError::Atoms { error };
     let stream_error = |error| KeptError::Stream { index, error };
@@ -497,7 +495,7 @@ fn gather<'s>(source: SetSource<'s>, index: usize, uses: &mut Uses<'_>) -> Resul
                     kind = TokenKind::Literal { kind: lit, suffix_len, spacing };
                 }
                 let id = uses.atoms.intern(kind, token_text).map_err(atoms_error)?;
-                uses.tokens.0.try_push(id).map_err(|failure| oom(failure.why))?;
+                uses.tokens.0.try_push(id, alloc).map_err(|failure| oom(failure.why))?;
                 text_at = end;
             }
             if len_at != lens.len() || text_at != text.len() || suffix_at != suffixes.len() {
@@ -511,12 +509,12 @@ fn gather<'s>(source: SetSource<'s>, index: usize, uses: &mut Uses<'_>) -> Resul
                 let parent = leb(contexts, &mut at, RecordColumn::Contexts)?;
                 let flags = *contexts.get(at).ok_or_else(|| bad("an entry's contexts cut off"))?;
                 at += 1;
-                uses.nodes.0.try_push((parent, flags)).map_err(|failure| oom(failure.why))?;
+                uses.nodes.0.try_push((parent, flags), alloc).map_err(|failure| oom(failure.why))?;
                 for _ in 0..keys_of(flags) {
                     let key = contexts.get(at..at + ID).ok_or_else(|| bad("an entry's context keys cut off"))?;
                     let mut id = [0u8; ID];
                     id.copy_from_slice(key);
-                    uses.ids.0.try_push(id).map_err(|failure| oom(failure.why))?;
+                    uses.ids.0.try_push(id, alloc).map_err(|failure| oom(failure.why))?;
                     at += ID;
                 }
             }
@@ -543,7 +541,7 @@ fn gather<'s>(source: SetSource<'s>, index: usize, uses: &mut Uses<'_>) -> Resul
                 check_table::<u8>(text_len, text.len(), Table::Text).map_err(stream_error)?;
                 text_len += text.len();
                 let id = uses.atoms.intern(kind, text).map_err(atoms_error)?;
-                uses.tokens.0.try_push(id).map_err(|failure| oom(failure.why))?;
+                uses.tokens.0.try_push(id, alloc).map_err(|failure| oom(failure.why))?;
             }
             let contexts = set.range(SetColumn::Contexts, entry.index)?;
             let mut at = 0usize;
@@ -553,11 +551,11 @@ fn gather<'s>(source: SetSource<'s>, index: usize, uses: &mut Uses<'_>) -> Resul
                 let parent = leb(contexts, &mut at, RecordColumn::Contexts)?;
                 let flags = *contexts.get(at).ok_or_else(|| bad("a kept entry's contexts cut off"))?;
                 at += 1;
-                uses.nodes.0.try_push((parent, flags)).map_err(|failure| oom(failure.why))?;
+                uses.nodes.0.try_push((parent, flags), alloc).map_err(|failure| oom(failure.why))?;
                 for _ in 0..keys_of(flags) {
                     let id = leb(contexts, &mut at, RecordColumn::Contexts)?;
                     let key = set.id(id).ok_or_else(|| bad("a kept entry's context key id"))?;
-                    uses.ids.0.try_push(key.0).map_err(|failure| oom(failure.why))?;
+                    uses.ids.0.try_push(key.0, alloc).map_err(|failure| oom(failure.why))?;
                 }
             }
             for (place, (set_column, _)) in verbatim.iter_mut().zip(VERBATIM) {
@@ -611,20 +609,21 @@ fn same(key: CallKey, a: SetSource<'_>, b: SetSource<'_>, alloc: Alloc<'_>) -> R
 /// sequence alone (rule 25). No hashing: one sort of the use indices.
 fn intern<'b, T: Ord>(
     uses: &[T],
-) -> Result<(Guarded<'b, CapVec<u32>>, Guarded<'b, CapVec<u32>>), KeptError> using alloc: Alloc<'b> {
+    alloc: Alloc<'b>,
+) -> Result<(Guarded<'b, CapVec<u32>>, Guarded<'b, CapVec<u32>>), KeptError> {
     let n = uses.len();
     let n32 = narrow(n)?;
-    let mut order_storage = guard(CapVec::<u32>::try_with_capacity(n).map_err(oom)?, alloc);
+    let mut order_storage = guard(CapVec::<u32>::try_with_capacity(n, alloc).map_err(oom)?, alloc);
     let order = &mut order_storage.0;
     for use_at in 0..n32 {
-        order.try_push(use_at).map_err(|failure| oom(failure.why))?;
+        order.try_push(use_at, alloc).map_err(|failure| oom(failure.why))?;
     }
     order.sort_unstable_by(|&a, &b| uses.get(wide(a)).cmp(&uses.get(wide(b))).then(a.cmp(&b)));
     // Group equal values in sorted order, then assign ids in original use order.
-    let mut group_storage = guard(CapVec::<u32>::try_with_capacity(n).map_err(oom)?, alloc);
+    let mut group_storage = guard(CapVec::<u32>::try_with_capacity(n, alloc).map_err(oom)?, alloc);
     let group = &mut group_storage.0;
     for _ in 0..n {
-        group.try_push(0).map_err(|failure| oom(failure.why))?;
+        group.try_push(0, alloc).map_err(|failure| oom(failure.why))?;
     }
     let mut previous = None;
     let mut groups = 0usize;
@@ -640,22 +639,22 @@ fn intern<'b, T: Ord>(
     }
     // Reuse the sort scratch. The largest valid id is at most n - 1.
     order.fill(u32::MAX);
-    let mut first_of_storage = guard(CapVec::<u32>::try_with_capacity(groups).map_err(oom)?, alloc);
+    let mut first_of_storage = guard(CapVec::<u32>::try_with_capacity(groups, alloc).map_err(oom)?, alloc);
     let first_of = &mut first_of_storage.0;
     for (index, place) in group.iter_mut().enumerate() {
         let id = order.get_mut(wide(*place)).ok_or(KeptError::Table { what: "an invalid use group", index })?;
         if *id == u32::MAX {
             *id = narrow(first_of.len())?;
-            first_of.try_push(narrow(index)?).map_err(|failure| oom(failure.why))?;
+            first_of.try_push(narrow(index)?, alloc).map_err(|failure| oom(failure.why))?;
         }
         *place = *id;
     }
     Ok((group_storage, first_of_storage))
 }
 
-fn put_leb(out: &mut CapVec<u8>, value: u64) -> Result<(), KeptError> using alloc: Alloc<'_> {
+fn put_leb(out: &mut CapVec<u8>, value: u64, alloc: Alloc<'_>) -> Result<(), KeptError> {
     let (bytes, len) = blaze_leb128::encode_u64(value);
-    out.try_extend_from_slice(bytes.get(..len).ok_or(KeptError::TooLarge)?).map_err(oom)
+    out.try_extend_from_slice(bytes.get(..len).ok_or(KeptError::TooLarge)?, alloc).map_err(oom)
 }
 
 /// The set of `entries`, in `alloc` (the caller's frame; every growth fallible,
@@ -663,21 +662,20 @@ fn put_leb(out: &mut CapVec<u8>, value: u64) -> Result<(), KeptError> using allo
 /// entries were made in. Two entries of one key with one value are one; with different values,
 /// [`KeptError::TwoValues`].
 pub fn write_set<'b>(entries: &mut [(CallKey, SetSource<'_>)], alloc: Alloc<'b>) -> Result<GuardedVec<'b, u8>, KeptError> {
-    with alloc = alloc {
-        write_set_planted(entries, SetPlant::None)
-    }
+    write_set_planted(entries, SetPlant::None, alloc)
 }
 
 /// [`write_set`] with a planted bug, for the test that must catch it.
 pub fn write_set_planted<'b>(
     entries: &mut [(CallKey, SetSource<'_>)],
     plant: SetPlant,
-) -> Result<GuardedVec<'b, u8>, KeptError> using alloc: Alloc<'b> {
+    alloc: Alloc<'b>,
+) -> Result<GuardedVec<'b, u8>, KeptError> {
     narrow(entries.len())?;
     entries.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-    let mut key_storage = guard(CapVec::<CallKey>::try_with_capacity(entries.len()).map_err(oom)?, alloc);
+    let mut key_storage = guard(CapVec::<CallKey>::try_with_capacity(entries.len(), alloc).map_err(oom)?, alloc);
     let keys = &mut key_storage.0;
-    let mut shape_storage = guard(CapVec::<Shape<'_>>::try_with_capacity(entries.len()).map_err(oom)?, alloc);
+    let mut shape_storage = guard(CapVec::<Shape<'_>>::try_with_capacity(entries.len(), alloc).map_err(oom)?, alloc);
     let shapes = &mut shape_storage.0;
     let mut uses = Uses {
         atoms: AtomsBuilder::new_in(alloc, ATOM_SEED),
@@ -697,15 +695,15 @@ pub fn write_set_planted<'b>(
             }
             next += 1;
         }
-        shapes.try_push(gather(first, keys.len(), &mut uses)?).map_err(|failure| oom(failure.why))?;
-        keys.try_push(key).map_err(|failure| oom(failure.why))?;
+        shapes.try_push(gather(first, keys.len(), &mut uses, alloc)?, alloc).map_err(|failure| oom(failure.why))?;
+        keys.try_push(key, alloc).map_err(|failure| oom(failure.why))?;
         at = next;
     }
     // The atoms were interned over the entries in key order: their first-use order is a
     // function of the entries (rule 25).
     let Uses { atoms, tokens: interned, nodes: node_uses, ids: id_uses } = uses;
     let built = atoms.finish_first_use();
-    let (key_ids, key_first) = intern(&id_uses.0)?;
+    let (key_ids, key_first) = intern(&id_uses.0, alloc)?;
     let (key_ids, key_first) = (&key_ids.0, &key_first.0);
     // Pre-size every output column in one exact pass to prevent 12-way interleaved bump-arena doubling.
     let mut col_caps = [0u32; COLS];
@@ -746,65 +744,65 @@ pub fn write_set_planted<'b>(
     let mut columns: [Guarded<'b, CapVec<u8>>; COLS] = core::array::from_fn(|_| guard(CapVec::new(), alloc));
     for (col, cap) in columns.iter_mut().zip(col_caps) {
         if cap > 0 {
-            col.0.try_reserve_exact(wide(cap)).map_err(oom)?;
+            col.0.try_reserve_exact(wide(cap), alloc).map_err(oom)?;
         }
     }
-    let mut rows = guard(CapVec::<u8>::try_with_capacity(row_bytes).map_err(oom)?, alloc);
+    let mut rows = guard(CapVec::<u8>::try_with_capacity(row_bytes, alloc).map_err(oom)?, alloc);
     let mut token_ids = interned.0.iter();
     let mut nodes = node_uses.0.iter();
     let mut context_ids = key_ids.iter();
     for (index, shape) in shapes.iter().enumerate() {
         let asked = &mut columns.get_mut(SetColumn::Asked.idx()).ok_or(KeptError::TooLarge)?.0;
-        asked.try_extend_from_slice(&shape.asked_count.to_le_bytes()).map_err(oom)?;
-        asked.try_extend_from_slice(shape.asked).map_err(oom)?;
+        asked.try_extend_from_slice(&shape.asked_count.to_le_bytes(), alloc).map_err(oom)?;
+        asked.try_extend_from_slice(shape.asked, alloc).map_err(oom)?;
         let tokens = &mut columns.get_mut(SetColumn::Tokens.idx()).ok_or(KeptError::TooLarge)?.0;
         for _ in 0..shape.tokens {
             let id = *token_ids.next().ok_or(KeptError::Short { what: "token ids" })?;
             let atom = built.ids.get(wide(id)).ok_or(KeptError::Table { what: "an invalid token id", index })?;
-            tokens.try_extend_from_slice(&atom.to_le_bytes()).map_err(oom)?;
+            tokens.try_extend_from_slice(&atom.to_le_bytes(), alloc).map_err(oom)?;
         }
         let contexts = &mut columns.get_mut(SetColumn::Contexts.idx()).ok_or(KeptError::TooLarge)?.0;
         for _ in 0..shape.nodes {
             let &(parent, flags) = nodes.next().ok_or(KeptError::Short { what: "context nodes" })?;
-            put_leb(contexts, parent)?;
-            contexts.try_push(flags).map_err(|failure| oom(failure.why))?;
+            put_leb(contexts, parent, alloc)?;
+            contexts.try_push(flags, alloc).map_err(|failure| oom(failure.why))?;
             for _ in 0..keys_of(flags) {
                 let id = *context_ids.next().ok_or(KeptError::Short { what: "context key ids" })?;
-                put_leb(contexts, u64::from(id))?;
+                put_leb(contexts, u64::from(id), alloc)?;
             }
         }
         for (bytes, (set_column, _)) in shape.verbatim.iter().zip(VERBATIM) {
-            columns.get_mut(set_column.idx()).ok_or(KeptError::TooLarge)?.0.try_extend_from_slice(bytes).map_err(oom)?;
+            columns.get_mut(set_column.idx()).ok_or(KeptError::TooLarge)?.0.try_extend_from_slice(bytes, alloc).map_err(oom)?;
         }
         for (column, bytes) in columns.iter().enumerate() {
             let mut end = bytes.0.len();
             if plant == SetPlant::RowOffByOne && index == 0 && column == SetColumn::Tokens.idx() {
                 end += 4;
             }
-            rows.0.try_extend_from_slice(&narrow(end)?.to_le_bytes()).map_err(oom)?;
+            rows.0.try_extend_from_slice(&narrow(end)?.to_le_bytes(), alloc).map_err(oom)?;
         }
     }
-    let mut storage = guard(CapVec::<u8>::try_with_capacity(total).map_err(oom)?, alloc);
+    let mut storage = guard(CapVec::<u8>::try_with_capacity(total, alloc).map_err(oom)?, alloc);
     let out = &mut storage.0;
-    out.try_extend_from_slice(&MAGIC).map_err(oom)?;
+    out.try_extend_from_slice(&MAGIC, alloc).map_err(oom)?;
     for count in [keys.len(), atom_table.len() / ATOM, text.len(), key_first.len()] {
-        out.try_extend_from_slice(&narrow(count)?.to_le_bytes()).map_err(oom)?;
+        out.try_extend_from_slice(&narrow(count)?.to_le_bytes(), alloc).map_err(oom)?;
     }
     for column in &columns {
-        out.try_extend_from_slice(&narrow(column.0.len())?.to_le_bytes()).map_err(oom)?;
+        out.try_extend_from_slice(&narrow(column.0.len())?.to_le_bytes(), alloc).map_err(oom)?;
     }
     for key in keys.iter() {
-        out.try_extend_from_slice(&key.0.0).map_err(oom)?;
+        out.try_extend_from_slice(&key.0.0, alloc).map_err(oom)?;
     }
-    out.try_extend_from_slice(&rows.0).map_err(oom)?;
-    out.try_extend_from_slice(atom_table).map_err(oom)?;
-    out.try_extend_from_slice(text).map_err(oom)?;
+    out.try_extend_from_slice(&rows.0, alloc).map_err(oom)?;
+    out.try_extend_from_slice(atom_table, alloc).map_err(oom)?;
+    out.try_extend_from_slice(text, alloc).map_err(oom)?;
     for &first in key_first.iter() {
         let key = id_uses.0.get(wide(first)).ok_or(KeptError::Table { what: "an invalid first use", index: wide(first) })?;
-        out.try_extend_from_slice(key).map_err(oom)?;
+        out.try_extend_from_slice(key, alloc).map_err(oom)?;
     }
     for column in &columns {
-        out.try_extend_from_slice(&column.0).map_err(oom)?;
+        out.try_extend_from_slice(&column.0, alloc).map_err(oom)?;
     }
     Ok(GuardedVec::new(storage))
 }

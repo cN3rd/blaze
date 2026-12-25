@@ -711,16 +711,15 @@ mod tests {
     /// `and_modify`, an occupied entry's `insert` and `remove`, a vacant entry's `insert` and
     /// `into_key`, and `key`, every key looked up after every step, in a bump arena.
     fn entry_case(tape: &Tape) -> Result<(), Broke> {
-        blaze_own::testing::with_arena(|arena| with alloc = arena.alloc() {
+        blaze_own::testing::with_arena(|arena| { let alloc = arena.alloc();
             let mut map = Map::with_hasher(Clustered);
-            let result = compare_entries(&mut map, tape);
+            let result = compare_entries(&mut map, tape, alloc);
             map.drop_in_bump();
             result
         })
     }
 
-    fn compare_entries(map: &mut Map<u16, u32, Clustered>, tape: &Tape) -> Result<(), Broke>
-    using alloc: blaze_own::Alloc<'_>
+    fn compare_entries(map: &mut Map<u16, u32, Clustered>, tape: &Tape, alloc: blaze_own::Alloc<'_>) -> Result<(), Broke>
     {
         let mut model: BTreeMap<u16, u32> = BTreeMap::new();
         let keys = 1 + bounded::<u16>(tape.below(120, "keys"));
@@ -728,15 +727,15 @@ mod tests {
             let key = bounded::<u16>(tape.below(u64::from(keys), "key"));
             let value = bounded::<u32>(tape.below(1000, "value"));
             let (got, want) = match tape.below(8, "op") {
-                0 => (*map.entry(key).or_insert(value), *model.entry(key).or_insert(value)),
-                1 => (*map.entry(key).or_insert_with(|| value + 1), *model.entry(key).or_insert_with(|| value + 1)),
-                2 => (*map.entry(key).or_insert_with(u32::default), *model.entry(key).or_default()),
+                0 => (*map.entry(key, alloc).or_insert(value), *model.entry(key).or_insert(value)),
+                1 => (*map.entry(key, alloc).or_insert_with(|| value + 1), *model.entry(key).or_insert_with(|| value + 1)),
+                2 => (*map.entry(key, alloc).or_insert_with(u32::default), *model.entry(key).or_default()),
                 3 => (
-                    *map.entry(key).and_modify(|held| *held += 7).or_insert(value),
+                    *map.entry(key, alloc).and_modify(|held| *held += 7).or_insert(value),
                     *model.entry(key).and_modify(|held| *held += 7).or_insert(value),
                 ),
                 4 => {
-                    let ours = match map.entry(key) {
+                    let ours = match map.entry(key, alloc) {
                         Entry::Occupied(mut held) => held.insert(value),
                         Entry::Vacant(empty) => {
                             if *empty.key() != key {
@@ -752,7 +751,7 @@ mod tests {
                     (ours, theirs)
                 }
                 5 => {
-                    let ours = match map.entry(key) {
+                    let ours = match map.entry(key, alloc) {
                         Entry::Occupied(held) => held.remove(),
                         Entry::Vacant(empty) => u32::from(empty.into_key()) + 1_000_000,
                     };
@@ -762,7 +761,7 @@ mod tests {
                     };
                     (ours, theirs)
                 }
-                6 => (u32::from(*map.entry(key).key()), u32::from(key)),
+                6 => (u32::from(*map.entry(key, alloc).key()), u32::from(key)),
                 _ => {
                     // Plain removals, so groups fill with dead slots and the probe must walk past
                     // them.
@@ -822,15 +821,15 @@ mod tests {
 
     #[test]
     fn a_set_holds_each_key_once() {
-        with alloc = blaze_own::testing::heap().alloc() {
+        { let alloc = blaze_own::testing::heap().alloc();
             let mut set: Set<u64> = Set::new();
-            assert!(set.insert(5));
-            assert!(!set.insert(5));
+            assert!(set.insert(5, alloc));
+            assert!(!set.insert(5, alloc));
             assert!(set.contains(&5));
             assert!(set.remove(&5));
             assert!(!set.contains(&5));
             for key in 0..100 {
-                set.insert(key);
+                set.insert(key, alloc);
             }
             assert_eq!(set.len(), 100);
             set.retain(|key| key % 2 == 0);
@@ -838,7 +837,7 @@ mod tests {
             let mut keys: Vec<u64> = set.iter().copied().collect();
             keys.sort_unstable();
             assert_eq!(keys, (0..100).step_by(2).collect::<Vec<u64>>());
-            set.free();
+            set.free(alloc);
         }
     }
 
@@ -847,10 +846,10 @@ mod tests {
     #[test]
     fn a_set_extends_and_clones_in_slot_order() {
         blaze_own::testing::with_arena(|arena| {
-            with alloc = arena.alloc() {
+            { let alloc = arena.alloc();
                 let mut set = Set::with_hasher(Clustered);
                 for key in [3, 1, 3, 2].into_iter().chain((0..40u64).filter(|key| key % 4 != 0)) {
-                    if let Err(error) = set.try_insert(key) {
+                    if let Err(error) = set.try_insert(key, alloc) {
                         panic!("room in a test arena: {error:?}");
                     }
                 }
@@ -864,10 +863,10 @@ mod tests {
                 let want: Vec<u64> = (0..40u64).filter(|key| key % 4 != 0 && key % 5 != 1).collect();
                 assert_eq!(keys, want);
                 let walked: Vec<u64> = set.iter().copied().collect();
-                let copy = set.clone_in();
+                let copy = set.clone_in(alloc);
                 assert!(copy.iter().copied().eq(walked.iter().copied()), "a clone walks in the source's order");
                 let elsewhere = blaze_own::testing::with_arena(|other| {
-                    let copy = with alloc = other.alloc() { set.clone_in() };
+                    let copy = { let alloc = other.alloc(); set.clone_in(alloc) };
                     let keys: Vec<u64> = copy.iter().copied().collect();
                     copy.drop_in_bump();
                     keys
@@ -889,12 +888,12 @@ mod tests {
         let test_arena = blaze_own::testing::TestArena::new(blaze_own::testing::TestArenaOpts { chunk: 64 << 10 });
         let arena = test_arena.arena();
         let mut map: FrameMap<'_, u64, u64> = FrameMap::with_capacity_in(&arena, 100);
-        let mut set: Set<u64> = with alloc = arena.alloc() { Set::with_capacity(100) };
+        let mut set: Set<u64> = { let alloc = arena.alloc(); Set::with_capacity(100, alloc) };
         assert!(map.capacity() >= 100 && set.capacity() >= 100, "{} {}", map.capacity(), set.capacity());
         let sized = test_arena.used();
         for key in 0..100 {
             map.insert(&arena, key, key + 1);
-            with alloc = arena.alloc() { set.insert(key); }
+            { let alloc = arena.alloc(); set.insert(key, alloc); }
         }
         assert_eq!(test_arena.used(), sized, "a fill up to the size asked grew a table");
         assert_eq!((map.len(), set.len()), (100, 100));

@@ -1853,7 +1853,8 @@ pub fn encode_linux_dirent64<'a>(
     next_off: i64,
     d_type: u8,
     name: &str,
-) -> Result<GuardedVec<'a, u8>, u16> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<GuardedVec<'a, u8>, u16> {
     let name_bytes = name.as_bytes();
     let raw_len = 20usize.checked_add(name_bytes.len()).ok_or(EOVERFLOW)?;
     let aligned_len = raw_len.checked_add(7).ok_or(EOVERFLOW)? & !7usize;
@@ -1861,7 +1862,7 @@ pub fn encode_linux_dirent64<'a>(
     if name_bytes.is_empty() || name_bytes.contains(&0) || name_bytes.contains(&b'/') {
         return Err(EINVAL);
     }
-    let Ok(mut out) = GuardedVec::with_capacity(aligned_len) else { return Err(ENOMEM) };
+    let Ok(mut out) = GuardedVec::with_capacity(aligned_len, alloc) else { return Err(ENOMEM) };
     out.extend_from_slice(&ino.to_le_bytes());
     out.extend_from_slice(&next_off.to_le_bytes());
     out.extend_from_slice(&reclen.to_le_bytes());

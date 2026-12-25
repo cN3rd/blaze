@@ -307,28 +307,30 @@ pub fn lower_signature_in_context_with_scratch<'a, 's, 't>(
 /// pass ([`parser::LexedStr::each_input_token`]).
 pub(super) fn input_columns<'a>(
     lexed: &parser::LexedStr<'_>, pe: parser::Edition,
-) -> (Guarded<'a, Vec<u32>>, Guarded<'a, Vec<Range>>) using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> (Guarded<'a, Vec<u32>>, Guarded<'a, Vec<Range>>) {
     // Trivia has no input row. Grow beyond the initial reservation only for
     // tokens the lexer actually sends to the parser.
     let initial = lexed.len().min(1024);
-    let mut words = guard(Vec::<u32>::with_capacity(initial + parser::Tokens::PAD), alloc);
-    let mut ranges = guard(Vec::<Range>::with_capacity(initial), alloc);
+    let mut words = guard(Vec::<u32>::with_capacity(initial + parser::Tokens::PAD, alloc), alloc);
+    let mut ranges = guard(Vec::<Range>::with_capacity(initial, alloc), alloc);
     lexed.each_input_token(pe, &mut parser::Joiner::new(), |word, bytes, joins| {
         if joins {
             if let Some(last) = words.last_mut() {
                 *last |= parser::JOINT;
             }
         }
-        with alloc = alloc {
-            words.push(word);
+        {
+            words.push(word, alloc);
             // The text is under 4 GiB ([`lower_signature`]).
             ranges.push(Range::new(
                 u32::try_from(bytes.start).unwrap_or(u32::MAX),
                 u32::try_from(bytes.end).unwrap_or(u32::MAX),
-            ));
+            ),
+            alloc);
         }
     });
-    words.extend_from_slice(&[parser::Tokens::EOF_WORD; parser::Tokens::PAD]);
+    words.extend_from_slice(&[parser::Tokens::EOF_WORD; parser::Tokens::PAD], alloc);
     (words, ranges)
 }
 
@@ -368,13 +370,13 @@ pub fn lower_signature_in_context_with_extensions_and_scratch<'a, 's, 't>(
 ) -> Result<ZirBody<'a, 't>, Need<'a>> {
     let end = item_end(text, alloc)?;
     // A copied macro item spells `$crate` as one word regardless of its syntax gates.
-    let spelled = with alloc = scratch { spelled_words(text, edition) };
+    let spelled = { let alloc = scratch; spelled_words(text, edition, alloc) };
     if let Some(w) = spelled {
         return lower_signature_from_words(text, w.item_words(), edition, context, extensions, cfg, alloc, scratch);
     }
     let pe = parser_edition(edition);
     let lexed = parser::LexedStr::new_outline(pe, text);
-    let (words, ranges) = with alloc = scratch { input_columns(&lexed, pe) };
+    let (words, ranges) = { let alloc = scratch; input_columns(&lexed, pe, alloc) };
     let mut m = machine::Machine::new_with_scratch(
         text, Mode::Signature, edition, extensions, verification(text, cfg), cfg, None, alloc, scratch,
     );
@@ -429,7 +431,7 @@ impl SpelledWords<'_> {
 /// then the tokens are made words as an expansion's are (blaze-expand `parser_words`). A text
 /// blaze-expand's lexer refuses (an unterminated literal) is `None` too: the parser's lexer then
 /// reads it, and its error tokens are the parse's, exactly as for any text that does not lex.
-fn spelled_words<'a>(text: &str, edition: Edition) -> Option<SpelledWords<'a>> using alloc: Alloc<'a> {
+fn spelled_words<'a>(text: &str, edition: Edition, alloc: Alloc<'a>) -> Option<SpelledWords<'a>> {
     if !text.contains("$crate") {
         return None;
     }
@@ -472,10 +474,10 @@ fn spelled_words<'a>(text: &str, edition: Edition) -> Option<SpelledWords<'a>> u
     }
     let pw = blaze_expand::parser_words(&folded, alloc);
     let n = pw.words.len().checked_sub(parser::Tokens::PAD)?;
-    let mut ranges = guard(Vec::<Range>::with_capacity(n), alloc);
+    let mut ranges = guard(Vec::<Range>::with_capacity(n, alloc), alloc);
     for source in pw.source_tokens(&folded) {
         let span = places.get(..folded.len())?.get(source.start..source.end)?;
-        ranges.push(Range::new(span.first()?.0, span.last()?.1));
+        ranges.push(Range::new(span.first()?.0, span.last()?.1), alloc);
     }
     if ranges.len() != n {
         return None;
@@ -619,7 +621,7 @@ fn lower_body_text<'a, 't>(
     alloc: Alloc<'a>,
 ) -> Result<ZirBody<'a, 't>, Need<'a>> {
     item_end(text, alloc)?;
-    let spelled = with alloc = alloc { spelled_words(text, edition) };
+    let spelled = { spelled_words(text, edition, alloc) };
     if let Some(w) = spelled {
         return lower_body_from_words(
             text, w.item_words(), marks, edition, context, extensions, cfg, values, expand, alloc,
@@ -628,7 +630,7 @@ fn lower_body_text<'a, 't>(
     let pe = parser_edition(edition);
     let lexed = parser::LexedStr::new(pe, text);
     if text.contains("type") {
-        let (words, ranges) = with alloc = alloc { input_columns(&lexed, pe) };
+        let (words, ranges) = { input_columns(&lexed, pe, alloc) };
         return lower_body_from_words(
             text, ItemWords { words: &words, ranges: &ranges }, marks, edition, context,
             extensions, cfg, values, expand, alloc,
@@ -1009,19 +1011,17 @@ mod tests {
     #[test]
     fn spelled_words_requires_a_folded_path_root() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
-            for text in [
-                r#"fn f() { let s = "$crate"; }"#,
-                r##"fn f() { let s = r#"$crate"#; }"##,
-                r#"fn f() { let s = b"$crate"; }"#,
-                "fn f() { // $crate\n }",
-                "fn f() { /* $crate */ }",
-                "fn f() { $crate_name(); }",
-            ] {
-                assert!(spelled_words(text, Edition::E2024).is_none(), "{text}");
-            }
-            assert!(spelled_words("fn f() { $crate::foo(); }", Edition::E2024).is_some());
+        for text in [
+            r#"fn f() { let s = "$crate"; }"#,
+            r##"fn f() { let s = r#"$crate"#; }"##,
+            r#"fn f() { let s = b"$crate"; }"#,
+            "fn f() { // $crate\n }",
+            "fn f() { /* $crate */ }",
+            "fn f() { $crate_name(); }",
+        ] {
+            assert!(spelled_words(text, Edition::E2024, alloc).is_none(), "{text}");
         }
+        assert!(spelled_words("fn f() { $crate::foo(); }", Edition::E2024, alloc).is_some());
     }
 
     #[test]
@@ -1036,7 +1036,8 @@ mod tests {
         impl Expand for NoCalls {
             fn expand_body<'out>(
                 &mut self, _: BodyCall<'_>, _: &mut dyn Cfg, _: &mut BodyOut<'out>,
-            ) -> Expansion using alloc: Alloc<'out> {
+                alloc: Alloc<'out>,
+            ) -> Expansion {
                 panic!("unexpected macro call")
             }
         }

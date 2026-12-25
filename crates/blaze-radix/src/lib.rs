@@ -27,7 +27,6 @@
 //! depends on, uses it, so it can depend on nothing that takes `blaze-check`
 //! (docs/plan/design/model-checker.md). `blaze-ids` re-exports it as `blaze_ids::radix`.
 
-#![feature(allocator_ext)]
 // `#![blaze::trust]` below names blaze's tool; inert under rustc.
 #![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]

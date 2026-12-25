@@ -79,27 +79,27 @@ impl<'a> PackagePath<'a> {
             let rest = file.iter().skip(common);
             let len = rest.clone().fold(up.saturating_mul(3), |n, s| n.saturating_add(s.len()).saturating_add(1)).saturating_sub(1);
             let bump = alloc;
-            with alloc = bump.alloc() {
-                let mut out = guard(String::with_capacity(len), alloc);
+            { let alloc = bump.alloc();
+                let mut out = guard(String::with_capacity(len, alloc), alloc);
                 for segment in core::iter::repeat("..").take(up).chain(rest.copied()) {
                     if !out.0.is_empty() {
-                        out.0.push('/');
+                        out.0.push('/', alloc);
                     }
-                    out.0.push_str(segment);
+                    out.0.push_str(segment, alloc);
                 }
                 PackagePath(bump.alloc_str(out.0.as_str()))
             }
         };
         if let (Some(file_rest), Some(pkg_rest)) = (strip_checkout_tree(path), strip_checkout_tree(package)) {
-            let ((file_up, file), (pkg_up, pkg)) = with alloc = alloc.alloc() {
-                (segments_with_up(file_rest), segments_with_up(pkg_rest))
+            let ((file_up, file), (pkg_up, pkg)) = { let alloc = alloc.alloc();
+                (segments_with_up(file_rest, alloc), segments_with_up(pkg_rest, alloc))
             };
             if file_up >= pkg_up {
                 return relative(&file.0, &pkg.0, file_up - pkg_up);
             }
         }
-        let ((_, file), (_, dir)) = with alloc = alloc.alloc() {
-            (segments_with_up(path), segments_with_up(package))
+        let ((_, file), (_, dir)) = { let alloc = alloc.alloc();
+            (segments_with_up(path, alloc), segments_with_up(package, alloc))
         };
         relative(&file.0, &dir.0, 0)
     }
@@ -115,14 +115,14 @@ impl<'a> PackagePath<'a> {
     /// segments above the workspace root are preserved as `/0/../../<tail>`).
     pub fn in_package<'b>(self, package: &str, alloc: Alloc<'b>) -> Option<GuardedString<'b>> {
         if let Some(pkg_rest) = strip_checkout_tree(package) {
-            let (mut up, mut at) = with alloc = alloc { segments_with_up(pkg_rest) };
+            let (mut up, mut at) = { segments_with_up(pkg_rest, alloc) };
             for segment in self.0.split('/').filter(|s| !s.is_empty()) {
                 if segment == ".." {
                     if at.0.pop().is_none() {
                         up = up.checked_add(1)?;
                     }
                 } else {
-                    with alloc = alloc { at.0.push(segment) }
+                    at.0.push(segment, alloc)
                 }
             }
             let mut out = GuardedString::new_in(alloc);
@@ -136,12 +136,12 @@ impl<'a> PackagePath<'a> {
             }
             return Some(out);
         }
-        let (_, mut at) = with alloc = alloc { segments_with_up(package) };
+        let (_, mut at) = { segments_with_up(package, alloc) };
         for segment in self.0.split('/').filter(|s| !s.is_empty()) {
             if segment == ".." {
                 at.0.pop()?;
             } else {
-                with alloc = alloc { at.0.push(segment) }
+                at.0.push(segment, alloc)
             }
         }
         let mut out = GuardedString::new_in(alloc);
@@ -170,7 +170,7 @@ fn strip_checkout_tree(path: &str) -> Option<&str> {
 }
 
 /// Normalizes a relative path, preserving any leading `..` count that climbs above its root.
-fn segments_with_up<'p, 'b>(path: &'p str) -> (usize, Guarded<'b, Vec<&'p str>>) using alloc: Alloc<'b> {
+fn segments_with_up<'p, 'b>(path: &'p str, alloc: Alloc<'b>) -> (usize, Guarded<'b, Vec<&'p str>>) {
     let mut up = 0usize;
     let mut out = guard(Vec::new(), alloc);
     for segment in path.split('/') {
@@ -181,7 +181,7 @@ fn segments_with_up<'p, 'b>(path: &'p str) -> (usize, Guarded<'b, Vec<&'p str>>)
                     up = up.saturating_add(1);
                 }
             }
-            segment => out.0.push(segment),
+            segment => out.0.push(segment, alloc),
         }
     }
     (up, out)

@@ -98,22 +98,22 @@ impl<'a, 'id, A: Allocator> DropWith<&'a BrandedAlloc<'id, A>> for DecodedProfil
 }
 
 #[inline]
-fn push_u32(out: &mut Vec<u8>, v: u32) -> Result<(), ProfileError> using alloc: Alloc<'_> {
-    out.try_extend_from_slice(&v.to_le_bytes())?;
+fn push_u32(out: &mut Vec<u8>, v: u32, alloc: Alloc<'_>) -> Result<(), ProfileError> {
+    out.try_extend_from_slice(&v.to_le_bytes(), alloc)?;
     Ok(())
 }
 
 #[inline]
-fn push_u64(out: &mut Vec<u8>, v: u64) -> Result<(), ProfileError> using alloc: Alloc<'_> {
-    out.try_extend_from_slice(&v.to_le_bytes())?;
+fn push_u64(out: &mut Vec<u8>, v: u64, alloc: Alloc<'_>) -> Result<(), ProfileError> {
+    out.try_extend_from_slice(&v.to_le_bytes(), alloc)?;
     Ok(())
 }
 
 #[inline]
-fn push_len_prefixed_bytes(out: &mut Vec<u8>, bytes: &[u8]) -> Result<(), ProfileError> using alloc: Alloc<'_> {
+fn push_len_prefixed_bytes(out: &mut Vec<u8>, bytes: &[u8], alloc: Alloc<'_>) -> Result<(), ProfileError> {
     let len = u32::try_from(bytes.len()).map_err(|cause| ProfileError::WireInteger { field: "byte string length", cause })?;
-    push_u32(out, len)?;
-    out.try_extend_from_slice(bytes)?;
+    push_u32(out, len, alloc)?;
+    out.try_extend_from_slice(bytes, alloc)?;
     Ok(())
 }
 
@@ -127,14 +127,15 @@ pub fn encode_profile<'id, A: Allocator>(
     log: &GenerationLog<'id>,
 ) -> Result<EncodedProfile<'id>, ProfileError> {
     let erased = Erased::new(brand.alloc());
-    with alloc = erased.handle() { encode(brand.brand(), registry, log) }
+    { let alloc = erased.handle(); encode(brand.brand(), registry, log, alloc) }
 }
 
 fn encode<'id>(
     brand: Brand<'id>,
     registry: &SharedCodeRegistry<'id>,
     log: &GenerationLog<'id>,
-) -> Result<EncodedProfile<'id>, ProfileError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<EncodedProfile<'id>, ProfileError> {
     // Enforce encode/decode parity limits and referential integrity up front.
     if registry.live_page_count() > MAX_WIRE_PAGES
         || registry.app_count() > MAX_WIRE_APPS
@@ -234,19 +235,19 @@ fn encode<'id>(
         .ok_or(ProfileError::WireLimitExceeded)?;
 
     let mut out = LinearGuard::new(
-        Vec::try_with_capacity(total_wire_len)?,
+        Vec::try_with_capacity(total_wire_len, alloc)?,
         |v| v.drop_with(alloc),
     );
 
-    out.try_resize(MANIFEST_HEADER_LEN, 0u8)?;
+    out.try_resize(MANIFEST_HEADER_LEN, 0u8, alloc)?;
 
     // Section 1: Deduplicated live CodeRecord pages sorted strictly ascending by CodeRecordHash.
     let mut sorted_pages = LinearGuard::new(
-        CompactVec::try_with_capacity(registry.live_page_count())?,
+        CompactVec::try_with_capacity(registry.live_page_count(), alloc)?,
         |v| v.drop_with(alloc),
     );
     for (page_id, record_hash, _) in registry.live_pages_iter() {
-        sorted_pages.try_push((record_hash, page_id))?;
+        sorted_pages.try_push((record_hash, page_id), alloc)?;
     }
     sorted_pages.as_mut_slice().sort_unstable_by_key(|&(h, _)| h);
 
@@ -256,67 +257,68 @@ fn encode<'id>(
         };
         let identity = page.identity();
         let context = identity.context;
-        out.try_extend_from_slice(page.record_hash().as_bytes())?;
-        out.try_extend_from_slice(identity.def_hash.as_bytes())?;
-        push_len_prefixed_bytes(&mut out, identity.mono_args)?;
-        push_len_prefixed_bytes(&mut out, identity.target_chip.as_bytes())?;
-        push_u32(&mut out, context.abi_version)?;
-        out.try_extend_from_slice(&context.cpu_features)?;
-        out.try_extend_from_slice(&context.layout_digest)?;
-        push_u32(&mut out, context.producer_semantics)?;
-        out.try_extend_from_slice(&context.opt_assumptions)?;
+        out.try_extend_from_slice(page.record_hash().as_bytes(), alloc)?;
+        out.try_extend_from_slice(identity.def_hash.as_bytes(), alloc)?;
+        push_len_prefixed_bytes(&mut out, identity.mono_args, alloc)?;
+        push_len_prefixed_bytes(&mut out, identity.target_chip.as_bytes(), alloc)?;
+        push_u32(&mut out, context.abi_version, alloc)?;
+        out.try_extend_from_slice(&context.cpu_features, alloc)?;
+        out.try_extend_from_slice(&context.layout_digest, alloc)?;
+        push_u32(&mut out, context.producer_semantics, alloc)?;
+        out.try_extend_from_slice(&context.opt_assumptions, alloc)?;
     }
 
     // Section 2: Installed AppManifests sorted strictly ascending by AppHash.
     let mut sorted_apps = LinearGuard::new(
-        CompactVec::try_with_capacity(registry.app_count())?,
+        CompactVec::try_with_capacity(registry.app_count(), alloc)?,
         |v| v.drop_with(alloc),
     );
     for manifest in registry.installed_apps() {
-        sorted_apps.try_push(manifest.root_hash)?;
+        sorted_apps.try_push(manifest.root_hash, alloc)?;
     }
     sorted_apps.as_mut_slice().sort_unstable();
 
     let app_count =
         u32::try_from(sorted_apps.len()).map_err(|cause| ProfileError::WireInteger { field: "app count", cause })?;
-    push_u32(&mut out, app_count)?;
+    push_u32(&mut out, app_count, alloc)?;
     for &app_hash in sorted_apps.as_slice() {
         let Some(manifest) = registry.resolve_app(&app_hash) else {
             return Err(ProfileError::AppNotFound { app_hash });
         };
-        out.try_extend_from_slice(manifest.root_hash.as_bytes())?;
-        push_len_prefixed_bytes(&mut out, manifest.app_name.as_bytes())?;
-        push_len_prefixed_bytes(&mut out, manifest.target_triple.as_bytes())?;
+        out.try_extend_from_slice(manifest.root_hash.as_bytes(), alloc)?;
+        push_len_prefixed_bytes(&mut out, manifest.app_name.as_bytes(), alloc)?;
+        push_len_prefixed_bytes(&mut out, manifest.target_triple.as_bytes(), alloc)?;
         let ref_count = u32::try_from(manifest.code_records.len())
             .map_err(|cause| ProfileError::WireInteger { field: "record count", cause })?;
-        push_u32(&mut out, ref_count)?;
+        push_u32(&mut out, ref_count, alloc)?;
         for rec in manifest.code_records {
-            out.try_extend_from_slice(rec.record_hash.as_bytes())?;
+            out.try_extend_from_slice(rec.record_hash.as_bytes(), alloc)?;
         }
     }
 
     // Section 3: GenerationLog (generations are already strictly ascending by GenerationId).
-    push_u64(&mut out, log.next_generation_id())?;
+    push_u64(&mut out, log.next_generation_id(), alloc)?;
     push_u64(
         &mut out,
         log.active_generation_id().map_or(0u64, GenerationId::raw),
+        alloc,
     )?;
     let gen_count =
         u32::try_from(log.generation_count()).map_err(|cause| ProfileError::WireInteger { field: "generation count", cause })?;
-    push_u32(&mut out, gen_count)?;
+    push_u32(&mut out, gen_count, alloc)?;
     for g in log.generations() {
-        push_u64(&mut out, g.id.raw())?;
-        push_u64(&mut out, g.parent.map_or(0u64, GenerationId::raw))?;
-        out.try_push(u8::from(g.pinned))?;
-        out.try_extend_from_slice(g.root_hash.as_bytes())?;
+        push_u64(&mut out, g.id.raw(), alloc)?;
+        push_u64(&mut out, g.parent.map_or(0u64, GenerationId::raw), alloc)?;
+        out.try_push(u8::from(g.pinned), alloc)?;
+        out.try_extend_from_slice(g.root_hash.as_bytes(), alloc)?;
         let count_offset = out.len();
         let mut count = 0u32;
-        push_u32(&mut out, count)?;
+        push_u32(&mut out, count, alloc)?;
         for (name, value) in log.changes(g) {
-            push_len_prefixed_bytes(&mut out, name.as_bytes())?;
-            out.try_push(u8::from(value.is_some()))?;
+            push_len_prefixed_bytes(&mut out, name.as_bytes(), alloc)?;
+            out.try_push(u8::from(value.is_some()), alloc)?;
             if let Some(app_hash) = value {
-                out.try_extend_from_slice(app_hash.as_bytes())?;
+                out.try_extend_from_slice(app_hash.as_bytes(), alloc)?;
             }
             // At most the sum of the two bounded generation sizes.
             count += 1;
@@ -331,11 +333,11 @@ fn encode<'id>(
     // Section 4: Per-directory pins (already strictly sorted by (dir, command_name)).
     let pin_count = u32::try_from(log.directory_pins().len())
         .map_err(|cause| ProfileError::WireInteger { field: "pin count", cause })?;
-    push_u32(&mut out, pin_count)?;
+    push_u32(&mut out, pin_count, alloc)?;
     for pin in log.directory_pins() {
-        push_len_prefixed_bytes(&mut out, pin.dir().as_bytes())?;
-        push_len_prefixed_bytes(&mut out, pin.command_name().as_bytes())?;
-        out.try_extend_from_slice(pin.app_hash.as_bytes())?;
+        push_len_prefixed_bytes(&mut out, pin.dir().as_bytes(), alloc)?;
+        push_len_prefixed_bytes(&mut out, pin.command_name().as_bytes(), alloc)?;
+        out.try_extend_from_slice(pin.app_hash.as_bytes(), alloc)?;
     }
 
     let table_start = out.len();
@@ -344,7 +346,7 @@ fn encode<'id>(
         let kind = payload_kind(page.identity().target_chip);
         let len = u64::try_from(page.bytes().len()).map_err(|cause| ProfileError::WireInteger { field: "page length", cause })?;
         let entry = page_entry(kind, page.payload_digest(), len);
-        out.try_extend_from_slice(&entry.encode())?;
+        out.try_extend_from_slice(&entry.encode(), alloc)?;
     }
     let header = UnifiedExtentManifest::encode(
         ExtentManifestMode::ProfileGraph,
@@ -359,7 +361,7 @@ fn encode<'id>(
         .copy_from_slice(&header);
     for &(_, page_id) in sorted_pages.as_slice() {
         let page = registry.read_verified_page(page_id).ok_or(ProfileError::WireTruncated)?;
-        out.try_extend_from_slice(page.bytes())?;
+        out.try_extend_from_slice(page.bytes(), alloc)?;
     }
     Ok(EncodedProfile { _brand: brand, bytes: LinearGuard::dismiss(out), root_digest })
 }
@@ -460,13 +462,14 @@ pub fn decode_profile<'id, A: Allocator>(
     wire: &[u8],
 ) -> Result<DecodedProfile<'id>, ProfileError> {
     let erased = Erased::new(brand.alloc());
-    with alloc = erased.handle() { decode(brand, wire) }
+    { let alloc = erased.handle(); decode(brand, wire, alloc) }
 }
 
 fn decode<'id, A: Allocator>(
     brand: &BrandedAlloc<'id, A>,
     wire: &[u8],
-) -> Result<DecodedProfile<'id>, ProfileError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<DecodedProfile<'id>, ProfileError> {
     // Bound the work before hashing a potentially hostile contract and table.
     let header = ManifestHeader::parse(wire).map_err(ProfileError::WireManifest)?;
     if header.mode != ExtentManifestMode::ProfileGraph || header.role != ManifestRole::Profile {
@@ -541,6 +544,7 @@ fn decode<'id, A: Allocator>(
             payload_digest,
             CodeRecordIdentity { def_hash, mono_args, target_chip, context },
             payload,
+            alloc,
         )?;
     }
 
@@ -574,7 +578,7 @@ fn decode<'id, A: Allocator>(
         let tail = apps_left * MIN_APP_WIRE_BYTES + AFTER_APPS_BYTES;
         cur.check_count_fits(ref_count, MIN_REF_WIRE_BYTES, tail)?;
         let mut refs = LinearGuard::new(
-            CompactVec::try_with_capacity(ref_count)?,
+            CompactVec::try_with_capacity(ref_count, alloc)?,
             |v| v.drop_with(alloc),
         );
         for _ in 0..ref_count {
@@ -590,6 +594,7 @@ fn decode<'id, A: Allocator>(
                     def_hash: page.identity().def_hash,
                     byte_len: u32::try_from(page.bytes().len()).map_err(|cause| ProfileError::WireInteger { field: "page length", cause })?,
                 },
+                alloc,
             )?;
         }
         registry.insert_verified_wire_manifest(
@@ -598,6 +603,7 @@ fn decode<'id, A: Allocator>(
             app_name,
             target_triple,
             LinearGuard::dismiss(refs),
+            alloc,
         )?;
     }
 
@@ -635,7 +641,7 @@ fn decode<'id, A: Allocator>(
         cur.check_count_fits(change_count, MIN_CHANGE_WIRE_BYTES, hash_bytes + tail)?;
 
         let mut changes = LinearGuard::new(
-            CompactVec::try_with_capacity(change_count)?,
+            CompactVec::try_with_capacity(change_count, alloc)?,
             |v| v.drop_with(alloc),
         );
         for _ in 0..change_count {
@@ -649,7 +655,7 @@ fn decode<'id, A: Allocator>(
             } else {
                 None
             };
-            changes.try_push((cmd, value))?;
+            changes.try_push((cmd, value), alloc)?;
         }
 
         log.push_verified_wire_generation(
@@ -659,6 +665,7 @@ fn decode<'id, A: Allocator>(
             pinned,
             root_hash,
             changes.as_slice(),
+            alloc,
         )?;
     }
 
@@ -678,7 +685,7 @@ fn decode<'id, A: Allocator>(
         if !registry.contains_app(&app_hash) {
             return Err(ProfileError::AppNotFound { app_hash });
         }
-        log.push_verified_wire_dir_pin(brand.brand(), dir, cmd, app_hash)?;
+        log.push_verified_wire_dir_pin(brand.brand(), dir, cmd, app_hash, alloc)?;
     }
 
     if cur.remaining() != 0 {

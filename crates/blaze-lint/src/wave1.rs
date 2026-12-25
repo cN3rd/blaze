@@ -443,7 +443,8 @@ impl<'o, 'a> Stream<'o, 'a> {
         in_use: bool,
         function_end: Option<usize>,
         parent: usize,
-    ) -> Result<(), LintError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), LintError> {
         let v = Tokens { text, toks, links };
         let t = toks[i];
         // The engine identifies the actual function body, including after generics,
@@ -454,8 +455,8 @@ impl<'o, 'a> Stream<'o, 'a> {
                 if start < parent && parent.checked_add(1) == Some(i) && end < toks.len() {
                     self.pending_function = None;
                     if let Some(outer) = self.function.take() {
-                        with alloc = stack.allocator() {
-                            stack.columns_mut().try_push(outer)?;
+                        { let alloc = stack.allocator();
+                            stack.columns_mut().try_push(outer, alloc)?;
                         }
                     }
                     self.function = Some(Function { start, end, score: 0, control_end: 0 });
@@ -470,7 +471,7 @@ impl<'o, 'a> Stream<'o, 'a> {
         let in_macro = i < self.macro_end;
         if WAVE2 && !in_use && !in_macro {
             if let (Some(state), Some(out)) = (&mut self.wave2_state, &mut self.out) {
-                state.token(v, i, parent, out)?;
+                state.token(v, i, parent, out, alloc)?;
             }
         }
         if t.in_attr() {
@@ -478,7 +479,7 @@ impl<'o, 'a> Stream<'o, 'a> {
         }
         if WAVE2 && !in_macro {
             if let Some(out) = &mut self.out {
-                crate::wave2::token(self.active.1, class(t), v, i, in_use, function_end, out)?;
+                crate::wave2::token(self.active.1, class(t), v, i, in_use, function_end, out, alloc)?;
             }
         }
         if !in_macro && t.k == K::P(b'!') {
@@ -506,7 +507,7 @@ impl<'o, 'a> Stream<'o, 'a> {
             }
             if let Some(range) = self.check(CHECKS[at], v, i, in_use, function_end) {
                 if let Some(out) = &mut self.out {
-                    out.try_push(SyntaxFinding { lint: IDS[at], range })?;
+                    out.try_push(SyntaxFinding { lint: IDS[at], range }, alloc)?;
                 }
             }
         }
@@ -1056,9 +1057,10 @@ enum Compare {
     Ne,
 }
 
-use Compare::{Eq, Ge, Gt, Le, Lt, Ne};
-
+// Imported per function, not at module level: a module-level `use Compare::Eq` sits in a
+// resolution cycle with `Compare`'s own `#[derive(Eq)]` under rustc.
 fn comparison(v: Tokens<'_>, start: usize) -> Option<(Compare, usize)> {
+    use Compare::{Eq, Ge, Gt, Le, Lt, Ne};
     let eq = v.pair(start, v.at(start), "=");
     let op = match (v.at(start), eq) {
         ("<", false) => Lt,
@@ -1090,6 +1092,7 @@ fn comparisons(v: Tokens<'_>, i: usize) -> Option<(usize, Compare, usize, Compar
 }
 
 fn double_comparison(v: Tokens<'_>, i: usize) -> Option<Span> {
+    use Compare::{Eq, Ge, Gt, Le, Lt, Ne};
     let (left, a, rhs, b, end) = comparisons(v, i)?;
     if !v.is(i + 2, v.at(left)) || !v.is(end, v.at(rhs)) {
         return None;
@@ -1103,6 +1106,7 @@ fn double_comparison(v: Tokens<'_>, i: usize) -> Option<Span> {
 }
 
 fn range_comparison(check: Check, v: Tokens<'_>, i: usize) -> Option<Span> {
+    use Compare::{Eq, Ge, Gt, Le, Lt, Ne};
     let (left, a, rhs, b, end) = comparisons(v, i)?;
     if !v.is(i, "&") {
         return None;

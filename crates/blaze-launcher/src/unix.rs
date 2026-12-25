@@ -68,9 +68,7 @@ fn report_error(why: &str) {
     let alloc = SharedAlloc::global().local();
     let caps = if std::io::stderr().is_terminal() {
         let mut vars = LinearGuard::new(blaze_own::cap::Vec::new(), |vars| vars.drop_with(alloc));
-        with alloc = alloc {
-            vars.extend_from_iter(std::env::vars_os());
-        }
+        vars.extend_from_iter(std::env::vars_os(), alloc);
         let var = |key: &str| vars.iter().find(|(k, _)| k == key).and_then(|(_, v)| v.to_str());
         let width = blaze_sys::tty::get_winsize(STDERR).ok().map(|size| size.cols);
         if var("BLAZE_UI") == Some("plain") || var("TF_BUILD").is_some() {
@@ -82,9 +80,7 @@ fn report_error(why: &str) {
         Caps::LINES
     };
     let mut out = LinearGuard::new(String::new(), |text| text.drop_with(alloc));
-    with alloc = alloc {
-        frame::message(&mut out, blaze_report::Severity::Error, why, &[], caps);
-    }
+    frame::message(&mut out, blaze_report::Severity::Error, why, &[], caps, alloc);
     say(&[out.as_bytes()]);
 }
 
@@ -226,7 +222,7 @@ const _: () = assert!(
 );
 
 #[repr(C, align(4096))]
-pub struct EmbeddedStubSlot(core::cell::UnsafeCell<StubSlotBytes>);
+pub(crate) struct EmbeddedStubSlot(core::cell::UnsafeCell<StubSlotBytes>);
 
 // SAFETY: `EMBEDDED_STUB_SLOT` is patched offline in the stub executable before process start
 // and is only ever read at startup (never mutated at runtime).
@@ -234,7 +230,7 @@ unsafe impl Sync for EmbeddedStubSlot {}
 
 #[unsafe(no_mangle)]
 #[used]
-pub static EMBEDDED_STUB_SLOT: EmbeddedStubSlot = EmbeddedStubSlot(core::cell::UnsafeCell::new(StubSlotBytes {
+pub(crate) static EMBEDDED_STUB_SLOT: EmbeddedStubSlot = EmbeddedStubSlot(core::cell::UnsafeCell::new(StubSlotBytes {
     // Magic (16 bytes) + unpatched tag (16 bytes). `blaze test` locates this exact 36-byte header
     // (including the trailing 0u32 length) once in `blaze-launcher`, replaces the tag with
     // `STUB_SLOT_PATCHED`, and writes the length + UTF-8 config payload so stubs stay runnable
@@ -524,22 +520,20 @@ fn exec_jit_built(blaze: &Path, exe: &Path, raw_manifest: &str) -> ! {
     let alloc = SharedAlloc::global().local();
     let mut args = LinearGuard::new(CapVec::new(), |args| args.drop_with(alloc));
     let mut argv = LinearGuard::new(CapVec::new(), |argv| argv.drop_with(alloc));
-    with alloc = alloc {
-        args.push(blaze_c.clone());
-        args.push(to_cstr("subcommand", b"jit-exec".to_vec()));
-        args.push(to_cstr("executable flag", b"--exe".to_vec()));
-        args.push(exe_c);
-        args.push(to_cstr("argv[0] flag", b"--arg0".to_vec()));
-        args.push(arg0_c);
-        args.push(to_cstr("manifest flag", b"--manifest".to_vec()));
-        args.push(manifest_c);
-        args.push(to_cstr("argument separator", b"--".to_vec()));
-        for (idx, arg) in raw_args.enumerate() {
-            args.push(to_cstr(&format!("argument {}", idx.saturating_add(1)), arg.into_vec()));
-        }
-        argv.extend_from_iter(args.iter().map(|s| s.as_ptr()));
-        argv.push(core::ptr::null());
+    args.push(blaze_c.clone(), alloc);
+    args.push(to_cstr("subcommand", b"jit-exec".to_vec()), alloc);
+    args.push(to_cstr("executable flag", b"--exe".to_vec()), alloc);
+    args.push(exe_c, alloc);
+    args.push(to_cstr("argv[0] flag", b"--arg0".to_vec()), alloc);
+    args.push(arg0_c, alloc);
+    args.push(to_cstr("manifest flag", b"--manifest".to_vec()), alloc);
+    args.push(manifest_c, alloc);
+    args.push(to_cstr("argument separator", b"--".to_vec()), alloc);
+    for (idx, arg) in raw_args.enumerate() {
+        args.push(to_cstr(&format!("argument {}", idx.saturating_add(1)), arg.into_vec()), alloc);
     }
+    argv.extend_from_iter(args.iter().map(|s| s.as_ptr()), alloc);
+    argv.push(core::ptr::null(), alloc);
     // SAFETY: `blaze_c` and every element of `argv` are valid NUL-terminated C strings alive across
     // the call, `argv` is NULL-terminated, and the process is still single-threaded with no
     // concurrent mutation of the process environment.

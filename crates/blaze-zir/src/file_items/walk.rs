@@ -77,7 +77,7 @@ impl<'s> OutlineScratch<'s> {
                 extensions: parser::Extensions::NONE,
                 verification: parser::VerificationEnabled::Disabled,
             },
-            working: with alloc = alloc { Working::new() },
+            working: { Working::new(alloc) },
         }
     }
 
@@ -120,10 +120,10 @@ impl<'s> OutlineScratch<'s> {
         self.out.items.capacity().saturating_add(self.working.columns.held())
     }
 
-    pub(super) fn into_outline(self) -> Outline<'s> using alloc: Alloc<'s> {
+    pub(super) fn into_outline(self, alloc: Alloc<'s>) -> Outline<'s> {
         let Self { mut out, working } = self;
         drop(working);
-        out.topology = Some(crate::BpTree::from_items(&out.items));
+        out.topology = Some(crate::BpTree::from_items(&out.items, alloc));
         out
     }
 }
@@ -143,11 +143,11 @@ pub(crate) mod token_outline;
 
 impl<'a> Working<'a> {
     /// Empty: nothing is allocated until the first outline.
-    fn new() -> Working<'a> using alloc: Alloc<'a> {
+    fn new(alloc: Alloc<'a>) -> Working<'a> {
         Working {
-            rows: rows::Stacks::new(),
-            columns: rows::Columns::new(),
-            digest: digest::Scratch::new(),
+            rows: rows::Stacks::new(alloc),
+            columns: rows::Columns::new(alloc),
+            digest: digest::Scratch::new(alloc),
         }
     }
 }
@@ -199,19 +199,20 @@ pub(super) fn push_error(
     range: Range,
     origin: ErrorOrigin,
     message: &str,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     // Preserve the error location even if its message cannot fit the byte column.
     let message = match (u32::try_from(messages.len()), u32::try_from(message.len())) {
         (Ok(start), Ok(len)) => match start.checked_add(len) {
             Some(end) => {
-                messages.extend_from_slice(message.as_bytes());
+                messages.extend_from_slice(message.as_bytes(), alloc);
                 Range::new(start, end)
             }
             None => Range::new(0, 0),
         },
         (Err(_), Ok(_)) | (Err(_), Err(_)) | (Ok(_), Err(_)) => Range::new(0, 0),
     };
-    errors.push(SyntaxError { range, origin, message });
+    errors.push(SyntaxError { range, origin, message }, alloc);
 }
 
 /// `part`, a range of the file inside an item starting at `base`, relative to the item.
@@ -372,7 +373,7 @@ mod tests {
         let text = r#"#[r#cfg(any())] #[r#cfg_attr(all(), inline)] #[r#doc = "doc"]
             #[r#repr(r#C)] #[r#blaze::r#linear] struct S;"#;
         let alloc = blaze_own::testing::heap().alloc();
-        let file = guard(with alloc = alloc { ZirFile::parse(text) }?, alloc);
+        let file = guard({ ZirFile::parse(text, alloc) }?, alloc);
         assert_eq!(file.tags.iter().filter(|&&tag| tag == ZirTag::CfgGate.byte()).count(), 2);
         assert_eq!(file.item_flags[0], item_flags::CFG_GATED);
         assert_eq!(file.item_metadata(0).repr.flags, repr_flags::C);

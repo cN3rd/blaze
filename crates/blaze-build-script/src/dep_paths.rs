@@ -140,12 +140,12 @@ pub fn plan<'s, 'a>(producers: &[Producer<'s>], deps: &[DepMetadata<'s>], alloc:
 /// one resolution of a `links` metadata value (D112, brief N8); [`plan`] is its wasm form. The
 /// mounts are the same for every sight; only the values' text differs.
 pub fn plan_seen<'s, 'a>(sight: Sight<'_>, producers: &[Producer<'s>], deps: &[DepMetadata<'s>], alloc: Alloc<'a>) -> Result<DepPlan<'s, 'a>, DepPathError<'s>> {
-    with alloc = alloc { plan_with_alloc(sight, producers, deps) }
+    plan_with_alloc(sight, producers, deps, alloc)
 }
 
-fn plan_with_alloc<'s, 'a>(sight: Sight<'_>, producers: &[Producer<'s>], deps: &[DepMetadata<'s>]) -> Result<DepPlan<'s, 'a>, DepPathError<'s>> using alloc: Alloc<'a> {
-    let mut values = GuardedVec::with_capacity(deps.len());
-    let mut mounts = GuardedVec::new();
+fn plan_with_alloc<'s, 'a>(sight: Sight<'_>, producers: &[Producer<'s>], deps: &[DepMetadata<'s>], alloc: Alloc<'a>) -> Result<DepPlan<'s, 'a>, DepPathError<'s>> {
+    let mut values = GuardedVec::with_capacity(deps.len(), alloc);
+    let mut mounts = GuardedVec::new(alloc);
     for dep in deps {
         let producer = producers
             .iter()
@@ -158,7 +158,7 @@ fn plan_with_alloc<'s, 'a>(sight: Sight<'_>, producers: &[Producer<'s>], deps: &
             if dep.value.split(['/', '\\']).any(|part| part == "..") {
                 return Err(DepPathError::Climbs { links: dep.links, key: dep.key, path: dep.value });
             }
-            values.push(GuardedString::from_str(dep.value));
+            values.push(GuardedString::from_str(dep.value, alloc));
             continue;
         }
         // A mount name must stay one component in both views. In particular,
@@ -172,7 +172,7 @@ fn plan_with_alloc<'s, 'a>(sight: Sight<'_>, producers: &[Producer<'s>], deps: &
         {
             return Err(DepPathError::Outside { links: dep.links, key: dep.key, path: dep.value });
         }
-        let mut out = GuardedString::new();
+        let mut out = GuardedString::new(alloc);
         let joined = dep.value.split(':').all(|part| part.starts_with('/'));
         for (index, part) in dep.value.split(':').enumerate() {
             // A `:` inside one absolute path (`/a:b`) is part of the path.
@@ -243,8 +243,8 @@ mod tests {
     fn a_dependency_s_paths_are_served_where_the_reader_looks() {
         let alloc = blaze_own::testing::heap().alloc();
         let producers = [Producer { links: "zstd", seen: SeenRoot::Package, out_dir: ZSTD_OUT }];
-        let include = with alloc = alloc {
-            let mut include = GuardedString::from_str(ZSTD_OUT);
+        let include = {
+            let mut include = GuardedString::from_str(ZSTD_OUT, alloc);
             include.push_str("/include");
             include
         };

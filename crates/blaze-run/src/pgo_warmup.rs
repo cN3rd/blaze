@@ -58,11 +58,11 @@ pub fn plan_pgo_warmup<'a>(
     budget: WarmupBudget,
     alloc: Alloc<'a>,
 ) -> GuardedVec<'a, WarmupCandidate> {
-    with alloc = alloc {
+    {
         #[cfg(test)]
-        let planned = plan_pgo_warmup_impl(weights, already_placed, budget, WarmupPlant::None);
+        let planned = plan_pgo_warmup_impl(weights, already_placed, budget, WarmupPlant::None, alloc);
         #[cfg(not(test))]
-        let planned = plan_pgo_warmup_impl(weights, already_placed, budget);
+        let planned = plan_pgo_warmup_impl(weights, already_placed, budget, alloc);
         planned
     }
 }
@@ -75,7 +75,7 @@ pub fn plan_pgo_warmup_planted<'a>(
     alloc: Alloc<'a>,
     plant: WarmupPlant,
 ) -> GuardedVec<'a, WarmupCandidate> {
-    with alloc = alloc { plan_pgo_warmup_impl(weights, already_placed, budget, plant) }
+    plan_pgo_warmup_impl(weights, already_placed, budget, plant, alloc)
 }
 
 fn plan_pgo_warmup_impl<'a>(
@@ -83,7 +83,8 @@ fn plan_pgo_warmup_impl<'a>(
     already_placed: &dyn Fn(&[u8; 32]) -> bool,
     budget: WarmupBudget,
     #[cfg(test)] plant: WarmupPlant,
-) -> GuardedVec<'a, WarmupCandidate> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> GuardedVec<'a, WarmupCandidate> {
     #[cfg(test)]
     let ignore_cap = plant == WarmupPlant::IgnoreCap;
     #[cfg(not(test))]
@@ -95,7 +96,7 @@ fn plan_pgo_warmup_impl<'a>(
     let drop_sort = false;
 
     if (!ignore_cap && budget.max_jobs == 0) || weights.is_empty() {
-        return GuardedVec::new();
+        return GuardedVec::new(alloc);
     }
 
     // Every k arrivals, keep just the best k. A discarded candidate can never
@@ -106,7 +107,7 @@ fn plan_pgo_warmup_impl<'a>(
     let rank = |a: &WarmupCandidate, b: &WarmupCandidate| {
         b.weight.cmp(&a.weight).then_with(|| a.symbol.cmp(&b.symbol))
     };
-    let mut out = GuardedVec::with_capacity(weights.len().min(k));
+    let mut out = GuardedVec::with_capacity(weights.len().min(k), alloc);
     for &(symbol, weight) in weights {
         if weight < budget.min_weight || already_placed(&symbol) {
             continue;

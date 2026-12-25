@@ -23,7 +23,7 @@ pub struct Scoped<T: DropWith<A>, A, const MUT: bool = true> {
     inner: LinearGuard<(T, A), Release>,
 }
 
-pub type Guarded<'a, T, const MUT: bool = true> = Scoped<T, Alloc<'a>, MUT>;
+pub(crate) type Guarded<'a, T, const MUT: bool = true> = Scoped<T, Alloc<'a>, MUT>;
 pub(crate) type Storage<'a, T> = LinearGuard<(T, Alloc<'a>), Release>;
 
 pub(crate) fn storage<A, T: DropWith<A>>(
@@ -57,8 +57,8 @@ pub(crate) fn string(alloc: Alloc<'_>) -> Guarded<'_, String> {
 
 impl<'a> Guarded<'a, String, false> {
     /// Copy text and release its buffer through the same capability on drop.
-    pub fn from_str(text: &str) -> Self using alloc: Alloc<'a> {
-        guard(String::from_str(text), alloc).freeze()
+    pub fn from_str(text: &str, alloc: Alloc<'a>) -> Self {
+        guard(String::from_str(text, alloc), alloc).freeze()
     }
 }
 
@@ -120,8 +120,8 @@ impl<const MUT: bool> fmt::Debug for Guarded<'_, String, MUT> {
 
 impl fmt::Write for Guarded<'_, String, true> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
-        with alloc = self.alloc() {
-            self.push_str(text);
+        { let alloc = self.alloc();
+            self.push_str(text, alloc);
         }
         Ok(())
     }
@@ -136,14 +136,14 @@ pub(crate) struct SharedVec<'a, T> {
 
 impl<'a, T: Copy> SharedVec<'a, T> {
     pub(crate) fn copy_from(slice: &[T], shared: SharedAlloc<'a>) -> Self {
-        with alloc = shared.local() {
-            Self { value: Vec::from_slice(slice), alloc: shared }
+        { let alloc = shared.local();
+            Self { value: Vec::from_slice(slice, alloc), alloc: shared }
         }
     }
 
     pub(crate) fn push(&mut self, value: T) {
-        with alloc = self.alloc.local() {
-            self.value.push(value);
+        { let alloc = self.alloc.local();
+            self.value.push(value, alloc);
         }
     }
 

@@ -137,7 +137,7 @@ pub(crate) struct DepBodyIrRecord {
 #[inline]
 fn try_reserve_budget(counter: &AtomicUsize, delta: usize, limit: usize) -> bool {
     counter
-        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |cur| {
+        .try_update(Ordering::AcqRel, Ordering::Acquire, |cur| {
             let next = cur.checked_add(delta)?;
             (next <= limit).then_some(next)
         })
@@ -446,14 +446,15 @@ pub(crate) fn scan_blzlir_direct_callees(
     blzlir_bytes: &[u8],
     limit: usize,
     out: &mut blaze_own::cap::Vec<CodeSymbol>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     if limit == 0 {
         return;
     }
     let Ok(view) = blaze_ladder::run::make_one::export_lto::BuiltLirView::open(blzlir_bytes) else {
         return;
     };
-    view.scan_direct_callees(limit, |sym| out.push(sym));
+    view.scan_direct_callees(limit, |sym| out.push(sym, alloc));
 }
 
 /// Output of Tier-1 opt compilation with cross-function [`BlzlirBodyCache`] inlining.
@@ -490,19 +491,19 @@ impl<'r, 'a> BlzlirBodies<'r, 'a> {
         scratch: Alloc<'a>,
         is_stopped: &dyn Fn() -> bool,
     ) -> Self {
-        with alloc = scratch {
+        { let alloc = scratch;
             let root_id = BodyId(root_sym.0);
-            let mut callees = Scratch::new();
-            let mut by_id = guard(CapMap::with_capacity(16), alloc);
-            let mut visited = guard(CapSet::with_capacity(32), alloc);
-            visited.0.insert(root_sym.0);
+            let mut callees = Scratch::new(alloc);
+            let mut by_id = guard(CapMap::with_capacity(16, alloc), alloc);
+            let mut visited = guard(CapSet::with_capacity(32, alloc), alloc);
+            visited.0.insert(root_sym.0, alloc);
 
             // Bounded BFS over direct `BuiltCallee::Symbol` edges up to `TIER1_INLINE_POLICY.max_depth`.
-            let mut frontier = Scratch::new();
+            let mut frontier = Scratch::new(alloc);
             for callee in root.funcs.iter() {
                 let BuiltCallee::Symbol(sym) = *callee else { continue };
-                if visited.0.insert(sym.0) {
-                    frontier.push((sym, 1));
+                if visited.0.insert(sym.0, alloc) {
+                    frontier.push((sym, 1), alloc);
                 }
             }
             let mut head = 0usize;
@@ -535,14 +536,14 @@ impl<'r, 'a> BlzlirBodies<'r, 'a> {
                 if depth < TIER1_INLINE_POLICY.max_depth {
                     for next in decoded.funcs.iter() {
                         let BuiltCallee::Symbol(next_sym) = *next else { continue };
-                        if visited.0.insert(next_sym.0) {
-                            frontier.push((next_sym, depth.saturating_add(1)));
+                        if visited.0.insert(next_sym.0, alloc) {
+                            frontier.push((next_sym, depth.saturating_add(1)), alloc);
                         }
                     }
                 }
                 let idx = callees.len();
-                callees.push(DecodedBlzlirCallee { sym, digest, built: decoded });
-                by_id.0.insert(BodyId(sym.0), idx);
+                callees.push(DecodedBlzlirCallee { sym, digest, built: decoded }, alloc);
+                by_id.0.insert(BodyId(sym.0), idx, alloc);
             }
 
             Self { root_id, root, callees, by_id }
@@ -623,13 +624,13 @@ impl Bodies for BlzlirBodies<'_, '_> {
     }
 }
 
-fn put_at_place<T: Copy>(vec: &mut blaze_own::cap::Vec<T>, place: usize, val: T, fill: T) -> Option<()> using alloc: Alloc<'_> {
+fn put_at_place<T: Copy>(vec: &mut blaze_own::cap::Vec<T>, place: usize, val: T, fill: T, alloc: Alloc<'_>) -> Option<()> {
     if place >= vec.len() {
         let len = place.checked_add(1)?;
-        if vec.try_reserve(len - vec.len()).is_err() {
+        if vec.try_reserve(len - vec.len(), alloc).is_err() {
             return None;
         }
-        vec.resize(len, fill);
+        vec.resize(len, fill, alloc);
     }
     *vec.as_mut_slice().get_mut(place)? = val;
     Some(())
@@ -691,26 +692,26 @@ fn emit_opt_code_record_with_cache_in<'a>(
         return None;
     }
 
-    with alloc = scratch {
-        let mut funcs = Scratch::with_capacity(built.funcs.len());
+    { let alloc = scratch;
+        let mut funcs = Scratch::with_capacity(built.funcs.len(), alloc);
         for place in 0..built.funcs.len() {
-            funcs.push(resolve_built_callee(&built, place)?);
+            funcs.push(resolve_built_callee(&built, place)?, alloc);
         }
-        let mut statics = Scratch::with_capacity(built.statics.len());
-        statics.extend_from_slice(built.statics.as_slice());
-        let mut c_statics = Scratch::with_capacity(built.c_statics.len());
+        let mut statics = Scratch::with_capacity(built.statics.len(), alloc);
+        statics.extend_from_slice(built.statics.as_slice(), alloc);
+        let mut c_statics = Scratch::with_capacity(built.c_statics.len(), alloc);
         for cs in built.c_statics.iter() {
             let st = usize::try_from(cs.start).ok()?;
             let end = st.checked_add(usize::try_from(cs.len).ok()?)?;
             let cname = core::str::from_utf8(built.c_text.get(st..end)?).ok()?;
-            c_statics.push(ForeignStatic { item: cs.item, name: cname, weak: cs.weak });
+            c_statics.push(ForeignStatic { item: cs.item, name: cname, weak: cs.weak }, alloc);
         }
-        let mut vtables = Scratch::with_capacity(built.vtables.len());
-        vtables.extend_from_slice(built.vtables.as_slice());
-        let mut tls = Scratch::with_capacity(built.tls.len());
-        tls.extend_from_slice(built.tls.as_slice());
+        let mut vtables = Scratch::with_capacity(built.vtables.len(), alloc);
+        vtables.extend_from_slice(built.vtables.as_slice(), alloc);
+        let mut tls = Scratch::with_capacity(built.tls.len(), alloc);
+        tls.extend_from_slice(built.tls.as_slice(), alloc);
 
-        let mut inlined_callees = Scratch::new();
+        let mut inlined_callees = Scratch::new(alloc);
         let mut inlined_func: Option<blaze_lir::Func<Alloc<'a>>> = None;
 
         if let Some(ref bodies) = bodies_opt {
@@ -773,14 +774,14 @@ fn emit_opt_code_record_with_cache_in<'a>(
                                 import_ok = false;
                                 break;
                             };
-                            put_at_place(&mut funcs, place, callee, Callee::Symbol(CodeSymbol([0; 32])))?;
+                            put_at_place(&mut funcs, place, callee, Callee::Symbol(CodeSymbol([0; 32])), alloc)?;
                         }
                         RefKind::Static => {
                             let Some(&item) = src_built.statics.get(src_place) else {
                                 import_ok = false;
                                 break;
                             };
-                            put_at_place(&mut statics, place, item, ItemKey(0))?;
+                            put_at_place(&mut statics, place, item, ItemKey(0), alloc)?;
                             for cs in src_built.c_statics.iter() {
                                 if cs.item == item && !c_statics.iter().any(|e| e.item == item) {
                                     let Some(st) = usize::try_from(cs.start).ok() else {
@@ -795,7 +796,7 @@ fn emit_opt_code_record_with_cache_in<'a>(
                                         import_ok = false;
                                         break;
                                     };
-                                    c_statics.push(ForeignStatic { item, name: cname, weak: cs.weak });
+                                    c_statics.push(ForeignStatic { item, name: cname, weak: cs.weak }, alloc);
                                 }
                             }
                             if !import_ok {
@@ -807,14 +808,14 @@ fn emit_opt_code_record_with_cache_in<'a>(
                                 import_ok = false;
                                 break;
                             };
-                            put_at_place(&mut vtables, place, vsym, CodeSymbol([0; 32]))?;
+                            put_at_place(&mut vtables, place, vsym, CodeSymbol([0; 32]), alloc)?;
                         }
                         RefKind::Tls => {
                             let Some(&item) = src_built.tls.get(src_place) else {
                                 import_ok = false;
                                 break;
                             };
-                            put_at_place(&mut tls, place, item, ItemKey(0))?;
+                            put_at_place(&mut tls, place, item, ItemKey(0), alloc)?;
                         }
                         RefKind::Data => {
                             import_ok = false;
@@ -827,7 +828,7 @@ fn emit_opt_code_record_with_cache_in<'a>(
                     for &read_id in guided.read.iter() {
                         let &cidx = bodies.by_id.0.get(&read_id)?;
                         let c = bodies.callees.get(cidx)?;
-                        inlined_callees.push((c.sym.0, c.digest));
+                        inlined_callees.push((c.sym.0, c.digest), alloc);
                     }
                     inlined_callees.sort_unstable();
                     dedup_sorted(&mut inlined_callees);
@@ -1105,8 +1106,8 @@ mod tests {
         assert_ne!(helper_v1.as_slice(), helper_v2.as_slice());
 
         // Verify fast O(1)-skip direct callee scanner sees `sym_helper`.
-        let mut scanned = with alloc = alloc { Scratch::new() };
-        with alloc = alloc { scan_blzlir_direct_callees(caller_blzlir.as_slice(), 8, &mut scanned); }
+        let mut scanned = { Scratch::new(alloc) };
+        scan_blzlir_direct_callees(caller_blzlir.as_slice(), 8, &mut scanned, alloc);
         assert_eq!(scanned.as_slice(), &[sym_helper]);
 
         // Verify Rule 18 byte/entry bounds and zero-clone Arc sharing in `BlzlirBodyCache`.

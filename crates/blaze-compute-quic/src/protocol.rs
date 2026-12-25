@@ -450,8 +450,9 @@ impl KeyedBlake3Verifier {
         &mut self,
         worker_key_id: WorkerKeyId,
         key: Digest,
-    ) -> Result<Option<Digest>, AllocFailure> using alloc: Alloc<'_> {
-        sorted_map_try_insert(&mut self.keys, worker_key_id, key)
+        alloc: Alloc<'_>,
+    ) -> Result<Option<Digest>, AllocFailure> {
+        sorted_map_try_insert(&mut self.keys, worker_key_id, key, alloc)
             .map_err(|refused| refused.why)
     }
 }
@@ -540,8 +541,9 @@ impl<'a> DropWith<Alloc<'a>> for VerifiedSliceResponse {
 pub fn verify_slice_response<V: ResponseVerifier>(
     response: SignedSliceResponse,
     verifier: &V,
-) -> Result<VerifiedSliceResponse, VerifyError> using alloc: Alloc<'_> {
-    verify_slice_response_planted(response, verifier, NoPlant)
+    alloc: Alloc<'_>,
+) -> Result<VerifiedSliceResponse, VerifyError> {
+    verify_slice_response_planted(response, verifier, NoPlant, alloc)
 }
 
 /// Internal seam for deterministic simulation planted-bug controls (D165).
@@ -553,7 +555,8 @@ pub(crate) fn verify_slice_response_planted<
     response: SignedSliceResponse,
     verifier: &V,
     plant: P,
-) -> Result<VerifiedSliceResponse, VerifyError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<VerifiedSliceResponse, VerifyError> {
     let response = LinearGuard::new(response, |r| r.drop_with(alloc));
     let signing_digest = response.signing_digest().map_err(VerifyError::MalformedResponse)?;
 
@@ -563,7 +566,7 @@ pub(crate) fn verify_slice_response_planted<
 
     // A signature authenticates the sequence, but each task must bind to exactly
     // one record. The scheduler checks membership against the outstanding slice.
-    validate_task_ids(response.records.as_slice(), |record| record.task_id, RESULT_RECORD_MIN_WIRE_LEN)
+    validate_task_ids(response.records.as_slice(), |record| record.task_id, RESULT_RECORD_MIN_WIRE_LEN, alloc)
         .map_err(VerifyError::MalformedResponse)?;
 
     if !plant.has(ClusterPlant::SkipOutputDigestVerify) {
@@ -585,14 +588,15 @@ pub(crate) fn verify_slice_response_planted<
 fn distinct_count<T>(
     entries: &[T],
     id: impl Fn(&T) -> Digest,
-) -> Result<usize, ProtocolError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<usize, ProtocolError> {
     if entries.len() < 2 {
         return Ok(entries.len());
     }
-    let ids = Vec::<Digest>::try_with_capacity(entries.len())?;
+    let ids = Vec::<Digest>::try_with_capacity(entries.len(), alloc)?;
     let mut ids = LinearGuard::new(ids, |v| v.drop_with(alloc));
     for entry in entries {
-        ids.try_push(id(entry)).map_err(|refused| ProtocolError::AllocFailed(refused.why))?;
+        ids.try_push(id(entry), alloc).map_err(|refused| ProtocolError::AllocFailed(refused.why))?;
     }
     ids.sort_unstable();
     ids.dedup();
@@ -603,12 +607,13 @@ fn validate_task_ids<T>(
     entries: &[T],
     id: impl Fn(&T) -> Digest,
     minimum: usize,
-) -> Result<(), ProtocolError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ProtocolError> {
     let count = entries.len();
     if count == 0 {
         return Err(ProtocolError::Truncated { needed: minimum, remaining: 0 });
     }
-    let limit = distinct_count(entries, id)?;
+    let limit = distinct_count(entries, id, alloc)?;
     if limit != count {
         return Err(ProtocolError::TooManyTasks { count, limit });
     }
@@ -642,30 +647,30 @@ impl<'a> DropWith<Alloc<'a>> for WireFrame {
 
 /// Encodes `frame` into a freshly allocated canonical [`Vec`] byte buffer in `alloc`.
 #[inline]
-pub fn encode_frame(frame: &WireFrame) -> Result<Vec<u8>, ProtocolError> using alloc: Alloc<'_> {
-    frame.encode()
+pub fn encode_frame(frame: &WireFrame, alloc: Alloc<'_>) -> Result<Vec<u8>, ProtocolError> {
+    frame.encode(alloc)
 }
 
 /// Decodes a canonical [`WireFrame`] from `bytes` into `alloc`.
 #[inline]
-pub fn decode_frame(bytes: &[u8]) -> Result<WireFrame, ProtocolError> using alloc: Alloc<'_> {
-    WireFrame::decode(bytes)
+pub fn decode_frame(bytes: &[u8], alloc: Alloc<'_>) -> Result<WireFrame, ProtocolError> {
+    WireFrame::decode(bytes, alloc)
 }
 
 impl WireFrame {
-    fn validate_lists(&self) -> Result<(), ProtocolError> using alloc: Alloc<'_> {
+    fn validate_lists(&self, alloc: Alloc<'_>) -> Result<(), ProtocolError> {
         match self {
             WireFrame::HaveBlobsOffer(HaveBlobsOffer { digests, .. })
             | WireFrame::WantBlobsReply(WantBlobsReply { missing_digests: digests, .. }) => {
                 let count = digests.len();
-                let limit = distinct_count(digests.as_slice(), |digest| *digest)?;
+                let limit = distinct_count(digests.as_slice(), |digest| *digest, alloc)?;
                 if limit != count {
                     return Err(ProtocolError::TooManyBlobs { count, limit });
                 }
                 Ok(())
             }
             WireFrame::TaskSliceRequest(req) => {
-                validate_task_ids(req.tasks.as_slice(), |task| task.task_id, TASK_SPEC_WIRE_LEN)
+                validate_task_ids(req.tasks.as_slice(), |task| task.task_id, TASK_SPEC_WIRE_LEN, alloc)
             }
             // The verifier rejects missing or duplicate signed results so the
             // scheduler can quarantine the peer without aborting the transport.
@@ -674,9 +679,9 @@ impl WireFrame {
     }
 
     /// Encodes this frame into a newly allocated canonical byte vector in `alloc`.
-    pub fn encode(&self) -> Result<Vec<u8>, ProtocolError> using alloc: Alloc<'_> {
+    pub fn encode(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, ProtocolError> {
         let mut out = LinearGuard::new(Vec::<u8>::new(), |v| v.drop_with(alloc));
-        self.encode_into(&mut out)?;
+        self.encode_into(&mut out, alloc)?;
         Ok(LinearGuard::dismiss(out))
     }
 
@@ -685,7 +690,8 @@ impl WireFrame {
     pub fn encode_into(
         &self,
         out: &mut Vec<u8>,
-    ) -> Result<(), ProtocolError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ProtocolError> {
         let payload_len = self.encoded_payload_len()?;
         let total_len = FRAME_HEADER_LEN
             .checked_add(payload_len)
@@ -694,13 +700,13 @@ impl WireFrame {
             return Err(ProtocolError::FrameTooLarge { len: total_len, limit: MAX_FRAME_BYTES });
         }
         let payload_len_u32 = u32::try_from(payload_len)?;
-        self.validate_lists()?;
+        self.validate_lists(alloc)?;
 
         let start = out.len();
         start.checked_add(total_len).ok_or(ProtocolError::LengthOverflow)?;
-        out.try_reserve_exact(total_len)?;
+        out.try_reserve_exact(total_len, alloc)?;
 
-        let res = self.write_envelope_and_body(out, payload_len_u32);
+        let res = self.write_envelope_and_body(out, payload_len_u32, alloc);
         if res.is_err() {
             out.truncate(start);
         }
@@ -712,7 +718,7 @@ impl WireFrame {
     /// Enforces all protocol bounds before allocation, rejects any truncation, trailing byte,
     /// invalid magic, or unknown tag, and verifies `blaze_blake3::hash(bytes) == digest` for
     /// [`WireFrame::BlobChunk`].
-    pub fn decode(bytes: &[u8]) -> Result<WireFrame, ProtocolError> using alloc: Alloc<'_> {
+    pub fn decode(bytes: &[u8], alloc: Alloc<'_>) -> Result<WireFrame, ProtocolError> {
         if bytes.len() > MAX_FRAME_BYTES {
             return Err(ProtocolError::FrameTooLarge { len: bytes.len(), limit: MAX_FRAME_BYTES });
         }
@@ -740,11 +746,11 @@ impl WireFrame {
 
         let frame = match tag {
             FRAME_TAG_HAVE_BLOBS_OFFER => {
-                let (slice_id, digests) = read_digest_list(&mut reader)?;
+                let (slice_id, digests) = read_digest_list(&mut reader, alloc)?;
                 WireFrame::HaveBlobsOffer(HaveBlobsOffer { slice_id, digests })
             }
             FRAME_TAG_WANT_BLOBS_REPLY => {
-                let (slice_id, missing_digests) = read_digest_list(&mut reader)?;
+                let (slice_id, missing_digests) = read_digest_list(&mut reader, alloc)?;
                 WireFrame::WantBlobsReply(WantBlobsReply { slice_id, missing_digests })
             }
             FRAME_TAG_BLOB_CHUNK => {
@@ -756,7 +762,7 @@ impl WireFrame {
                 }
                 reader.require_remaining(len)?;
                 let payload_slice = reader.read_slice(len)?;
-                let payload = Vec::try_from_slice(payload_slice)?;
+                let payload = Vec::try_from_slice(payload_slice, alloc)?;
                 let chunk = BlobChunk { digest, bytes: payload };
                 if let Err(err) = chunk.verify_digest() {
                     chunk.drop_with(alloc);
@@ -775,10 +781,10 @@ impl WireFrame {
                     .checked_mul(TASK_SPEC_WIRE_LEN)
                     .ok_or(ProtocolError::LengthOverflow)?;
                 reader.require_remaining(needed_bytes)?;
-                let tasks = Vec::<TaskSpec>::try_with_capacity(count)?;
+                let tasks = Vec::<TaskSpec>::try_with_capacity(count, alloc)?;
                 let mut tasks = LinearGuard::new(tasks, |v| v.drop_with(alloc));
                 for _ in 0..count {
-                    tasks.try_push(read_task_spec(&mut reader)?)
+                    tasks.try_push(read_task_spec(&mut reader)?, alloc)
                         .map_err(|refused| ProtocolError::AllocFailed(refused.why))?;
                 }
                 WireFrame::TaskSliceRequest(TaskSliceRequest {
@@ -804,11 +810,11 @@ impl WireFrame {
                         remaining: reader.remaining(),
                     });
                 }
-                let records = Vec::<TaskResultRecord>::try_with_capacity(count)?;
+                let records = Vec::<TaskResultRecord>::try_with_capacity(count, alloc)?;
                 let mut records = LinearGuard::new(records, |v| v.drop_with_alloc_elems(alloc));
                 for _ in 0..count {
-                    let record = read_result_record(&mut reader)?;
-                    try_push_linear(&mut records, record)?;
+                    let record = read_result_record(&mut reader, alloc)?;
+                    try_push_linear(&mut records, record, alloc)?;
                 }
                 WireFrame::SignedSliceResponse(SignedSliceResponse {
                     slice_id,
@@ -822,7 +828,7 @@ impl WireFrame {
 
         let frame = LinearGuard::new(frame, |v| v.drop_with(alloc));
         reader.require_remaining(0)?;
-        frame.validate_lists()?;
+        frame.validate_lists(alloc)?;
         Ok(LinearGuard::dismiss(frame))
     }
 
@@ -877,51 +883,52 @@ impl WireFrame {
         &self,
         out: &mut Vec<u8>,
         payload_len_u32: u32,
-    ) -> Result<(), ProtocolError> using alloc: Alloc<'_> {
-        push_bytes(out, &WIRE_MAGIC)?;
-        push_bytes(out, &[self.frame_tag()])?;
-        push_bytes(out, &payload_len_u32.to_le_bytes())?;
+        alloc: Alloc<'_>,
+    ) -> Result<(), ProtocolError> {
+        push_bytes(out, &WIRE_MAGIC, alloc)?;
+        push_bytes(out, &[self.frame_tag()], alloc)?;
+        push_bytes(out, &payload_len_u32.to_le_bytes(), alloc)?;
 
         match self {
             WireFrame::HaveBlobsOffer(msg) => {
-                write_digest_list(out, msg.slice_id, msg.digests.as_slice())
+                write_digest_list(out, msg.slice_id, msg.digests.as_slice(), alloc)
             }
             WireFrame::WantBlobsReply(msg) => {
-                write_digest_list(out, msg.slice_id, msg.missing_digests.as_slice())
+                write_digest_list(out, msg.slice_id, msg.missing_digests.as_slice(), alloc)
             }
             WireFrame::BlobChunk(chunk) => {
                 let len_u32 = u32::try_from(chunk.bytes.len())?;
-                push_bytes(out, &chunk.digest)?;
-                push_bytes(out, &len_u32.to_le_bytes())?;
-                push_bytes(out, chunk.bytes.as_slice())
+                push_bytes(out, &chunk.digest, alloc)?;
+                push_bytes(out, &len_u32.to_le_bytes(), alloc)?;
+                push_bytes(out, chunk.bytes.as_slice(), alloc)
             }
             WireFrame::TaskSliceRequest(req) => {
                 let count_u32 = u32::try_from(req.tasks.len())?;
-                push_bytes(out, &req.slice_id.to_le_bytes())?;
-                push_bytes(out, &count_u32.to_le_bytes())?;
+                push_bytes(out, &req.slice_id.to_le_bytes(), alloc)?;
+                push_bytes(out, &count_u32.to_le_bytes(), alloc)?;
                 for spec in req.tasks.as_slice() {
-                    push_bytes(out, &spec.task_id)?;
-                    push_bytes(out, &[spec.kind.to_u8()])?;
-                    push_bytes(out, &spec.estimated_cost.to_le_bytes())?;
-                    push_bytes(out, &spec.input_root)?;
-                    push_bytes(out, &spec.policy_digest)?;
+                    push_bytes(out, &spec.task_id, alloc)?;
+                    push_bytes(out, &[spec.kind.to_u8()], alloc)?;
+                    push_bytes(out, &spec.estimated_cost.to_le_bytes(), alloc)?;
+                    push_bytes(out, &spec.input_root, alloc)?;
+                    push_bytes(out, &spec.policy_digest, alloc)?;
                 }
                 Ok(())
             }
             WireFrame::SignedSliceResponse(resp) => {
                 let count_u32 = u32::try_from(resp.records.len())?;
-                push_bytes(out, &resp.slice_id.to_le_bytes())?;
-                push_bytes(out, &resp.worker_key_id)?;
-                push_bytes(out, &resp.auth_tag)?;
-                push_bytes(out, &count_u32.to_le_bytes())?;
+                push_bytes(out, &resp.slice_id.to_le_bytes(), alloc)?;
+                push_bytes(out, &resp.worker_key_id, alloc)?;
+                push_bytes(out, &resp.auth_tag, alloc)?;
+                push_bytes(out, &count_u32.to_le_bytes(), alloc)?;
                 for rec in resp.records.as_slice() {
                     let out_len_u32 = u32::try_from(rec.output_bytes.len())?;
-                    push_bytes(out, &rec.task_id)?;
-                    push_bytes(out, &rec.output_digest)?;
-                    push_bytes(out, &out_len_u32.to_le_bytes())?;
-                    push_bytes(out, rec.output_bytes.as_slice())?;
-                    push_bytes(out, &rec.worker_cpu_ns.to_le_bytes())?;
-                    push_bytes(out, &rec.worker_cores.to_le_bytes())?;
+                    push_bytes(out, &rec.task_id, alloc)?;
+                    push_bytes(out, &rec.output_digest, alloc)?;
+                    push_bytes(out, &out_len_u32.to_le_bytes(), alloc)?;
+                    push_bytes(out, rec.output_bytes.as_slice(), alloc)?;
+                    push_bytes(out, &rec.worker_cpu_ns.to_le_bytes(), alloc)?;
+                    push_bytes(out, &rec.worker_cores.to_le_bytes(), alloc)?;
                 }
                 Ok(())
             }
@@ -940,7 +947,8 @@ fn read_task_spec(reader: &mut ByteReader<'_>) -> Result<TaskSpec, ProtocolError
 
 fn read_result_record(
     reader: &mut ByteReader<'_>,
-) -> Result<TaskResultRecord, ProtocolError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<TaskResultRecord, ProtocolError> {
     let task_id = reader.read_array::<DIGEST_LEN>()?;
     let output_digest = reader.read_array::<DIGEST_LEN>()?;
     let out_len_u32 = reader.read_u32_le()?;
@@ -951,7 +959,7 @@ fn read_result_record(
     let out_slice = reader.read_slice(out_len)?;
     let worker_cpu_ns = reader.read_u64_le()?;
     let worker_cores = reader.read_u16_le()?;
-    let output_bytes = Vec::try_from_slice(out_slice)?;
+    let output_bytes = Vec::try_from_slice(out_slice, alloc)?;
     Ok(TaskResultRecord { task_id, output_digest, output_bytes, worker_cpu_ns, worker_cores })
 }
 
@@ -972,19 +980,21 @@ fn write_digest_list(
     out: &mut Vec<u8>,
     slice_id: u64,
     digests: &[Digest],
-) -> Result<(), ProtocolError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ProtocolError> {
     let count_u32 = u32::try_from(digests.len())?;
-    push_bytes(out, &slice_id.to_le_bytes())?;
-    push_bytes(out, &count_u32.to_le_bytes())?;
+    push_bytes(out, &slice_id.to_le_bytes(), alloc)?;
+    push_bytes(out, &count_u32.to_le_bytes(), alloc)?;
     for digest in digests {
-        push_bytes(out, digest)?;
+        push_bytes(out, digest, alloc)?;
     }
     Ok(())
 }
 
 fn read_digest_list(
     reader: &mut ByteReader<'_>,
-) -> Result<(u64, Vec<Digest>), ProtocolError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(u64, Vec<Digest>), ProtocolError> {
     let slice_id = reader.read_u64_le()?;
     let count_u32 = reader.read_u32_le()?;
     let count = usize::try_from(count_u32)?;
@@ -995,10 +1005,10 @@ fn read_digest_list(
         .checked_mul(DIGEST_LEN)
         .ok_or(ProtocolError::LengthOverflow)?;
     reader.require_remaining(needed)?;
-    let digests = Vec::<Digest>::try_with_capacity(count)?;
+    let digests = Vec::<Digest>::try_with_capacity(count, alloc)?;
     let mut digests = LinearGuard::new(digests, |v| v.drop_with(alloc));
     for _ in 0..count {
-        digests.try_push(reader.read_array::<DIGEST_LEN>()?)
+        digests.try_push(reader.read_array::<DIGEST_LEN>()?, alloc)
             .map_err(|refused| ProtocolError::AllocFailed(refused.why))?;
     }
     Ok((slice_id, LinearGuard::dismiss(digests)))
@@ -1008,8 +1018,9 @@ fn read_digest_list(
 fn push_bytes(
     out: &mut Vec<u8>,
     bytes: &[u8],
-) -> Result<(), ProtocolError> using alloc: Alloc<'_> {
-    out.try_extend_from_slice(bytes)
+    alloc: Alloc<'_>,
+) -> Result<(), ProtocolError> {
+    out.try_extend_from_slice(bytes, alloc)
         .map_err(ProtocolError::AllocFailed)
 }
 

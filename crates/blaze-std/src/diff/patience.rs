@@ -28,7 +28,8 @@ pub(crate) fn diff_patience<T: Eq + Hash, A: Allocator + Copy>(
     new: &[T],
     budget: usize,
     storage: A,
-) -> Result<Vec<Op, A>, DiffError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<Op, A>, DiffError> {
     let mut ops = Vec::new_in(storage);
     let mut remaining = budget;
     let mut stack = LinearGuard::new(cap::Vec::<PatienceItem>::new(), move |v| v.drop_with(alloc));
@@ -38,7 +39,8 @@ pub(crate) fn diff_patience<T: Eq + Hash, A: Allocator + Copy>(
             old_end: old.len(),
             new_start: 0,
             new_end: new.len(),
-        })
+        },
+        alloc)
         .map_err(|r| DiffError::Alloc(r.why))?;
 
     while let Some(item) = stack.pop() {
@@ -67,7 +69,8 @@ pub(crate) fn diff_patience<T: Eq + Hash, A: Allocator + Copy>(
                             old_start: suffix_old,
                             new_start: suffix_new,
                             len: suffix,
-                        }))
+                        }),
+                        alloc)
                         .map_err(|r| DiffError::Alloc(r.why))?;
                 }
 
@@ -84,7 +87,7 @@ pub(crate) fn diff_patience<T: Eq + Hash, A: Allocator + Copy>(
                     let sub_old = old.get(old_start..old_end).unwrap_or(&[]);
                     let sub_new = new.get(new_start..new_end).unwrap_or(&[]);
                     let anchors = LinearGuard::new(
-                        unique_lis_anchors(sub_old, sub_new, &mut remaining, budget, storage)?,
+                        unique_lis_anchors(sub_old, sub_new, &mut remaining, budget, storage, alloc)?,
                         move |v| v.drop_with(alloc),
                     );
 
@@ -119,14 +122,16 @@ pub(crate) fn diff_patience<T: Eq + Hash, A: Allocator + Copy>(
                                     old_end: tail_old,
                                     new_start: abs_new + 1,
                                     new_end: tail_new,
-                                })
+                                },
+                                alloc)
                                 .map_err(|r| DiffError::Alloc(r.why))?;
                             stack
                                 .try_push(PatienceItem::Emit(Op::Equal {
                                     old_start: abs_old,
                                     new_start: abs_new,
                                     len: 1,
-                                }))
+                                }),
+                                alloc)
                                 .map_err(|r| DiffError::Alloc(r.why))?;
                             tail_old = abs_old;
                             tail_new = abs_new;
@@ -137,7 +142,8 @@ pub(crate) fn diff_patience<T: Eq + Hash, A: Allocator + Copy>(
                                 old_end: tail_old,
                                 new_start,
                                 new_end: tail_new,
-                            })
+                            },
+                            alloc)
                             .map_err(|r| DiffError::Alloc(r.why))?;
                     }
                 }
@@ -156,7 +162,8 @@ fn unique_lis_anchors<T: Eq + Hash, A: Allocator + Copy>(
     remaining: &mut usize,
     budget: usize,
     storage: A,
-) -> Result<cap::Vec<(usize, usize)>, DiffError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<cap::Vec<(usize, usize)>, DiffError> {
     let cost = old.len().saturating_add(new.len());
     if cost > *remaining {
         return Err(DiffError::BudgetExceeded { steps: budget });
@@ -190,7 +197,7 @@ fn unique_lis_anchors<T: Eq + Hash, A: Allocator + Copy>(
     for (old_idx, item) in old.iter().enumerate() {
         if let Some(Seen::Once(_)) = old_seen.get(&item) {
             if let Some(&Seen::Once(new_idx)) = new_seen.get(&item) {
-                pairs.try_push((old_idx, new_idx)).map_err(|r| DiffError::Alloc(r.why))?;
+                pairs.try_push((old_idx, new_idx), alloc).map_err(|r| DiffError::Alloc(r.why))?;
             }
         }
     }
@@ -201,9 +208,9 @@ fn unique_lis_anchors<T: Eq + Hash, A: Allocator + Copy>(
 
     let k = pairs.len();
     let mut tails = LinearGuard::new(cap::Vec::<usize>::new(), move |v| v.drop_with(alloc));
-    tails.try_reserve(k).map_err(DiffError::Alloc)?;
+    tails.try_reserve(k, alloc).map_err(DiffError::Alloc)?;
     let mut prev = LinearGuard::new(
-        cap::Vec::try_from_elem(usize::MAX, k).map_err(DiffError::Alloc)?,
+        cap::Vec::try_from_elem(usize::MAX, k, alloc).map_err(DiffError::Alloc)?,
         move |v| v.drop_with(alloc),
     );
 
@@ -228,20 +235,20 @@ fn unique_lis_anchors<T: Eq + Hash, A: Allocator + Copy>(
             }
         }
         if lo == tails.len() {
-            tails.try_push(i).map_err(|r| DiffError::Alloc(r.why))?;
+            tails.try_push(i, alloc).map_err(|r| DiffError::Alloc(r.why))?;
         } else if let Some(slot) = tails.get_mut(lo) {
             *slot = i;
         }
     }
 
     let mut lis = LinearGuard::new(
-        cap::Vec::try_with_capacity(tails.len()).map_err(DiffError::Alloc)?,
+        cap::Vec::try_with_capacity(tails.len(), alloc).map_err(DiffError::Alloc)?,
         move |v| v.drop_with(alloc),
     );
     let mut cur = tails.last().copied().unwrap_or(usize::MAX);
     while cur != usize::MAX {
         if let Some(&pair) = pairs.get(cur) {
-            lis.try_push(pair).map_err(|r| DiffError::Alloc(r.why))?;
+            lis.try_push(pair, alloc).map_err(|r| DiffError::Alloc(r.why))?;
         }
         cur = prev.get(cur).copied().unwrap_or(usize::MAX);
     }

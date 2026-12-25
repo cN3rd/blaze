@@ -411,11 +411,9 @@ impl<P: Rights> Dir<P> {
         let alloc = Alloc::of(frame);
         let no_room = |error| FactsError::OutOfMemory(scratch_oom(error, COLUMNS));
         let mut order = LinearGuard::new(CapVec::<u32>::new(), move |v| v.drop_with(alloc));
-        with alloc = alloc {
-            order.try_reserve(n).map_err(no_room)?;
-            for row in 0..n {
-                order.push(row.trunc_u32());
-            }
+        order.try_reserve(n, alloc).map_err(no_room)?;
+        for row in 0..n {
+            order.push(row.trunc_u32(), alloc);
         }
         order.sort_unstable_by(|a, b| {
             folder_of(&paths[idx(*a)]).cmp(folder_of(&paths[idx(*b)])).then(a.cmp(b))
@@ -428,9 +426,9 @@ impl<P: Rights> Dir<P> {
             while to < n && folder_of(&paths[idx(order[to])]) == folder {
                 to += 1;
             }
-            with alloc = alloc {
-                groups.try_reserve(1).map_err(no_room)?;
-                groups.push(Group { from: from.trunc_u32(), to: to.trunc_u32(), folder_at: FOLDER, dir: None, tag: None });
+            {
+                groups.try_reserve(1, alloc).map_err(no_room)?;
+                groups.push(Group { from: from.trunc_u32(), to: to.trunc_u32(), folder_at: FOLDER, dir: None, tag: None }, alloc);
             }
             from = to;
         }
@@ -453,17 +451,15 @@ impl<P: Rights> Dir<P> {
                 names.push_checked(text);
                 let name = FileName::new(text).expect("a directory's name and a path's folder joined are a name");
                 group.dir = Some(DirName::Named(name));
-                with alloc = alloc {
-                    batch.try_reserve(1).map_err(no_room)?;
-                    group.folder_at = batch.len().trunc_u32();
-                    batch.push(FOLDER);
-                }
+                batch.try_reserve(1, alloc).map_err(no_room)?;
+                group.folder_at = batch.len().trunc_u32();
+                batch.push(FOLDER, alloc);
                 continue;
             }
-            with alloc = alloc { batch.try_reserve(rows.len()).map_err(no_room)?; }
+            { batch.try_reserve(rows.len(), alloc).map_err(no_room)?; }
             for &row in rows {
                 names.push_checked(beneath(&self.base, &mut joined, paths[idx(row)].as_str()).map_err(FactsError::OutOfMemory)?);
-                with alloc = alloc { batch.push(row); }
+                batch.push(row, alloc);
             }
         }
 
@@ -477,8 +473,8 @@ impl<P: Rights> Dir<P> {
         facts.stamped = asked.trunc_u32();
         let mut frame_stamps = LinearGuard::new(CapVec::<Stamped>::new(), move |v| v.drop_with(alloc));
         let linux_done = if asked > 0 {
-            with alloc = alloc { frame_stamps.try_reserve(asked).map_err(no_room)?; }
-            match self.io.linux_stamp_each(cx, &names, |_, stamp| with alloc = alloc { frame_stamps.push(stamp) }) {
+            frame_stamps.try_reserve(asked, alloc).map_err(no_room)?;
+            match self.io.linux_stamp_each(cx, &names, |_, stamp| { frame_stamps.push(stamp, alloc) }) {
                 Some(Ok(())) => true,
                 Some(Err(stopped)) => return Err(stop(FsOp::Stat, stopped)),
                 None => false,

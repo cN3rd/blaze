@@ -93,8 +93,8 @@ impl<'f> Scratch<'f> {
     }
 
     fn push_stack(&mut self, entry: Entry) -> Result<(), Bound> {
-        with alloc = self.stack.1 {
-            push_match(&mut self.stack.0, entry)
+        { let alloc = self.stack.1;
+            push_match(&mut self.stack.0, entry, alloc)
         }
     }
 
@@ -161,10 +161,8 @@ fn memo_ctx(
     let memo = &mut scratch.memo.0;
     if memo.is_empty() {
         let ctx = out.ctx_for(origin)?;
-        with alloc = alloc {
-            memo.try_push(Memo { key, ctx, at: out.exp.tokens.len() })
-                .map_err(|_| StreamError::TooLarge { table: Table::Contexts })?;
-        }
+        memo.try_push(Memo { key, ctx, at: out.exp.tokens.len() }, alloc)
+            .map_err(|_| StreamError::TooLarge { table: Table::Contexts })?;
         return Ok(ctx);
     }
     if let Some(entry) = memo.get(scratch.last) {
@@ -185,11 +183,9 @@ fn memo_ctx(
     }
     let ctx = out.ctx_for(origin)?;
     scratch.last = memo.len();
-    with alloc = alloc {
-        crate::limit::check_table::<Memo>(memo.len(), 1, Table::Contexts)?;
-        memo.try_push(Memo { key, ctx, at: out.exp.tokens.len() })
-            .map_err(|_| StreamError::TooLarge { table: Table::Contexts })?;
-    }
+    crate::limit::check_table::<Memo>(memo.len(), 1, Table::Contexts)?;
+    memo.try_push(Memo { key, ctx, at: out.exp.tokens.len() }, alloc)
+        .map_err(|_| StreamError::TooLarge { table: Table::Contexts })?;
     *cell = index(memo.len());
     Ok(ctx)
 }
@@ -440,8 +436,8 @@ pub(crate) fn transcribe<'f, B: Copying>(
                     if len >= REP_LIMIT {
                         return Ok(Ok(Some(CallError::LimitExceeded)));
                     }
-                    with alloc = scratch.nesting.1 {
-                        push_match(&mut scratch.nesting.0, Nesting { idx: 0, len })?;
+                    { let alloc = scratch.nesting.1;
+                        push_match(&mut scratch.nesting.0, Nesting { idx: 0, len }, alloc)?;
                     }
                     let seq = Seq::Repeat { body: at + 1, sep };
                     push_entry(scratch, Entry { at: at + 1, end, seq })?;
@@ -497,8 +493,8 @@ pub(crate) fn transcribe<'f, B: Copying>(
                         )))));
                     }
                     let alloc = scratch.stack.1;
-                    let value = with alloc = alloc {
-                        count(bindings, binding, depth, &mut engine.budget)?
+                    let value = {
+                        count(bindings, binding, depth, &mut engine.budget, alloc)?
                     };
                     if let Err(error) = integer(scratch, out, value) {
                         return Ok(Err(error));
@@ -669,14 +665,15 @@ fn count<B: Values>(
     binding: B::Node,
     max: u32,
     budget: &mut super::Budget,
-) -> Result<u32, Bound> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<u32, Bound> {
     let mut storage = guard(CapVec::<(B::Node, u32, u32, u32)>::new(), alloc);
     let stack = &mut storage.0;
     let mut total = 0u32;
     match bindings.kind(binding) {
         NodeKind::Nested(len) => match max == 0 {
             true => return Ok(len),
-            false => push_match(stack, (binding, 0, 0, len))?,
+            false => push_match(stack, (binding, 0, 0, len), alloc)?,
         },
         NodeKind::Empty => return Ok(0),
         NodeKind::Fragment(_) | NodeKind::Missing(_) => return Ok(1),
@@ -694,7 +691,7 @@ fn count<B: Values>(
         match bindings.kind(child) {
             NodeKind::Nested(n) => match next_d == max {
                 true => total = total.checked_add(n).ok_or(Bound::Limit(crate::error::RulesLimit::Steps))?,
-                false => push_match(stack, (child, next_d, 0, n))?,
+                false => push_match(stack, (child, next_d, 0, n), alloc)?,
             },
             NodeKind::Empty => {}
             NodeKind::Fragment(_) | NodeKind::Missing(_) => {

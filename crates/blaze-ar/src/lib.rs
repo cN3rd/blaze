@@ -22,7 +22,7 @@
 
 #![no_std]
 #![forbid(unsafe_code)]
-#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
@@ -90,7 +90,7 @@ const FMAG: &[u8] = b"`\n";
 const SYMBOL_INDEXES: [&[u8]; 6] = [b"/", b"/SYM64/", b"__.SYMDEF", b"__.SYMDEF SORTED", b"__.SYMDEF_64", b"__.SYMDEF_64 SORTED"];
 
 /// Reads an archive's members in place: each name and member's bytes borrow `bytes`.
-pub fn read<'a>(bytes: &'a [u8]) -> Result<Archive<'a>, ArError> using alloc: Alloc<'a> {
+pub fn read<'a>(bytes: &'a [u8], alloc: Alloc<'a>) -> Result<Archive<'a>, ArError> {
     if bytes.starts_with(THIN_HEADER) {
         return Err(ArError::Thin);
     }
@@ -145,7 +145,7 @@ pub fn read<'a>(bytes: &'a [u8]) -> Result<Archive<'a>, ArError> using alloc: Al
                     return Err(ArError::Header { at: at32, why: "invalid GNU long-name entry or missing slash-newline" });
                 }
             }
-            let names = Names::new(table, b'\n').map_err(ArError::Alloc)?;
+            let names = Names::new(table, b'\n', alloc).map_err(ArError::Alloc)?;
             long_names = Some(LinearGuard::new(names, |v| v.drop_with(alloc)));
             continue;
         }
@@ -183,7 +183,7 @@ pub fn read<'a>(bytes: &'a [u8]) -> Result<Archive<'a>, ArError> using alloc: Al
         if members.len() >= most {
             return Err(ArError::TooMany { most: MOST_MEMBERS });
         }
-        members.try_push(Member { name, offset: at32, bytes: body }).map_err(|e| ArError::Alloc(e.why))?;
+        members.try_push(Member { name, offset: at32, bytes: body }, alloc).map_err(|e| ArError::Alloc(e.why))?;
     }
     Ok(Archive { members: LinearGuard::dismiss(members) })
 }
@@ -244,13 +244,13 @@ impl<'a> DropWith<Alloc<'a>> for Names<'_> {
 impl<'a> Names<'a> {
     const SHORT: usize = 64;
 
-    pub fn new(table: &'a [u8], terminator: u8) -> Result<Self, AllocFailure> using alloc: Alloc<'_> {
+    pub fn new(table: &'a [u8], terminator: u8, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
         let mut ends = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
         let mut start = 0;
         for (i, &byte) in table.iter().enumerate() {
             if byte == terminator {
                 if i - start >= Self::SHORT {
-                    ends.try_push(i).map_err(|e| e.why)?;
+                    ends.try_push(i, alloc).map_err(|e| e.why)?;
                 }
                 start = i + 1;
             }
@@ -275,8 +275,8 @@ fn indexed_names_stop_at_the_terminator_and_reject_missing_ends() {
     let mut table = [b'x'; 130];
     table[64] = b'\n';
     let alloc = blaze_own::testing::heap().alloc();
-    let names = with alloc = alloc {
-        match Names::new(&table, b'\n') {
+    let names = {
+        match Names::new(&table, b'\n', alloc) {
             Ok(names) => names,
             Err(error) => panic!("name index: {error:?}"),
         }
@@ -308,7 +308,7 @@ mod archive_tests {
 
     fn parse(bytes: &[u8]) -> Result<(), ArError> {
         let alloc = blaze_own::testing::heap().alloc();
-        let archive = with alloc = alloc { read(bytes)? };
+        let archive = { read(bytes, alloc)? };
         archive.drop_with(alloc);
         Ok(())
     }
@@ -367,8 +367,8 @@ mod archive_tests {
         }
         bytes[72..].copy_from_slice(&member(b"/0", b"0", b"....")[8..68]);
         let alloc = blaze_own::testing::heap().alloc();
-        let archive = with alloc = alloc {
-            match read(&bytes) {
+        let archive = {
+            match read(&bytes, alloc) {
                 Ok(archive) => archive,
                 Err(error) => panic!("GNU archive: {error:?}"),
             }

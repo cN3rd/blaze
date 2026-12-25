@@ -150,12 +150,12 @@ fn next_reg(ty: Ty, target: FpAbiTarget, gprs: &[u8], fp_limit: u8, gpr: &mut us
 
 /// Classify a fixed signature of scalar values. Aggregate and indirect
 /// parameters require the enclosing ABI classifier.
-pub fn classify_fp_sig(target: FpAbiTarget, params: &[Ty], returns: &[Ty]) -> Option<FpSignature> using alloc: Alloc<'_> {
+pub fn classify_fp_sig(target: FpAbiTarget, params: &[Ty], returns: &[Ty], alloc: Alloc<'_>) -> Option<FpSignature> {
     if returns.len() > 1 {
         return None;
     }
-    let mut args = LinearGuard::new(Vec::with_capacity(params.len()), |v| v.drop_with(alloc));
-    let mut rets = LinearGuard::new(Vec::with_capacity(returns.len()), |v| v.drop_with(alloc));
+    let mut args = LinearGuard::new(Vec::with_capacity(params.len(), alloc), |v| v.drop_with(alloc));
+    let mut rets = LinearGuard::new(Vec::with_capacity(returns.len(), alloc), |v| v.drop_with(alloc));
     let mut stack_bytes = 0u32;
     let (mut gpr, mut fp) = (0, 0);
     for &ty in params {
@@ -169,13 +169,13 @@ pub fn classify_fp_sig(target: FpAbiTarget, params: &[Ty], returns: &[Ty]) -> Op
             let Ok(bytes) = u8::try_from(bytes) else { return None };
             AbiLocation::Stack { offset, bytes }
         };
-        args.push(loc);
+        args.push(loc, alloc);
     }
     let (mut gpr, mut fp) = (0, 0);
     for &ty in returns {
         natural(ty)?;
         // AAPCS64 HFAs are aggregates and go through the enclosing ABI.
-        rets.push(next_reg(ty, target, target.ret_gprs(), 1, &mut gpr, &mut fp)?);
+        rets.push(next_reg(ty, target, target.ret_gprs(), 1, &mut gpr, &mut fp)?, alloc);
     }
     Some(FpSignature {
         params: LinearGuard::dismiss(args),
@@ -215,9 +215,9 @@ impl SoftFpHelper {
         }
     }
 
-    pub fn classify(self, target: FpAbiTarget) -> Option<FpSignature> using alloc: Alloc<'_> {
+    pub fn classify(self, target: FpAbiTarget, alloc: Alloc<'_>) -> Option<FpSignature> {
         let (params, ret) = self.signature(target);
-        classify_fp_sig(target, params, &[ret])
+        classify_fp_sig(target, params, &[ret], alloc)
     }
 }
 
@@ -435,7 +435,7 @@ impl<'a> DropWith<Alloc<'a>> for SoftFpPlan {
 
 /// Describes the helpers required by this lowering strategy. The existing LIR
 /// legalizer owns rewriting SSA and recording the routines it actually emits.
-pub fn plan_soft_fp_function(view: &View<'_>, target: FpAbiTarget, has_native_fp16: bool) -> SoftFpPlan using alloc: Alloc<'_> {
+pub fn plan_soft_fp_function(view: &View<'_>, target: FpAbiTarget, has_native_fp16: bool, alloc: Alloc<'_>) -> SoftFpPlan {
     let sig = view.sig(SigId(view.head.sig));
     let carry = sig.is_blaze_result();
     let compatible = match Conv::from_byte(sig.conv) {
@@ -449,14 +449,14 @@ pub fn plan_soft_fp_function(view: &View<'_>, target: FpAbiTarget, has_native_fp
     let signature = if compatible && sig.bits & SigRec::VARIADIC == 0
         && (carry || sig.params.iter().chain(sig.rets).all(|p| ParamKind::from_byte(p.kind) == Some(ParamKind::Value)))
     {
-        let mut params = LinearGuard::new(Vec::<Ty>::with_capacity(sig.params.len()), |v| v.drop_with(alloc));
-        let mut rets = LinearGuard::new(Vec::<Ty>::with_capacity(sig.rets.len()), |v| v.drop_with(alloc));
-        params.extend_from_iter(sig.params.iter().map(|p| Ty(p.ty)));
-        rets.extend_from_iter(sig.register_returns(carry).iter().map(|p| Ty(p.ty)));
-        let mut classified = classify_fp_sig(target, params.as_slice(), rets.as_slice());
+        let mut params = LinearGuard::new(Vec::<Ty>::with_capacity(sig.params.len(), alloc), |v| v.drop_with(alloc));
+        let mut rets = LinearGuard::new(Vec::<Ty>::with_capacity(sig.rets.len(), alloc), |v| v.drop_with(alloc));
+        params.extend_from_iter(sig.params.iter().map(|p| Ty(p.ty)), alloc);
+        rets.extend_from_iter(sig.register_returns(carry).iter().map(|p| Ty(p.ty)), alloc);
+        let mut classified = classify_fp_sig(target, params.as_slice(), rets.as_slice(), alloc);
         if carry {
             if let Some(plan) = &mut classified {
-                plan.returns.push(AbiLocation::Carry);
+                plan.returns.push(AbiLocation::Carry, alloc);
             }
         }
         classified
@@ -487,7 +487,7 @@ pub fn plan_soft_fp_function(view: &View<'_>, target: FpAbiTarget, has_native_fp
         let mut require = |helper: SoftFpHelper| {
             let symbol = helper.symbol();
             if !plan.required_symbols.contains(&symbol) {
-                plan.required_symbols.push(symbol);
+                plan.required_symbols.push(symbol, alloc);
             }
         };
         match lowering {
@@ -514,7 +514,7 @@ pub fn plan_soft_fp_function(view: &View<'_>, target: FpAbiTarget, has_native_fp
             | ScalarFpLowering::Native | ScalarFpLowering::ConstantComparison(_)
             | ScalarFpLowering::Bitwise128(_) | ScalarFpLowering::Unsupported => {}
         }
-        plan.instructions.push((inst, lowering));
+        plan.instructions.push((inst, lowering), alloc);
     }
     LinearGuard::dismiss(plan)
 }
@@ -593,7 +593,7 @@ mod tests {
                 (FpAbiTarget::Aapcs64 { apple: true }, 0),
                 (FpAbiTarget::SysVAmd64, 7),
             ] {
-                let plan = with alloc = heap { plan_soft_fp_function(&f.view(), target, false) };
+                let plan = { plan_soft_fp_function(&f.view(), target, false, heap) };
                 let plan = LinearGuard::new(plan, |p| p.drop_with(heap));
                 let Some(layout) = plan.signature.as_ref() else { panic!("missing carry layout") };
                 assert_eq!(layout.params.as_slice(), &[AbiLocation::Gpr(arg)]);
@@ -620,7 +620,7 @@ mod tests {
             (FpAbiTarget::SysVAmd64, [7, 6], 8),
         ] {
             let heap = alloc();
-            let Some(sig) = (with alloc = heap { classify_fp_sig(target, &types, &[Ty::F128]) })
+            let Some(sig) = ({ classify_fp_sig(target, &types, &[Ty::F128], heap) })
                 else { panic!("expected a mixed scalar signature") };
             let mut sig = LinearGuard::new(sig, |sig| sig.drop_with(heap));
             assert_eq!(sig.params[0], AbiLocation::Gpr(gprs[0]));
@@ -673,7 +673,7 @@ mod tests {
         let round_trip = b.convert(Op::Fptrunc, Flags::NONE, Ty::F16, single);
         b.ret(&[round_trip]);
         let func = crate::must_ok(b.finish_checked());
-        let plan = with alloc = alloc { plan_soft_fp_function(&func.view(), FpAbiTarget::SysVAmd64, false) };
+        let plan = { plan_soft_fp_function(&func.view(), FpAbiTarget::SysVAmd64, false, alloc) };
         let plan = LinearGuard::new(plan, |plan| plan.drop_with(alloc));
         assert_eq!(plan.required_symbols.as_slice(), &["__extendhfsf2", "__truncsfhf2"]);
         for bits in [0x3c00, 0x0001, 0x03ff, 0, 0x8000, 0x7c00, 0xfc00, 0x7e01] {
@@ -727,7 +727,7 @@ mod tests {
                 else { panic!("quad arithmetic needs a helper"); };
             assert_eq!(helper.symbol(), symbol);
             let heap = alloc();
-            let Some(sig) = (with alloc = heap { helper.classify(FpAbiTarget::SysVAmd64) })
+            let Some(sig) = ({ helper.classify(FpAbiTarget::SysVAmd64, heap) })
                 else { panic!("expected a quad helper signature") };
             let sig = LinearGuard::new(sig, |sig| sig.drop_with(heap));
             assert_eq!(sig.params.as_slice(), &[

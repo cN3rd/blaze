@@ -571,7 +571,7 @@ where
         for &v_u32 in deps {
             let v = usize::try_from(v_u32).map_err(|_| "export LTO DAG dependent id overflow")?;
             let rem = state.remaining_deps.get(v).ok_or("export LTO DAG dependent out of range")?;
-            let before = rem.fetch_update(Ordering::AcqRel, Ordering::Acquire, |cur| cur.checked_sub(1))
+            let before = rem.try_update(Ordering::AcqRel, Ordering::Acquire, |cur| cur.checked_sub(1))
                 .map_err(|_| "export LTO DAG dependency count underflow")?;
             if before == 1 {
                 newly_ready.push(v_u32);
@@ -1537,7 +1537,7 @@ pub(super) fn persist_public_toolchain_opt_record<D: blaze_core::Driver>(
     let (saved, _) = crate::own_process::save_opt_cas_public(lent, opt_key, record).map_err(|why| {
         box_err(ExportCliError::KeepStore { class: "public toolchain opt code", why }, heap)
     })?;
-    with alloc = heap.alloc() { dep_typed_toolchain.push(saved); }
+    { let alloc = heap.alloc(); dep_typed_toolchain.push(saved, alloc); }
     Ok(true)
 }
 
@@ -1585,8 +1585,8 @@ pub(super) fn prepare_export_pgo<'pgo, 'a, D: blaze_core::Driver>(
     let bpg2_ptr = crate::pgo_store::bpg2_ptr_key(build_shape);
     let bpg2_loaded = match crate::pgo_store::load_bpg2(lent, &bpg2_ptr, alloc) {
         Ok(Some((bpg2_rec_key, _bpg2_bytes))) => {
-            with alloc = heap.alloc() { dep_typed_program.push(bpg2_ptr); }
-            with alloc = heap.alloc() { dep_typed_program.push(bpg2_rec_key); }
+            { let alloc = heap.alloc(); dep_typed_program.push(bpg2_ptr, alloc); }
+            { let alloc = heap.alloc(); dep_typed_program.push(bpg2_rec_key, alloc); }
             true
         }
         Ok(None) => false,
@@ -1793,8 +1793,8 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
         0,
     );
     let alloc = heap.alloc();
-    let mut eligible_rows = with alloc = alloc { crate::guarded::Scratch::with_capacity(outcomes.len()) };
-    let mut row_call_sources = with alloc = alloc { crate::guarded::Scratch::with_capacity(outcomes.len()) };
+    let mut eligible_rows = { crate::guarded::Scratch::with_capacity(outcomes.len(), alloc) };
+    let mut row_call_sources = { crate::guarded::Scratch::with_capacity(outcomes.len(), alloc) };
     for (row, outcome) in outcomes.iter().enumerate() {
         let call_src = if walk.kind(row) == RowKind::Instance {
             direct_call_source(&*codes, outcome, walk.symbol(row).0, frame, heap)?
@@ -1802,23 +1802,22 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
             None
         };
         if call_src.is_some() {
-            with alloc = alloc { eligible_rows.push(row); }
+            eligible_rows.push(row, alloc);
         }
-        with alloc = alloc { row_call_sources.push(call_src); }
+        { row_call_sources.push(call_src, alloc); }
     }
-    let mut current_pgo_identities = with alloc = alloc {
-        crate::guarded::Scratch::with_capacity(if persisted_pgo.is_some() { eligible_rows.len() } else { 0 })
+    let mut current_pgo_identities = {
+        crate::guarded::Scratch::with_capacity(if persisted_pgo.is_some() { eligible_rows.len() } else { 0 }, alloc)
     };
     if persisted_pgo.is_some() {
         for &row in eligible_rows.as_slice() {
             let sym = walk.symbol(row).0;
-            with alloc = alloc {
-                current_pgo_identities.push(blaze_lir::pgo::BodyIdentity {
-                    body: blaze_lir::body::BodyId(sym),
-                    item_path_hash: sym,
-                    cfg_shape_digest: [0u8; 32],
-                });
-            }
+            current_pgo_identities.push(blaze_lir::pgo::BodyIdentity {
+                body: blaze_lir::body::BodyId(sym),
+                item_path_hash: sym,
+                cfg_shape_digest: [0u8; 32],
+            },
+            alloc);
         }
     }
     let prepared_pgo = prepare_export_pgo(
@@ -1890,14 +1889,14 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
             |row| matches!(row_sources_slice.get(row), Some(Some(DirectCallSource::LirStub(_)))),
             |row, node_by_sym, out, scratch| match row_sources_slice.get(row).and_then(Option::as_ref) {
                 Some(DirectCallSource::Record(rec_bytes)) => {
-                    with alloc = scratch { extract_direct_calls(rec_bytes, arch, node_by_sym, out); }
+                    { let alloc = scratch; extract_direct_calls(rec_bytes, arch, node_by_sym, out, alloc); }
                 }
                 Some(DirectCallSource::LirStub(view)) => {
                     out.clear();
                     view.each_direct_call(|sym| {
                         if let Some(&node_idx) = node_by_sym.get(&sym) {
                             if let Ok(node_u32) = u32::try_from(node_idx) {
-                                with alloc = scratch { out.push(node_u32); }
+                                { let alloc = scratch; out.push(node_u32, alloc); }
                             }
                         }
                     });
@@ -1941,7 +1940,7 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
     drop(lto_progress);
     drop(row_lir_keys);
     let lto_touched_toolchain_any = !lto_touched_toolchain.is_empty();
-    with alloc = heap.alloc() { dep_typed_toolchain.extend_from_slice(lto_touched_toolchain.as_slice()); }
+    { let alloc = heap.alloc(); dep_typed_toolchain.extend_from_slice(lto_touched_toolchain.as_slice(), alloc); }
     let lto_times = lto_out.times;
     let lto_bodies = lto_out.optimized_bodies;
     let lto_inlined = lto_out.total_inlined;
@@ -2059,7 +2058,7 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
         } else {
             0
         };
-        let mut extra_row_lir_keys = with alloc = heap.alloc() { crate::guarded::Scratch::new() };
+        let mut extra_row_lir_keys = { let alloc = heap.alloc(); crate::guarded::Scratch::new(alloc) };
         let mut extra_row_depths = GuardedVec::new_in(heap.alloc());
         let extra_failures = crate::code_pool::WalkFailureCollector::new_in(heap.shared());
         walk_remaining_parallel(
@@ -2422,9 +2421,9 @@ mod tests {
                 trims += 1;
             }
             let erased = Erased::new(&scratch);
-            with alloc = erased.handle() {
-                let mut buf = crate::guarded::Scratch::with_capacity(warm_bytes);
-                buf.resize(warm_bytes, 0x5Au8);
+            { let alloc = erased.handle();
+                let mut buf = crate::guarded::Scratch::with_capacity(warm_bytes, alloc);
+                buf.resize(warm_bytes, 0x5Au8, alloc);
                 core::hint::black_box(buf.as_slice());
             }
         }
@@ -2439,9 +2438,9 @@ mod tests {
         {
             let erased = Erased::new(&scratch);
             let outlier = EXPORT_LTO_WORKER_TRIM.saturating_add(8 << 20);
-            with alloc = erased.handle() {
-                let mut buf = crate::guarded::Scratch::with_capacity(outlier);
-                buf.resize(outlier, 0xA5u8);
+            { let alloc = erased.handle();
+                let mut buf = crate::guarded::Scratch::with_capacity(outlier, alloc);
+                buf.resize(outlier, 0xA5u8, alloc);
                 core::hint::black_box(buf.as_slice());
             }
         }
@@ -2560,7 +2559,7 @@ mod tests {
         ];
         // An unchanged store profile must remain a borrow all the way to ThinLTO.
         {
-            let mut rooted = with alloc = alloc { crate::guarded::Scratch::new() };
+            let mut rooted = { crate::guarded::Scratch::new(alloc) };
             let Ok(prepared) = prepare_export_pgo(
                 &lent,
                 shape,
@@ -2575,7 +2574,7 @@ mod tests {
             let unchanged = prepared.bpg1.as_ref().expect("borrowed BPG1").as_slice();
             assert!(core::ptr::eq(unchanged, bpg1_bytes.as_slice()));
         }
-        let mut rooted = with alloc = alloc { crate::guarded::Scratch::new() };
+        let mut rooted = { crate::guarded::Scratch::new(alloc) };
         let Ok(prepared) = prepare_export_pgo(
             &lent,
             shape,

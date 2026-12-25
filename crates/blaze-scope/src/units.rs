@@ -364,7 +364,7 @@ pub fn unit_crates<'a>(
     triple: &'a str,
     alloc: Alloc<'a>,
 ) -> Result<UnitCrates<'a>, UnitsError<'a>> {
-    with alloc = alloc { unit_crates_in(graph, lock, members, toolchain, triple) }
+    unit_crates_in(graph, lock, members, toolchain, triple, alloc)
 }
 
 fn unit_crates_in<'a>(
@@ -373,16 +373,17 @@ fn unit_crates_in<'a>(
     members: &[Member<'a>],
     toolchain: ToolchainView<'a>,
     triple: &'a str,
-) -> Result<UnitCrates<'a>, UnitsError<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<UnitCrates<'a>, UnitsError<'a>> {
     let units = graph.units.as_slice();
     // Both sides of the graph share the first directory declared for each package.
     let mut member_roots = guard(Map::new(), alloc);
     for member in members {
-        member_roots.0.entry(member.id).or_insert(member.seen);
+        member_roots.0.entry(member.id, alloc).or_insert(member.seen);
     }
     let members = &member_roots.0;
     // The workspace's units, by a work list from the members' target-side libraries and binaries.
-    let mut reached = guard(Vec::from_elem(false, units.len()), alloc);
+    let mut reached = guard(Vec::from_elem(false, units.len(), alloc), alloc);
     let mut todo = guard(Vec::new(), alloc);
     // A proc macro's code (the proc macro and its library test harness, both built for the
     // host by the unit graph: units/macro_crate.rs) is a crate of this list whose dependencies
@@ -409,7 +410,7 @@ fn unit_crates_in<'a>(
         // `Ask::tests`): left out, `--tests` solved no unit with `test` in its cfg. A member
         // proc macro's harness is one though it is a host unit.
         if members.contains_key(&u.package) && ((!u.for_host && target_kind(u)) || (u.kind != UnitKind::ProcMacro && macro_crates.is_macro_crate(u))) {
-            todo.0.push(at);
+            todo.0.push(at, alloc);
         }
     }
     // Match blaze-cli's lang providers by package and library, never by edge alias.
@@ -436,7 +437,7 @@ fn unit_crates_in<'a>(
             }
         }
     }
-    let mut at_of = guard(Vec::from_elem(usize::MAX, units.len()), alloc);
+    let mut at_of = guard(Vec::from_elem(usize::MAX, units.len(), alloc), alloc);
     while let Some(at) = todo.0.pop() {
         let (Some(seen), Some(slot), Some(u)) = (reached.0.get_mut(at), at_of.0.get_mut(at), units.get(at)) else {
             return Err(UnitsError::MissingUnitRow { index: at, rows: units.len() });
@@ -466,7 +467,7 @@ fn unit_crates_in<'a>(
         }
         *seen = true;
         if !macro_crates.is_macro_crate(u) {
-            todo.0.extend_from_iter(u.deps.iter().map(|d| d.unit.index()));
+            todo.0.extend_from_iter(u.deps.iter().map(|d| d.unit.index()), alloc);
         }
     }
     let reached = reached.0.as_slice();
@@ -490,7 +491,7 @@ fn unit_crates_in<'a>(
     });
 
     let mut crates: GuardedVec<'a, UnitCrate<'a>> = GuardedVec::new_in(alloc);
-    let (sysroot, test_crate) = toolchain_crates(toolchain, triple, sys, &all, at_of.0.as_mut_slice(), rust_std, blaze, rust_test, &mut crates)?;
+    let (sysroot, test_crate) = toolchain_crates(toolchain, triple, sys, &all, at_of.0.as_mut_slice(), rust_std, blaze, rust_test, &mut crates, alloc)?;
     let first = crates.len();
 
     let mut next = first;
@@ -509,7 +510,7 @@ fn unit_crates_in<'a>(
         }
         let name = u.crate_name.as_str();
         let base = numbered("/package/", u.package.0, alloc);
-        let root = joined_root(&base, u.root.as_str()).ok_or(UnitsError::RootLeavesPackage { krate: name, root: u.root.as_str() })?;
+        let root = joined_root(&base, u.root.as_str(), alloc).ok_or(UnitsError::RootLeavesPackage { krate: name, root: u.root.as_str() })?;
         let mut deps = GuardedVec::new_in(alloc);
         // A proc macro's code's dependencies are the host's, not in this list (a member's are
         // pointed at the macro side's copies by `macro_side`).
@@ -547,7 +548,7 @@ fn unit_crates_in<'a>(
             origin: Origin::Unit(UnitId(u32::try_from(at).map_err(|_| UnitsError::DependencyNotKept {
                 krate: name, kind: kind_name(&u.kind), dep: u.name.as_str(), dep_kind: "unit outside the u32 index space", dep_for_host: u.for_host,
             })?)),
-            key: unit_key(u, lock.package(u.package).source_text.as_str()),
+            key: unit_key(u, lock.package(u.package).source_text.as_str(), alloc),
             edition: edition_of(u.edition.syntax),
             // A proc macro's library test harness is given what the proc macro is (`proc_macro`
             // in its extern prelude): units/macro_crate.rs, the one rule.
@@ -567,7 +568,7 @@ fn unit_crates_in<'a>(
     let mut refused = GuardedVec::new_in(alloc);
     let macro_from = crates.len();
     let mut built_for_macro = GuardedVec::new_in(alloc);
-    macro_side::add_macro_side(graph, &macro_crates, lock, members, toolchain, at_of, &mut crates, &mut build_scripts, &mut refused, &mut built_for_macro)?;
+    macro_side::add_macro_side(graph, &macro_crates, lock, members, toolchain, at_of, &mut crates, &mut build_scripts, &mut refused, &mut built_for_macro, alloc)?;
     built_for_macro.sort_unstable();
     built_for_macro.dedup();
     let bins = crate::crate_env::PackageBins::of(graph, alloc);
@@ -609,7 +610,8 @@ fn toolchain_crates<'a>(
     blaze: bool,
     rust_test: bool,
     out: &mut GuardedVec<'a, UnitCrate<'a>>,
-) -> Result<(Sysroot, Option<usize>), UnitsError<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(Sysroot, Option<usize>), UnitsError<'a>> {
     let no_target = || UnitsError::NoTarget { triple };
     let test_unit = if rust_test { blaze_toolchain::test_unit(&view, triple, false) } else { None };
     let mut todo = GuardedVec::from_iter_in([idx(sys.core.0), idx(sys.alloc.0)], alloc);
@@ -629,7 +631,7 @@ fn toolchain_crates<'a>(
     let keep = toolchain_closure(all, todo)?;
     let kept = |row: &blaze_toolchain::UnitRow<'_>| row.kind == ToolchainKind::ProcMacro || (row.kind == ToolchainKind::Lib && !row.for_host);
     let first = out.len();
-    let mut at_of = guard(Vec::from_elem(usize::MAX, all.len()), alloc);
+    let mut at_of = guard(Vec::from_elem(usize::MAX, all.len(), alloc), alloc);
     let mut n = 0;
     for (u, (row, &reachable)) in all.iter().zip(keep.iter()).enumerate() {
         if reachable && kept(row) {
@@ -645,8 +647,8 @@ fn toolchain_crates<'a>(
     }
     let target_cfg = view.cfg(triple).ok_or_else(no_target)?;
     let mut cfg_base = guard(Vec::new(), alloc);
-    cfg_base.0.extend_from_iter(target_cfg);
-    cfg_base.0.extend_from_slice(PROFILE);
+    cfg_base.0.extend_from_iter(target_cfg, alloc);
+    cfg_base.0.extend_from_slice(PROFILE, alloc);
     let cfg_base = cfg_base.0.as_slice();
     let mut sysroot = Sysroot::default();
     let mut test_crate: Option<usize> = None;
@@ -751,7 +753,7 @@ fn syntax_edition_tag(e: edition::Edition) -> u8 {
 }
 
 /// The package, target, full edition, side and features of one workspace unit.
-fn unit_key(u: &Unit<'_>, source: &str) -> CrateItemKey using alloc: Alloc<'_> {
+fn unit_key(u: &Unit<'_>, source: &str, alloc: Alloc<'_>) -> CrateItemKey {
     let mut bytes = guard(Vec::new(), alloc);
     let (bin, harness) = match &u.kind {
         // A binary's test unit is keyed by its binary too: two of one package are two crates.
@@ -761,19 +763,19 @@ fn unit_key(u: &Unit<'_>, source: &str) -> CrateItemKey using alloc: Alloc<'_> {
         UnitKind::IntegrationTest(x) | UnitKind::Example(x) | UnitKind::Bench(x) => (x.name.as_str(), u8::from(x.harness)),
         UnitKind::Lib | UnitKind::ProcMacro | UnitKind::BuildScript | UnitKind::Test { bin: None } => ("", 0u8),
     };
-    bytes.0.push(unit_kind_tag(&u.kind));
-    bytes.0.push(harness);
+    bytes.0.push(unit_kind_tag(&u.kind), alloc);
+    bytes.0.push(harness, alloc);
     for part in [u.name.as_str(), u.crate_name.as_str(), u.version.as_str(), source, bin, u.root.as_str()] {
-        bytes.0.extend_from_slice(part.as_bytes());
-        bytes.0.push(0);
+        bytes.0.extend_from_slice(part.as_bytes(), alloc);
+        bytes.0.push(0, alloc);
     }
-    bytes.0.push(syntax_edition_tag(u.edition.syntax));
-    bytes.0.extend_from_slice(u.edition.blaze.map_or("", edition::BlazeEdition::manifest).as_bytes());
-    bytes.0.push(0);
-    bytes.0.push(u8::from(u.for_host));
+    bytes.0.push(syntax_edition_tag(u.edition.syntax), alloc);
+    bytes.0.extend_from_slice(u.edition.blaze.map_or("", edition::BlazeEdition::manifest).as_bytes(), alloc);
+    bytes.0.push(0, alloc);
+    bytes.0.push(u8::from(u.for_host), alloc);
     for f in u.features.iter() {
-        bytes.0.extend_from_slice(f.as_bytes());
-        bytes.0.push(0);
+        bytes.0.extend_from_slice(f.as_bytes(), alloc);
+        bytes.0.push(0, alloc);
     }
     CrateItemKey(ContentId::of("blaze workspace unit 2", bytes.0.as_slice()))
 }
@@ -788,7 +790,7 @@ fn numbered<'a>(prefix: &str, n: u32, alloc: Alloc<'a>) -> GuardedString<'a> {
 
 /// `base` (ending in `/`) joined with `root`, its `.` and `..` taken out by text; `None` when a
 /// `..` leaves `base`.
-fn joined_root<'a>(base: &str, root: &str) -> Option<GuardedString<'a>> using alloc: Alloc<'a> {
+fn joined_root<'a>(base: &str, root: &str, alloc: Alloc<'a>) -> Option<GuardedString<'a>> {
     let mut parts = guard(Vec::new(), alloc);
     for part in root.split('/') {
         match part {
@@ -796,7 +798,7 @@ fn joined_root<'a>(base: &str, root: &str) -> Option<GuardedString<'a>> using al
             ".." => {
                 parts.0.pop()?;
             }
-            other => parts.0.push(other),
+            other => parts.0.push(other, alloc),
         }
     }
     let mut out = GuardedString::from_str_in(base, alloc);

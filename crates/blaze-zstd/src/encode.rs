@@ -32,11 +32,10 @@ const MAX_WINDOW_DEFAULT: usize = 1 << 21;
 const WINDOW_DESC_2M: u8 = 11u8 << 3;
 
 #[inline]
-fn ensure_zeroed<T: Copy>(table: &mut cap::Vec<T>, len: usize, zero: T) -> Result<(), ZstdError>
-using alloc: Alloc<'_>
+fn ensure_zeroed<T: Copy>(table: &mut cap::Vec<T>, len: usize, zero: T, alloc: Alloc<'_>) -> Result<(), ZstdError>
 {
     table.clear();
-    table.try_resize(len, zero)?;
+    table.try_resize(len, zero, alloc)?;
     Ok(())
 }
 
@@ -450,36 +449,36 @@ impl<A: Allocator + Copy> ZstdEncoder<A> {
             write_block_header(&mut write, true, 0, 0)?;
         } else {
             let storage = Erased::new(self.block.alloc);
-            let dict_len = with alloc = storage.handle() {
+            let dict_len = { let alloc = storage.handle();
                 if let Some((db, ft, dt)) = dict {
                     if self.dict_work.as_slice().get(..db.len()) != Some(db) {
                         self.dict_work.clear();
-                        self.dict_work.try_reserve(db.len().saturating_add(input.len()))?;
-                        self.dict_work.try_extend_from_slice(db)?;
+                        self.dict_work.try_reserve(db.len().saturating_add(input.len()), alloc)?;
+                        self.dict_work.try_extend_from_slice(db, alloc)?;
                     } else {
                         self.dict_work.truncate(db.len());
-                        self.dict_work.try_reserve(input.len())?;
+                        self.dict_work.try_reserve(input.len(), alloc)?;
                     }
-                    self.dict_work.try_extend_from_slice(input)?;
+                    self.dict_work.try_extend_from_slice(input, alloc)?;
                     if fast_mode {
                         if self.hash_table.len() != LZ77_FAST_HASH_SIZE {
                             self.hash_table.clear();
-                            self.hash_table.try_extend_from_slice(ft)?;
+                            self.hash_table.try_extend_from_slice(ft, alloc)?;
                         } else {
                             self.hash_table.as_mut_slice().copy_from_slice(ft);
                         }
                     } else if self.hash_table_dfast.len() != LZ77_DEF_BUCKETS {
                         self.hash_table_dfast.clear();
-                        self.hash_table_dfast.try_extend_from_slice(dt)?;
+                        self.hash_table_dfast.try_extend_from_slice(dt, alloc)?;
                     } else {
                         self.hash_table_dfast.as_mut_slice().copy_from_slice(dt);
                     }
                     db.len()
                 } else {
                     if fast_mode {
-                        ensure_zeroed(&mut self.hash_table, LZ77_FAST_HASH_SIZE, 0u32)?;
+                        ensure_zeroed(&mut self.hash_table, LZ77_FAST_HASH_SIZE, 0u32, alloc)?;
                     } else {
-                        ensure_zeroed(&mut self.hash_table_dfast, LZ77_DEF_BUCKETS, 0u64)?;
+                        ensure_zeroed(&mut self.hash_table_dfast, LZ77_DEF_BUCKETS, 0u64, alloc)?;
                     }
                     0
                 }

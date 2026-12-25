@@ -153,7 +153,7 @@ pub fn write_with<'a, A: Allocator>(
     alloc: Alloc<'a>,
 ) -> Result<String<Alloc<'a>>, WriteError<Alloc<'a>>> {
     let mut out = String::new_in(alloc);
-    with alloc = alloc { render(value, &mut out, options) }?;
+    ({ render(value, &mut out, options, alloc) })?;
     Ok(out)
 }
 
@@ -236,11 +236,11 @@ impl Output for CapOutput<'_, '_> {
     }
 
     fn push(&mut self, ch: char) {
-        with alloc = self.alloc { self.text.push(ch) };
+        { let alloc = self.alloc; self.text.push(ch, alloc) };
     }
 
     fn push_str(&mut self, text: &str) {
-        with alloc = self.alloc { self.text.push_str(text) };
+        { let alloc = self.alloc; self.text.push_str(text, alloc) };
     }
 
     fn push_hex(&mut self, bytes: &[u8]) {
@@ -253,15 +253,17 @@ pub fn write_into<'a, A: Allocator>(
     value: &Value<A>,
     out: &mut cap::String,
     options: WriteOptions,
-) -> Result<(), WriteError<Alloc<'a>>> using alloc: Alloc<'a> {
-    render(value, &mut CapOutput { text: out, alloc }, options)
+    alloc: Alloc<'a>,
+) -> Result<(), WriteError<Alloc<'a>>> {
+    render(value, &mut CapOutput { text: out, alloc }, options, alloc)
 }
 
 fn render<'a, A: Allocator>(
     value: &Value<A>,
     out: &mut impl Output,
     options: WriteOptions,
-) -> Result<(), WriteError<Alloc<'a>>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(), WriteError<Alloc<'a>>> {
     let mut frames = LinearGuard::new(cap::Vec::<WriteFrame<'_, 'a, A>>::new(), move |frames| {
         frames.drop_with_fn(alloc, drop)
     });
@@ -274,7 +276,7 @@ fn render<'a, A: Allocator>(
         if let Some(current) = pending.take() {
             if depth >= options.most_depth && matches!(current, Value::List(_) | Value::Map(_)) {
                 return Err(WriteError {
-                    path: format_write_path(stack.as_slice(), options.keys),
+                    path: format_write_path(stack.as_slice(), options.keys, alloc),
                     storage: alloc,
                     what: WriteWhat::TooDeep { most: options.most_depth },
                 });
@@ -291,14 +293,14 @@ fn render<'a, A: Allocator>(
                     let items = list.as_slice();
                     if items.is_empty() {
                         out.push_str("[]");
-                    } else if let Some(cols) = detect_table(items, options, &mut tables) {
+                    } else if let Some(cols) = detect_table(items, options, &mut tables, alloc) {
                         if depth.saturating_add(2) > options.most_depth {
                             let mut error = WriteError {
-                                path: format_write_path(stack.as_slice(), options.keys),
+                                path: format_write_path(stack.as_slice(), options.keys, alloc),
                                 storage: alloc,
                                 what: WriteWhat::TooDeep { most: options.most_depth },
                             };
-                            error.path.push_str("[0]");
+                            error.path.push_str("[0]", alloc);
                             return Err(error);
                         }
                         out.push_str("[[");
@@ -309,11 +311,11 @@ fn render<'a, A: Allocator>(
                             write_key(col, out);
                         }
                         out.push_str("];");
-                        stack.push(WriteFrame::Table { items, cols, row: 0, col: 0, in_row: false });
+                        stack.push(WriteFrame::Table { items, cols, row: 0, col: 0, in_row: false }, alloc);
                         depth += 1;
                     } else {
                         out.push('[');
-                        stack.push(WriteFrame::List { items, next: 0 });
+                        stack.push(WriteFrame::List { items, next: 0 }, alloc);
                         depth += 1;
                     }
                 }
@@ -322,7 +324,7 @@ fn render<'a, A: Allocator>(
                         out.push_str("{}");
                     } else {
                         out.push('{');
-                        stack.push(WriteFrame::Map { map, next: 0 });
+                        stack.push(WriteFrame::Map { map, next: 0 }, alloc);
                         depth += 1;
                     }
                 }
@@ -453,7 +455,8 @@ fn detect_table<'v, 'a, A: Allocator>(
     items: &'v [Value<A>],
     options: WriteOptions,
     tables: &mut TableSizes,
-) -> Option<Columns<'v, 'a, A>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Option<Columns<'v, 'a, A>> {
     let min_coverage_pct = match options.tables {
         TableMode::Off => return None,
         TableMode::HomogeneousOnly => 100u8,
@@ -485,7 +488,7 @@ fn detect_table<'v, 'a, A: Allocator>(
                 if header_bytes > Limits::MOST_HEADER_BYTES {
                     return None;
                 }
-                let _ = cols.positions.insert(k, next);
+                let _ = cols.positions.insert(k, next, alloc);
                 min_bytes = min_bytes.checked_add(k.len())?;
             }
         }
@@ -525,9 +528,9 @@ fn detect_table<'v, 'a, A: Allocator>(
     if copied_keys > Limits::copied_key_budget(min_bytes) {
         return None;
     }
-    cols.cells.reserve(col_count.min(256));
+    cols.cells.reserve(col_count.min(256), alloc);
     for _ in 0..col_count {
-        cols.cells.push(("", None));
+        cols.cells.push(("", None), alloc);
     }
     for (sorted, (&name, position)) in cols.positions.iter_mut().enumerate() {
         if options.keys == KeyOrder::Sorted {
@@ -548,7 +551,8 @@ pub(super) fn meets_coverage(total_present: usize, total_cells: usize, min_cover
 fn format_write_path<'v, 'a, A: Allocator>(
     stack: &[WriteFrame<'v, 'a, A>],
     keys: KeyOrder,
-) -> cap::String using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> cap::String {
     let mut path = cap::String::new();
     let mut out = CapOutput { text: &mut path, alloc };
     for frame in stack.iter() {

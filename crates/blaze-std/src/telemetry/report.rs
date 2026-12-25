@@ -27,7 +27,7 @@ use super::{
 /// not start them yet (the pool's worker start and park hooks); elsewhere there is no driver,
 /// and spans and distributions are kept without samples.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub const SAMPLER_ABSENT: &str = "not started (the runtime does not start its driver yet)";
+pub(super) const SAMPLER_ABSENT: &str = "not started (the runtime does not start its driver yet)";
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub const SAMPLER_ABSENT: &str = "not on this target";
 
@@ -432,13 +432,13 @@ impl<A: Allocator + Copy> Report<A> {
     }
 
     /// The last [`DEPTH_SAMPLES`] ready-queue samples of all workers, by time then worker.
-    pub fn depth_samples(&self, into: &mut cap::Vec<DepthSample>) -> Result<(), TelemetryError> using alloc: Alloc<'_> {
+    pub fn depth_samples(&self, into: &mut cap::Vec<DepthSample>, alloc: Alloc<'_>) -> Result<(), TelemetryError> {
         into.clear();
         let all: usize = self.workers.iter().fold(0usize, |sum, row| sum.saturating_add(row.pool.samples().count()));
-        into.try_reserve(all).map_err(|cause| TelemetryError::reservation::<DepthSample>("the report's depth samples", cause))?;
+        into.try_reserve(all, alloc).map_err(|cause| TelemetryError::reservation::<DepthSample>("the report's depth samples", cause))?;
         for row in self.workers.iter() {
             for sample in row.pool.samples() {
-                into.push(*sample);
+                into.push(*sample, alloc);
             }
         }
         into.sort_unstable_by(|a, b| a.at_ns.cmp(&b.at_ns).then(a.worker.cmp(&b.worker)));

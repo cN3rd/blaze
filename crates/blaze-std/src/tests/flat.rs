@@ -30,38 +30,38 @@ mod refused {
 
     use crate::clock::Clock;
 
-    pub struct Borrowed {
+    pub(super) struct Borrowed {
         pub name: &'static str,
     }
-    pub struct Pointer {
+    pub(super) struct Pointer {
         pub at: *const u8,
     }
-    pub struct Boxed {
+    pub(super) struct Boxed {
         pub body: Box<u32>,
     }
-    pub struct Listed {
+    pub(super) struct Listed {
         pub items: Vec<u32>,
     }
-    pub struct Counted {
+    pub(super) struct Counted {
         pub shared: Arc<u32>,
     }
-    pub struct Celled {
+    pub(super) struct Celled {
         pub hits: Cell<u32>,
     }
-    pub struct Called {
+    pub(super) struct Called {
         pub run: fn(u32) -> u32,
     }
-    pub struct Wide {
+    pub(super) struct Wide {
         pub len: usize,
     }
-    pub struct Authority {
+    pub(super) struct Authority {
         pub clock: Clock,
     }
-    pub struct Allocating {
+    pub(super) struct Allocating {
         pub alloc: Global,
     }
     /// The address one level down, inside an enum's variant.
-    pub enum Deep {
+    pub(super) enum Deep {
         Plain(u32),
         Holding(Option<Borrowed>),
     }

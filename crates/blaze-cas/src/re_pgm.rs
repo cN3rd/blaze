@@ -95,7 +95,8 @@ fn hull_push(
     cursor: &mut usize,
     point: Point,
     discard: Ordering,
-) -> Result<(), Error> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), Error> {
     while let [.., a, b] = hull.as_slice() {
         if a.slope(*b).cmp(b.slope(point)) == discard {
             break;
@@ -103,7 +104,7 @@ fn hull_push(
         hull.truncate(hull.len() - 1);
     }
     *cursor = (*cursor).min(hull.len().checked_sub(1).ok_or(Error::InvalidLayout)?);
-    hull.try_push(point).map_err(|error| Error::Allocation(error.why))
+    hull.try_push(point, alloc).map_err(|error| Error::Allocation(error.why))
 }
 
 fn tangent(hull: &[Point], cursor: &mut usize, point: Point, improve: Ordering) -> Result<Point, Error> {
@@ -152,18 +153,18 @@ impl Cone {
         }
     }
 
-    fn reset(&mut self, upper: Point, lower: Point) -> Result<(), Error> using alloc: Alloc<'_> {
+    fn reset(&mut self, upper: Point, lower: Point, alloc: Alloc<'_>) -> Result<(), Error> {
         self.upper.clear();
         self.lower.clear();
         self.upper_cursor = 0;
         self.lower_cursor = 0;
         self.min = (upper, upper);
         self.max = (lower, lower);
-        self.upper.try_push(upper).map_err(|error| Error::Allocation(error.why))?;
-        self.lower.try_push(lower).map_err(|error| Error::Allocation(error.why))
+        self.upper.try_push(upper, alloc).map_err(|error| Error::Allocation(error.why))?;
+        self.lower.try_push(lower, alloc).map_err(|error| Error::Allocation(error.why))
     }
 
-    fn extend(&mut self, upper: Point, lower: Point) -> Result<bool, Error> using alloc: Alloc<'_> {
+    fn extend(&mut self, upper: Point, lower: Point, alloc: Alloc<'_>) -> Result<bool, Error> {
         if self.min.0.x == self.min.1.x {
             self.min.1 = lower;
             self.max.1 = upper;
@@ -182,8 +183,8 @@ impl Cone {
                 self.min = (tangent(&self.upper, &mut self.upper_cursor, lower, Ordering::Greater)?, lower);
             }
         }
-        hull_push(&mut self.upper, &mut self.upper_cursor, upper, Ordering::Less)?;
-        hull_push(&mut self.lower, &mut self.lower_cursor, lower, Ordering::Greater)?;
+        hull_push(&mut self.upper, &mut self.upper_cursor, upper, Ordering::Less, alloc)?;
+        hull_push(&mut self.lower, &mut self.lower_cursor, lower, Ordering::Greater, alloc)?;
         Ok(true)
     }
 
@@ -246,14 +247,14 @@ impl Line {
         })
     }
 
-    fn write(&self, bytes: &mut Vec<u8>) -> Result<(), Error> using alloc: Alloc<'_> {
-        bytes.try_reserve(SEGMENT).map_err(Error::Allocation)?;
-        bytes.extend_from_slice(&self.key.to_le_bytes());
-        bytes.extend_from_slice(&self.anchor.to_le_bytes());
-        bytes.extend_from_slice(&self.run.to_le_bytes());
-        bytes.extend_from_slice(&self.rise.to_le_bytes());
-        bytes.extend_from_slice(&self.anchor_rank.to_le_bytes());
-        bytes.extend_from_slice(&self.rank.to_le_bytes());
+    fn write(&self, bytes: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), Error> {
+        bytes.try_reserve(SEGMENT, alloc).map_err(Error::Allocation)?;
+        bytes.extend_from_slice(&self.key.to_le_bytes(), alloc);
+        bytes.extend_from_slice(&self.anchor.to_le_bytes(), alloc);
+        bytes.extend_from_slice(&self.run.to_le_bytes(), alloc);
+        bytes.extend_from_slice(&self.rise.to_le_bytes(), alloc);
+        bytes.extend_from_slice(&self.anchor_rank.to_le_bytes(), alloc);
+        bytes.extend_from_slice(&self.rank.to_le_bytes(), alloc);
         Ok(())
     }
 
@@ -277,7 +278,8 @@ fn fit(
     mut key_at: impl FnMut(usize, &[u8]) -> Option<u64>,
     epsilon: u16,
     bytes: &mut Vec<u8>,
-) -> Result<usize, Error> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<usize, Error> {
     let mut first = Point { x: 0, y: 0 };
     let mut previous = 0;
     let mut segments = 0;
@@ -290,17 +292,17 @@ fn fit(
         let point = Point { x, y: i64::try_from(rank).map_err(Error::TooLarge)? };
         let upper = Point { x, y: point.y + i64::from(epsilon) };
         let lower = Point { x, y: point.y - i64::from(epsilon) };
-        if rank == 0 || !cone.extend(upper, lower)? {
+        if rank == 0 || !cone.extend(upper, lower, alloc)? {
             if rank != 0 {
-                cone.line(first, epsilon)?.write(bytes)?;
+                cone.line(first, epsilon)?.write(bytes, alloc)?;
                 segments += 1;
             }
-            cone.reset(upper, lower)?;
+            cone.reset(upper, lower, alloc)?;
             first = point;
         }
     }
     if len != 0 {
-        cone.line(first, epsilon)?.write(bytes)?;
+        cone.line(first, epsilon)?.write(bytes, alloc)?;
         segments += 1;
     }
     Ok(segments)
@@ -334,8 +336,8 @@ impl<A: Allocator + Clone> RePgm<A> {
         alloc: A,
     ) -> Result<Self, Error> {
         let erased = Erased::new(&alloc);
-        let (bytes, split) = with alloc = erased.handle() {
-            Self::encode(len, key_at, epsilon)?
+        let (bytes, split) = { let alloc = erased.handle();
+            Self::encode(len, key_at, epsilon, alloc)?
         };
         Ok(Self { bytes, alloc, split, len, epsilon })
     }
@@ -344,27 +346,29 @@ impl<A: Allocator + Clone> RePgm<A> {
         len: usize,
         mut key_at: impl FnMut(usize) -> Option<u64>,
         epsilon: u16,
-    ) -> Result<(Vec<u8>, usize), Error> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(Vec<u8>, usize), Error> {
         let count = u32::try_from(len).map_err(Error::TooLarge)?;
-        let mut bytes = match Vec::try_with_capacity(HEADER) {
+        let mut bytes = match Vec::try_with_capacity(HEADER, alloc) {
             Ok(bytes) => bytes,
             Err(error) => return Err(Error::Allocation(error)),
         };
-        bytes.extend_from_slice(MAGIC);
-        bytes.extend_from_slice(&count.to_le_bytes());
-        bytes.extend_from_slice(&epsilon.to_le_bytes());
-        bytes.extend_from_slice(&[0; HEADER - 14]);
+        bytes.extend_from_slice(MAGIC, alloc);
+        bytes.extend_from_slice(&count.to_le_bytes(), alloc);
+        bytes.extend_from_slice(&epsilon.to_le_bytes(), alloc);
+        bytes.extend_from_slice(&[0; HEADER - 14], alloc);
         let mut cone = Cone::new();
         let mut directory = Vec::new();
         if len != 0 {
             let mut start = HEADER;
-            let mut size = fit(&mut cone, len, |i, _| key_at(i), epsilon, &mut bytes)?;
+            let mut size = fit(&mut cone, len, |i, _| key_at(i), epsilon, &mut bytes, alloc)?;
             let mut step = 1;
             loop {
                 directory.try_push((
                     u32::try_from(size).map_err(Error::TooLarge)?,
                     u32::try_from(step).map_err(Error::TooLarge)?,
-                )).map_err(|error| Error::Allocation(error.why))?;
+                ),
+                alloc).map_err(|error| Error::Allocation(error.why))?;
                 if size <= ROOT {
                     break;
                 }
@@ -376,6 +380,7 @@ impl<A: Allocator + Clone> RePgm<A> {
                     |i, image| u64_at(image, start + i * step * SEGMENT),
                     epsilon,
                     &mut bytes,
+                    alloc,
                 )?;
                 start = next;
             }
@@ -383,10 +388,10 @@ impl<A: Allocator + Clone> RePgm<A> {
         let layers = u16::try_from(directory.len()).map_err(Error::TooLarge)?;
         bytes.get_mut(14..16).ok_or(Error::InvalidHeader)?.copy_from_slice(&layers.to_le_bytes());
         let split = bytes.len();
-        bytes.try_reserve(directory.len() * DIRECTORY).map_err(Error::Allocation)?;
+        bytes.try_reserve(directory.len() * DIRECTORY, alloc).map_err(Error::Allocation)?;
         for &(size, step) in directory.iter() {
-            bytes.extend_from_slice(&size.to_le_bytes());
-            bytes.extend_from_slice(&step.to_le_bytes());
+            bytes.extend_from_slice(&size.to_le_bytes(), alloc);
+            bytes.extend_from_slice(&step.to_le_bytes(), alloc);
         }
         let integrity = checksum(&bytes);
         bytes.get_mut(CHECKSUM_AT..HEADER).ok_or(Error::InvalidHeader)?.copy_from_slice(&integrity.to_le_bytes());
@@ -628,12 +633,12 @@ mod tests {
 
     fn check_keys(keys: &[u64], epsilon: u16) -> (usize, usize) {
         let owned = must_ok(RePgm::build(keys, epsilon, Kept(Tag::Store)), "build index");
-        with alloc = blaze_own::testing::heap().alloc() {
-            let mut unaligned = Vec::from_elem(0, 1);
-            unaligned.extend_from_slice(owned.as_bytes());
+        { let alloc = blaze_own::testing::heap().alloc();
+            let mut unaligned = Vec::from_elem(0, 1, alloc);
+            unaligned.extend_from_slice(owned.as_bytes(), alloc);
             let view = must_ok(RePgmView::from_bytes(&unaligned[1..]), "borrow unaligned image");
-            let mut values = Vec::with_capacity(keys.len());
-            values.extend_from_iter(0..keys.len());
+            let mut values = Vec::with_capacity(keys.len(), alloc);
+            values.extend_from_iter(0..keys.len(), alloc);
             for &key in keys {
                 for probe in [key.saturating_sub(1), key, key.saturating_add(1)] {
                     check(view, keys, &values, probe, epsilon);
@@ -652,9 +657,9 @@ mod tests {
     #[test]
     fn re_pgm_edge_ranks_and_malformed_images() {
         for n in [0u64, 1, 2, 3, 16, 64] {
-            with alloc = blaze_own::testing::heap().alloc() {
+            { let alloc = blaze_own::testing::heap().alloc();
                 let mut keys = Vec::new();
-                keys.extend_from_iter((0..n).map(|i| u64::MAX - (n - 1 - i) * 3));
+                keys.extend_from_iter((0..n).map(|i| u64::MAX - (n - 1 - i) * 3), alloc);
                 for epsilon in [0, 1, 8, u16::MAX] {
                     check_keys(&keys, epsilon);
                 }
@@ -674,8 +679,8 @@ mod tests {
         for n in 0..bytes.len() {
             assert!(RePgmView::from_bytes(&bytes[..n]).is_err());
         }
-        with alloc = blaze_own::testing::heap().alloc() {
-            let mut corrupted = Vec::from_slice(bytes);
+        { let alloc = blaze_own::testing::heap().alloc();
+            let mut corrupted = Vec::from_slice(bytes, alloc);
             for i in 0..corrupted.len() {
                 corrupted[i] ^= 1;
                 assert!(RePgmView::from_bytes(&corrupted).is_err(), "byte {i}");
@@ -695,8 +700,8 @@ mod tests {
     fn re_pgm_rejects_corrupted_slope_numerator() {
         let keys = [0, 1, 2];
         let image = must_ok(RePgm::build(&keys, 0, Kept(Tag::Store)), "build index");
-        with alloc = blaze_own::testing::heap().alloc() {
-            let mut bytes = Vec::from_slice(image.as_bytes());
+        { let alloc = blaze_own::testing::heap().alloc();
+            let mut bytes = Vec::from_slice(image.as_bytes(), alloc);
             let view = must_ok(RePgmView::from_bytes(&bytes), "validate original image");
             assert_eq!(view.lower_bound(&keys, 1), 1);
             let rise = HEADER + 24;
@@ -769,20 +774,21 @@ mod tests {
         const N: usize = 100_000;
         const EPSILON: u16 = 16;
         let mut metrics = [(0, 0); 3];
-        with alloc = blaze_own::testing::heap().alloc() {
+        { let alloc = blaze_own::testing::heap().alloc();
             let count = blaze_int::Cast::<usize, u64>::widen(N);
-            let mut uniform = Vec::with_capacity(N);
-            uniform.extend_from_iter((0..count).map(|i| 11 + i * 4096));
-            let mut skewed = Vec::with_capacity(N);
+            let mut uniform = Vec::with_capacity(N, alloc);
+            uniform.extend_from_iter((0..count).map(|i| 11 + i * 4096), alloc);
+            let mut skewed = Vec::with_capacity(N, alloc);
             skewed.extend_from_iter((0..count).map(|i| {
                 must_ok(u64::try_from(u128::from(i).pow(4) / 8), "skewed key") + i + 13
-            }));
-            let mut clustered = Vec::with_capacity(N);
+            }),
+            alloc);
+            let mut clustered = Vec::with_capacity(N, alloc);
             let mut key = 17u64;
             for i in 0..count {
                 let group = i / 73;
                 key += if i % 73 == 0 { 1 << (20 + group % 20) } else { 1 + group % 7 };
-                clustered.push(key);
+                clustered.push(key, alloc);
             }
             for (i, keys) in [uniform.as_slice(), skewed.as_slice(), clustered.as_slice()].into_iter().enumerate() {
                 let (bytes, height) = check_keys(keys, EPSILON);

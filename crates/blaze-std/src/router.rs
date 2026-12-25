@@ -454,7 +454,7 @@ impl<T, A: Allocator + Copy> Router<T, A> {
         let erased = Erased::new(self.alloc);
         let scratch = erased.handle();
         let mut parsed = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(scratch));
-        with alloc = scratch { parse_pattern(pattern, &mut parsed) }?;
+        ({ let alloc = scratch; parse_pattern(pattern, &mut parsed, alloc) })?;
 
         // Phase 2: Read-only conflict and duplicate validation along any existing prefix.
         if !self.nodes.is_empty() {
@@ -678,14 +678,15 @@ impl<T, A: Allocator + Copy> Router<T, A> {
         let scratch = erased.handle();
         let mut stack = LinearGuard::new(cap::Vec::<SearchFrame<'p>>::new(), move |v| v.drop_with(scratch));
         let mut params: Vec<(&'r str, &'p str), A> = Vec::new_in(alloc);
-        with alloc = scratch {
+        ({ let alloc = scratch;
             stack.try_push(SearchFrame {
                 node_idx: 0,
                 tail: initial_tail,
                 params_len: 0,
                 stage: BranchStage::First,
-            })
-        }.map_err(|r| r.why)?;
+            },
+            alloc)
+        }).map_err(|r| r.why)?;
 
         loop {
             let Some(&frame) = stack.last() else {
@@ -751,14 +752,15 @@ impl<T, A: Allocator + Copy> Router<T, A> {
                                 .as_slice()
                                 .binary_search_by(|e| e.segment.as_str().cmp(seg)) {
                                 if let Some(edge) = node.statics.get(edge_pos) {
-                                    with alloc = scratch {
+                                    ({ let alloc = scratch;
                                         stack.try_push(SearchFrame {
                                             node_idx: edge.child,
                                             tail: next_tail,
                                             params_len: params.len(),
                                             stage: BranchStage::First,
-                                        })
-                                    }.map_err(|r| r.why)?;
+                                        },
+                                        alloc)
+                                    }).map_err(|r| r.why)?;
                                 }
                             }
                         }
@@ -768,14 +770,15 @@ impl<T, A: Allocator + Copy> Router<T, A> {
                                     params
                                         .try_push((p_edge.name.as_str(), seg))
                                         .map_err(|r| r.why)?;
-                                    with alloc = scratch {
+                                    ({ let alloc = scratch;
                                         stack.try_push(SearchFrame {
                                             node_idx: p_edge.child,
                                             tail: next_tail,
                                             params_len: params.len(),
                                             stage: BranchStage::First,
-                                        })
-                                    }.map_err(|r| r.why)?;
+                                        },
+                                        alloc)
+                                    }).map_err(|r| r.why)?;
                                 }
                             }
                         }
@@ -894,7 +897,8 @@ fn split_next_segment(rest: &str) -> (&str, PathTail<'_>) {
 fn parse_pattern<'a>(
     pattern: &'a str,
     out: &mut cap::Vec<PatternSeg<'a>>,
-) -> Result<(), RouterError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), RouterError> {
     let Some(rest) = pattern.strip_prefix('/') else {
         return Err(RouterError::MissingLeadingSlash);
     };
@@ -911,17 +915,17 @@ fn parse_pattern<'a>(
             if name.is_empty() {
                 return Err(RouterError::EmptyParamName);
             }
-            out.try_push(PatternSeg::Param(name))
+            out.try_push(PatternSeg::Param(name), alloc)
                 .map_err(|r| RouterError::Alloc(r.why))?;
         } else if let Some(name) = raw.strip_prefix('*') {
             if name.is_empty() {
                 return Err(RouterError::EmptyWildcardName);
             }
             saw_wildcard = true;
-            out.try_push(PatternSeg::Wildcard(name))
+            out.try_push(PatternSeg::Wildcard(name), alloc)
                 .map_err(|r| RouterError::Alloc(r.why))?;
         } else {
-            out.try_push(PatternSeg::Static(raw))
+            out.try_push(PatternSeg::Static(raw), alloc)
                 .map_err(|r| RouterError::Alloc(r.why))?;
         }
     }
@@ -1212,7 +1216,7 @@ mod tests {
         let erased = Erased::new(alloc);
         let scratch = erased.handle();
         let mut pat_segs = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(scratch));
-        let parsed = with alloc = scratch { parse_pattern(pattern, &mut pat_segs) };
+        let parsed = { let alloc = scratch; parse_pattern(pattern, &mut pat_segs, alloc) };
         if parsed.is_err() {
             return None;
         }

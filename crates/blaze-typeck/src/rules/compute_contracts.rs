@@ -41,13 +41,13 @@ use crate::rules::uniformity::Uniformity;
 ///
 /// Depth `1` is the implicit root [`NumericContract::STRICT`] frame; up to
 /// `MAX_NUMERIC_SCOPE_DEPTH - 1` nested `with numeric(...)` blocks may be active at once.
-pub const MAX_NUMERIC_SCOPE_DEPTH: u8 = 32;
+pub(crate) const MAX_NUMERIC_SCOPE_DEPTH: u8 = 32;
 
 const MAX_NUMERIC_STACK: usize = blaze_own::blaze_int::Cast::<u8, usize>::widen(MAX_NUMERIC_SCOPE_DEPTH) - 1;
 
 /// Typed diagnostic emitted by [`ComputeContractChecker`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ComputeContractDiag {
+pub(crate) enum ComputeContractDiag {
     /// Under [`BlazeEdition::Blaze2027`] (`closed_effects_by_default`), the body performed
     /// intrinsic effects missing from its declared `/ { ... }` row.
     UndeclaredEffectInBlaze2027 { missing: EffectSet },
@@ -108,7 +108,7 @@ impl core::error::Error for ComputeContractDiag {}
 ///   [`NumericProof`] on callee refinement checks, and
 /// - current control-flow [`Uniformity`] verification for convergent reductions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ComputeContractChecker {
+pub(crate) struct ComputeContractChecker {
     edition: Option<BlazeEdition>,
     closed_effects_default: bool,
     declared_effects: EffectSet,
@@ -126,7 +126,7 @@ impl ComputeContractChecker {
     /// Starts with a single root [`NumericContract::STRICT`] scope (`numeric_depth == 1`) and
     /// [`Uniformity::Uniform`] control flow.
     #[inline]
-    pub const fn for_edition(
+    pub(crate) const fn for_edition(
         edition: Option<BlazeEdition>,
         declared_effects: EffectSet,
         device_mode: Option<DeviceMode>,
@@ -149,57 +149,57 @@ impl ComputeContractChecker {
 
     /// Blaze edition governing this body (`None` for plain Rust editions).
     #[inline]
-    pub const fn edition(&self) -> Option<BlazeEdition> {
+    pub(crate) const fn edition(&self) -> Option<BlazeEdition> {
         self.edition
     }
 
     /// Whether undeclared effects are rejected by default for this body (`true` on `Blaze2027`).
     #[inline]
-    pub const fn closed_effects_by_default(&self) -> bool {
+    pub(crate) const fn closed_effects_by_default(&self) -> bool {
         self.closed_effects_default
     }
 
     /// Declared intrinsic effects on the function signature.
     #[inline]
-    pub const fn declared_effects(&self) -> EffectSet {
+    pub(crate) const fn declared_effects(&self) -> EffectSet {
         self.declared_effects
     }
 
     /// Active GPU/compute device mode, if this body executes on a device.
     #[inline]
-    pub const fn device_mode(&self) -> Option<DeviceMode> {
+    pub(crate) const fn device_mode(&self) -> Option<DeviceMode> {
         self.device_mode
     }
 
     /// Current control-flow uniformity level tracked for convergent reductions.
     #[inline]
-    pub const fn ctrl_uniformity(&self) -> Uniformity {
+    pub(crate) const fn ctrl_uniformity(&self) -> Uniformity {
         self.ctrl_uniformity
     }
 
     /// Sets the active control-flow uniformity level (for syncing with `UniformityTracker` or
     /// restoring uniformity after exiting a branch).
     #[inline]
-    pub fn set_ctrl_uniformity(&mut self, uniformity: Uniformity) {
+    pub(crate) fn set_ctrl_uniformity(&mut self, uniformity: Uniformity) {
         self.ctrl_uniformity = uniformity;
     }
 
     /// Joins `branch` into the active control-flow uniformity and returns the new joined level.
     #[inline]
-    pub fn join_ctrl_uniformity(&mut self, branch: Uniformity) -> Uniformity {
+    pub(crate) fn join_ctrl_uniformity(&mut self, branch: Uniformity) -> Uniformity {
         self.ctrl_uniformity = self.ctrl_uniformity.join(branch);
         self.ctrl_uniformity
     }
 
     /// Current active depth of the lexical `with numeric(...)` stack (`1..=32`).
     #[inline]
-    pub const fn numeric_depth(&self) -> u8 {
+    pub(crate) const fn numeric_depth(&self) -> u8 {
         self.numeric_depth
     }
 
     /// Active [`NumericContract`] at the top of the lexical scope stack.
     #[inline]
-    pub const fn current_numeric(&self) -> NumericContract {
+    pub(crate) const fn current_numeric(&self) -> NumericContract {
         self.current_numeric
     }
 
@@ -208,7 +208,7 @@ impl ComputeContractChecker {
     /// Returns [`ComputeContractDiag::NumericStackOverflow`] if nesting would exceed
     /// [`MAX_NUMERIC_SCOPE_DEPTH`].
     #[inline]
-    pub fn push_numeric_scope(
+    pub(crate) fn push_numeric_scope(
         &mut self,
         inner: NumericContract,
     ) -> Result<(), ComputeContractDiag> {
@@ -226,7 +226,7 @@ impl ComputeContractChecker {
     ///
     /// Returns `None` when already at the root [`NumericContract::STRICT`] frame (depth `1`).
     #[inline]
-    pub fn pop_numeric_scope(&mut self) -> Option<NumericContract> {
+    pub(crate) fn pop_numeric_scope(&mut self) -> Option<NumericContract> {
         let idx = usize::from(self.numeric_depth.checked_sub(2)?);
         let slot = self.numeric_stack.get_mut(idx)?;
         let parent = core::mem::replace(slot, NumericContract::STRICT);
@@ -243,7 +243,7 @@ impl ComputeContractChecker {
     /// - `Err(ComputeContractDiag::DeviceIneligible(..))` /
     ///   `Err(ComputeContractDiag::UndeclaredEffectInBlaze2027 { .. })` on contract violation.
     #[inline]
-    pub const fn check_body_effects(
+    pub(crate) const fn check_body_effects(
         &self,
         actual: EffectSet,
     ) -> Result<Option<DeviceProof>, ComputeContractDiag> {
@@ -274,7 +274,7 @@ impl ComputeContractChecker {
     /// [`NumericContract`] (`callee_contract ⊑ self.current_numeric()`), minting a zero-sized
     /// [`NumericProof`] witness (Rule 74) on success.
     #[inline]
-    pub const fn check_callee_numeric(
+    pub(crate) const fn check_callee_numeric(
         &self,
         callee_contract: NumericContract,
     ) -> Result<NumericProof, ComputeContractDiag> {
@@ -287,7 +287,7 @@ impl ComputeContractChecker {
     /// Verifies that a workgroup- or subgroup-convergent reduction requiring `required`
     /// uniformity executes under sufficiently uniform control flow (`ctrl_uniformity <= required`).
     #[inline]
-    pub const fn check_convergent_reduction(
+    pub(crate) const fn check_convergent_reduction(
         &self,
         required: Uniformity,
     ) -> Result<(), ComputeContractDiag> {
@@ -304,14 +304,14 @@ impl ComputeContractChecker {
     /// Returns `true` iff the active lexical [`NumericContract`] permits non-fixed-order
     /// online/tree reductions (`REASSOCIATE` without `DETERMINISTIC`).
     #[inline]
-    pub const fn allows_online_reduction(&self) -> bool {
+    pub(crate) const fn allows_online_reduction(&self) -> bool {
         self.current_numeric().allows_online_reduction()
     }
 
     /// Returns `true` iff the active lexical [`NumericContract`] permits hardware tensor-core
     /// matrix-multiply-accumulate lowering (`CONTRACT_FMA` + `REASSOCIATE` + widened accumulator).
     #[inline]
-    pub const fn allows_tensor_core(&self) -> bool {
+    pub(crate) const fn allows_tensor_core(&self) -> bool {
         self.current_numeric().allows_tensor_core()
     }
 }

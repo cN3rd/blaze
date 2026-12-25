@@ -175,22 +175,20 @@ fn block_count(len: usize) -> usize {
     len / crate::ALIGN + usize::from(len % crate::ALIGN != 0)
 }
 
-fn try_block_storage(len: usize) -> Result<CapVec<MaybeUninit<Block>>, AllocFailure>
-using alloc: Alloc<'_>
+fn try_block_storage(len: usize, alloc: Alloc<'_>) -> Result<CapVec<MaybeUninit<Block>>, AllocFailure>
 {
-    CapVec::try_from_elem(MaybeUninit::uninit(), block_count(len))
+    CapVec::try_from_elem(MaybeUninit::uninit(), block_count(len), alloc)
 }
 
-pub(crate) fn try_copy_into_blocks(bytes: &[u8]) -> Result<CapVec<Block>, AllocFailure>
-using alloc: Alloc<'_>
+pub(crate) fn try_copy_into_blocks(bytes: &[u8], alloc: Alloc<'_>) -> Result<CapVec<Block>, AllocFailure>
 {
-    let slots = try_block_storage(bytes.len())?;
+    let slots = try_block_storage(bytes.len(), alloc)?;
     // SAFETY: try_block_storage rounded the source length up to whole blocks.
     Ok(unsafe { initialize_blocks(bytes, slots) })
 }
 
-pub(crate) fn copy_into_blocks(bytes: &[u8]) -> CapVec<Block> using alloc: Alloc<'_> {
-    let slots = CapVec::from_elem(MaybeUninit::uninit(), block_count(bytes.len()));
+pub(crate) fn copy_into_blocks(bytes: &[u8], alloc: Alloc<'_>) -> CapVec<Block> {
+    let slots = CapVec::from_elem(MaybeUninit::uninit(), block_count(bytes.len()), alloc);
     // SAFETY: slots holds exactly the rounded source length in blocks.
     unsafe { initialize_blocks(bytes, slots) }
 }
@@ -335,12 +333,12 @@ mod tests {
         let inline = blaze_own::Inline::<1>::new();
         let erased = blaze_own::Erased::new(&inline);
         for len in [usize::MAX >> 1, usize::MAX] {
-            let result = with alloc = erased.handle() { try_block_storage(len) };
+            let result = { let alloc = erased.handle(); try_block_storage(len, alloc) };
             match result {
                 Err(AllocFailure::CapacityOverflow { .. }) => {}
                 Err(other) => panic!("expected layout overflow, got {other:?}"),
                 Ok(slots) => {
-                    with alloc = erased.handle() { slots.free() };
+                    { let alloc = erased.handle(); slots.free(alloc) };
                     panic!("oversized layout accepted");
                 }
             }

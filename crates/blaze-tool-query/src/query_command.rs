@@ -250,7 +250,7 @@ trait CodeDbQueryTransport {
 }
 
 trait QueryStdin {
-    fn read(&mut self, out: &mut CapString) -> Result<(), CliError> using alloc: Alloc<'_>;
+    fn read(&mut self, out: &mut CapString, alloc: Alloc<'_>) -> Result<(), CliError>;
 }
 
 struct HostQueryStdin<'a> {
@@ -259,7 +259,7 @@ struct HostQueryStdin<'a> {
 }
 
 impl QueryStdin for HostQueryStdin<'_> {
-    fn read(&mut self, out: &mut CapString) -> Result<(), CliError> using alloc: Alloc<'_> {
+    fn read(&mut self, out: &mut CapString, alloc: Alloc<'_>) -> Result<(), CliError> {
         let input = self.input.as_ref().ok_or(bstd::io::Missing { capability: "input" })?;
         let failed = |err: &dyn fmt::Display| CliError::UsageText(format_usage_text(
             &format_args!("blaze query: failed reading expression from stdin: {err}"),
@@ -300,7 +300,7 @@ impl QueryStdin for HostQueryStdin<'_> {
         let text = core::str::from_utf8(bytes.as_slice()).map_err(|err| CliError::UsageText(format_usage_text(
             &format_args!("blaze query: stdin expression is not valid UTF-8: {err}"),
         )))?;
-        out.push_str(text);
+        out.push_str(text, alloc);
         Ok(())
     }
 }
@@ -367,20 +367,20 @@ fn has_unsafe_tab_control(text: &str) -> bool {
     text.chars().any(|ch| ch.is_control() && !matches!(ch, '\t' | '\n'))
 }
 
-fn sanitize_single_line<'a>(raw: &str) -> Option<Guarded<'a, CapString>> using alloc: Alloc<'a> {
+fn sanitize_single_line<'a>(raw: &str, alloc: Alloc<'a>) -> Option<Guarded<'a, CapString>> {
     if has_unsafe_control(raw) {
         return None;
     }
-    let mut out = guard(CapString::with_capacity(raw.len().min(MAX_ERROR_BODY_BYTES)), alloc);
+    let mut out = guard(CapString::with_capacity(raw.len().min(MAX_ERROR_BODY_BYTES), alloc), alloc);
     let mut prev_ws = false;
     for ch in raw.chars() {
         if matches!(ch, '\r' | '\n' | '\t' | '\u{2028}' | '\u{2029}') {
             if !prev_ws && !out.0.is_empty() {
-                out.0.push(' ');
+                out.0.push(' ', alloc);
                 prev_ws = true;
             }
         } else {
-            out.0.push(ch);
+            out.0.push(ch, alloc);
             prev_ws = false;
         }
     }
@@ -544,7 +544,8 @@ struct ServerError<'a> {
 fn parse_server_error<'a>(
     bytes: &[u8],
     token: &RedactedToken,
-) -> ServerError<'a> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> ServerError<'a> {
     let empty = || ServerError { code: None, detail: None };
     let limits = Limits { most_bytes: MAX_ERROR_BODY_BYTES, ..Limits::DEFAULT };
     let Ok(mut reader) = Reader::new_in(bytes, limits, alloc) else {
@@ -614,10 +615,10 @@ fn parse_server_error<'a>(
                         Field::Error
                             if !decoded.chars().any(|ch| ch.is_control() || matches!(ch, '\u{2028}' | '\u{2029}')) =>
                         {
-                            code = Some(guard(CapString::from_str(decoded.as_str()), alloc));
+                            code = Some(guard(CapString::from_str(decoded.as_str(), alloc), alloc));
                         }
                         Field::Detail => {
-                            detail = sanitize_single_line(decoded.as_str());
+                            detail = sanitize_single_line(decoded.as_str(), alloc);
                         }
                         Field::None | Field::Error => {}
                     }
@@ -645,8 +646,9 @@ fn format_http_error<'a>(
     body: &[u8],
     org: &str,
     token: &RedactedToken,
-) -> Guarded<'a, CapString> using alloc: Alloc<'a> {
-    let err = parse_server_error(body, token);
+    alloc: Alloc<'a>,
+) -> Guarded<'a, CapString> {
+    let err = parse_server_error(body, token, alloc);
     let code = err.code.as_ref().map(|s| s.0.as_str());
     let detail = err.detail.as_ref().map(|s| s.0.as_str());
     let safe_org = if token.appears_in(org) { "[REDACTED]" } else { org };
@@ -654,82 +656,85 @@ fn format_http_error<'a>(
     let msg = &mut rendered.0;
     match (status, code) {
         (401, Some(_) | None) => {
-            msg.push_str("blaze query: authentication failed (HTTP 401");
+            msg.push_str("blaze query: authentication failed (HTTP 401", alloc);
             if let Some(code) = code {
-                format_into(msg, format_args!(" {code}"));
+                format_into(msg, format_args!(" {code}"), alloc);
             }
-            msg.push(')');
+            msg.push(')', alloc);
             if let Some(detail) = detail {
-                format_into(msg, format_args!(": {detail}"));
+                format_into(msg, format_args!(": {detail}"), alloc);
             }
-            msg.push_str(". Run blaze login --org '<ORG>' --url '<CODE_DB_URL>' --token '<TOKEN>' or refresh BLAZE_TOKEN.");
+            msg.push_str(". Run blaze login --org '<ORG>' --url '<CODE_DB_URL>' --token '<TOKEN>' or refresh BLAZE_TOKEN.", alloc);
         }
         (403, Some("InsufficientScope")) => {
-            msg.push_str("blaze query: forbidden (HTTP 403 InsufficientScope)");
+            msg.push_str("blaze query: forbidden (HTTP 403 InsufficientScope)", alloc);
             if let Some(detail) = detail {
-                format_into(msg, format_args!(": {detail}"));
+                format_into(msg, format_args!(": {detail}"), alloc);
             }
-            msg.push_str(". Write operations require a token with Scope::Deploy; re-authenticate with a deploy-scoped token or run a read-only query.");
+            msg.push_str(". Write operations require a token with Scope::Deploy; re-authenticate with a deploy-scoped token or run a read-only query.", alloc);
         }
         (403, Some("CrossTenantAccessDenied")) => {
             format_into(
                 msg,
                 format_args!("blaze query: forbidden for organization '{safe_org}' (HTTP 403 CrossTenantAccessDenied)"),
+                alloc,
             );
             if let Some(detail) = detail {
-                format_into(msg, format_args!(": {detail}"));
+                format_into(msg, format_args!(": {detail}"), alloc);
             }
-            msg.push_str(". Your token is not authorized for this organization; verify BLAZE_CODE_DB_URL or run blaze login for the target org.");
+            msg.push_str(". Your token is not authorized for this organization; verify BLAZE_CODE_DB_URL or run blaze login for the target org.", alloc);
         }
         (403, Some(_) | None) => {
-            msg.push_str("blaze query: access denied (HTTP 403");
+            msg.push_str("blaze query: access denied (HTTP 403", alloc);
             if let Some(code) = code {
-                format_into(msg, format_args!(" {code}"));
+                format_into(msg, format_args!(" {code}"), alloc);
             }
-            msg.push(')');
+            msg.push(')', alloc);
             if let Some(detail) = detail {
-                format_into(msg, format_args!(": {detail}"));
+                format_into(msg, format_args!(": {detail}"), alloc);
             }
-            msg.push_str(". Verify your organization and token scopes with blaze login.");
+            msg.push_str(". Verify your organization and token scopes with blaze login.", alloc);
         }
         (422, Some("FuelExhausted")) => {
-            msg.push_str("blaze query: query exceeded deterministic execution fuel (HTTP 422 FuelExhausted)");
+            msg.push_str("blaze query: query exceeded deterministic execution fuel (HTTP 422 FuelExhausted)", alloc);
             if let Some(detail) = detail {
-                format_into(msg, format_args!(": {detail}"));
+                format_into(msg, format_args!(": {detail}"), alloc);
             }
             format_into(
                 msg,
                 format_args!(". Narrow the query with .where(...) or .take(N), or raise --fuel <N> (max {MAX_EXEC_FUEL})."),
+                alloc,
             );
         }
         (422, Some("ExecRowLimitExceeded")) => {
-            msg.push_str("blaze query: query exceeded maximum result rows (HTTP 422 ExecRowLimitExceeded)");
+            msg.push_str("blaze query: query exceeded maximum result rows (HTTP 422 ExecRowLimitExceeded)", alloc);
             if let Some(detail) = detail {
-                format_into(msg, format_args!(": {detail}"));
+                format_into(msg, format_args!(": {detail}"), alloc);
             }
-            msg.push_str(". Filter or cap rows with .where(...) or .take(N).");
+            msg.push_str(". Filter or cap rows with .where(...) or .take(N).", alloc);
         }
         (422, Some(_) | None) => {
-            msg.push_str("blaze query: query rejected (HTTP 422");
+            msg.push_str("blaze query: query rejected (HTTP 422", alloc);
             if let Some(code) = code {
-                format_into(msg, format_args!(" {code}"));
+                format_into(msg, format_args!(" {code}"), alloc);
             }
-            msg.push(')');
+            msg.push(')', alloc);
             if let Some(detail) = detail {
-                format_into(msg, format_args!(": {detail}"));
+                format_into(msg, format_args!(": {detail}"), alloc);
             }
             format_into(
                 msg,
                 format_args!(". Narrow the expression or adjust --fuel <N> (max {MAX_EXEC_FUEL})."),
+                alloc,
             );
         }
         (status, Some(_) | None) => {
-            format_into(msg, format_args!("blaze query: Code DB returned HTTP {status}"));
+            format_into(msg, format_args!("blaze query: Code DB returned HTTP {status}"), alloc);
             if let Some(code) = code {
-                format_into(msg, format_args!(" ({code})"));
+                format_into(msg, format_args!(" ({code})"), alloc);
             }
             if let Some(detail) = detail {
-                format_into(msg, format_args!(": {detail}"));
+                format_into(msg, format_args!(": {detail}"), alloc);
             }
         }
     }
@@ -743,7 +748,8 @@ fn read_script_file(
     token: &RedactedToken,
     frame: &Frame,
     out: &mut CapString,
-) -> Result<(), CliError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), CliError> {
     // Confined reads may materialize a separate path for every directory prefix.
     if raw_path.len() > MAX_PATH_BYTES || raw_path.split('/').nth(MAX_PATH_COMPONENTS).is_some() {
         return Err(CliError::Usage("blaze query: --file exceeds 4096 bytes or 128 path components"));
@@ -779,44 +785,44 @@ fn read_script_file(
     let text = core::str::from_utf8(bytes.as_slice()).map_err(|err| CliError::UsageText(format_usage_text(
         &format_args!("blaze query: script file is not valid UTF-8: {err}"),
     )))?;
-    out.push_str(text);
+    out.push_str(text, alloc);
     Ok(())
 }
 
 fn login_fix(cx: &Cx, out: &Out, caps: Caps, alloc: Alloc<'_>) -> Result<Status, CliError> {
     let mut rendered = blaze_tool_rt::guarded::guard(blaze_own::cap::String::new(), alloc);
-    with alloc = alloc {
-        frame::message(
-            &mut rendered.0,
-            Severity::Error,
-            "Semantic queries require blaze login to connect to your organization's ix Code DB",
-            &[
-                "Runs Blaze REPL queries (sigs, callers, search/FM-Index, context, entropy, drift, topology, failed_txs) via /_codedb/v1/orgs/{org}/exec.",
+    frame::message(
+        &mut rendered.0,
+        Severity::Error,
+        "Semantic queries require blaze login to connect to your organization's ix Code DB",
+        &[
+            "Runs Blaze REPL queries (sigs, callers, search/FM-Index, context, entropy, drift, topology, failed_txs) via /_codedb/v1/orgs/{org}/exec.",
+        ],
+        caps,
+        alloc,
+    );
+    frame::fix_box(
+        &mut rendered.0,
+        &FixBox {
+            title: "Connect to ix Code DB",
+            options: &[
+                FixOption {
+                    label: "Save credentials",
+                    file_hint: "",
+                    command: "blaze login --org '<ORG>' --url '<CODE_DB_URL>' --token '<TOKEN>'",
+                    code_lines: &[],
+                },
+                FixOption {
+                    label: "Run once",
+                    file_hint: "",
+                    command: "BLAZE_CODE_DB_URL='<URL>/orgs/<ORG>' BLAZE_TOKEN='<TOKEN>' blaze query 'callers(\"main\")'",
+                    code_lines: &[],
+                },
             ],
-            caps,
-        );
-        frame::fix_box(
-            &mut rendered.0,
-            &FixBox {
-                title: "Connect to ix Code DB",
-                options: &[
-                    FixOption {
-                        label: "Save credentials",
-                        file_hint: "",
-                        command: "blaze login --org '<ORG>' --url '<CODE_DB_URL>' --token '<TOKEN>'",
-                        code_lines: &[],
-                    },
-                    FixOption {
-                        label: "Run once",
-                        file_hint: "",
-                        command: "BLAZE_CODE_DB_URL='<URL>/orgs/<ORG>' BLAZE_TOKEN='<TOKEN>' blaze query 'callers(\"main\")'",
-                        code_lines: &[],
-                    },
-                ],
-            },
-            caps,
-        );
-    }
+        },
+        caps,
+        alloc,
+    );
     out.write_all(cx, rendered.as_bytes())?;
     Ok(Status::FAILED)
 }
@@ -902,12 +908,12 @@ fn command_with_transport_and_stdin(
     let mut raw_expr = guard(CapString::new(), alloc);
     let expr = match (inline_expr, file_opt) {
         (Some("-"), None) | (None, Some("-")) | (None, None) => {
-            with alloc = alloc { stdin.read(&mut raw_expr.0)?; }
+            stdin.read(&mut raw_expr.0, alloc)?;
             raw_expr.0.as_str()
         }
         (Some(expr), None) => expr,
         (None, Some(path)) => {
-            with alloc = alloc { read_script_file(cx, fs, path, &token, frame, &mut raw_expr.0)?; }
+            read_script_file(cx, fs, path, &token, frame, &mut raw_expr.0, alloc)?;
             raw_expr.0.as_str()
         }
         (Some(_), Some(_)) => {
@@ -951,8 +957,8 @@ fn command_with_transport_and_stdin(
     };
 
     if reply.status != 200 {
-        let rendered = with alloc = alloc {
-            format_http_error(reply.status, reply.body.as_slice(), org, &request.token)
+        let rendered = {
+            format_http_error(reply.status, reply.body.as_slice(), org, &request.token, alloc)
         };
         out.line(cx, rendered.0.as_str())?;
         return Ok(Status::FAILED);

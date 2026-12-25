@@ -773,7 +773,7 @@ fn disk_manifest(log: &[u8], mut slot: Slot) -> Option<format::Manifest> {
 
     let torn = |why: &StoreError| matches!(why, StoreError::Manifest { .. } | StoreError::Row { .. } | StoreError::Format { .. });
     let owner = Erased::new(Global);
-    with alloc = owner.handle() {
+    { let alloc = owner.handle();
         let mut pending = cap::SmallVec::<format::ManifestDelta>::new();
         let mut checkpoint = None;
         loop {
@@ -803,7 +803,7 @@ fn disk_manifest(log: &[u8], mut slot: Slot) -> Option<format::Manifest> {
                 return None;
             }
             slot = delta.prev;
-            must_ok(pending.try_push(delta).map_err(|err| err.why), "queue manifest delta");
+            must_ok(pending.try_push(delta, alloc).map_err(|err| err.why), "queue manifest delta");
         }
     }
 }
@@ -1814,16 +1814,16 @@ fn delta_commits_keep_retired_snapshot_files_until_a_fresh_scan() {
     settle(&mut sim, &mut writer);
     assert!(!must_some(writer[0].store.take_sliced(), "slice completed").aborted);
     let owner = Erased::new(&root);
-    with alloc = owner.handle() {
+    { let alloc = owner.handle();
         let mut files = cap::Vec::new();
         for row in &writer[0].store.manifest_for_test().retired {
             if !row.log {
                 let file = must_some(FileName::new(&format!("plain/seg-{:016x}", row.id)), "valid store path");
-                must_ok(files.try_push(file), "track retired segment");
+                must_ok(files.try_push(file, alloc), "track retired segment");
             }
         }
         assert!(!files.is_empty());
-        must_ok(files.try_push(manifest_log(old)), "track retired log");
+        must_ok(files.try_push(manifest_log(old), alloc), "track retired log");
         // Cross the small test log's byte limit while the earlier reader is still live.
         for n in 100..200 {
             if newest_slot(&sim).log != old.log {
@@ -2341,20 +2341,20 @@ fn check_segment_accepts_exactly_what_seal_segment_sealed_case(tape: &Tape) {
     let count = blaze_int::idx(tape.int_in(0..=60u32, "records"));
     let namespace = writes()[blaze_int::idx(tape.int_in(0..=2u32, "namespace"))];
     let owner = Erased::new(Global);
-    with alloc = owner.handle() {
-        let mut given = must_ok(cap::SmallVec::try_with_capacity(count), "allocate record inputs");
+    { let alloc = owner.handle();
+        let mut given = must_ok(cap::SmallVec::try_with_capacity(count, alloc), "allocate record inputs");
         for _ in 0..count {
             // Keys from a small range, so duplicates happen; each record its own tag and payload.
             let n = tape.int_in(0..=40u32, "key");
             let tag = tape.int::<u16>("tag");
             let payload = tape.int_in(0..=5_000u32, "payload");
-            must_ok(given.try_push((n, tag, payload)), "record seal input");
+            must_ok(given.try_push((n, tag, payload), alloc), "record seal input");
         }
         let mut payloads = cap::SmallVec::new();
-        must_ok(payloads.try_extend_from_iter(given.iter().map(|it| value(it.2))), "allocate record payloads");
+        must_ok(payloads.try_extend_from_iter(given.iter().map(|it| value(it.2)), alloc), "allocate record payloads");
         let mut records = cap::SmallVec::new();
         let rows = given.iter().zip(&payloads).map(|(it, bytes)| (RecordRef { tag: Tag(it.1), key: key(it.0).0 }, &bytes[..]));
-        must_ok(records.try_extend_from_iter(rows), "allocate record views");
+        must_ok(records.try_extend_from_iter(rows, alloc), "allocate record views");
         let mut out = Vec::new_in(Global);
         let sealed = must_ok(seal_segment(namespace, &records, &mut out), "seal segment");
         let checked = check_segment(&out).unwrap_or_else(|why| panic!("{count} records: {why}"));
@@ -2696,10 +2696,10 @@ impl TierWorld {
     /// The merge `tiers` plans over the rows.
     fn plan(&self, tiers: Tiers) -> super::core::TierMerge<Global> {
         let owner = Erased::new(Global);
-        with alloc = owner.handle() {
+        { let alloc = owner.handle();
             let mut view = cap::Vec::new();
             let rows = self.rows.iter().map(|it| TierRow { len: it.len, mergeable: true });
-            must_ok(view.try_extend_from_iter(rows), "allocate tier rows");
+            must_ok(view.try_extend_from_iter(rows, alloc), "allocate tier rows");
             tiers.merge(&view, Global)
         }
     }
@@ -3677,9 +3677,9 @@ impl Builder {
 
     fn sign(&self, body: &[u8; Statement::BODY]) -> [u8; 64] {
         let owner = Erased::new(Global);
-        with alloc = owner.handle() {
-            let mut bytes = must_ok(cap::Vec::try_from_slice(self.secret.as_bytes()), "copy signing secret");
-            must_ok(bytes.try_extend_from_slice(body), "append statement");
+        { let alloc = owner.handle();
+            let mut bytes = must_ok(cap::Vec::try_from_slice(self.secret.as_bytes(), alloc), "copy signing secret");
+            must_ok(bytes.try_extend_from_slice(body, alloc), "append statement");
             let mut out = [0u8; 64];
             out[..32].copy_from_slice(&ContentId::of("plain store test signature 0", &bytes).0);
             out[32..].copy_from_slice(&ContentId::of("plain store test signature 1", &bytes).0);
@@ -3820,8 +3820,8 @@ fn a_fetched_segment_is_verified_before_it_is_used() {
     let why = must_err(other.fetch_missing(&mut source, &builder, org(), &keys), "a namespace the store does not read");
     assert!(matches!(why, StoreError::Other { .. }), "{why}");
     let owner = Erased::new(&root);
-    with alloc = owner.handle() {
-        let mut found = must_ok(cap::Vec::<Option<Located>>::try_from_elem(None, keys.len()), "allocate lookup results");
+    { let alloc = owner.handle();
+        let mut found = must_ok(cap::Vec::<Option<Located>>::try_from_elem(None, keys.len(), alloc), "allocate lookup results");
         must_ok(source.find(Namespace::LOCAL, &keys, &mut found), "find local records");
         assert!(found.iter().all(Option::is_none), "a public segment answered for another namespace");
     }
@@ -4208,9 +4208,9 @@ fn lanes(seed: u64, workers: u32, rounds: u32, cut_at: Option<Cut>, plant: Plant
     store.writer().cut(cut_at);
     let mut promised: BTreeSet<u32> = BTreeSet::new();
     let owner = Erased::new(&root);
-    with alloc = owner.handle() {
+    { let alloc = owner.handle();
         let mut ids = cap::Vec::<LaneId>::new();
-        must_ok(ids.try_extend_from_iter((0..workers).map(|_| must_ok(store.lane(), "under the cap"))), "allocate worker lanes");
+        must_ok(ids.try_extend_from_iter((0..workers).map(|_| must_ok(store.lane(), "under the cap")), alloc), "allocate worker lanes");
         let mut put = cap::Vec::<u32>::new();
         let mut reader = must_ok(store.lane(), "under the cap");
         let mut cut = false;
@@ -4234,7 +4234,7 @@ fn lanes(seed: u64, workers: u32, rounds: u32, cut_at: Option<Cut>, plant: Plant
                     if !store.get(Some(lane), &key(n), &root).is_some_and(|it| it.1 == value(n)) {
                         return Err(format!("worker {w} does not see its own put of record {n}"));
                     }
-                    must_ok(put.try_push(n), "record worker put");
+                    must_ok(put.try_push(n, alloc), "record worker put");
                 }
             }
             for &n in put.iter().filter(|n| !promised.contains(n)) {
@@ -4366,10 +4366,10 @@ fn two_builders_on_other_lanes_write_equal_segments() {
 /// A run of `n` test keys, sorted.
 fn run_of(n: u32) -> Vec<u8> {
     let owner = Erased::new(Global);
-    with alloc = owner.handle() {
+    { let alloc = owner.handle();
         let mut entries = cap::CompactVec::new();
         let rows = (0..n).map(|k| Entry { key: key(k).0, tag: TAG, at: HEADER_BYTES, len: 0, crc: 0 });
-        must_ok(entries.try_extend_from_iter(rows), "allocate index entries");
+        must_ok(entries.try_extend_from_iter(rows, alloc), "allocate index entries");
         must_ok(format::sorted_run(&mut entries), "sort index entries")
     }
 }
@@ -4457,13 +4457,13 @@ fn find_many_equals_find_by_for_every_key() {
         let take = tape.int_in(0..=200u32, "keys");
         let root = test_root();
         let owner = Erased::new(&root);
-        with alloc = owner.handle() {
+        { let alloc = owner.handle();
             let mut keys = cap::SmallVec::new();
             for _ in 0..take {
                 let k = tape.int_in(0..=n + 50, "key");
-                must_ok(keys.try_push(key(k).0), "record lookup key");
+                must_ok(keys.try_push(key(k).0, alloc), "record lookup key");
                 if tape.int_in(0..=7u32, "twice") == 0 {
-                    must_ok(keys.try_push(key(k).0), "record lookup key");
+                    must_ok(keys.try_push(key(k).0, alloc), "record lookup key");
                 }
             }
             let at = |i: usize| &run[i * ENTRY..i * ENTRY + 32];
@@ -4528,13 +4528,13 @@ fn a_batch_touches_the_index_pages_its_keys_live_on() {
     let n = 1_000_000u32;
     let run = run_of(n);
     let owner = Erased::new(Global);
-    with alloc = owner.handle() {
+    { let alloc = owner.handle();
         let mut keys = cap::SmallVec::new();
         let mut checked = 0;
         for batch in [1u32, 64, 4096] {
             keys.clear();
             let batch_keys = (0..batch).map(|i| key(i.wrapping_mul(2_654_435_761) % (n + n / 3)).0);
-            must_ok(keys.try_extend_from_iter(batch_keys), "allocate page probe keys");
+            must_ok(keys.try_extend_from_iter(batch_keys, alloc), "allocate page probe keys");
             let [(one_pages, one_probes), (many_pages, many_probes), (held, all)] = batch_pages(&run, &keys);
             let line = format!("{batch}: one at a time {one_pages} pages {one_probes} probes; find_many {many_pages} pages {many_probes} probes; floor {all} (held keys only {held})");
             assert!(many_pages <= one_pages && many_probes <= one_probes, "{line}");
@@ -4573,10 +4573,10 @@ fn a_lookup_finds_every_key_of_an_uneven_run() {
             }
         }
         let owner = Erased::new(Global);
-        let run = with alloc = owner.handle() {
+        let run = { let alloc = owner.handle();
             let mut entries = cap::SmallVec::new();
             let rows = keys.iter().map(|k| Entry { key: ContentId(*k), tag: TAG, at: HEADER_BYTES, len: 0, crc: 0 });
-            must_ok(entries.try_extend_from_iter(rows), "allocate uneven index entries");
+            must_ok(entries.try_extend_from_iter(rows, alloc), "allocate uneven index entries");
             must_ok(format::sorted_run(&mut entries), "sort index entries")
         };
         for (i, k) in keys.iter().enumerate() {
@@ -4647,44 +4647,44 @@ fn a_startup_image_round_trips_and_reads_in_place_order() {
         assert!(matches!(w[0].store.take_committed(), Some(Ok(_))));
     }
     let owner = Erased::new(&root);
-    with alloc = owner.handle() {
+    { let alloc = owner.handle();
         let mut placed = cap::CompactVec::new();
         let rows = (0u32..).zip(order).map(|(slot, n)| Placement { slot, code: key(n).0 });
-        must_ok(placed.try_extend_from_iter(rows), "allocate startup placements");
-        must_ok(placed.try_push(Placement { slot: 5, code: key(400_000).0 }), "append missing placement");
+        must_ok(placed.try_extend_from_iter(rows, alloc), "allocate startup placements");
+        must_ok(placed.try_push(Placement { slot: 5, code: key(400_000).0 }, alloc), "append missing placement");
         let image = StartupImage { manifest, placed };
         let mut bytes = cap::Vec::new();
-        image.encode_into(&mut bytes);
-        let decoded = must_ok(StartupImage::decode_in(&bytes, &manifest), "decode startup image");
+        image.encode_into(&mut bytes, alloc);
+        let decoded = must_ok(StartupImage::decode_in(&bytes, &manifest, alloc), "decode startup image");
         let mut again = cap::Vec::new();
-        decoded.encode_into(&mut again);
+        decoded.encode_into(&mut again, alloc);
         assert_eq!(bytes, again, "decode then encode is the same bytes");
         assert_eq!(decoded, image);
         let other = ContentId::of("a program's manifest", b"another");
         // Each refusal matched by variant: an `assert_eq!`/`matches!` on the `Result` drops the
         // must-handle `ImageError` after comparing it.
-        match StartupImage::decode_in(&bytes, &other) {
+        match StartupImage::decode_in(&bytes, &other, alloc) {
             Err(ImageError::Manifest { found, wanted }) => assert_eq!((found, wanted), (manifest, other), "the refusal names both manifests"),
             got => panic!("another program's image was not refused by its manifest: {got:?}"),
         }
-        let mut old = must_ok(bytes.try_clone_in(), "copy image to change format");
+        let mut old = must_ok(bytes.try_clone_in(alloc), "copy image to change format");
         old[4..8].copy_from_slice(&2u32.to_le_bytes());
-        match StartupImage::decode_in(&old, &manifest) {
+        match StartupImage::decode_in(&old, &manifest, alloc) {
             Err(ImageError::Format { found, wanted }) => assert_eq!((found, wanted), (2, 1), "the refusal names both formats"),
             got => panic!("an image of another format was not refused by its format: {got:?}"),
         }
-        match StartupImage::decode_in(&bytes[..bytes.len() - 1], &manifest) {
+        match StartupImage::decode_in(&bytes[..bytes.len() - 1], &manifest, alloc) {
             Err(ImageError::Short { .. }) => {}
             got => panic!("a short image was not refused as short: {got:?}"),
         }
         again[92] = 1; // Reserved word in the second row, after the first placement was decoded.
-        match StartupImage::decode_in(&again, &manifest) {
+        match StartupImage::decode_in(&again, &manifest, alloc) {
             Err(ImageError::NotZero { at }) => assert_eq!(at, 92),
             got => panic!("a nonzero placement word was not refused: {got:?}"),
         }
         again[92] = 0;
         again[40..44].copy_from_slice(&u32::MAX.to_le_bytes());
-        match StartupImage::decode_in(&again, &manifest) {
+        match StartupImage::decode_in(&again, &manifest, alloc) {
             Err(ImageError::Short { len, wanted }) => {
                 assert_eq!(len, blaze_int::Cast::<usize, u64>::widen(again.len()));
                 assert_eq!(wanted, 48 + 40 * u64::from(u32::MAX));
@@ -4692,7 +4692,7 @@ fn a_startup_image_round_trips_and_reads_in_place_order() {
             got => panic!("an impossible startup row count was not refused: {got:?}"),
         }
         let mut reads = cap::Vec::new();
-        must_ok(image.read_order(|k| w[0].store.locate(k), &mut reads), "order startup reads");
+        must_ok(image.read_order(|k| w[0].store.locate(k), &mut reads, alloc), "order startup reads");
         assert_eq!(reads.len(), 5, "the key the store does not hold is left out");
         for pair in reads.windows(2) {
             let (a, b) = (&pair[0].1, &pair[1].1);

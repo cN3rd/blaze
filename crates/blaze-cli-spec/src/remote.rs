@@ -79,14 +79,12 @@ impl Drop for RemoteContext<'_> {
 
 impl<'a> RemoteContext<'a> {
     pub fn clone_in<'b>(&self, alloc: Alloc<'b>) -> RemoteContext<'b> {
-        with alloc = alloc {
-            RemoteContext {
-                provider: self.provider,
-                query: String::from_str(&self.query),
-                replace_start: self.replace_start,
-                hint: self.hint,
-                alloc,
-            }
+        RemoteContext {
+            provider: self.provider,
+            query: String::from_str(&self.query, alloc),
+            replace_start: self.replace_start,
+            hint: self.hint,
+            alloc,
         }
     }
 }
@@ -130,13 +128,11 @@ impl Drop for RemoteEndpoint<'_> {
 
 impl<'a> RemoteEndpoint<'a> {
     pub fn clone_in<'b>(&self, alloc: Alloc<'b>) -> RemoteEndpoint<'b> {
-        with alloc = alloc {
-            RemoteEndpoint {
-                url: String::from_str(&self.url),
-                gh_api_path: self.gh_api_path.as_deref().map(|s| String::from_str(s)),
-                cache_key: String::from_str(&self.cache_key),
-                alloc,
-            }
+        RemoteEndpoint {
+            url: String::from_str(&self.url, alloc),
+            gh_api_path: self.gh_api_path.as_deref().map(|s| String::from_str(s, alloc)),
+            cache_key: String::from_str(&self.cache_key, alloc),
+            alloc,
         }
     }
 }
@@ -210,17 +206,15 @@ impl<'a> RemoteCandidate<'a> {
     }
 
     pub fn clone_in<'b>(&self, alloc: Alloc<'b>) -> RemoteCandidate<'b> {
-        with alloc = alloc {
-            RemoteCandidate {
-                label: String::from_str(&self.label),
-                insert: String::from_str(&self.insert),
-                detail: String::from_str(&self.detail),
-                doc: String::from_str(&self.doc),
-                owner_login: self.owner_login.as_deref().map(|s| String::from_str(s)),
-                avatar_url: self.avatar_url.as_deref().map(|s| String::from_str(s)),
-                popularity: self.popularity,
-                alloc,
-            }
+        RemoteCandidate {
+            label: String::from_str(&self.label, alloc),
+            insert: String::from_str(&self.insert, alloc),
+            detail: String::from_str(&self.detail, alloc),
+            doc: String::from_str(&self.doc, alloc),
+            owner_login: self.owner_login.as_deref().map(|s| String::from_str(s, alloc)),
+            avatar_url: self.avatar_url.as_deref().map(|s| String::from_str(s, alloc)),
+            popularity: self.popularity,
+            alloc,
         }
     }
 }
@@ -242,7 +236,7 @@ pub fn detect_remote_context<'a>(
 ) -> Option<RemoteContext<'a>> {
     let mut tokens = LinearGuard::new(Vec::<Token<'_>>::new(), |tokens| tokens.drop_with(alloc));
     let trailing_ws = scan_command_words(line_before_cursor, |start, raw| {
-        with alloc = alloc { tokens.push(Token { raw, start }) }
+        tokens.push(Token { raw, start }, alloc)
     })?;
 
     let (active_text, replace_start) = if trailing_ws {
@@ -270,8 +264,8 @@ pub fn detect_remote_context<'a>(
         "yarn" => (detect_js_pkg(rest, active_text, true)?, active_text, replace_start),
         "brew" => (detect_brew(rest)?, active_text, replace_start),
         "blaze" => {
-            let (provider, query, offset) = with alloc = alloc {
-                detect_blaze(command, active_text)?
+            let (provider, query, offset) = {
+                detect_blaze(command, active_text, alloc)?
             };
             (provider, query, replace_start.checked_add(offset)?)
         }
@@ -280,7 +274,7 @@ pub fn detect_remote_context<'a>(
 
     Some(RemoteContext {
         provider,
-        query: with alloc = alloc { String::from_str(query_text) },
+        query: { String::from_str(query_text, alloc) },
         alloc,
         replace_start: final_replace_start,
         hint: provider.hint(),
@@ -730,7 +724,8 @@ fn detect_brew(rest: &[Token<'_>]) -> Option<RemoteProvider> {
 fn detect_blaze<'s>(
     completed: &[Token<'_>],
     active_text: &'s str,
-) -> Option<(RemoteProvider, &'s str, usize)> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<(RemoteProvider, &'s str, usize)> {
     use crate::blaze_app::{CompleteTarget, resolve_blaze_target};
     use bstd::cli::ValueCompleter;
 
@@ -739,11 +734,11 @@ fn detect_blaze<'s>(
     }
     let mut words = Vec::new();
     for token in completed {
-        words.push(crate::explain::strip_outer_quotes(token.raw));
+        words.push(crate::explain::strip_outer_quotes(token.raw), alloc);
     }
-    words.push(active_text);
+    words.push(active_text, alloc);
     let target = resolve_blaze_target(words.as_mut_slice());
-    words.free();
+    words.free(alloc);
     let Some(CompleteTarget::Positional { positional: Some(pos), .. }) = target else {
         return None;
     };
@@ -766,10 +761,10 @@ pub fn build_endpoint<'a>(
     query: &str,
     alloc: Alloc<'a>,
 ) -> Option<RemoteEndpoint<'a>> {
-    with alloc = alloc { endpoint(provider, query.trim()) }
+    endpoint(provider, query.trim(), alloc)
 }
 
-fn endpoint<'a>(provider: RemoteProvider, q: &str) -> Option<RemoteEndpoint<'a>> using alloc: Alloc<'a> {
+fn endpoint<'a>(provider: RemoteProvider, q: &str, alloc: Alloc<'a>) -> Option<RemoteEndpoint<'a>> {
     if q.len() < 2 || q.chars().any(char::is_control) {
         return None;
     }
@@ -779,46 +774,46 @@ fn endpoint<'a>(provider: RemoteProvider, q: &str) -> Option<RemoteEndpoint<'a>>
             if split.is_some_and(|(owner, _)| owner.is_empty()) {
                 return None;
             }
-            let mut path = String::from_str("search/repositories?q=");
+            let mut path = String::from_str("search/repositories?q=", alloc);
             if let Some((owner, rest)) = split {
                 if !rest.is_empty() {
-                    push_percent_encoded(&mut path, rest);
-                    path.push('+');
+                    push_percent_encoded(&mut path, rest, alloc);
+                    path.push('+', alloc);
                 }
-                path.push_str("user:");
-                push_percent_encoded(&mut path, owner);
+                path.push_str("user:", alloc);
+                push_percent_encoded(&mut path, owner, alloc);
             } else {
-                push_percent_encoded(&mut path, q);
+                push_percent_encoded(&mut path, q, alloc);
             }
-            path.push_str("&sort=stars&per_page=10");
+            path.push_str("&sort=stars&per_page=10", alloc);
 
-            let mut url = String::from_str("https://api.github.com/");
-            url.push_str(&path);
-            let mut cache_key = String::from_str(if insert_git_url { "github-git:" } else { "github:" });
-            cache_key.push_str(q);
+            let mut url = String::from_str("https://api.github.com/", alloc);
+            url.push_str(&path, alloc);
+            let mut cache_key = String::from_str(if insert_git_url { "github-git:" } else { "github:" }, alloc);
+            cache_key.push_str(q, alloc);
             return Some(RemoteEndpoint { url, gh_api_path: Some(path), cache_key, alloc });
         }
         RemoteProvider::CratesIo => ("https://crates.io/api/v1/crates?q=", "&per_page=10", "crates:"),
         RemoteProvider::NpmRegistry => ("https://registry.npmjs.org/-/v1/search?text=", "&size=10", "npm:"),
         RemoteProvider::Homebrew => ("https://formulae.brew.sh/api/formula/", ".json", "brew:"),
     };
-    let mut url = String::from_str(prefix);
-    push_percent_encoded(&mut url, q);
-    url.push_str(suffix);
-    let mut cache_key = String::from_str(namespace);
-    cache_key.push_str(q);
+    let mut url = String::from_str(prefix, alloc);
+    push_percent_encoded(&mut url, q, alloc);
+    url.push_str(suffix, alloc);
+    let mut cache_key = String::from_str(namespace, alloc);
+    cache_key.push_str(q, alloc);
     Some(RemoteEndpoint { url, gh_api_path: None, cache_key, alloc })
 }
 
-fn push_percent_encoded(out: &mut String, s: &str) using alloc: Alloc<'_> {
+fn push_percent_encoded(out: &mut String, s: &str, alloc: Alloc<'_>) {
     for &b in s.as_bytes() {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
-            out.push(char::from(b));
+            out.push(char::from(b), alloc);
         } else {
-            out.push('%');
+            out.push('%', alloc);
             for digit in [b >> 4, b & 0x0F] {
                 let ascii = if digit < 10 { b'0' + digit } else { b'A' + (digit - 10) };
-                out.push(char::from(ascii));
+                out.push(char::from(ascii), alloc);
             }
         }
     }
@@ -879,19 +874,19 @@ pub fn parse_response<'a>(
 ) -> Result<Vec<RemoteCandidate<'a>>, RemoteParseError> {
     let mut out = Vec::new();
     let mut scanner = JsonScanner::new(body);
-    let parsed = with alloc = alloc {
-        let mut emit = |row| out.push(row);
+    let parsed = {
+        let mut emit = |row| out.push(row, alloc);
         match provider {
             RemoteProvider::GitHubRepo { insert_git_url } => {
-                scanner.visit_items("items", |sc| parse_github_item(sc, insert_git_url, &mut emit))
+                scanner.visit_items("items", |sc| parse_github_item(sc, insert_git_url, &mut emit, alloc), alloc)
             }
             RemoteProvider::CratesIo => {
-                scanner.visit_items("crates", |sc| parse_crate(sc, &mut emit))
+                scanner.visit_items("crates", |sc| parse_crate(sc, &mut emit, alloc), alloc)
             }
             RemoteProvider::NpmRegistry => {
-                scanner.visit_items("objects", |sc| parse_npm_item(sc, &mut emit))
+                scanner.visit_items("objects", |sc| parse_npm_item(sc, &mut emit, alloc), alloc)
             }
-            RemoteProvider::Homebrew => parse_formula(&mut scanner, &mut emit),
+            RemoteProvider::Homebrew => parse_formula(&mut scanner, &mut emit, alloc),
         }
     };
     if !parsed || scanner.peek_non_ws().is_some() || out.iter().any(|row| {
@@ -914,46 +909,49 @@ fn parse_github_item<'a>(
     scanner: &mut JsonScanner<'_>,
     insert_git_url: bool,
     emit: &mut impl FnMut(RemoteCandidate<'a>),
-) -> bool using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> bool {
     let mut row = RemoteCandidate::empty(alloc);
     let mut language = String::new();
     let ok = scanner.visit_object(|key, sc| match key {
-        "full_name" => sc.read_text(&mut row.label),
-        "description" => sc.read_text(&mut row.doc),
+        "full_name" => sc.read_text(&mut row.label, alloc),
+        "description" => sc.read_text(&mut row.doc, alloc),
         "stargazers_count" => sc.read_count(&mut row.popularity),
-        "language" => sc.read_text(&mut language),
+        "language" => sc.read_text(&mut language, alloc),
         "owner" => {
             take_option(&mut row.owner_login).drop_with(alloc);
             take_option(&mut row.avatar_url).drop_with(alloc);
             sc.visit_optional_object(|key, sc| match key {
-                "login" => sc.read_optional_text(&mut row.owner_login),
-                "avatar_url" => sc.read_optional_text(&mut row.avatar_url),
+                "login" => sc.read_optional_text(&mut row.owner_login, alloc),
+                "avatar_url" => sc.read_optional_text(&mut row.avatar_url, alloc),
                 _ => sc.skip_value(),
-            })
+            },
+            alloc)
         }
         _ => sc.skip_value(),
-    });
+    },
+    alloc);
     if ok && !row.label.is_empty() {
         if insert_git_url {
-            row.insert.push_str("https://github.com/");
-            row.insert.push_str(&row.label);
-            row.insert.push_str(".git");
+            row.insert.push_str("https://github.com/", alloc);
+            row.insert.push_str(&row.label, alloc);
+            row.insert.push_str(".git", alloc);
         } else {
-            row.insert.push_str(&row.label);
+            row.insert.push_str(&row.label, alloc);
         }
-        row.detail.push_str("★ ");
-        row.detail.push_str(format_compact_count(row.popularity).as_str());
+        row.detail.push_str("★ ", alloc);
+        row.detail.push_str(format_compact_count(row.popularity).as_str(), alloc);
         if !language.is_empty() {
-            row.detail.push_str(" · ");
-            row.detail.push_str(&language);
+            row.detail.push_str(" · ", alloc);
+            row.detail.push_str(&language, alloc);
         }
         if let Some(url) = &mut row.avatar_url {
             let suffix = if url.contains('?') { "&s=64" } else { "?s=64" };
-            url.push_str(suffix);
+            url.push_str(suffix, alloc);
         }
         emit(row);
     }
-    language.free();
+    language.free(alloc);
     ok
 }
 
@@ -961,33 +959,35 @@ fn parse_github_item<'a>(
 fn parse_crate<'a>(
     scanner: &mut JsonScanner<'_>,
     emit: &mut impl FnMut(RemoteCandidate<'a>),
-) -> bool using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> bool {
     let mut row = RemoteCandidate::empty(alloc);
     let mut stable = String::new();
     let mut max_ver = String::new();
     let mut newest = String::new();
     let ok = scanner.visit_object(|key, sc| match key {
-        "name" => sc.read_text(&mut row.label),
-        "max_stable_version" => sc.read_text(&mut stable),
-        "max_version" => sc.read_text(&mut max_ver),
-        "newest_version" => sc.read_text(&mut newest),
+        "name" => sc.read_text(&mut row.label, alloc),
+        "max_stable_version" => sc.read_text(&mut stable, alloc),
+        "max_version" => sc.read_text(&mut max_ver, alloc),
+        "newest_version" => sc.read_text(&mut newest, alloc),
         "downloads" => sc.read_count(&mut row.popularity),
-        "description" => sc.read_text(&mut row.doc),
+        "description" => sc.read_text(&mut row.doc, alloc),
         _ => sc.skip_value(),
-    });
+    },
+    alloc);
     if ok && !row.label.is_empty() {
         if let Some(ver) = [&stable, &max_ver, &newest].into_iter().find(|s| !s.is_empty()) {
-            row.detail.push('v');
-            row.detail.push_str(ver);
-            row.detail.push_str(" · ");
+            row.detail.push('v', alloc);
+            row.detail.push_str(ver, alloc);
+            row.detail.push_str(" · ", alloc);
         }
-        row.detail.push_str(format_compact_count(row.popularity).as_str());
-        row.insert.push_str(&row.label);
+        row.detail.push_str(format_compact_count(row.popularity).as_str(), alloc);
+        row.insert.push_str(&row.label, alloc);
         emit(row);
     }
-    stable.free();
-    max_ver.free();
-    newest.free();
+    stable.free(alloc);
+    max_ver.free(alloc);
+    newest.free(alloc);
     ok
 }
 
@@ -995,7 +995,8 @@ fn parse_crate<'a>(
 fn parse_npm_item<'a>(
     scanner: &mut JsonScanner<'_>,
     emit: &mut impl FnMut(RemoteCandidate<'a>),
-) -> bool using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> bool {
     let mut row = RemoteCandidate::empty(alloc);
     let mut version = String::new();
     let ok = scanner.visit_object(|key, sc| match key {
@@ -1004,30 +1005,33 @@ fn parse_npm_item<'a>(
             replace_linear(&mut row.doc, String::new()).drop_with(alloc);
             replace_linear(&mut version, String::new()).drop_with(alloc);
             sc.visit_optional_object(|key, sc| match key {
-                "name" => sc.read_text(&mut row.label),
-                "version" => sc.read_text(&mut version),
-                "description" => sc.read_text(&mut row.doc),
+                "name" => sc.read_text(&mut row.label, alloc),
+                "version" => sc.read_text(&mut version, alloc),
+                "description" => sc.read_text(&mut row.doc, alloc),
                 _ => sc.skip_value(),
-            })
+            },
+            alloc)
         }
         "downloads" => {
             row.popularity = 0;
             sc.visit_optional_object(|key, sc| match key {
                 "monthly" => sc.read_count(&mut row.popularity),
                 _ => sc.skip_value(),
-            })
+            },
+            alloc)
         }
         _ => sc.skip_value(),
-    });
+    },
+    alloc);
     if ok && !row.label.is_empty() {
         if !version.is_empty() {
-            row.detail.push('v');
-            row.detail.push_str(&version);
+            row.detail.push('v', alloc);
+            row.detail.push_str(&version, alloc);
         }
-        row.insert.push_str(&row.label);
+        row.insert.push_str(&row.label, alloc);
         emit(row);
     }
-    version.free();
+    version.free(alloc);
     ok
 }
 
@@ -1035,32 +1039,35 @@ fn parse_npm_item<'a>(
 fn parse_formula<'a>(
     scanner: &mut JsonScanner<'_>,
     emit: &mut impl FnMut(RemoteCandidate<'a>),
-) -> bool using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> bool {
     let mut row = RemoteCandidate::empty(alloc);
     let mut stable = String::new();
     let ok = scanner.visit_object(|key, sc| match key {
-        "name" => sc.read_text(&mut row.label),
-        "desc" => sc.read_text(&mut row.doc),
+        "name" => sc.read_text(&mut row.label, alloc),
+        "desc" => sc.read_text(&mut row.doc, alloc),
         "versions" => {
             replace_linear(&mut stable, String::new()).drop_with(alloc);
             sc.visit_optional_object(|key, sc| match key {
-                "stable" => sc.read_text(&mut stable),
+                "stable" => sc.read_text(&mut stable, alloc),
                 _ => sc.skip_value(),
-            })
+            },
+            alloc)
         }
         _ => sc.skip_value(),
-    });
+    },
+    alloc);
     if ok && !row.label.is_empty() {
         if !stable.is_empty() {
-            row.detail.push('v');
-            row.detail.push_str(&stable);
-            row.detail.push_str(" · ");
+            row.detail.push('v', alloc);
+            row.detail.push_str(&stable, alloc);
+            row.detail.push_str(" · ", alloc);
         }
-        row.detail.push_str("brew");
-        row.insert.push_str(&row.label);
+        row.detail.push_str("brew", alloc);
+        row.insert.push_str(&row.label, alloc);
         emit(row);
     }
-    stable.free();
+    stable.free(alloc);
     ok
 }
 
@@ -1128,9 +1135,10 @@ impl<'b> JsonScanner<'b> {
     fn visit_optional_object(
         &mut self,
         on_entry: impl FnMut(&str, &mut Self) -> bool,
-    ) -> bool using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> bool {
         if self.peek_non_ws() == Some(b'{') {
-            self.visit_object(on_entry)
+            self.visit_object(on_entry, alloc)
         } else {
             self.skip_value()
         }
@@ -1139,7 +1147,8 @@ impl<'b> JsonScanner<'b> {
     fn visit_object(
         &mut self,
         mut on_entry: impl FnMut(&str, &mut Self) -> bool,
-    ) -> bool using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> bool {
         if self.depth >= MAX_JSON_DEPTH || !self.expect_byte(b'{') {
             return false;
         }
@@ -1153,7 +1162,7 @@ impl<'b> JsonScanner<'b> {
 
         let mut escaped = LinearGuard::new(String::new(), |key| key.drop_with(alloc));
         loop {
-            let Some(key) = self.parse_key(&mut escaped) else {
+            let Some(key) = self.parse_key(&mut escaped, alloc) else {
                 self.depth -= 1;
                 return false;
             };
@@ -1186,7 +1195,8 @@ impl<'b> JsonScanner<'b> {
         &mut self,
         field: &str,
         mut on_item: impl FnMut(&mut Self) -> bool,
-    ) -> bool using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> bool {
         // A provider message may omit the results field. If present, it
         // must be one array of objects, never multiple concatenated pages.
         let mut seen = false;
@@ -1199,7 +1209,8 @@ impl<'b> JsonScanner<'b> {
             }
             seen = true;
             sc.visit_array(|sc| on_item(sc))
-        })
+        },
+        alloc)
     }
 
     fn visit_array(&mut self, mut on_elem: impl FnMut(&mut Self) -> bool) -> bool {
@@ -1237,8 +1248,7 @@ impl<'b> JsonScanner<'b> {
     }
 
     /// Read a JSON object key, borrowing directly when no escape sequences appear.
-    fn parse_key<'s>(&mut self, escaped: &'s mut String) -> Option<&'s str>
-    using alloc: Alloc<'_>
+    fn parse_key<'s>(&mut self, escaped: &'s mut String, alloc: Alloc<'_>) -> Option<&'s str>
     where
         'b: 's,
     {
@@ -1258,7 +1268,7 @@ impl<'b> JsonScanner<'b> {
             }
             if b == b'\\' {
                 escaped.clear();
-                self.decode_string(escaped)?;
+                self.decode_string(escaped, alloc)?;
                 return Some(escaped.as_str());
             }
             if b < 0x20 {
@@ -1270,12 +1280,12 @@ impl<'b> JsonScanner<'b> {
     }
 
     // Replace an earlier field on duplicate keys, including an explicit null.
-    fn read_text(&mut self, text: &mut String) -> bool using alloc: Alloc<'_> {
+    fn read_text(&mut self, text: &mut String, alloc: Alloc<'_>) -> bool {
         text.clear();
         if self.peek_non_ws() == Some(b'"') {
             self.scan_string(|chunk| {
                 for ch in chunk.chars() {
-                    text.push(if ch.is_control() { ' ' } else { ch });
+                    text.push(if ch.is_control() { ' ' } else { ch }, alloc);
                 }
             }).is_some()
         } else {
@@ -1283,9 +1293,9 @@ impl<'b> JsonScanner<'b> {
         }
     }
 
-    fn read_optional_text(&mut self, slot: &mut Option<String>) -> bool using alloc: Alloc<'_> {
+    fn read_optional_text(&mut self, slot: &mut Option<String>, alloc: Alloc<'_>) -> bool {
         let text = crate::fill_missing(slot, String::new);
-        let ok = self.read_text(text);
+        let ok = self.read_text(text, alloc);
         if text.is_empty() {
             take_option(slot).drop_with(alloc);
         }
@@ -1300,8 +1310,8 @@ impl<'b> JsonScanner<'b> {
         true
     }
 
-    fn decode_string(&mut self, out: &mut String) -> Option<()> using alloc: Alloc<'_> {
-        self.scan_string(|chunk| out.push_str(chunk))
+    fn decode_string(&mut self, out: &mut String, alloc: Alloc<'_>) -> Option<()> {
+        self.scan_string(|chunk| out.push_str(chunk, alloc))
     }
 
     fn scan_string(&mut self, mut emit: impl FnMut(&str)) -> Option<()> {

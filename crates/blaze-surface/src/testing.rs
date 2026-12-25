@@ -104,8 +104,8 @@ impl<'a> MemSurface<'a> {
         if let Some(at) = existing {
             self.records.remove_shift(at);
         }
-        with alloc = self.alloc {
-            self.records.push((fact, key, buffer));
+        { let alloc = self.alloc;
+            self.records.push((fact, key, buffer), alloc);
         }
         Ok(())
     }
@@ -117,8 +117,8 @@ impl<'a> MemSurface<'a> {
             self.texts.remove_shift(at);
         }
         let bytes = ScratchVec::from_slice_in(text.as_bytes(), self.alloc);
-        with alloc = self.alloc {
-            self.texts.push((file, bytes));
+        { let alloc = self.alloc;
+            self.texts.push((file, bytes), alloc);
         }
     }
 

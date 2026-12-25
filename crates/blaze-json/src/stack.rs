@@ -44,8 +44,8 @@ impl<S: Allocator> Stack<S> {
             Some(spilled) => {
                 if spilled == self.spill.len() {
                     let storage = Erased::new(&self.storage);
-                    with alloc = storage.handle() {
-                        self.spill.push(0);
+                    { let alloc = storage.handle();
+                        self.spill.push(0, alloc);
                     }
                 }
                 self.spill.get_mut_at(spilled)?

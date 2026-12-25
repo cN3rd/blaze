@@ -88,9 +88,10 @@ pub(crate) fn guard_flatmap_linear_key<'a, K: DropWith<Alloc<'a>>, V>(
 pub(crate) fn push_linear<T: for<'b> DropWith<Alloc<'b>>>(
     #[blaze::consumes] vec: &mut cap::Vec<T>,
     #[blaze::consumes] value: T,
+    alloc: Alloc<'_>,
 ) -> Result<(), EcsError>
-using alloc: Alloc<'_> {
-    push_linear_in(vec, value)
+{
+    push_linear_in(vec, value, alloc)
 }
 
 /// Push a `#[blaze::linear]` element onto a [`cap::Vec`] where `T: DropWith<Alloc<'a>>` (for `'a`-bound
@@ -100,9 +101,10 @@ using alloc: Alloc<'_> {
 pub(crate) fn push_linear_in<'a, T: DropWith<Alloc<'a>>>(
     #[blaze::consumes] vec: &mut cap::Vec<T>,
     #[blaze::consumes] value: T,
+    alloc: Alloc<'a>,
 ) -> Result<(), EcsError>
-using alloc: Alloc<'a> {
-    if let Err(refused) = vec.try_push(value) {
+{
+    if let Err(refused) = vec.try_push(value, alloc) {
         refused.value.drop_with(alloc);
         return Err(EcsError::Alloc(refused.why));
     }
@@ -117,14 +119,15 @@ pub(crate) fn insert_linear_key<'a, K: Ord + DropWith<Alloc<'a>>, V>(
     #[blaze::consumes] map: &mut CapFlatMap<K, V>,
     #[blaze::consumes] key: K,
     value: V,
+    alloc: Alloc<'a>,
 ) -> Result<Option<V>, EcsError>
-using alloc: Alloc<'a> {
+{
     if let Some(slot) = map.get_mut(&key) {
         let prev = core::mem::replace(slot, value);
         key.drop_with(alloc);
         return Ok(Some(prev));
     }
-    match map.try_insert(key, value) {
+    match map.try_insert(key, value, alloc) {
         Ok(prev) => Ok(prev),
         Err(refused) => {
             refused.value.0.drop_with(alloc);
@@ -141,9 +144,10 @@ pub(crate) fn insert_linear_val<'a, K: Ord, V: DropWith<Alloc<'a>>>(
     #[blaze::consumes] map: &mut CapFlatMap<K, V>,
     key: K,
     #[blaze::consumes] value: V,
+    alloc: Alloc<'a>,
 ) -> Result<(), EcsError>
-using alloc: Alloc<'a> {
-    match map.try_insert(key, value) {
+{
+    match map.try_insert(key, value, alloc) {
         Ok(Some(prev)) => {
             prev.drop_with(alloc);
             Ok(())
@@ -396,8 +400,8 @@ impl fmt::Write for CapStringWriter<'_, '_> {
         if self.err.is_some() {
             return Err(fmt::Error);
         }
-        with alloc = self.alloc {
-            if let Err(e) = self.out.try_push_str(s) {
+        {
+            if let Err(e) = self.out.try_push_str(s, self.alloc) {
                 self.err = Some(e);
                 return Err(fmt::Error);
             }
@@ -430,13 +434,13 @@ pub fn f64_to_f32_no_cast(v: f64) -> Option<f32> {
 #[test]
 fn bump_and_arena_drain_each_element_once_in_reverse() -> Result<(), AllocFailure> {
     blaze_own::testing::with_arena(|arena| {
-        with alloc = arena.alloc() {
-            let items = cap::Vec::try_from_slice(&[1, 2, 3])?;
+        { let alloc = arena.alloc();
+            let items = cap::Vec::try_from_slice(&[1, 2, 3], alloc)?;
             let mut expected = [3, 2, 1].into_iter();
             arena.bump().drain(items, |item| assert_eq!(expected.next(), Some(item)));
             assert_eq!(expected.next(), None);
 
-            let items = VecIdx::<u8, u32>::try_from_slice(&[4, 5, 6])?;
+            let items = VecIdx::<u8, u32>::try_from_slice(&[4, 5, 6], alloc)?;
             let mut expected = [6, 5, 4].into_iter();
             arena.drain(items, |item| assert_eq!(expected.next(), Some(item)));
             assert_eq!(expected.next(), None);

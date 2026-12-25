@@ -41,7 +41,7 @@ impl core::fmt::Display for Guarded<'_, blaze_own::cap::String> {
 impl<T> Extend<T> for Guarded<'_, blaze_own::cap::Vec<T>> {
     fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) {
         let (items, alloc) = self.get_mut();
-        with alloc = *alloc { items.extend_from_iter(iter); }
+        { let alloc = *alloc; items.extend_from_iter(iter, alloc); }
     }
 }
 
@@ -73,7 +73,7 @@ pub(crate) fn guard<'a, T: for<'b> DropWith<Alloc<'b>>>(
 }
 
 #[cfg(unix)]
-pub(crate) fn write_fmt(text: &mut blaze_own::cap::String, args: core::fmt::Arguments<'_>) using alloc: Alloc<'_> {
+pub(crate) fn write_fmt(text: &mut blaze_own::cap::String, args: core::fmt::Arguments<'_>, alloc: Alloc<'_>) {
     struct Writer<'a, 'b> {
         text: &'a mut blaze_own::cap::String,
         alloc: Alloc<'b>,
@@ -81,7 +81,7 @@ pub(crate) fn write_fmt(text: &mut blaze_own::cap::String, args: core::fmt::Argu
 
     impl core::fmt::Write for Writer<'_, '_> {
         fn write_str(&mut self, text: &str) -> core::fmt::Result {
-            with alloc = self.alloc { self.text.push_str(text); }
+            { let alloc = self.alloc; self.text.push_str(text, alloc); }
             Ok(())
         }
     }
@@ -89,14 +89,14 @@ pub(crate) fn write_fmt(text: &mut blaze_own::cap::String, args: core::fmt::Argu
     // Writer never refuses a string. Surface a broken Display implementation
     // in the diagnostic itself instead of unwinding the viewer.
     if core::fmt::write(&mut Writer { text, alloc }, args).is_err() {
-        text.push_str("<formatting failed>");
+        text.push_str("<formatting failed>", alloc);
     }
 }
 
 #[cfg(unix)]
 pub(crate) fn format<'a>(alloc: Alloc<'a>, args: core::fmt::Arguments<'_>) -> Guarded<'a, blaze_own::cap::String> {
     let mut text = guard(blaze_own::cap::String::new(), alloc);
-    with alloc = alloc { write_fmt(&mut text.get_mut().0, args); }
+    write_fmt(&mut text.get_mut().0, args, alloc);
     text
 }
 

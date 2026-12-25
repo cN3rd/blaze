@@ -195,15 +195,17 @@ const _: () = assert!(core::mem::size_of::<BfsNode>() == 16);
 /// Runs the bounded CEGAR predicate-abstraction loop on `system`.
 pub fn verify_cegar(
     system: &CegarSystem<'_>,
-) -> Result<CegarOutcome, CegarError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<CegarOutcome, CegarError> {
     // Octagon's matrix operations require an invariant allocator brand.
-    BrandedAlloc::scope(alloc, |branded| verify_branded(system, branded))
+    BrandedAlloc::scope(alloc, |branded| verify_branded(system, branded, alloc))
 }
 
 fn verify_branded<'id>(
     system: &CegarSystem<'_>,
     branded: &BrandedAlloc<'id, Alloc<'_>>,
-) -> Result<CegarOutcome, CegarError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<CegarOutcome, CegarError> {
     // Even dead transitions must be well formed. Bottom validates operands
     // without allocating a matrix or computing the transition's image.
     {
@@ -263,11 +265,12 @@ fn verify_branded<'id>(
             move |set: BTreeSet<AbstractCube>| set.drop_with(alloc),
         );
         let init_cube = abstract_cube(&init_oct, preds.as_slice()).map_err(CegarError::Domain)?;
-        seen.try_insert(init_cube)
+        seen.try_insert(init_cube, alloc)
             .map_err(|_| CegarError::Domain(FormalError::AllocFailure))?;
         nodes
             .try_push(
                 BfsNode { cube: init_cube, parent: None, via_transition: 0 },
+                alloc,
             )
             .map_err(|_| CegarError::Domain(FormalError::AllocFailure))?;
 
@@ -339,13 +342,14 @@ fn verify_branded<'id>(
                             .ok_or(CegarError::Domain(FormalError::SizeOverflow))?;
                         let tr_id = u16::try_from(t_idx)
                             .map_err(|_| CegarError::Domain(FormalError::SizeOverflow))?;
-                        seen.try_insert(next_cube)
+                        seen.try_insert(next_cube, alloc)
                             .map_err(|_| CegarError::Domain(FormalError::AllocFailure))?;
                         nodes.try_push(BfsNode {
                             cube: next_cube,
                             parent: Some(parent_id),
                             via_transition: tr_id,
-                        }).map_err(|_| CegarError::Domain(FormalError::AllocFailure))?;
+                        },
+                        alloc).map_err(|_| CegarError::Domain(FormalError::AllocFailure))?;
                     }
                 }
             }
@@ -382,7 +386,7 @@ fn verify_branded<'id>(
             match node.parent {
                 Some(p) => {
                     trace
-                        .try_push(node.via_transition)
+                        .try_push(node.via_transition, alloc)
                         .map_err(|_| CegarError::Domain(FormalError::AllocFailure))?;
                     walk = usize::try_from(p.get() - 1)
                         .map_err(|_| CegarError::Domain(FormalError::SizeOverflow))?;
@@ -451,6 +455,7 @@ fn verify_branded<'id>(
             system.init,
             &mut preds,
             branded,
+            alloc,
         )?;
         if added == 0 {
             return Err(CegarError::RefinementStalled);
@@ -564,7 +569,8 @@ fn discover_interpolants<'id, A: Allocator>(
     init_constraints: &[OctConstraint],
     preds: &mut CompactVec<OctConstraint>,
     branded: &BrandedAlloc<'id, A>,
-) -> Result<u32, CegarError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<u32, CegarError> {
     let mut added = 0u32;
 
     // 1. Check negations of failing target constraints that are directly entailed by `strong_oct`
@@ -575,7 +581,7 @@ fn discover_interpolants<'id, A: Allocator>(
         }
         if let Some(neg) = fc.negate() {
             if strong_oct.entails(neg).map_err(CegarError::Domain)?
-                && add_unique_pred(preds, neg)?
+                && add_unique_pred(preds, neg, alloc)?
             {
                 added = added.saturating_add(1);
             }
@@ -597,13 +603,13 @@ fn discover_interpolants<'id, A: Allocator>(
         let (lo, hi) = strong_oct.interval(vi).map_err(CegarError::Domain)?;
         if let Some(u) = hi {
             let cand = OctConstraint::Upper { var: vi, bound: u };
-            if conflicts_with(&target_oct, cand)? && add_unique_pred(preds, cand)? {
+            if conflicts_with(&target_oct, cand)? && add_unique_pred(preds, cand, alloc)? {
                 return Ok(1);
             }
         }
         if let Some(l) = lo {
             let cand = OctConstraint::Lower { var: vi, bound: l };
-            if conflicts_with(&target_oct, cand)? && add_unique_pred(preds, cand)? {
+            if conflicts_with(&target_oct, cand)? && add_unique_pred(preds, cand, alloc)? {
                 return Ok(1);
             }
         }
@@ -612,25 +618,25 @@ fn discover_interpolants<'id, A: Allocator>(
             let vj = VarId(j);
             if let Bound::Finite(d) = strong_oct.entry(vj.pos_idx(), vi.pos_idx()) {
                 let cand = OctConstraint::Diff { lhs: vi, rhs: vj, bound: d };
-                if conflicts_with(&target_oct, cand)? && add_unique_pred(preds, cand)? {
+                if conflicts_with(&target_oct, cand)? && add_unique_pred(preds, cand, alloc)? {
                     return Ok(1);
                 }
             }
             if let Bound::Finite(d) = strong_oct.entry(vi.pos_idx(), vj.pos_idx()) {
                 let cand = OctConstraint::Diff { lhs: vj, rhs: vi, bound: d };
-                if conflicts_with(&target_oct, cand)? && add_unique_pred(preds, cand)? {
+                if conflicts_with(&target_oct, cand)? && add_unique_pred(preds, cand, alloc)? {
                     return Ok(1);
                 }
             }
             if let Bound::Finite(d) = strong_oct.entry(vj.neg_idx(), vi.pos_idx()) {
                 let cand = OctConstraint::SumUpper { lhs: vi, rhs: vj, bound: d };
-                if conflicts_with(&target_oct, cand)? && add_unique_pred(preds, cand)? {
+                if conflicts_with(&target_oct, cand)? && add_unique_pred(preds, cand, alloc)? {
                     return Ok(1);
                 }
             }
             if let Bound::Finite(d) = strong_oct.entry(vj.pos_idx(), vi.neg_idx()) {
                 let cand = OctConstraint::SumLower { lhs: vi, rhs: vj, bound: d };
-                if conflicts_with(&target_oct, cand)? && add_unique_pred(preds, cand)? {
+                if conflicts_with(&target_oct, cand)? && add_unique_pred(preds, cand, alloc)? {
                     return Ok(1);
                 }
             }
@@ -640,13 +646,13 @@ fn discover_interpolants<'id, A: Allocator>(
     }
     // 3. Try conjunctions from the target and initial conditions.
     for &fc in failing_target {
-        added = added.saturating_add(add_decomposed_pred(preds, fc)?);
+        added = added.saturating_add(add_decomposed_pred(preds, fc, alloc)?);
     }
     if added > 0 {
         return Ok(added);
     }
     for &ic in init_constraints {
-        added = added.saturating_add(add_decomposed_pred(preds, ic)?);
+        added = added.saturating_add(add_decomposed_pred(preds, ic, alloc)?);
     }
     Ok(added)
 }
@@ -674,36 +680,38 @@ fn conflicts_with(target: &Octagon<'_>, cand: OctConstraint) -> Result<bool, Ceg
 fn add_decomposed_pred(
     preds: &mut CompactVec<OctConstraint>,
     c: OctConstraint,
-) -> Result<u32, CegarError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<u32, CegarError> {
     let mut count = 0u32;
     match c {
         OctConstraint::EqConst { var, value } => {
-            if add_unique_pred(preds, OctConstraint::Upper { var, bound: value })? {
+            if add_unique_pred(preds, OctConstraint::Upper { var, bound: value }, alloc)? {
                 count = count.saturating_add(1);
             }
-            if add_unique_pred(preds, OctConstraint::Lower { var, bound: value })? {
+            if add_unique_pred(preds, OctConstraint::Lower { var, bound: value }, alloc)? {
                 count = count.saturating_add(1);
             }
         }
         OctConstraint::EqOffset { lhs, rhs, offset } => {
-            if add_unique_pred(preds, OctConstraint::Diff { lhs, rhs, bound: offset })? {
+            if add_unique_pred(preds, OctConstraint::Diff { lhs, rhs, bound: offset }, alloc)? {
                 count = count.saturating_add(1);
             }
             if let Some(neg) = offset.checked_neg() {
                 if add_unique_pred(
                     preds,
                     OctConstraint::Diff { lhs: rhs, rhs: lhs, bound: neg },
+                    alloc,
                 )? {
                     count = count.saturating_add(1);
                 }
-            } else if add_unique_pred(preds, c)? {
+            } else if add_unique_pred(preds, c, alloc)? {
                 count = count.saturating_add(1);
             }
         }
         OctConstraint::Upper { .. } | OctConstraint::Lower { .. }
         | OctConstraint::Diff { .. } | OctConstraint::SumLower { .. }
         | OctConstraint::SumUpper { .. } => {
-            if add_unique_pred(preds, c)? {
+            if add_unique_pred(preds, c, alloc)? {
                 count = count.saturating_add(1);
             }
         }
@@ -714,7 +722,8 @@ fn add_decomposed_pred(
 fn add_unique_pred(
     preds: &mut CompactVec<OctConstraint>,
     cand: OctConstraint,
-) -> Result<bool, CegarError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, CegarError> {
     if preds.as_slice().contains(&cand) {
         return Ok(false);
     }
@@ -727,7 +736,7 @@ fn add_unique_pred(
         return Err(CegarError::PredicateLimitExceeded);
     }
     preds
-        .try_push(cand)
+        .try_push(cand, alloc)
         .map_err(|_| CegarError::Domain(FormalError::AllocFailure))?;
     Ok(true)
 }

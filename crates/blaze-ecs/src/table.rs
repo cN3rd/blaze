@@ -27,8 +27,8 @@ use super::reflect::ReflectError;
 pub(crate) struct ArchetypeKey(pub(crate) cap::Vec<Id>);
 
 impl ArchetypeKey {
-    pub(crate) fn from_slice(ids: &[Id]) -> Result<Self, EcsError> using alloc: Alloc<'_> {
-        Ok(Self(cap::Vec::try_from_slice(ids)?))
+    pub(crate) fn from_slice(ids: &[Id], alloc: Alloc<'_>) -> Result<Self, EcsError> {
+        Ok(Self(cap::Vec::try_from_slice(ids, alloc)?))
     }
 }
 
@@ -94,8 +94,9 @@ impl<'a> Table<'a> {
         id: TableId,
         #[blaze::consumes] archetype: cap::Vec<Id>,
         components: &[ComponentMeta],
+        alloc: Alloc<'a>,
     ) -> Result<Self, EcsError>
-    using alloc: Alloc<'a> {
+{
         let arch = guard(archetype, alloc);
         if arch.0.as_slice().windows(2).any(|pair| matches!(pair, [a, b] if a >= b)) {
             return Err(EcsError::InvalidTable(id));
@@ -106,10 +107,10 @@ impl<'a> Table<'a> {
                 let meta = components
                     .get(u32_to_usize(cid.0))
                     .ok_or(EcsError::UnknownComponent(cid))?;
-                let col = meta.create_column()?;
+                let col = meta.create_column(alloc)?;
                 columns
                     .0
-                    .try_push(TableColumn { id: cid, col })
+                    .try_push(TableColumn { id: cid, col }, alloc)
                     .map_err(|r| EcsError::Alloc(r.why))?;
             }
         }
@@ -519,11 +520,12 @@ impl<'a> Table<'a> {
         cid: ComponentId,
         value: T,
         tick: u64,
+        alloc: Alloc<'_>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'_> {
+{
         let entry = self.entry_mut(cid).ok_or(EcsError::MissingComponent(cid))?;
         let typed = downcast_typed_mut::<T>(entry.col.as_mut(), cid)?;
-        typed.push_tick(value, tick)
+        typed.push_tick(value, tick, alloc)
     }
 
     /// Highest change tick stored in component column `cid` (`0` if absent or untouched).
@@ -592,12 +594,12 @@ impl<'a> Table<'a> {
     }
 
     /// A decoded destination-only component may already have been staged at the new row.
-    pub(crate) fn reserve_row(&mut self) -> Result<(), EcsError> using alloc: Alloc<'_> {
-        self.entities.try_reserve(1)?;
+    pub(crate) fn reserve_row(&mut self, alloc: Alloc<'_>) -> Result<(), EcsError> {
+        self.entities.try_reserve(1, alloc)?;
         let row = self.len();
         for entry in self.columns.as_mut_slice() {
             if entry.col.len() == row {
-                entry.col.reserve_row()?;
+                entry.col.reserve_row(alloc)?;
             }
         }
         Ok(())
@@ -638,15 +640,16 @@ pub(crate) fn move_row_between_tables<'a>(
     src: &mut Table<'a>,
     src_row: usize,
     dst: &mut Table<'a>,
+    alloc: Alloc<'_>,
 ) -> Result<(usize, Option<Entity>), EcsError>
-using alloc: Alloc<'_> {
+{
     let src_len = src.entities.len();
     let entity = *src.entities.as_slice().get(src_row).ok_or(EcsError::RowOutOfBounds {
         table: src.id,
         row: src_row,
         len: src_len,
     })?;
-    dst.reserve_row()?;
+    dst.reserve_row(alloc)?;
     let src_tid = src.id;
     let src_cols = src.columns.as_mut_slice();
     let dst_cols = dst.columns.as_mut_slice();
@@ -662,7 +665,7 @@ using alloc: Alloc<'_> {
         }
         if let Some(dc) = dst_cols.get_mut(di) {
             if dc.id == sc.id {
-                sc.col.move_row_to(src_tid, src_row, sc.id, dc.col.as_mut())?;
+                sc.col.move_row_to(src_tid, src_row, sc.id, dc.col.as_mut(), alloc)?;
                 si += 1;
                 di += 1;
                 continue;
@@ -674,7 +677,7 @@ using alloc: Alloc<'_> {
     let _: Entity = src.entities.remove_swap(src_row);
     let moved_in_src = src.entities.as_slice().get(src_row).copied();
     let dst_row = dst.entities.len();
-    dst.entities.try_push(entity).map_err(|r| EcsError::Alloc(r.why))?;
+    dst.entities.try_push(entity, alloc).map_err(|r| EcsError::Alloc(r.why))?;
     Ok((dst_row, moved_in_src))
 }
 

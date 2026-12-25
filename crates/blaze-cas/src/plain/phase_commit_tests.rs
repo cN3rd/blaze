@@ -270,7 +270,7 @@ fn consecutive_phase_commits_keep_segment_count_bounded_under_named_most() {
     use super::core::{Plain, ROOT_LIFE_NS};
 
     let root = test_root();
-    with (alloc = Alloc::of(&root)) {
+    { let alloc = Alloc::of(&root);
         let lent = Lent::new(
             must_ok(Driven::with(Sim::new(77, Faults::default()), Path::new("/sim"), reached_cfg(1, &root), &root), "open"),
             &root,
@@ -284,7 +284,7 @@ fn consecutive_phase_commits_keep_segment_count_bounded_under_named_most() {
                 let n = base + j;
                 let k = record(n);
                 must_ok(lent.put(&k, Namespace::LOCAL, TAG, &value(n)), "put");
-                all_keys.push((n, k));
+                all_keys.push((n, k), alloc);
             }
             let merged_before = lent.put_tally().disk.merged_bytes;
             must_ok(lent.commit(), "phase commit");
@@ -312,8 +312,8 @@ fn consecutive_phase_commits_keep_segment_count_bounded_under_named_most() {
             assert_eq!(got.bytes, value(n).as_slice(), "corrupt bytes for record {n}");
         }
         // Root all keys, release lease, commit, and verify reopen reads every record cleanly.
-        let mut key_list = cap::Vec::with_capacity(all_keys.len());
-        key_list.extend_from_iter(all_keys.iter().map(|&(_, k)| k));
+        let mut key_list = cap::Vec::with_capacity(all_keys.len(), alloc);
+        key_list.extend_from_iter(all_keys.iter().map(|&(_, k)| k), alloc);
         must_ok(lent.root_for("answer", &key_list, ROOT_LIFE_NS), "root");
         lent.release_lease();
         must_ok(lent.commit(), "final commit");
@@ -341,13 +341,13 @@ fn stale_lease_does_not_block_tiered_compaction_and_preserves_leased_records_unt
     use super::core::{GRACE_NS, LEASE_NS, ROOT_LIFE_NS};
 
     let root = test_root();
-    with (alloc = Alloc::of(&root)) {
+    { let alloc = Alloc::of(&root);
         let sim = Sim::new(88, Faults::default());
 
         // Process 1 commits enough unrooted records under a live lease that once its lease expires
         // the merged segment is under half live (<50% live) and therefore eligible for sweep.
         let mut dead_keys = cap::Vec::new();
-        dead_keys.extend_from_iter((100_000..100_400u32).map(|n| (n, record(n))));
+        dead_keys.extend_from_iter((100_000..100_400u32).map(|n| (n, record(n))), alloc);
         let sim = {
             let p1 = must_ok(Driven::with(sim, Path::new("/sim"), reached_cfg(1, &root), &root), "p1 open");
             let lent1 = Lent::new(p1, &root);
@@ -363,7 +363,7 @@ fn stale_lease_does_not_block_tiered_compaction_and_preserves_leased_records_unt
 
         // Process 2 runs 260 phase commits while p1's stale lease is active.
         let mut live_keys = cap::Vec::new();
-        live_keys.extend_from_iter((0..260u32).map(|n| (n, record(n))));
+        live_keys.extend_from_iter((0..260u32).map(|n| (n, record(n))), alloc);
         let sim = {
             let lent2 = Lent::new(
                 must_ok(Driven::with(sim, Path::new("/sim"), reached_cfg(2, &root), &root), "p2 open"),
@@ -375,8 +375,8 @@ fn stale_lease_does_not_block_tiered_compaction_and_preserves_leased_records_unt
                 let (_, named) = lent2.mapped_of_named();
                 assert!(named <= lent2.named_most(), "phase {n}: stale lease caused {named} > named_most {}", lent2.named_most());
             }
-            let mut rooted = cap::Vec::with_capacity(live_keys.len());
-            rooted.extend_from_iter(live_keys.iter().map(|&(_, k)| k));
+            let mut rooted = cap::Vec::with_capacity(live_keys.len(), alloc);
+            rooted.extend_from_iter(live_keys.iter().map(|&(_, k)| k), alloc);
             must_ok(lent2.root_for("p2.answer", &rooted, ROOT_LIFE_NS), "p2 root");
             lent2.release_lease();
             must_ok(lent2.commit(), "p2 final commit");
@@ -425,7 +425,7 @@ fn concurrent_gc_merging_leased_segments_does_not_trigger_carry_or_swept_under()
     use super::core::{Plain, ROOT_LIFE_NS};
 
     let root = test_root();
-    with (alloc = Alloc::of(&root)) {
+    { let alloc = Alloc::of(&root);
         let mut sim = Sim::new(99, Faults::default());
 
         // Writer opens and commits 12 phase segments under its live lease.
@@ -436,7 +436,7 @@ fn concurrent_gc_merging_leased_segments_does_not_trigger_carry_or_swept_under()
         writer.handed();
 
         let mut keys = cap::Vec::new();
-        keys.extend_from_iter((200_000..200_012u32).map(|n| (n, record(n))));
+        keys.extend_from_iter((200_000..200_012u32).map(|n| (n, record(n))), alloc);
         for &(n, k) in keys.iter() {
             must_ok(writer.put(k, Namespace::LOCAL, TAG, &value(n)), "put");
             let wall = sim.wall_ns();
@@ -461,8 +461,8 @@ fn concurrent_gc_merging_leased_segments_does_not_trigger_carry_or_swept_under()
         // Writer (still holding its old pre-merge view!) now sets its answer root referencing all 12
         // keys from its now-merged segments, releases its lease, and commits — must succeed with 0
         // carried records and 0 SweptUnder errors!
-        let mut key_list = cap::Vec::with_capacity(keys.len());
-        key_list.extend_from_iter(keys.iter().map(|&(_, k)| k));
+        let mut key_list = cap::Vec::with_capacity(keys.len(), alloc);
+        key_list.extend_from_iter(keys.iter().map(|&(_, k)| k), alloc);
         must_ok(writer.root_for("writer.answer", &key_list, ROOT_LIFE_NS), "root");
         writer.release_lease();
         let wall = sim.wall_ns();
@@ -494,7 +494,7 @@ fn concurrent_gc_merging_leased_segments_does_not_trigger_carry_or_swept_under()
 #[test]
 fn auto_tier_merge_during_commit_is_lossless_for_unleased_records() {
     let root = test_root();
-    with (alloc = Alloc::of(&root)) {
+    { let alloc = Alloc::of(&root);
         let sim = Sim::new(113, Faults::default());
 
         // Process 1 writes 6 segments of records without registering a root, releases its lease,
@@ -507,7 +507,7 @@ fn auto_tier_merge_during_commit_is_lossless_for_unleased_records() {
                 let k = record(n);
                 must_ok(p1.put(k, Namespace::LOCAL, TAG, &value(n)), "p1 put");
                 must_ok(p1.commit_with(&[]), "p1 commit");
-                p1_keys.push((n, k));
+                p1_keys.push((n, k), alloc);
             }
             p1.release_lease();
             must_ok(p1.commit_with(&[]), "p1 release commit");
@@ -563,7 +563,7 @@ fn foreground_commits_defer_tiered_fold_below_ceiling_and_housekeeping_folds_cle
 
     let run = |plant: Plant| {
         let root = test_root();
-        with (alloc = Alloc::of(&root)) {
+        { let alloc = Alloc::of(&root);
             let mut store = must_ok(Driven::planted(Sim::new(119, Faults::default()), Path::new("/sim"), reached_cfg(1, &root), &root, plant), "open");
             let mut keys = cap::Vec::new();
             let mut sync_folded = false;
@@ -572,7 +572,7 @@ fn foreground_commits_defer_tiered_fold_below_ceiling_and_housekeeping_folds_cle
                 let k = record(n);
                 must_ok(store.put(k, Namespace::LOCAL, TAG, &value(n)), "put");
                 must_ok(store.commit_with(&[]), "foreground commit");
-                keys.push((n, k));
+                keys.push((n, k), alloc);
                 let expected = blaze_int::idx(i + 1);
                 if store.core().segments().len() < expected {
                     sync_folded = true;
@@ -585,8 +585,8 @@ fn foreground_commits_defer_tiered_fold_below_ceiling_and_housekeeping_folds_cle
             let now = store.driver().wall_ns();
             let needs_hk = store.needs_housekeeping(now);
 
-            let mut key_list = cap::Vec::with_capacity(keys.len());
-            key_list.extend_from_iter(keys.iter().map(|&(_, k)| k));
+            let mut key_list = cap::Vec::with_capacity(keys.len(), alloc);
+            key_list.extend_from_iter(keys.iter().map(|&(_, k)| k), alloc);
             must_ok(store.root_for("fg.answer", &key_list, ROOT_LIFE_NS), "root");
             store.release_lease();
             must_ok(store.commit_with(&[]), "final commit");
@@ -634,7 +634,7 @@ fn emergency_foreground_fold_survives_crashes_at_every_cut() {
     use super::core::{Plain, ROOT_LIFE_NS};
 
     let root = test_root();
-    with (alloc = Alloc::of(&root)) {
+    { let alloc = Alloc::of(&root);
         let ceiling = must_ok(u32::try_from(Plain::<&Frame>::AUTO_TIER_MERGE_FG), "tier threshold fits u32");
         fn durable_reached<'a>(n: u64, r: &'a Frame) -> PlainConfig<&'a Frame> {
             let mut c = reached_cfg(n, r);
@@ -646,16 +646,16 @@ fn emergency_foreground_fold_survives_crashes_at_every_cut() {
         let mut base_keys = cap::Vec::new();
         for i in 0..ceiling {
             let n = 120_000 + i;
-            base_keys.push((n, record(n)));
+            base_keys.push((n, record(n)), alloc);
         }
         let seed_sim = |r: &Frame| -> Sim {
             let mut w = must_ok(Driven::with(Sim::new(121, Faults::default()), Path::new("/sim"), durable_reached(1, r), r), "seed open");
             for &(n, k) in base_keys.iter() {
                 must_ok(w.put(k, Namespace::LOCAL, TAG, &value(n)), "seed put");
                 if n + 1 == 120_000 + ceiling {
-                    with (alloc = Alloc::of(r)) {
-                        let mut key_list = cap::Vec::with_capacity(base_keys.len());
-                        key_list.extend_from_iter(base_keys.iter().map(|&(_, key)| key));
+                    { let alloc = Alloc::of(r);
+                        let mut key_list = cap::Vec::with_capacity(base_keys.len(), alloc);
+                        key_list.extend_from_iter(base_keys.iter().map(|&(_, key)| key), alloc);
                         must_ok(w.root_for("seed.answer", &key_list, ROOT_LIFE_NS), "seed root");
                         w.release_lease();
                     }
@@ -932,7 +932,7 @@ fn compaction_conflict_refreshes_manifest_in_place_without_reopen() {
     use super::core::{Plain, ROOT_LIFE_NS};
 
     let root = test_root();
-    with (alloc = Alloc::of(&root)) {
+    { let alloc = Alloc::of(&root);
         let mut sim = Sim::new(151, Faults::default());
 
         // Seed 6 tier-0 segments and a root with a writer, releasing its lease.
@@ -950,10 +950,10 @@ fn compaction_conflict_refreshes_manifest_in_place_without_reopen() {
             must_ok(seed_w.commit(&[], wall, &mut weffects), "seed commit");
             settle(&mut sim, &mut seed_w, &mut weffects);
             assert!(matches!(seed_w.take_committed(), Some(Ok(_))));
-            keys.push((n, k));
+            keys.push((n, k), alloc);
         }
-        let mut key_list = cap::Vec::with_capacity(keys.len());
-        key_list.extend_from_iter(keys.iter().map(|&(_, k)| k));
+        let mut key_list = cap::Vec::with_capacity(keys.len(), alloc);
+        key_list.extend_from_iter(keys.iter().map(|&(_, k)| k), alloc);
         must_ok(seed_w.root_for("conflict.root", &key_list, ROOT_LIFE_NS), "root");
         seed_w.release_lease();
         let wall = sim.wall_ns();
@@ -2979,10 +2979,10 @@ fn foreground_commit_is_constant_work_over_150_segment_indexed_store_and_bg_gc_c
     const OTHER_KEYS: u32 = 20;
 
     let root = test_root();
-    with (alloc = Alloc::of(&root)) {
-        let mut leaf_keys = cap::Vec::with_capacity(blaze_int::idx(LEAF_SEGS));
-        let mut other_keys = cap::Vec::with_capacity(blaze_int::idx(OTHER_KEYS));
-        let mut ws_indexes = cap::Vec::with_capacity(blaze_int::idx(LEAF_SEGS));
+    { let alloc = Alloc::of(&root);
+        let mut leaf_keys = cap::Vec::with_capacity(blaze_int::idx(LEAF_SEGS), alloc);
+        let mut other_keys = cap::Vec::with_capacity(blaze_int::idx(OTHER_KEYS), alloc);
+        let mut ws_indexes = cap::Vec::with_capacity(blaze_int::idx(LEAF_SEGS), alloc);
 
         // 1. Seed 150 unmerged segments under `Liveness::Reached` (148 leaf segments + 1 sibling
         //    `other.reach` indexed root segment + 1 `ws.reach` indexed root segment).
@@ -2993,21 +2993,21 @@ fn foreground_commit_is_constant_work_over_150_segment_indexed_store_and_bg_gc_c
                 let k = record(n);
                 must_ok(w.put(k, Namespace::LOCAL, TAG, &value(n)), "seed leaf put");
                 must_ok(w.commit_with(&[]), "seed leaf commit");
-                leaf_keys.push((n, k));
+                leaf_keys.push((n, k), alloc);
             }
-            let mut other_indexes = cap::Vec::with_capacity(blaze_int::idx(OTHER_KEYS));
+            let mut other_indexes = cap::Vec::with_capacity(blaze_int::idx(OTHER_KEYS), alloc);
             for j in 0..OTHER_KEYS {
                 let n = 510_000 + j;
                 let k = record(n);
                 must_ok(w.put(k, Namespace::LOCAL, TAG, &value(n)), "seed other put");
-                other_indexes.push(must_ok(w.index(&[k]), "seed other index"));
-                other_keys.push((n, k));
+                other_indexes.push(must_ok(w.index(&[k]), "seed other index"), alloc);
+                other_keys.push((n, k), alloc);
             }
             must_ok(w.root_through("other.reach", other_indexes.as_slice(), ROOT_LIFE_NS), "seed other root");
             must_ok(w.commit_with(&[]), "seed other commit");
 
             for &(_, k) in leaf_keys.iter() {
-                ws_indexes.push(must_ok(w.index(&[k]), "seed ws index"));
+                ws_indexes.push(must_ok(w.index(&[k]), "seed ws index"), alloc);
             }
             must_ok(w.root_through("ws.reach", ws_indexes.as_slice(), ROOT_LIFE_NS), "seed ws root");
             w.release_lease();
@@ -3093,13 +3093,13 @@ fn stream_hasher_and_parallel_compact_match_serial_bit_for_bit() {
     use super::par::{Serial, ShuffledPar};
 
     let root = test_root();
-    with (alloc = Alloc::of(&root)) {
+    { let alloc = Alloc::of(&root);
         let domain = super::format::SEGMENT_DIGEST;
         let lengths: [usize; 11] = [0, 1, 128, 1024, 65_535, 65_536, 65_537, 131_071, 131_072, 131_073, 262_144 + 17];
-        let mut buf = cap::Vec::with_capacity(262_144 + 17);
+        let mut buf = cap::Vec::with_capacity(262_144 + 17, alloc);
         for i in 0..(262_144 + 17usize) {
             let byte = must_ok(u8::try_from((i.wrapping_mul(131).wrapping_add(17)) & 0xff), "masked to one byte");
-            buf.push(byte);
+            buf.push(byte, alloc);
         }
         let par = ShuffledPar::from_seed(8, 0xBEEF);
         for &len in &lengths {
@@ -3124,11 +3124,11 @@ fn stream_hasher_and_parallel_compact_match_serial_bit_for_bit() {
     // `ShuffledPar` MUST produce identical merged segment IDs/digests and pass `scrub()`.
     let run_compact = |use_par: bool| {
         let r = test_root();
-        with (alloc = Alloc::of(&r)) {
+        { let alloc = Alloc::of(&r);
             let mut w = must_ok(Driven::with(Sim::new(607, Faults::default()), Path::new("/sim"), cfg(1, &r), &r), "open");
-            let mut big = cap::Vec::with_capacity(56 * 1024);
+            let mut big = cap::Vec::with_capacity(56 * 1024, alloc);
             for b in 0..(56 * 1024usize) {
-                big.push(must_ok(u8::try_from((b.wrapping_mul(37).wrapping_add(5)) & 0xff), "masked to one byte"));
+                big.push(must_ok(u8::try_from((b.wrapping_mul(37).wrapping_add(5)) & 0xff), "masked to one byte"), alloc);
             }
             for s in 0..6u32 {
                 let tag_byte = must_ok(u8::try_from(s), "six segments");
@@ -3181,13 +3181,13 @@ fn bounded_tier_slices_drain_284_segment_backlog_without_multi_gb_amplification(
     use super::core::{ROOT_LIFE_NS, SEGMENTS_MOST, TIER_FLOOR_BYTES, TierPlant, TierRow, Tiers};
 
     let root = test_root();
-    with (alloc = Alloc::of(&root)) {
+    { let alloc = Alloc::of(&root);
 
         // Part 1: Exact `f7s4` tier distribution (293 open segments > SEGMENTS_MOST = 276).
-        let mut rows = cap::Vec::with_capacity(293);
+        let mut rows = cap::Vec::with_capacity(293, alloc);
         for (count, len) in [(32, 512 << 10), (35, 10 << 20), (221, 33 << 20), (3, 80 << 20), (2, 350 << 20)] {
             let end = rows.len() + count;
-            rows.resize(end, TierRow { len, mergeable: true });
+            rows.resize(end, TierRow { len, mergeable: true }, alloc);
         }
 
         // Planted control: pre-fix `TierPlant::UnboundedSlice` merges >3 GiB in ONE slice!
@@ -3408,16 +3408,16 @@ fn concurrent_lossless_tier_compaction_drains_without_livelock_under_tiny_caps_a
 
     let run_scenario = |seed: u64, payload_len: usize, extra_segs: u32, do_crash: bool, do_sync_fault: bool, touch_only_no_new_root: bool, plant: Plant| -> Result<ScenarioOutcome, String> {
         let root = test_root();
-        with (alloc = Alloc::of(&root)) {
+        { let alloc = Alloc::of(&root);
             let mut sim = Sim::new(seed, Faults::default());
             let mut boot = 1u64;
             let mut next_nonce = 1u64;
             // Keep expected payloads together so each row is a slice, never a nested linear owner.
             let total_seed = must_ok(u32::try_from(WINDOW), "window fits u32") + extra_segs;
             let seed_rows = blaze_int::idx(total_seed);
-            let mut payloads = cap::Lists::with_capacity(seed_rows + 6, seed_rows * payload_len + 6 * 128);
-            let mut durable_keys = cap::Vec::with_capacity(seed_rows + 6);
-            let mut committed_roots = cap::Vec::with_capacity(7);
+            let mut payloads = cap::Lists::with_capacity(seed_rows + 6, seed_rows * payload_len + 6 * 128, alloc);
+            let mut durable_keys = cap::Vec::with_capacity(seed_rows + 6, alloc);
+            let mut committed_roots = cap::Vec::with_capacity(7, alloc);
 
             // Seed `WINDOW + extra_segs` aged segments (~payload_len each) so they cross tier
             // boundaries under `TINY_TIERS` AND exceed `WINDOW` (the exact condition where pre-fix
@@ -3429,11 +3429,12 @@ fn concurrent_lossless_tier_compaction_drains_without_livelock_under_tiny_caps_a
                 let k = record(id);
                 let row = payloads.push_row((0..payload_len).map(|b| {
                     must_ok(u8::try_from(blaze_int::idx(id).wrapping_mul(31).wrapping_add(b) & 0xff), "masked to one byte")
-                }));
+                }),
+                alloc);
                 w.put(k, Namespace::LOCAL, TAG, payloads.row(row)).map_err(|e| format!("seed put: {e}"))?;
                 if i == 0 {
                     w.root_for("keep.0", &[k], ROOT_LIFE_NS).map_err(|e| format!("root keep.0: {e}"))?;
-                    committed_roots.push("keep.0".to_owned());
+                    committed_roots.push("keep.0".to_owned(), alloc);
                 }
                 w.release_lease();
                 let mut fx = EffectList::new();
@@ -3441,7 +3442,7 @@ fn concurrent_lossless_tier_compaction_drains_without_livelock_under_tiny_caps_a
                 settle(&mut sim, &mut w, &mut fx)?;
                 w.take_committed().ok_or("missing committed")?.map_err(|e| format!("commit err: {e}"))?;
                 assert_eq!(w.put_path().merged_bytes, 0, "foreground seed commit must have merged_bytes == 0");
-                durable_keys.push((id, k, row));
+                durable_keys.push((id, k, row), alloc);
             }
 
             let mut tier_slices = 0u32;
@@ -3460,9 +3461,9 @@ fn concurrent_lossless_tier_compaction_drains_without_livelock_under_tiny_caps_a
                 round += 1;
                 next_nonce += 1;
                 let mut gc = open_tiny(&mut sim, next_nonce, boot, plant, &root)?;
-                let mut before_segs = cap::Vec::with_capacity(gc.named_rows().len());
+                let mut before_segs = cap::Vec::with_capacity(gc.named_rows().len(), alloc);
                 for s in gc.named_rows() {
-                    before_segs.push((s.id, s.file_len(), s.local));
+                    before_segs.push((s.id, s.file_len(), s.local), alloc);
                 }
                 let mut fx = EffectList::new();
                 if !gc.compact(&mut fx) {
@@ -3533,7 +3534,8 @@ fn concurrent_lossless_tier_compaction_drains_without_livelock_under_tiny_caps_a
                     let fg_k = record(fg_id);
                     let row = payloads.push_row((0..128usize).map(|b| {
                         must_ok(u8::try_from(blaze_int::idx(fg_id).wrapping_mul(17).wrapping_add(b) & 0xff), "masked to one byte")
-                    }));
+                    }),
+                    alloc);
                     fg.put(fg_k, Namespace::LOCAL, TAG, payloads.row(row)).map_err(|e| format!("fg put: {e}"))?;
                     if touch_only_no_new_root {
                         // Re-publish keep.0 with the same key plus a new one, bumping seg0.touched.
@@ -3541,7 +3543,7 @@ fn concurrent_lossless_tier_compaction_drains_without_livelock_under_tiny_caps_a
                     } else {
                         let root_name = format!("fg.live.{round}");
                         fg.root_for(&root_name, &[fg_k, reused_k], ROOT_LIFE_NS).map_err(|e| format!("fg root: {e}"))?;
-                        committed_roots.push(root_name);
+                        committed_roots.push(root_name, alloc);
                     }
                     fg.release_lease();
                     let mut fg_fx = EffectList::new();
@@ -3549,7 +3551,7 @@ fn concurrent_lossless_tier_compaction_drains_without_livelock_under_tiny_caps_a
                     settle(&mut sim, &mut fg, &mut fg_fx)?;
                     fg.take_committed().ok_or("fg missing")?.map_err(|e| format!("fg err: {e}"))?;
                     fg_merged_bytes = fg_merged_bytes.saturating_add(fg.put_path().merged_bytes);
-                    durable_keys.push((fg_id, fg_k, row));
+                    durable_keys.push((fg_id, fg_k, row), alloc);
                     let seg0_touched_after = fg.segment_touched(seg0_id).unwrap_or(0);
                     if seg0_touched_after > seg0_touched_before {
                         touched_seg_after = Some((seg0_id, seg0_touched_after));
@@ -3622,9 +3624,9 @@ fn concurrent_lossless_tier_compaction_drains_without_livelock_under_tiny_caps_a
                     if open_counts.iter().all(|&c| c <= TIER_SEGMENTS_MOST) {
                         break;
                     }
-                    let mut before_segs = cap::Vec::with_capacity(gc.named_rows().len());
+                    let mut before_segs = cap::Vec::with_capacity(gc.named_rows().len(), alloc);
                     for s in gc.named_rows() {
-                        before_segs.push((s.id, s.file_len(), s.local));
+                        before_segs.push((s.id, s.file_len(), s.local), alloc);
                     }
                     let mut fx = EffectList::new();
                     if !gc.compact(&mut fx) {

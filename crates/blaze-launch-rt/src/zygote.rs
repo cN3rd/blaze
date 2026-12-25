@@ -51,7 +51,7 @@ pub trait Suite {
     /// [`panicked`], which does not return.
     fn call(&self, row: u32);
     /// The functions this process entered, from the launcher's marks (any order).
-    fn entered(&self, out: &mut cap::Vec<FnName>) using alloc: Alloc<'_>;
+    fn entered(&self, out: &mut cap::Vec<FnName>, alloc: Alloc<'_>);
     /// Starts the launcher's control thread in this child; the errno when it cannot.
     fn control(&self, socket: &str) -> Result<(), i32>;
 }
@@ -469,7 +469,7 @@ fn poll_sources_skip_closed_streams_and_drop_remaining_descriptors_on_error() {
 #[test]
 fn grace_decision_retires_a_pipe_even_without_eof() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let mut pool = Pool::new(2, alloc).unwrap();
         let mut effects = guard(cap::Vec::<Effect>::new(), alloc);
         let mut pipes = guard(cap::Vec::<Pipes>::new(), alloc);
@@ -482,7 +482,7 @@ fn grace_decision_retires_a_pipe_even_without_eof() {
         for (row, child, fd) in [(4, ChildId(24), output), (5, ChildId(25), other)] {
             pool.forked(row, child, Nanos(0)).unwrap();
             pool.closed(child, Stream::Report, Nanos(1)).unwrap();
-            pipes.get_mut().0.push(Pipes { row, child, report: None, output: Some(fd) });
+            pipes.get_mut().0.push(Pipes { row, child, report: None, output: Some(fd) }, alloc);
         }
         pool.exited(ChildId(24), Status::Exited { code: 0 }, Nanos(2), &mut effects).unwrap();
         pool.tick(Nanos(2).after(blaze_run::zygote::GRACE), &mut effects);
@@ -578,7 +578,7 @@ pub fn run<'s, S: Suite>(
     // fork_one independently rechecks after user callbacks.
     Gate::new().check(threads()?).map_err(DriverError::Fork)?;
     no_frameworks()?;
-    with alloc = alloc {
+    {
     let mut pool = Pool::new(width, alloc).map_err(DriverError::Pool)?;
     for one in asked {
         pool.ask(one.row, one.test, one.budget).map_err(DriverError::Pool)?;
@@ -610,9 +610,9 @@ pub fn run<'s, S: Suite>(
                     if pipes.as_slice().iter().any(|old| old.child == made.child) {
                         return Err(sys_err("fork reused a draining child's pid", Errno::Busy, Some(row)));
                     }
-                    children.get_mut().0.push(child);
+                    children.get_mut().0.push(child, alloc);
                     pool.forked(row, made.child, read_clock(clock)?).map_err(DriverError::Pool)?;
-                    pipes.get_mut().0.push(made);
+                    pipes.get_mut().0.push(made, alloc);
                 }
                 Effect::Stacks { child } => {
                     // Signal to a child of ours; ESRCH (already gone) changes nothing.
@@ -640,13 +640,13 @@ pub fn run<'s, S: Suite>(
 
         polled.get_mut().0.clear();
         sources.get_mut().0.clear();
-        polled.get_mut().0.push(io::PollFd::new(wake, io::PollEvents::IN));
-        sources.get_mut().0.push(None);
+        polled.get_mut().0.push(io::PollFd::new(wake, io::PollEvents::IN), alloc);
+        sources.get_mut().0.push(None, alloc);
         // Pipe indices stay valid until compaction after this poll batch.
         for (index, one) in pipes.as_slice().iter().enumerate() {
             for (stream, fd) in one.streams() {
-                polled.get_mut().0.push(io::PollFd::new(fd, io::PollEvents::IN));
-                sources.get_mut().0.push(Some((index, stream)));
+                polled.get_mut().0.push(io::PollFd::new(fd, io::PollEvents::IN), alloc);
+                sources.get_mut().0.push(Some((index, stream)), alloc);
             }
         }
         let until = pool.next_wake();
@@ -840,7 +840,7 @@ fn child_callbacks_require_an_exclusive_owner_thread_borrow() {
         fn call(&self, _: u32) {
             unreachable!("only the child callback state is exercised")
         }
-        fn entered(&self, _: &mut cap::Vec<FnName>) using alloc: Alloc<'_> {
+        fn entered(&self, _: &mut cap::Vec<FnName>, alloc: Alloc<'_>) {
             let _ = alloc;
             unreachable!("no report is written")
         }
@@ -921,7 +921,7 @@ fn setup_failed(row: u32, step: &Step<'_>, errno: i32) -> ! {
 }
 
 fn child_main<'a>(suite: &dyn Suite, row: u32, child: &mut Child<'_, 'a>, report: c_int, output: c_int, alloc: Alloc<'a>) -> ! {
-    with alloc = alloc {
+    {
     // Never unwind into the copied zygote stack. The child takes over its
     // inherited descriptors and publishes pointers into env_keep. Drop
     // this guard before env_keep or any copied descriptor owner can run.
@@ -944,7 +944,7 @@ fn child_main<'a>(suite: &dyn Suite, row: u32, child: &mut Child<'_, 'a>, report
             Step::Signals => signals(),
             Step::Descriptors => descriptors(report, output, alloc),
             Step::TempFolder { path } => {
-                let Some(text) = c_text(path) else {
+                let Some(text) = c_text(path, alloc) else {
                     setup_failed(row, &step, i32::from(Errno::Overflow.raw()));
                 };
                 temp_path = guard(text, alloc);
@@ -997,9 +997,9 @@ fn end(ending: Ending<'_>) -> ! {
 
 fn write_report(running: &mut Running<'_, '_, '_>, ending: Ending<'_>) -> i32 {
     // exit_now skips destructors, so finish the scratch scope before either exit.
-    let report = with alloc = running.alloc {
+    let report = { let alloc = running.alloc;
         let mut entered = guard(cap::Vec::new(), running.alloc);
-        running.suite.entered(&mut entered.get_mut().0);
+        running.suite.entered(&mut entered.get_mut().0, alloc);
         running.child.report(ending, entered.as_mut_slice(), running.alloc)
     };
     match report {
@@ -1131,7 +1131,7 @@ fn close_above_three(alloc: Alloc<'_>) -> Option<i32> {
     }
     #[cfg(target_os = "macos")]
     {
-        with alloc = alloc {
+        {
         let pid = thread::getpid();
         // proc_fd_list_capacity already includes slack and fits the
         // signed byte count accepted by proc_list_fds.
@@ -1167,11 +1167,11 @@ fn close_above_three(alloc: Alloc<'_>) -> Option<i32> {
 }
 
 /// A NUL-terminated copy of `text` in `alloc`.
-fn c_text(text: &str) -> Option<cap::Vec<u8>> using alloc: Alloc<'_> {
+fn c_text(text: &str, alloc: Alloc<'_>) -> Option<cap::Vec<u8>> {
     let size = text.len().checked_add(1).filter(|n| *n <= isize::MAX.cast_unsigned())?;
-    let mut out = cap::Vec::with_capacity(size);
-    out.extend_from_slice(text.as_bytes());
-    out.push(0);
+    let mut out = cap::Vec::with_capacity(size, alloc);
+    out.extend_from_slice(text.as_bytes(), alloc);
+    out.push(0, alloc);
     Some(out)
 }
 
@@ -1188,7 +1188,7 @@ fn environment<'a>(
     alloc: Alloc<'a>,
     keep: &mut Option<Environment<'a>>,
 ) -> Option<i32> {
-    with alloc = alloc {
+    {
     // TMPDIR adds one line and the C pointer table has a trailing null.
     let Some(slots) = vars.len().checked_add(2) else {
         return Some(i32::from(Errno::Overflow.raw()));
@@ -1198,22 +1198,22 @@ fn environment<'a>(
     {
         return Some(i32::from(Errno::Overflow.raw()));
     }
-    let mut lines = Covariant::new(cap::Vec::with_capacity(slots - 1), alloc);
-    let mut texts = guard(cap::Vec::with_capacity(slots), alloc);
+    let mut lines = Covariant::new(cap::Vec::with_capacity(slots - 1, alloc), alloc);
+    let mut texts = guard(cap::Vec::with_capacity(slots, alloc), alloc);
     for (name, value) in vars.iter().copied().chain([("TMPDIR", temp)]) {
         let size = name.len().checked_add(value.len()).and_then(|n| n.checked_add(2));
         let Some(size) = size.filter(|n| *n <= isize::MAX.cast_unsigned()) else {
             return Some(i32::from(Errno::Overflow.raw()));
         };
-        let mut line = guard(cap::Vec::with_capacity(size), alloc);
-        line.get_mut().0.extend_from_slice(name.as_bytes());
-        line.get_mut().0.push(b'=');
-        line.get_mut().0.extend_from_slice(value.as_bytes());
-        line.get_mut().0.push(0);
-        texts.get_mut().0.push(line.get_mut().0.as_mut_ptr().cast::<c_char>());
-        lines.get_mut().0.push(line);
+        let mut line = guard(cap::Vec::with_capacity(size, alloc), alloc);
+        line.get_mut().0.extend_from_slice(name.as_bytes(), alloc);
+        line.get_mut().0.push(b'=', alloc);
+        line.get_mut().0.extend_from_slice(value.as_bytes(), alloc);
+        line.get_mut().0.push(0, alloc);
+        texts.get_mut().0.push(line.get_mut().0.as_mut_ptr().cast::<c_char>(), alloc);
+        lines.get_mut().0.push(line, alloc);
     }
-    texts.get_mut().0.push(core::ptr::null_mut());
+    texts.get_mut().0.push(core::ptr::null_mut(), alloc);
     let kept = keep.insert(Environment { _lines: lines, texts });
     let table = kept.texts.get_mut().0.as_mut_ptr();
     #[cfg(target_os = "macos")]
@@ -1236,9 +1236,9 @@ fn environment<'a>(
 fn sandbox(profile: &str, temp: &[u8], alloc: Alloc<'_>) -> Option<i32> {
     #[cfg(target_os = "macos")]
     {
-        with alloc = alloc {
+        {
         let _ = temp;
-        let Some(text) = c_text(profile) else {
+        let Some(text) = c_text(profile, alloc) else {
             return Some(i32::from(Errno::Overflow.raw()));
         };
         let text = guard(text, alloc);

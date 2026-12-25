@@ -822,7 +822,7 @@ impl P<'_> {
         Ok(if n == "static" { Lt::Static } else { Lt::Named(n) })
     }
 
-    pub fn ty(&mut self) -> Parsed<TyA> {
+    pub(crate) fn ty(&mut self) -> Parsed<TyA> {
         enum Frame {
             Ref(Lt, Mutbl),
             Ptr(Mutbl),
@@ -1063,7 +1063,7 @@ impl P<'_> {
         Ok(TyA::Proj { self_ty: Box::new(self_ty), trait_, args, name, own, rigid })
     }
 
-    pub fn pred(&mut self) -> Parsed<PredA> {
+    pub(crate) fn pred(&mut self) -> Parsed<PredA> {
         let mut binders = [const { None }; 16];
         let mut nb = 0usize;
         while self.eat_word("for") {

@@ -122,7 +122,7 @@ pub(super) struct TextSink<'s, 'a>(pub(super) &'s mut cap::String, pub(super) Al
 
 impl Put for TextSink<'_, '_> {
     fn put_str(&mut self, text: &str) {
-        with alloc = self.1 { self.0.push_str(text) }
+        { let alloc = self.1; self.0.push_str(text, alloc) }
     }
 }
 
@@ -237,8 +237,8 @@ pub fn write_string<B: Allocator>(text: &str, out: &mut String<B>) {
 
 /// `text` as a TOML string in `form`; refused, with nothing written, when the form cannot
 /// hold it ([`StringForm::holds`]).
-pub fn write_string_in_form(text: &str, form: StringForm, out: &mut cap::String) -> Result<(), StringForm>
-    using alloc: Alloc<'_> {
+pub fn write_string_in_form(text: &str, form: StringForm, out: &mut cap::String, alloc: Alloc<'_>) -> Result<(), StringForm>
+{
     match form.holds(text) {
         true => {
             write_string_as(text, form, &mut TextSink(out, alloc));
@@ -335,7 +335,7 @@ pub(super) fn key_to(key: &str, out: &mut impl Put) {
 }
 
 /// A dotted key, `a.b."c d"`: each part as [`write_key`] writes it, joined by `.`.
-pub fn write_dotted_key<K: AsRef<str>>(parts: &[K], out: &mut cap::String) using alloc: Alloc<'_> {
+pub fn write_dotted_key<K: AsRef<str>>(parts: &[K], out: &mut cap::String, alloc: Alloc<'_>) {
     let out = &mut TextSink(out, alloc);
     for (i, part) in parts.iter().enumerate() {
         if i > 0 {
@@ -347,8 +347,8 @@ pub fn write_dotted_key<K: AsRef<str>>(parts: &[K], out: &mut cap::String) using
 
 /// `value` as an inline TOML value (`1`, `"x"`, `[1, 2]`, `{ a = 1 }`) appended to `out`,
 /// walked with a stack in the same capability as the output.
-pub fn write_inline<'a, A: Allocator>(value: &Value<A>, out: &mut cap::String) -> Result<(), WriteError<Alloc<'a>>>
-    using alloc: Alloc<'a> {
+pub fn write_inline<'a, A: Allocator>(value: &Value<A>, out: &mut cap::String, alloc: Alloc<'a>) -> Result<(), WriteError<Alloc<'a>>>
+{
     inline(value, &mut TextSink(out, alloc), &[], alloc)
 }
 
@@ -469,12 +469,12 @@ pub fn write_document<A: Allocator, B: Allocator + Clone>(
 ) -> Result<(), WriteError<B>> {
     let erased = Erased::new(out.allocator().clone());
     let scratch = erased.handle();
-    with alloc = scratch {
+    { let alloc = scratch;
         let mut steps = LinearGuard::new(Vec::<Step<'_>>::new(), |v| v.drop_with(scratch));
         let mut stack = LinearGuard::new(Vec::new(), |v| v.drop_with(scratch));
         let root = Path { depth: 0 };
-        plain(map, root, out, options, &mut steps)?;
-        stack.push(Table { map, next: 0, element: 0 });
+        plain(map, root, out, options, &mut steps, alloc)?;
+        stack.push(Table { map, next: 0, element: 0 }, alloc);
         while let Some((top, parents)) = stack.as_mut_slice().split_last_mut() {
             let table = *top;
             let Some((key, value)) = table.map.entry_at(table.next) else {
@@ -507,7 +507,7 @@ pub fn write_document<A: Allocator, B: Allocator + Clone>(
                     }
                 },
             };
-            steps.push(Step::Key(key));
+            steps.push(Step::Key(key), alloc);
             let header_due = match array {
                 true => true,
                 false => {
@@ -518,10 +518,10 @@ pub fn write_document<A: Allocator, B: Allocator + Clone>(
                 header(out, steps.as_slice(), array);
             }
             if array {
-                steps.push(Step::Index(table.element));
+                steps.push(Step::Index(table.element), alloc);
             }
-            plain(child, path, out, options, &mut steps)?;
-            stack.push(Table { map: child, next: 0, element: 0 });
+            plain(child, path, out, options, &mut steps, alloc)?;
+            stack.push(Table { map: child, next: 0, element: 0 }, alloc);
         }
         Ok(())
     }
@@ -554,12 +554,13 @@ fn plain<'v, A: Allocator, B: Allocator + Clone>(
     out: &mut String<B>,
     options: DocumentOptions,
     steps: &mut Vec<Step<'v>>,
-) -> Result<(), WriteError<B>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), WriteError<B>> {
     for (key, value) in map.iter() {
         if let Entry::Plain = entry(value, path.child(), options, 0) {
             write_key(key, out);
             out.push_str(" = ");
-            steps.push(Step::Key(key));
+            steps.push(Step::Key(key), alloc);
             let owner = out.allocator().clone();
             let written = inline(value, out, steps.as_slice(), owner);
             steps.pop();

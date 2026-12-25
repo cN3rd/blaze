@@ -86,11 +86,11 @@ pub(crate) enum AttributesFile {
 
 /// Git consults worktree rules even when the rules themselves are untracked.
 /// Ask for absences too, so a later creation invalidates the answer.
-pub(crate) fn checkout_text_auto(index: &Index<'_>, work: &str, common: &str, files: &mut impl GitFiles) -> Result<bool, Refused> using alloc: Alloc<'_> {
-    let mut bytes = Scratch::new();
-    let mut auto = worktree_rules(index, work, ".gitattributes", AttributesFile::Top, files, &mut bytes)?;
+pub(crate) fn checkout_text_auto(index: &Index<'_>, work: &str, common: &str, files: &mut impl GitFiles, alloc: Alloc<'_>) -> Result<bool, Refused> {
+    let mut bytes = Scratch::new(alloc);
+    let mut auto = worktree_rules(index, work, ".gitattributes", AttributesFile::Top, files, &mut bytes, alloc)?;
     bytes.clear();
-    if files.read(&join(common, "info/attributes").0, &mut bytes) {
+    if files.read(&join(common, "info/attributes", alloc).0, &mut bytes, alloc) {
         auto |= sets_text_auto(&bytes, AttributesFile::Top)?;
     }
     let nested = AttributesFile::Nested { top_sets_auto: auto };
@@ -105,8 +105,8 @@ pub(crate) fn checkout_text_auto(index: &Index<'_>, work: &str, common: &str, fi
                 return Err(Refused::WorktreeDepth);
             }
             if slash >= shared {
-                let relative = join(path.get(..slash).ok_or(Refused::QuotedPath)?, ".gitattributes");
-                worktree_rules(index, work, &relative.0, nested, files, &mut bytes)?;
+                let relative = join(path.get(..slash).ok_or(Refused::QuotedPath)?, ".gitattributes", alloc);
+                worktree_rules(index, work, &relative.0, nested, files, &mut bytes, alloc)?;
             }
         }
         previous = path;
@@ -114,9 +114,9 @@ pub(crate) fn checkout_text_auto(index: &Index<'_>, work: &str, common: &str, fi
     Ok(auto)
 }
 
-fn worktree_rules(index: &Index<'_>, work: &str, relative: &str, file: AttributesFile, files: &mut impl GitFiles, bytes: &mut Scratch<'_, u8>) -> Result<bool, Refused> using alloc: Alloc<'_> {
+fn worktree_rules(index: &Index<'_>, work: &str, relative: &str, file: AttributesFile, files: &mut impl GitFiles, bytes: &mut Scratch<'_, u8>, alloc: Alloc<'_>) -> Result<bool, Refused> {
     bytes.clear();
-    if files.read(&join(work, relative).0, bytes) {
+    if files.read(&join(work, relative, alloc).0, bytes, alloc) {
         return sets_text_auto(bytes, file);
     }
     if index.entries.binary_search_by(|entry| entry.path.as_str().cmp(relative)).is_ok() {

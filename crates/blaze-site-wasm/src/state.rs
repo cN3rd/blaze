@@ -124,15 +124,15 @@ pub struct SiteClient<'a> {
 
 impl<'a> SiteClient<'a> {
     pub fn new(alloc: Alloc<'a>) -> Result<Self, EcsError> {
-        with alloc = alloc {
+        {
             // Every fallible setup step must release the world before the arena goes away.
-            let mut world = guard_in(World::new()?, alloc);
+            let mut world = guard_in(World::new(alloc)?, alloc);
             let w = &mut world.0;
-            let _ = w.register_copy::<ProjectRow>()?;
-            let _ = w.register_copy::<UiState>()?;
+            let _ = w.register_copy::<ProjectRow>(alloc)?;
+            let _ = w.register_copy::<UiState>(alloc)?;
 
-            let board = w.spawn_named("scoreboard")?;
-            let ui_ent = w.spawn_named("ui_state")?;
+            let board = w.spawn_named("scoreboard", alloc)?;
+            let ui_ent = w.spawn_named("ui_state", alloc)?;
             w.set(
                 ui_ent,
                 UiState {
@@ -145,6 +145,7 @@ impl<'a> SiteClient<'a> {
                     run_start_ms: 0,
                     need_start_stamp: false,
                 },
+                alloc,
             )?;
 
             let specs = [
@@ -157,9 +158,9 @@ impl<'a> SiteClient<'a> {
             ];
             let mut rows = [Entity::NULL; 6];
             for (slot, row) in rows.iter_mut().zip(specs) {
-                let e = w.spawn()?;
-                w.set_parent(e, board)?;
-                w.set(e, row)?;
+                let e = w.spawn(alloc)?;
+                w.set_parent(e, board, alloc)?;
+                w.set(e, row, alloc)?;
                 *slot = e;
             }
 
@@ -182,9 +183,7 @@ impl<'a> SiteClient<'a> {
             loop {
                 let doc = read_search_doc(&mut rest, alloc)?;
                 if !doc.url.is_empty() && !doc.title.is_empty() {
-                    with alloc = alloc {
-                        docs.0.try_push(doc).map_err(|err| SearchError::Capacity(err.why))?;
-                    }
+                    docs.0.try_push(doc, alloc).map_err(|err| SearchError::Capacity(err.why))?;
                 }
                 rest = rest.trim_start_matches(json_space);
                 if rest == "]" {
@@ -232,9 +231,7 @@ impl<'a> SiteClient<'a> {
                 }
             }
             if matched_all {
-                with alloc = alloc {
-                    scored.0.try_push((score, idx)).map_err(|err| err.why)?;
-                }
+                scored.0.try_push((score, idx), alloc).map_err(|err| err.why)?;
             }
         }
 
@@ -370,9 +367,7 @@ impl<'a> SiteClient<'a> {
 
         out.try_push(']')?;
         let alloc = self.search_docs.1;
-        with alloc = alloc {
-            self.world.0.set(self.ui_ent, next_ui)?;
-        }
+        self.world.0.set(self.ui_ent, next_ui, alloc)?;
         Ok(())
     }
 

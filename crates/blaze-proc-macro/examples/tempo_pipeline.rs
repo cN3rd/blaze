@@ -19,8 +19,9 @@
 //! proc macro there is counted apart and never matched by name to another crate's. A
 //! single-segment attribute the language defines (`test`, `inline`, ..) is the language's.
 
-#![feature(allocator_api)]
+#![feature(register_tool)]
 #![forbid(unsafe_code)]
+#![register_tool(blaze)]
 
 mod common;
 #[path = "tempo_pipeline/uses.rs"]
@@ -451,8 +452,9 @@ struct Noted<'n, E> {
 impl<E: Expand> Expand for Noted<'_, E> {
     fn expand_body<'out>(
         &mut self, call: BodyCall<'_>, cfg: &mut dyn Cfg, out: &mut BodyOut<'out>,
-    ) -> Expansion using alloc: Alloc<'out> {
-        let e = self.inner.expand_body(call, cfg, out);
+        alloc: Alloc<'out>,
+    ) -> Expansion {
+        let e = self.inner.expand_body(call, cfg, out, alloc);
         match e {
             Expansion::Expanded => self.expanded += 1,
             Expansion::Unsupported => self.unsupported += 1,
@@ -518,7 +520,7 @@ impl Bodies {
             }
         } else {
             let mut tys = PortableTys::new_in(alloc);
-            let converted = with alloc = alloc { to_typeck(view, ItemKey(0), &mut tys, &mut Unresolved) };
+            let converted = { to_typeck(view, ItemKey(0), &mut tys, &mut Unresolved, alloc) };
             match converted {
                 Ok(_) => {
                     self.clean[from] += 1;

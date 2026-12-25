@@ -286,8 +286,7 @@ fn encoding_error(command: &Command, error: io::Error) -> LinkError {
 }
 
 /// Encodes `os` as a NUL-terminated UTF-16 sequence into `out`, refusing embedded NULs.
-fn encode_wide_nul_into(os: &OsStr, out: &mut cap::Vec<u16>) -> Result<(), WinError>
-using alloc: Alloc<'_>
+fn encode_wide_nul_into(os: &OsStr, out: &mut cap::Vec<u16>, alloc: Alloc<'_>) -> Result<(), WinError>
 {
     out.clear();
     out.try_reserve(os.len() + 1).map_err(|_| WinError(ERROR_NOT_ENOUGH_MEMORY))?;
@@ -301,10 +300,9 @@ using alloc: Alloc<'_>
 }
 
 /// Returns `true` iff `path` names an existing non-directory file on Windows.
-fn is_existing_file(path: &Path, scratch: &mut cap::Vec<u16>) -> Result<bool, WinError>
-using alloc: Alloc<'_>
+fn is_existing_file(path: &Path, scratch: &mut cap::Vec<u16>, alloc: Alloc<'_>) -> Result<bool, WinError>
 {
-    encode_wide_nul_into(path.as_os_str(), scratch)?;
+    encode_wide_nul_into(path.as_os_str(), scratch, alloc)?;
     let cstr = WideCStr::new(scratch.as_slice()).ok_or(WinError(ERROR_INVALID_PARAMETER))?;
     Ok(get_file_attributes(cstr).is_ok_and(|attrs| (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0))
 }
@@ -317,8 +315,8 @@ fn resolve_program_into(
     env: &[(OsString, OsString)],
     dir: &Path,
     out: &mut cap::Vec<u16>,
+    alloc: Alloc<'_>,
 ) -> Result<bool, WinError>
-using alloc: Alloc<'_>
 {
     let mut has_sep = false;
     for unit in program.as_os_str().encode_wide() {
@@ -331,10 +329,10 @@ using alloc: Alloc<'_>
     }
     if has_sep {
         if program.is_absolute() || dir.as_os_str().is_empty() {
-            encode_wide_nul_into(program.as_os_str(), out)?;
+            encode_wide_nul_into(program.as_os_str(), out, alloc)?;
         } else {
             let joined = dir.join(program);
-            encode_wide_nul_into(joined.as_os_str(), out)?;
+            encode_wide_nul_into(joined.as_os_str(), out, alloc)?;
         }
         return Ok(true);
     }
@@ -363,16 +361,16 @@ using alloc: Alloc<'_>
         } else {
             dir.join(entry_path).join(program)
         };
-        if is_existing_file(&base, &mut probe_scratch)? {
-            encode_wide_nul_into(base.as_os_str(), out)?;
+        if is_existing_file(&base, &mut probe_scratch, alloc)? {
+            encode_wide_nul_into(base.as_os_str(), out, alloc)?;
             return Ok(true);
         }
         if !has_ext {
             let mut with_exe = base.into_os_string();
             with_exe.push(".exe");
             let candidate = PathBuf::from(with_exe);
-            if is_existing_file(&candidate, &mut probe_scratch)? {
-                encode_wide_nul_into(candidate.as_os_str(), out)?;
+            if is_existing_file(&candidate, &mut probe_scratch, alloc)? {
+                encode_wide_nul_into(candidate.as_os_str(), out, alloc)?;
                 return Ok(true);
             }
         }
@@ -476,8 +474,8 @@ pub fn start_run(command: &Command, link: &RunLink<'_>) -> Result<Started, LinkE
     let erased = Erased::new(&frame);
     let alloc = erased.handle();
     let mut app_wide = wide_buf(alloc);
-    let has_app = with alloc = alloc {
-        resolve_program_into(&command.program, &command.env, &command.dir, &mut app_wide)
+    let has_app = {
+        resolve_program_into(&command.program, &command.env, &command.dir, &mut app_wide, alloc)
     }.map_err(map_win)?;
     let argv0 = match link.arg0 {
         Some(arg0) => Path::new(arg0),
@@ -485,16 +483,16 @@ pub fn start_run(command: &Command, link: &RunLink<'_>) -> Result<Started, LinkE
     };
     // The environment can exceed the PATH scratch frame's bound.
     let encoded = Frame::new(MemTag::Frames).map_err(|_| map_win(WinError(ERROR_NOT_ENOUGH_MEMORY)))?;
-    let (mut cmd_line, env_block) = with alloc = Alloc::of(&encoded) {
+    let (mut cmd_line, env_block) = { let alloc = Alloc::of(&encoded);
         (
-            crate::create_process::command_line(argv0, &command.args).map_err(map_io)?,
+            crate::create_process::command_line(argv0, &command.args, alloc).map_err(map_io)?,
             crate::create_process::environment(&command.env).map_err(map_io)?,
         )
     };
     let mut dir_wide = wide_buf(alloc);
     let has_dir = !command.dir.as_os_str().is_empty();
     if has_dir {
-        with alloc = alloc { encode_wide_nul_into(command.dir.as_os_str(), &mut dir_wide) }.map_err(map_win)?;
+        ({ encode_wide_nul_into(command.dir.as_os_str(), &mut dir_wide, alloc) }).map_err(map_win)?;
     }
 
     let streams = prepare_streams(command, link.streams)?;
@@ -598,20 +596,20 @@ pub fn start_detached(command: &Command) -> Result<u32, LinkError> {
     let erased = Erased::new(&frame);
     let alloc = erased.handle();
     let mut app_wide = wide_buf(alloc);
-    let has_app = with alloc = alloc {
-        resolve_program_into(&command.program, &command.env, &command.dir, &mut app_wide)
+    let has_app = {
+        resolve_program_into(&command.program, &command.env, &command.dir, &mut app_wide, alloc)
     }.map_err(map_win)?;
     let encoded = Frame::new(MemTag::Frames).map_err(|_| map_win(WinError(ERROR_NOT_ENOUGH_MEMORY)))?;
-    let (mut cmd_line, env_block) = with alloc = Alloc::of(&encoded) {
+    let (mut cmd_line, env_block) = { let alloc = Alloc::of(&encoded);
         (
-            crate::create_process::command_line(&command.program, &command.args).map_err(map_io)?,
+            crate::create_process::command_line(&command.program, &command.args, alloc).map_err(map_io)?,
             crate::create_process::environment(&command.env).map_err(map_io)?,
         )
     };
     let mut dir_wide = wide_buf(alloc);
     let has_dir = !command.dir.as_os_str().is_empty();
     if has_dir {
-        with alloc = alloc { encode_wide_nul_into(command.dir.as_os_str(), &mut dir_wide) }.map_err(map_win)?;
+        ({ encode_wide_nul_into(command.dir.as_os_str(), &mut dir_wide, alloc) }).map_err(map_win)?;
     }
 
     let null_in = open_null_device(false, true).map_err(map_win)?;
@@ -687,7 +685,7 @@ mod tests {
         let mut buf = [0u8; 256];
         loop {
             match crate::ok(pipe.read_some(&mut buf, bound, clock)) {
-                Read::Bytes(n) => with alloc = alloc { out.extend_from_slice(&buf[..n]) },
+                Read::Bytes(n) => { out.extend_from_slice(&buf[..n]) },
                 Read::Closed => break,
                 Read::Deadline => panic!("pipe read hit deadline before closing"),
             }

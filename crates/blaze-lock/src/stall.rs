@@ -218,8 +218,8 @@ pub fn analyze_in<A: Allocator + Clone>(
     let old = |row: &WaitRow| now_ns.saturating_sub(row.since_ns) >= threshold_ns;
     let output = alloc;
     let scratch = Erased::new(&output);
-    with alloc = scratch.handle() {
-        let mut path = cap::Vec::<&(Cell<Visit<'_>>, &WaitRow)>::try_with_capacity(n)
+    { let alloc = scratch.handle();
+        let mut path = cap::Vec::<&(Cell<Visit<'_>>, &WaitRow)>::try_with_capacity(n, alloc)
             .map_err(refused)?;
         for row in waits {
             let Some(Some(seed)) = by_thread.get(&row.thread) else {
@@ -256,7 +256,7 @@ pub fn analyze_in<A: Allocator + Clone>(
                     }
                     Visit::Fresh(holder) => {
                         current.0.set(Visit::Walking(path.len()));
-                        path.try_push(current).map_err(|err| refused(err.why))?;
+                        path.try_push(current, alloc).map_err(|err| refused(err.why))?;
                         match by_thread.get(&holder) {
                             Some(Some(next)) if next.1.holder.is_some() => current = next,
                             Some(_) | None => break Some((current.1, holder)),
@@ -396,12 +396,12 @@ mod tests {
 
     #[test]
     fn long_tail_never_enters_or_duplicates_the_cycle() -> Result<(), StallError> {
-        with alloc = blaze_own::testing::heap().alloc() {
+        { let alloc = blaze_own::testing::heap().alloc();
             let mut rows = cap::Vec::<WaitRow>::new();
             for thread in 1..4096 {
-                rows.push(row(thread, 0, Some(thread + 1)));
+                rows.push(row(thread, 0, Some(thread + 1)), alloc);
             }
-            rows.push(row(4096, 0, Some(4095)));
+            rows.push(row(4096, 0, Some(4095)), alloc);
             let stalls = analyze_in(rows.as_slice(), 1, 1, TestHeap)?;
             let [Stall::Deadlock { cycle }] = stalls.as_slice() else {
                 panic!("expected one cycle");

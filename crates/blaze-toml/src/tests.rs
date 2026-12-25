@@ -229,14 +229,14 @@ fn datetimes_are_typed_and_checked() {
     with_doc(
         "odt = 1979-05-27T07:32:00.999999-07:00\nz = 1979-05-27 07:32:00Z\nld = 2024-02-29\nlt = 00:32:00.5\nldt = 1979-05-27t07:32:60",
         |doc| {
-            with alloc = heap() {
+            { let alloc = heap();
                 let mut shown = cap::Vec::new();
-                shown.extend_from_iter(doc.root().children().map(|item| format(heap(), format_args!("{}", some(item.as_datetime())))));
+                shown.extend_from_iter(doc.root().children().map(|item| format(heap(), format_args!("{}", some(item.as_datetime())))), alloc);
                 assert_eq!(
                     shown.as_slice(),
                     ["1979-05-27T07:32:00.999999-07:00", "1979-05-27T07:32:00Z", "2024-02-29", "00:32:00.5", "1979-05-27T07:32:60"]
                 );
-                shown.free();
+                shown.free(alloc);
             }
             assert_eq!(some(doc.root().get("ld")).kind(), Kind::Datetime);
             assert_eq!(doc.to_value_in(heap()).get("lt"), Some(&Value::text("00:32:00.5", heap())), "lowered as RFC 3339 text");
@@ -342,11 +342,11 @@ fn toml_1_1_forms_read() {
         Value::record(heap()).field("s", "a\u{1b}bA\u{e9}").field("k-\u{1b}", "\u{1b}z").build()
     );
     with_doc("lt = 07:32\nldt = 1979-05-27T07:32\nodt = 1979-05-27 07:32Z\noff = 1979-05-27T07:32+05:30", |doc| {
-        with alloc = heap() {
+        { let alloc = heap();
             let mut shown = cap::Vec::new();
-            shown.extend_from_iter(doc.root().children().map(|item| format(heap(), format_args!("{}", some(item.as_datetime())))));
+            shown.extend_from_iter(doc.root().children().map(|item| format(heap(), format_args!("{}", some(item.as_datetime())))), alloc);
             assert_eq!(shown.as_slice(), ["07:32:00", "1979-05-27T07:32:00", "1979-05-27T07:32:00Z", "1979-05-27T07:32:00+05:30"]);
-            shown.free();
+            shown.free(alloc);
         }
     });
 }
@@ -496,11 +496,11 @@ fn dotted_keys_multiply_inline_depth_without_recursing() {
     with_doc(&text, |doc| {
         assert_eq!(doc.len(), 2 + limits.most_depth * limits.most_key_parts);
         let value = doc.to_value_in(heap());
-        with alloc = heap() {
+        { let alloc = heap();
             let mut out = cap::String::new();
-            ok(write_inline(some(value.get("a")), &mut out));
+            ok(write_inline(some(value.get("a")), &mut out, alloc));
             assert_eq!(out.as_str().matches("{ ").count(), limits.most_depth * limits.most_key_parts);
-            out.free();
+            out.free(alloc);
         }
     });
 }
@@ -511,21 +511,21 @@ fn deep_nesting_reads_lowers_writes_and_drops_at_one_million_levels() {
         let inner = nested_toml(n);
         let text = format(heap(), format_args!("a = {inner}\n"));
         let value = ok(Document::with_parsed(&text, limits, heap(), |doc| doc.to_value_in(heap())));
-        with alloc = heap() {
+        { let alloc = heap();
             let mut out = cap::String::new();
-            ok(write_inline(some(value.get("a")), &mut out));
+            ok(write_inline(some(value.get("a")), &mut out, alloc));
             assert_eq!(out.as_str(), inner.as_str(), "write(lower(read(text))) is the text");
-            out.free();
+            out.free(alloc);
         }
         let mut document = String::new_in(heap());
         ok(write_document(some(value.as_map()), &mut document, DocumentOptions::CARGO));
         drop(value);
         let again = ok(Document::with_parsed(document.as_str(), limits, heap(), |doc| doc.to_map_in(heap())));
-        with alloc = heap() {
+        { let alloc = heap();
             let mut out = cap::String::new();
-            ok(write_inline(some(again.get("a")), &mut out));
+            ok(write_inline(some(again.get("a")), &mut out, alloc));
             assert_eq!(out.as_str(), inner.as_str(), "the document written reads back the same");
-            out.free();
+            out.free(alloc);
         }
         drop(again);
         let past = format(heap(), format_args!("a = {}\n", nested_toml(n + 1)));
@@ -696,19 +696,19 @@ fn strings_and_keys_are_spelled_as_cargo_spells_them() {
     assert_eq!(StringForm::of("a'b"), StringForm::Basic);
     assert!(StringForm::MultiLineLiteral.holds("''x''"));
     assert!(!StringForm::MultiLineLiteral.holds(&repeated("'", 256)));
-    with alloc = heap() {
+    { let alloc = heap();
         let mut out = cap::String::new();
-        let refused = write_string_in_form("a'b", StringForm::Literal, &mut out);
+        let refused = write_string_in_form("a'b", StringForm::Literal, &mut out, alloc);
         assert_eq!(refused, Err(StringForm::Literal));
         assert!(out.is_empty());
-        ok(write_string_in_form("a\nb", StringForm::MultiLineLiteral, &mut out));
+        ok(write_string_in_form("a\nb", StringForm::MultiLineLiteral, &mut out, alloc));
         assert_eq!(out.as_str(), "'''\na\nb'''");
-        out.free();
+        out.free(alloc);
     }
 
-    let key = |parts: &[&str]| with alloc = heap() {
+    let key = |parts: &[&str]| { let alloc = heap();
         let mut out = cap::String::new();
-        write_dotted_key(parts, &mut out);
+        write_dotted_key(parts, &mut out, alloc);
         let line = format(heap(), format_args!("{} = 1", out.as_str()));
         let mut v = lower(&line);
         for part in parts {
@@ -716,7 +716,7 @@ fn strings_and_keys_are_spelled_as_cargo_spells_them() {
         }
         assert_eq!(v, Value::from_in(&1, heap()), "{line:?}");
         let key = String::from_str_in(out.as_str(), heap());
-        out.free();
+        out.free(alloc);
         key
     };
     assert_eq!(key(&["a-b_1"]), "a-b_1");
@@ -833,12 +833,12 @@ fn the_writer_writes_cargo_layout() {
         .build_map();
     ok(write_document(&map, &mut out, deep));
     assert_eq!(out.as_str(), "t = \"\\u0001\\\"\\\\\\u007F\"\n\n[a.b]\nc = 1\n");
-    with alloc = heap() {
+    { let alloc = heap();
         let mut out = cap::String::new();
         let floats = Value::from_in(&[1.0f64, -0.0, 1e300, f64::NAN, f64::NEG_INFINITY], heap());
-        ok(write_inline(&floats, &mut out));
+        ok(write_inline(&floats, &mut out, alloc));
         assert_eq!(out.as_str(), "[1.0, -0.0, 1e300, nan, -inf]");
-        out.free();
+        out.free(alloc);
     }
 }
 
@@ -851,11 +851,11 @@ fn the_writer_refuses_by_path() {
     let error = err(write_document(&map, &mut out, DocumentOptions::CARGO));
     assert_eq!((error.path(), error.what), ("a.b[1]", Unwritable::Null));
     assert_eq!(format(heap(), format_args!("{error}")), "a.b[1]: null has no TOML form");
-    with alloc = heap() {
+    { let alloc = heap();
         let mut out = cap::String::new();
-        let error = err(write_inline(&Value::from_in(&u64::MAX, heap()), &mut out));
+        let error = err(write_inline(&Value::from_in(&u64::MAX, heap()), &mut out, alloc));
         assert_eq!((error.path(), error.what), ("", Unwritable::Integer(u64::MAX)));
-        out.free();
+        out.free(alloc);
     }
     let mut map = Map::new_in(heap());
     map.insert(String::from_str_in("x", heap()), Value::Bytes(blaze_own::Vec::from_array_in([1u8], heap())));
@@ -1112,9 +1112,9 @@ fn draw_text(tape: &Tape) -> (TestString, Measures) {
         text.push_str(" = ");
         let depth = tape.int_in(0usize..=3, "depth");
         m.depth = m.depth.max(depth);
-        with alloc = heap() {
-            let mut opens = cap::Vec::with_capacity(depth);
-            opens.extend_from_iter((0..depth).map(|_| tape.coin("array")));
+        { let alloc = heap();
+            let mut opens = cap::Vec::with_capacity(depth, alloc);
+            opens.extend_from_iter((0..depth).map(|_| tape.coin("array")), alloc);
             for &array in opens.as_slice() {
                 text.push_str(if array { "[" } else { "{ x = " });
             }
@@ -1138,7 +1138,7 @@ fn draw_text(tape: &Tape) -> (TestString, Measures) {
             for &array in opens.as_slice().iter().rev() {
                 text.push_str(if array { "]" } else { " }" });
             }
-            opens.free();
+            opens.free(alloc);
         }
         text.push('\n');
     }

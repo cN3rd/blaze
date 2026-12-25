@@ -25,7 +25,6 @@
 
 use core::alloc::Allocator;
 
-use blaze_own::Alloc;
 use blaze_typeck::{Adt, AdtKind, FloatTy, PNode, PTy};
 
 use super::simd_rule::{MAX_ALIGN, vector_shape};
@@ -71,8 +70,8 @@ impl<A: Allocator + Clone> Layouts<A> {
             .ok_or(refuse(Refusal::Malformed("a struct's fields past their column")))?;
         let [field] = fields else { return Err(refuse(Refusal::Malformed("a laid-out vector without exactly one field"))) };
         let list = view.list(l).map_err(|e| refuse(Refusal::checked_type(e)))?;
-        let args = with alloc = cx.scratch {
-            crate::guarded::guard(blaze_own::cap::Vec::from_slice(list), cx.scratch)
+        let args = { let alloc = cx.scratch;
+            crate::guarded::guard(blaze_own::cap::Vec::from_slice(list, alloc), cx.scratch)
         };
         let array = ground(adt.types, field.ty, args.0.as_slice(), cx.ground, cx.scratch, facts).map_err(|e| refuse(Refusal::Ground(e)))?;
         let array = self.of(array, cx)?;

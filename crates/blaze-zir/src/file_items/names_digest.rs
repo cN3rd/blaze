@@ -16,7 +16,7 @@ mod tests {
 
     /// Every form the names-message encoder has an arm for, then enough entries to fill more than one batch,
     /// one of them with an attribute longer than a batch's bytes.
-    fn fixture<'a>() -> Guarded<'a, String> using alloc: Alloc<'a> {
+    fn fixture<'a>(alloc: Alloc<'a>) -> Guarded<'a, String> {
         let mut text = string(alloc);
         text.push_str(
             "#![no_std]\n\
@@ -32,12 +32,13 @@ mod tests {
              #[macro_export] macro_rules! mr { () => {}; }\nmacro md() {}\nmr!();\n\
              #[tokio::main] fn attr_macro() {}\n#[rustfmt::skip] fn tool() {}\n#[cfg_attr(a, b)] fn held() {}\n\
              fn holds() { struct Inner; }\n/// docs\n#[inline] fn docs() {}\n",
+            alloc,
         );
-        text.push_str("#[doc(alias = \"");
+        text.push_str("#[doc(alias = \"", alloc);
         for _ in 0..BATCH_BYTES + 7 {
-            text.push('x');
+            text.push('x', alloc);
         }
-        text.push_str("\")] fn long() {}\n");
+        text.push_str("\")] fn long() {}\n", alloc);
         for at in 0..3 * BATCH + 5 {
             blaze_own::format_into!(&mut text, "pub fn f{at}(a: u8) -> u8 {{ a }}\n");
         }
@@ -51,15 +52,15 @@ mod tests {
     #[test]
     fn side_by_side_is_one_hasher_an_entry() -> Result<(), core::num::TryFromIntError> {
         let alloc = blaze_own::testing::heap().alloc();
-        let text = with alloc = alloc { fixture() };
+        let text = { fixture(alloc) };
         let outline = outline(&text, alloc);
         assert!(outline.items().len() > 3 * BATCH + 40, "{} entries", outline.items().len());
         assert!(outline.errors().is_empty(), "{:?}", outline.errors());
         for (at, item) in outline.items().iter().enumerate() {
             let calls_macros =
                 item.parent.map_or(true, |parent| lowered_one_by_one(outline.item(parent).detail));
-            let one = with alloc = alloc {
-                names_digest(&text, Edition::E2024.byte(), item, outline.attrs(item), calls_macros)
+            let one = {
+                names_digest(&text, Edition::E2024.byte(), item, outline.attrs(item), calls_macros, alloc)
             };
             let index = ItemIndex(u32::try_from(at)?);
             assert_eq!(outline.names_digest(index), one, "entry {at}: {item:?}");
@@ -321,15 +322,15 @@ mod tests {
 
         // 3. Large function with > 128 non-written blocks + a custom macro call still elides
         //    ordinary statements without hitting any fixed block cap.
-        let make_many_blocks = |val: &str| with alloc = alloc {
+        let make_many_blocks = |val: &str| {
             let mut s = string(alloc);
-            s.push_str("pub fn big() {\n");
+            s.push_str("pub fn big() {\n", alloc);
             for _ in 0..140 {
-                s.push_str("    if true { let _ = ");
-                s.push_str(val);
-                s.push_str("; }\n");
+                s.push_str("    if true { let _ = ", alloc);
+                s.push_str(val, alloc);
+                s.push_str("; }\n", alloc);
             }
-            s.push_str("    my_macro!(keep);\n}\n");
+            s.push_str("    my_macro!(keep);\n}\n", alloc);
             s
         };
         let big_before = make_many_blocks("1");

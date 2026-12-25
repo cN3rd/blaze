@@ -289,7 +289,8 @@ pub trait Expand {
         call: BodyCall<'_>,
         cfg: &mut dyn crate::body::Cfg,
         out: &mut BodyOut<'out>,
-    ) -> Expansion using alloc: Alloc<'out>;
+        alloc: Alloc<'out>,
+    ) -> Expansion;
 
     /// A new body's lowering starts: the expansions of the last are no longer asked for.
     fn begin_body(&mut self) {}

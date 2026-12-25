@@ -142,7 +142,8 @@ fn is_valid_lean_path(path: &str) -> bool {
 pub fn extract_trait_laws<'a>(
     view: ZirView<'a>,
     trait_item: ItemIdx,
-) -> CapVec<ZirTraitLaw<'a>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> CapVec<ZirTraitLaw<'a>> {
     if view.extensions.is_none() {
         return CapVec::new();
     }
@@ -242,7 +243,8 @@ pub fn extract_trait_laws<'a>(
             params_text,
             expr_text: expr_raw.trim(),
             token_range: toks,
-        });
+        },
+        alloc);
     }
     out.into_inner()
 }
@@ -254,7 +256,8 @@ pub fn extract_trait_laws<'a>(
 pub fn extract_impl_proofs<'a>(
     view: ZirView<'a>,
     impl_item: ItemIdx,
-) -> CapVec<ZirImplProof<'a>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> CapVec<ZirImplProof<'a>> {
     if view.extensions.is_none() {
         return CapVec::new();
     }
@@ -325,7 +328,8 @@ pub fn extract_impl_proofs<'a>(
             law_name,
             kind,
             token_range: toks,
-        });
+        },
+        alloc);
     }
     out.into_inner()
 }
@@ -352,9 +356,9 @@ mod tests {
                 law mapped<F: Fn(ty!(x => y))>(g: F): true;
             }
         "#;
-        with alloc = alloc {
-            let file = guard(lower_file(src, Edition::Edition2024, ext)?, alloc);
-            let laws = guard(extract_trait_laws(file.view(), ItemIdx(0)), alloc);
+        {
+            let file = guard(lower_file(src, Edition::Edition2024, ext, alloc)?, alloc);
+            let laws = guard(extract_trait_laws(file.view(), ItemIdx(0), alloc), alloc);
             assert_eq!(laws.len(), 2);
             assert_eq!(laws.as_slice()[0].params_text, "f: F");
             assert_eq!(laws.as_slice()[0].expr_text, "false");
@@ -374,9 +378,9 @@ mod tests {
                 proof external = lean : M.t;
             }
         "#;
-        with alloc = alloc {
-            let file = guard(lower_file(src, Edition::Edition2024, ext)?, alloc);
-            let proofs = guard(extract_impl_proofs(file.view(), ItemIdx(0)), alloc);
+        {
+            let file = guard(lower_file(src, Edition::Edition2024, ext, alloc)?, alloc);
+            let proofs = guard(extract_impl_proofs(file.view(), ItemIdx(0), alloc), alloc);
             assert_eq!(proofs.len(), 3);
             assert_eq!(proofs.as_slice()[0].kind, ZirProofKind::Expr("helpers::witness()"));
             assert_eq!(proofs.as_slice()[1].kind, ZirProofKind::Expr("lean::witness()"));
@@ -405,8 +409,8 @@ mod tests {
             }
         "#;
 
-        with alloc = alloc {
-            let file = guard(lower_file(src, Edition::Edition2024, ext)
+        {
+            let file = guard(lower_file(src, Edition::Edition2024, ext, alloc)
                 .map_err(|err| std::format!("lower lawful trait file: {err:?}"))?, alloc);
             let view = file.view();
 
@@ -423,7 +427,7 @@ mod tests {
             assert_eq!(trait_children, 1, "laws must be erased from runtime trait children");
             assert_eq!(impl_children, 1, "proofs must be erased from runtime impl children");
 
-            let laws = guard(extract_trait_laws(view, trait_idx), alloc);
+            let laws = guard(extract_trait_laws(view, trait_idx, alloc), alloc);
             assert_eq!(laws.len(), 3);
             assert_eq!(laws.as_slice()[0].name, "reflexive");
             assert_eq!(laws.as_slice()[0].params_text, "&self, a: &T");
@@ -431,7 +435,7 @@ mod tests {
             assert_eq!(laws.as_slice()[1].name, "antisymmetric");
             assert_eq!(laws.as_slice()[2].name, "transitive");
 
-            let proofs = guard(extract_impl_proofs(view, impl_idx), alloc);
+            let proofs = guard(extract_impl_proofs(view, impl_idx, alloc), alloc);
             assert_eq!(proofs.len(), 3);
             assert_eq!(proofs.as_slice()[0].law_name, "reflexive");
             assert_eq!(
@@ -457,11 +461,11 @@ mod tests {
                 fn law(&self) -> bool { true }
             }
         "#;
-        with alloc = alloc {
-            let file = guard(lower_file(plain_src, Edition::Edition2024, Extensions::NONE)
+        {
+            let file = guard(lower_file(plain_src, Edition::Edition2024, Extensions::NONE, alloc)
                 .map_err(|err| std::format!("lower plain Rust file: {err:?}"))?, alloc);
             let view = file.view();
-            let laws = guard(extract_trait_laws(view, ItemIdx(0)), alloc);
+            let laws = guard(extract_trait_laws(view, ItemIdx(0), alloc), alloc);
             assert!(laws.is_empty());
 
             // In Blaze edition, a bogus lead keyword (`bogus foo(a: i32): true;`) is NOT a law.
@@ -474,13 +478,13 @@ mod tests {
                     bogus foo = auto;
                 }
             "#;
-            let bogus_file = guard(lower_file(bogus_src, Edition::Edition2024, ext)
+            let bogus_file = guard(lower_file(bogus_src, Edition::Edition2024, ext, alloc)
                 .map_err(|err| std::format!("lower bogus file: {err:?}"))?, alloc);
             let bv = bogus_file.view();
             let trait_idx = item_index(bv, ItemKind::Trait)?;
             let impl_idx = item_index(bv, ItemKind::Impl)?;
-            let blaws = guard(extract_trait_laws(bv, trait_idx), alloc);
-            let bproofs = guard(extract_impl_proofs(bv, impl_idx), alloc);
+            let blaws = guard(extract_trait_laws(bv, trait_idx, alloc), alloc);
+            let bproofs = guard(extract_impl_proofs(bv, impl_idx, alloc), alloc);
             assert!(blaws.is_empty(), "non-`law` identifier must not extract as a trait law");
             assert!(bproofs.is_empty(), "non-`proof` identifier must not extract as an impl proof");
         }

@@ -181,7 +181,8 @@ pub(crate) fn render<'a>(
     outer: Outer,
     copied: &mut dyn FnMut(crate::crate_roots::Copied),
     synthetic_blocks: &mut GuardedVec<'_, u32>,
-) -> GuardedString<'a> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> GuardedString<'a> {
     let mut out = GuardedString::new_in(alloc);
     // Event indices remain compact. A scan of u32-addressable text fits,
     // but public callers may also hand in manually assembled tables.
@@ -197,13 +198,13 @@ pub(crate) fn render<'a>(
     for (b, block) in (0u32..u32::MAX).zip(nested.blocks.iter()) {
         let inlined = matches!(outer, Outer::Inline { .. }) && b == 0;
         if is_written(b) && !inlined {
-            events.push((block.open, Event::Open(b)));
-            events.push((block.close, Event::Close));
+            events.push((block.open, Event::Open(b)), alloc);
+            events.push((block.close, Event::Close), alloc);
         }
     }
     for (i, item) in (0u32..u32::MAX).zip(nested.items.iter()) {
         if is_written(item.block) {
-            events.push((item.range.start, Event::Item(i)));
+            events.push((item.range.start, Event::Item(i)), alloc);
         }
     }
     // A macro call in statement position of a written block: the Reference, "Macro
@@ -213,7 +214,7 @@ pub(crate) fn render<'a>(
     // in text order.
     for (i, call) in (0u32..u32::MAX).zip(nested.calls.iter()) {
         if is_written(call.block) {
-            events.push((call.range.start, Event::Call(i)));
+            events.push((call.range.start, Event::Call(i)), alloc);
         }
     }
     // Text order: blocks nest and an item lies in its block, outside the blocks written
@@ -324,7 +325,7 @@ pub struct ExpansionBlocks<'a> {
 /// [`ExpansionBlocks`] of the expansion text `text`.
 pub fn expansion_blocks<'a>(text: &str, alloc: Alloc<'a>) -> Result<ExpansionBlocks<'a>, StatementsRefused> {
     let wrapped = wrapped(text, alloc)?;
-    let nested = with alloc = alloc { scan(wrapped.as_str()) };
+    let nested = { scan(wrapped.as_str(), alloc) };
     if nested.end != NestedEnd::Whole {
         return Err(StatementsRefused::Unbalanced);
     }
@@ -348,7 +349,7 @@ pub(crate) fn statements_as_items<'a>(
 ) -> Result<Option<(GuardedString<'a>, GuardedVec<'a, crate::crate_roots::Copied>, GuardedVec<'a, u32>)>, StatementsRefused> {
     // The calling block in the scan ([`wrapped`], where the rule is quoted).
     let wrapped = wrapped(text, alloc)?;
-    let nested = with alloc = alloc { scan(wrapped.as_str()) };
+    let nested = { scan(wrapped.as_str(), alloc) };
     if nested.end != NestedEnd::Whole {
         return Err(StatementsRefused::Unbalanced);
     }
@@ -364,7 +365,7 @@ pub(crate) fn statements_as_items<'a>(
     // only slices inside `text` are copied (items, calls and attributes of blocks within it).
     let mut copies: GuardedVec<'a, crate::crate_roots::Copied> = GuardedVec::new_in(alloc);
     let mut synthetic_blocks: GuardedVec<'a, u32> = GuardedVec::new_in(alloc);
-    let out = with alloc = alloc {
+    let out = {
         render(
             wrapped.as_str(),
             &nested,
@@ -372,6 +373,7 @@ pub(crate) fn statements_as_items<'a>(
             Outer::Inline { call },
             &mut |c| copies.push(crate::crate_roots::Copied { from: c.from.saturating_sub(WRAP_OPEN), ..c }),
             &mut synthetic_blocks,
+            alloc,
         )
     };
     Ok((!out.is_empty()).then_some((out, copies, synthetic_blocks)))

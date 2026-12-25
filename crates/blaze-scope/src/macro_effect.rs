@@ -112,7 +112,7 @@ impl<'k> Effects<'k> {
         }
         let mut open = guard(Vec::<ItemKey>::new(), scratch);
         // Every definition a cycle cut is on the walk from `def`, so `def`'s answer is whole.
-        let (effect, _) = with alloc = scratch { self.step(names, def, mac, &mut open.0) };
+        let (effect, _) = { let alloc = scratch; self.step(names, def, mac, &mut open.0, alloc) };
         self.known.insert(def, effect);
         effect
     }
@@ -122,7 +122,7 @@ impl<'k> Effects<'k> {
     /// nothing the walk does not read already, so it answers NONE there and `cut` is set: an
     /// answer that leaned on a cut holds for this walk only and is not kept, unless it is
     /// [`MacroEffect::ANY`], which nothing can raise.
-    fn step<'a, N: EffectNames<'a>>(&mut self, names: &N, def: ItemKey, mac: MacroSrc<'a>, open: &mut Vec<ItemKey>) -> (MacroEffect, bool) using alloc: Alloc<'_> {
+    fn step<'a, N: EffectNames<'a>>(&mut self, names: &N, def: ItemKey, mac: MacroSrc<'a>, open: &mut Vec<ItemKey>, alloc: Alloc<'_>) -> (MacroEffect, bool) {
         let texts: [&'a str; 2] = match mac.body {
             MacroBody::Rules(rules) => [rules, ""],
             MacroBody::Macro2 { params, body } => [params.unwrap_or(""), body],
@@ -136,7 +136,7 @@ impl<'k> Effects<'k> {
             return (MacroEffect::ANY, false);
         }
         let Some(root) = names.root_of(def) else { return (MacroEffect::ANY, false) };
-        self.walk(names, def, root, texts, open)
+        self.walk(names, def, root, texts, open, alloc)
     }
 
     /// The effect of a `macro_rules!` written in a body (D189, point 4: a call the body's own
@@ -145,16 +145,16 @@ impl<'k> Effects<'k> {
     /// the walk only (a key derived from the body and the rules, unique to it).
     pub fn of_local<'a, N: EffectNames<'a>>(&mut self, names: &N, def: ItemKey, root: ItemKey, rules: &'a str, scratch: Alloc<'_>) -> MacroEffect {
         let mut open = guard(Vec::new(), scratch);
-        with alloc = scratch { self.walk(names, def, root, [rules, ""], &mut open.0).0 }
+        { let alloc = scratch; self.walk(names, def, root, [rules, ""], &mut open.0, alloc).0 }
     }
 
     /// The walk of `def`'s texts, each `$crate` call resolved from `root`: `(effect, cut)` as
     /// [`Effects::step`] answers.
-    fn walk<'a, N: EffectNames<'a>>(&mut self, names: &N, def: ItemKey, root: ItemKey, texts: [&'a str; 2], open: &mut Vec<ItemKey>) -> (MacroEffect, bool) using alloc: Alloc<'_> {
+    fn walk<'a, N: EffectNames<'a>>(&mut self, names: &N, def: ItemKey, root: ItemKey, texts: [&'a str; 2], open: &mut Vec<ItemKey>, alloc: Alloc<'_>) -> (MacroEffect, bool) {
         if open.len() >= MAX_EFFECT_DEPTH {
             return (MacroEffect::ANY, false);
         }
-        open.push(def);
+        open.push(def, alloc);
         let mut cut = false;
         let mut callee = |segments: &[&'a str]| -> MacroEffect {
             let Some((&last, through)) = segments.split_last() else { return MacroEffect::ANY };
@@ -178,7 +178,7 @@ impl<'k> Effects<'k> {
                 return persisted;
             }
             let Some(src) = names.source(key) else { return MacroEffect::ANY };
-            let (effect, inner_cut) = self.step(names, key, src, &mut *open);
+            let (effect, inner_cut) = self.step(names, key, src, &mut *open, alloc);
             if !inner_cut || effect == MacroEffect::ANY {
                 self.known.insert(key, effect);
             }
@@ -270,9 +270,9 @@ pub fn compute_crate_effects<'a, 'b>(
     built: Option<&crate::resolve::Built<'_, 'a>>,
     alloc: Alloc<'b>,
 ) -> GuardedVec<'b, (ItemKey, MacroEffect)> {
-    with alloc = alloc {
-        let mut keys = guard(Vec::with_capacity(names.tables.macros.len()), alloc);
-        keys.0.extend_from_iter(names.tables.macros.keys().copied());
+    {
+        let mut keys = guard(Vec::with_capacity(names.tables.macros.len(), alloc), alloc);
+        keys.0.extend_from_iter(names.tables.macros.keys().copied(), alloc);
         effects_for(names, built, &mut keys.0, alloc)
     }
 }
@@ -285,9 +285,7 @@ pub(crate) fn effects_for<'a, 'b>(
     alloc: Alloc<'b>,
 ) -> GuardedVec<'b, (ItemKey, MacroEffect)> {
     let mut out = GuardedVec::with_capacity_in(keys.len(), alloc);
-    with alloc = alloc {
-        emit_effects(names, built, keys, |row| out.push(row));
-    }
+    emit_effects(names, built, keys, |row| out.push(row), alloc);
     out
 }
 
@@ -296,7 +294,8 @@ fn emit_effects<'a>(
     built: Option<&crate::resolve::Built<'_, 'a>>,
     keys: &mut [ItemKey],
     mut emit: impl FnMut((ItemKey, MacroEffect)),
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     keys.sort_unstable();
     if keys.is_empty() {
         return;

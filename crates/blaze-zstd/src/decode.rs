@@ -20,11 +20,10 @@ use crate::{
 
 /// Grow `lit_buf` (reused across blocks and calls) via a single `memset` into spare capacity.
 #[inline]
-fn grow_lit_buf(buf: &mut cap::Vec<u8>, target: usize) -> Result<(), ZstdError>
-using alloc: Alloc<'_>
+fn grow_lit_buf(buf: &mut cap::Vec<u8>, target: usize, alloc: Alloc<'_>) -> Result<(), ZstdError>
 {
     if buf.len() < target {
-        buf.try_resize(target, 0)?;
+        buf.try_resize(target, 0, alloc)?;
     }
     Ok(())
 }
@@ -317,7 +316,7 @@ impl<A: Allocator + Copy> ZstdDecoder<A> {
             self.dict_work.truncate(dict_len);
         }
         let storage = Erased::new(self.alloc);
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             decompress_into_core(
                 &mut self.state,
                 &mut self.lit_buf,
@@ -326,6 +325,7 @@ impl<A: Allocator + Copy> ZstdDecoder<A> {
                 &mut self.dict_work,
                 false,
                 dict_slice,
+                alloc,
             )?;
         }
         let decoded = self.dict_work.as_slice().get(dict_len..).ok_or(ZstdError::CorruptSequences)?;
@@ -341,8 +341,8 @@ impl<A: Allocator + Copy> ZstdDecoder<A> {
         skip_checksum: bool,
     ) -> Result<(), ZstdError> {
         let storage = Erased::new(self.alloc);
-        with alloc = storage.handle() {
-            decompress_into_core(&mut self.state, &mut self.lit_buf, input, limits, out, skip_checksum, &[])
+        { let alloc = storage.handle();
+            decompress_into_core(&mut self.state, &mut self.lit_buf, input, limits, out, skip_checksum, &[], alloc)
         }
     }
 }
@@ -355,7 +355,8 @@ fn decompress_into_core<O: Allocator>(
     out: &mut Vec<u8, O>,
     skip_checksum: bool,
     dict: &[u8],
-) -> Result<(), ZstdError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ZstdError> {
     if input.is_empty() {
         return Err(ZstdError::Truncated);
     }
@@ -453,6 +454,7 @@ fn decompress_into_core<O: Allocator>(
                             lit_buf,
                             &mut writer,
                             &budget,
+                            alloc,
                         )?;
                     }
                     _ => return Err(ZstdError::BadBlockType),
@@ -504,7 +506,8 @@ fn decode_literals<'a>(
     state: &mut FrameState,
     lit_buf: &mut cap::Vec<u8>,
     budget: &BlockBudget,
-) -> Result<LiteralsRef<'a>, ZstdError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<LiteralsRef<'a>, ZstdError> {
     let b0 = cur.read_u8_or(ZstdError::CorruptLiterals)?;
     let lit_type = b0 & 0x03;
     let size_format = (b0 >> 2) & 0x03;
@@ -529,7 +532,7 @@ fn decode_literals<'a>(
                 Ok(LiteralsRef::Borrowed(raw))
             } else {
                 let val = cur.read_u8_or(ZstdError::CorruptLiterals)?;
-                grow_lit_buf(lit_buf, regen_size)?;
+                grow_lit_buf(lit_buf, regen_size, alloc)?;
                 let dst = lit_buf.as_mut_slice().get_mut(..regen_size).ok_or(ZstdError::CorruptLiterals)?;
                 dst.fill(val);
                 Ok(LiteralsRef::Buffered(regen_size))
@@ -581,7 +584,7 @@ fn decode_literals<'a>(
                 comp_data
             };
 
-            grow_lit_buf(lit_buf, regen_size)?;
+            grow_lit_buf(lit_buf, regen_size, alloc)?;
             let dst = lit_buf.as_mut_slice().get_mut(..regen_size).ok_or(ZstdError::CorruptHuffman)?;
             if num_streams == 1 {
                 state.huff.decode_1_stream_into_slice(stream_data, dst)?;
@@ -1292,9 +1295,10 @@ fn decode_compressed_block<O: Allocator>(
     lit_buf: &mut cap::Vec<u8>,
     writer: &mut ByteCursor<'_, O>,
     budget: &BlockBudget,
-) -> Result<(), ZstdError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ZstdError> {
     let mut cur = Cursor::new(block_bytes);
-    let lit_ref = decode_literals(&mut cur, state, lit_buf, budget)?;
+    let lit_ref = decode_literals(&mut cur, state, lit_buf, budget, alloc)?;
     let literals: &[u8] = match lit_ref {
         LiteralsRef::Borrowed(slice) => slice,
         LiteralsRef::Buffered(n) => {

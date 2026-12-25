@@ -68,7 +68,7 @@ pub(super) const MAX_ALIGN: u64 = 1 << 29;
 
 /// Why a vector has no shape: the count, element size or result that refused it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum SimdShapeRefusal {
+pub(super) enum SimdShapeRefusal {
     /// The lane count is 0 or above [`MAX_LANES`].
     LaneCount { count: u64 },
     /// The element is zero-sized (a vector's element is a scalar: never zero bytes).

@@ -163,19 +163,19 @@ fn slice_for_fn(
 
     let mut out = String::new();
     let depth = u8::from(!direct_defs.is_empty());
-    drop(writeln!(
+    let _ = writeln!(
         out,
         "//! Extracted {depth}-hop slice: `{}::{}`",
         root.file_rel.escape_debug(), target_fn
-    ));
+    );
 
     let mut stubbed_types = Vec::new();
     if config.include_stubs && !unresolved_types.is_empty() {
         for ty_name in &unresolved_types {
-            drop(writeln!(
+            let _ = writeln!(
                 out,
                 "#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]\npub struct {ty_name};"
-            ));
+            );
             stubbed_types.push(ty_name.clone());
         }
         out.push('\n');
@@ -418,40 +418,40 @@ pub(crate) fn format_canary_test(source: &str, meta: &CanaryMeta) -> String {
     let fn_name = sanitize_rust_ident(&meta.test_name);
     let body = adapt_source_for_canary(source, meta.rung);
     let mut out = String::new();
-    drop(writeln!(out, "// Auto-exported by `blaze-smith` / `perses --add-canary`"));
-    drop(writeln!(out, "// origin: {}", meta.origin.escape_debug()));
-    drop(writeln!(out, "// signature: {}", meta.signature.escape_debug()));
-    drop(writeln!(out, "#[test]"));
-    drop(writeln!(out, "fn {fn_name}() {{"));
+    let _ = writeln!(out, "// Auto-exported by `blaze-smith` / `perses --add-canary`");
+    let _ = writeln!(out, "// origin: {}", meta.origin.escape_debug());
+    let _ = writeln!(out, "// signature: {}", meta.signature.escape_debug());
+    let _ = writeln!(out, "#[test]");
+    let _ = writeln!(out, "fn {fn_name}() {{");
     let count = body.split('"').skip(1)
         .map(|suffix| suffix.bytes().take_while(|&b| b == b'#').count())
         .max().unwrap_or(0).saturating_add(1);
     if count > 255 || body.contains('\r') {
-        drop(writeln!(out, "    const SRC: &str = {body:?};"));
+        let _ = writeln!(out, "    const SRC: &str = {body:?};");
     } else {
         let hashes = "#".repeat(count);
-        drop(writeln!(out, "    const SRC: &str = r{hashes}\""));
+        let _ = writeln!(out, "    const SRC: &str = r{hashes}\"");
         out.push_str(body.trim_end());
         out.push('\n');
-        drop(writeln!(out, "\"{hashes};"));
+        let _ = writeln!(out, "\"{hashes};");
     }
     match meta.rung {
         CanaryRung::Std => {
-            drop(writeln!(out, "    assert_std_pass(\"{fn_name}\", SRC);"));
+            let _ = writeln!(out, "    assert_std_pass(\"{fn_name}\", SRC);");
         }
         CanaryRung::Blaze2040 => {
-            drop(writeln!(
+            let _ = writeln!(
                 out,
                 "    let got = run_no_core(\"blaze-2026.11\", OverflowChecks::Off, BLAZE_2040_HEAD, SRC);"
-            ));
-            drop(writeln!(
+            );
+            let _ = writeln!(
                 out,
                 "    assert_eq!(got, Ok({}), \"{fn_name} canary failed: {{got:?}}\");",
                 meta.expected_exit
-            ));
+            );
         }
     }
-    drop(writeln!(out, "}}"));
+    let _ = writeln!(out, "}}");
     out
 }
 

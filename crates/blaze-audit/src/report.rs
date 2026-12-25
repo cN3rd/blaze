@@ -206,7 +206,8 @@ impl Finding {
     /// A finding with only what every finding has.
     pub(crate) fn new<'a>(
         severity: Severity, rule: &'static str, package: &str, version: &str, said: String,
-    ) -> LinearGuard<Finding, impl FnOnce(Finding) + 'a> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> LinearGuard<Finding, impl FnOnce(Finding) + 'a> {
         LinearGuard::new(Finding {
             severity,
             rule,
@@ -296,7 +297,8 @@ impl Report {
         #[blaze::consumes] not_checked: Vec<String>,
         #[blaze::consumes] pinned: Vec<PinnedFacts>,
         #[blaze::consumes] findings: Vec<Finding>,
-    ) -> Report using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Report {
         let mut not_checked = LinearGuard::new(not_checked, |v: Vec<String>| v.drop_with(alloc));
         let mut pinned = LinearGuard::new(pinned, |v: Vec<PinnedFacts>| v.drop_with(alloc));
         let mut findings = LinearGuard::new(findings, |v: Vec<Finding>| v.drop_with_alloc_elems(alloc));

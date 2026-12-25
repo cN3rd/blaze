@@ -506,7 +506,7 @@ pub(crate) struct EffectAirView<'a> {
 }
 
 impl EffectAir<'_> {
-    pub fn view(&self) -> Result<EffectAirView<'_>, blaze_typeck::typed_body::BodyError> {
+    pub(crate) fn view(&self) -> Result<EffectAirView<'_>, blaze_typeck::typed_body::BodyError> {
         Ok(EffectAirView {
             layout: self.layout,
             body: self.air.body.verify()?,
@@ -1444,7 +1444,8 @@ pub(crate) fn check_body_effects_with_solver<'a, 'b, P, B>(
     blaze_edition: Option<edition::BlazeEdition>,
     provider: &'b P,
     bodies: &mut B,
-) -> EffectCheckOutcome<'a> using alloc: Alloc<'a>
+    alloc: Alloc<'a>,
+) -> EffectCheckOutcome<'a>
 where
     P: EffectProvider,
     B: EffectBodies,
@@ -1482,10 +1483,10 @@ where
     };
 
     let result = if declaration.is_some() {
-        solver.solve(root, &mut src)
+        solver.solve(root, &mut src, alloc)
     } else {
         // Only scan the root to collect bounded arguments, skipping unrelated callees.
-        solver.ensure_known(root, &mut src)
+        solver.ensure_known(root, &mut src, alloc)
     };
     match result {
         Ok(Answer::Have(())) => {}
@@ -1500,10 +1501,10 @@ where
         declared_violation = Some((declared, v));
     }
 
-    let root_bound_args = guard(CapVec::from_slice(solver.bound_args(root)), alloc);
+    let root_bound_args = guard(CapVec::from_slice(solver.bound_args(root), alloc), alloc);
     for ba in root_bound_args.0.iter() {
         if let Target::Body(inst) | Target::Allocator(inst) = ba.value {
-            match solver.solve(inst, &mut src) {
+            match solver.solve(inst, &mut src, alloc) {
                 Ok(Answer::Have(())) => {}
                 Ok(Answer::Need(need)) => return EffectCheckOutcome::Need(need),
                 Err(e) => return EffectCheckOutcome::Error(EffectCheckError::from_solve(e)),
@@ -1511,7 +1512,7 @@ where
         }
     }
 
-    let arg_violations = match check_bound_args(root_bound_args.0.as_slice(), |i| solver.summary(i)) {
+    let arg_violations = match check_bound_args(root_bound_args.0.as_slice(), |i| solver.summary(i), alloc) {
         Ok(vs) => Covariant::new(vs, alloc),
         Err(unsolved) => return EffectCheckOutcome::Error(EffectCheckError::UnsolvedBoundArg(unsolved)),
     };
@@ -1521,13 +1522,13 @@ where
     }
 
     let count = arg_violations.len() + usize::from(declared_violation.is_some());
-    let mut findings = Covariant::new(CapVec::with_capacity(count.min(4096)), alloc);
+    let mut findings = Covariant::new(CapVec::with_capacity(count.min(4096), alloc), alloc);
     if let Some((declared, violation)) = declared_violation {
         let written = (owner_summary.declared != ItemRow::Unmarked).then_some(declared);
-        findings.push(format_declared_finding(root, written, violation, solver, provider));
+        findings.push(format_declared_finding(root, written, violation, solver, provider, alloc), alloc);
     }
     for v in arg_violations.iter() {
-        findings.push(format_arg_finding(root, *v, solver, provider));
+        findings.push(format_arg_finding(root, *v, solver, provider, alloc), alloc);
     }
     EffectCheckOutcome::Violations(findings)
 }
@@ -1606,7 +1607,7 @@ impl<P: EffectProvider, B: EffectBodies> Source for DriverSource<'_, '_, P, B> {
     type Need = EffectNeed;
     type Error = EffectCheckError;
 
-    fn ask(&mut self, inst: EffectInst) -> Result<Answer<Known<EffectInst>, EffectNeed>, EffectCheckError> using alloc: Alloc<'_> {
+    fn ask(&mut self, inst: EffectInst, alloc: Alloc<'_>) -> Result<Answer<Known<EffectInst>, EffectNeed>, EffectCheckError> {
         let got = match self.bodies.ask_body(inst) {
             Ok(Answer::Have(b)) => b,
             Ok(Answer::Need(need)) => return Ok(Answer::Need(need)),
@@ -1615,11 +1616,11 @@ impl<P: EffectProvider, B: EffectBodies> Source for DriverSource<'_, '_, P, B> {
         let (declared, scanned) = match got {
             BodyOrSummary::RootBody(body) => {
                 let facts = CheckedEffectFacts::from_parts(body, self.root, self.owner_summary, self.provider);
-                (self.owner_summary.declared, scan(body.body, &facts))
+                (self.owner_summary.declared, scan(body.body, &facts, alloc))
             }
             BodyOrSummary::Body { body, summary } => {
                 let facts = CheckedEffectFacts::from_parts(body, inst, summary, self.provider);
-                (summary.declared, scan(body.body, &facts))
+                (summary.declared, scan(body.body, &facts, alloc))
             }
             BodyOrSummary::Summary(summary) => {
                 if inst == self.root && self.need_root_bound_args {
@@ -1648,35 +1649,36 @@ fn format_declared_finding<'a, P: EffectProvider>(
     violation: Violation<EffectInst>,
     solver: &Solver<EffectInst>,
     provider: &P,
-) -> EffectFinding<'a> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> EffectFinding<'a> {
     let steps = violation.witness.zip(violation.word.first())
-        .map(|(first, word_ix)| Covariant::new(chain(root, first, word_ix, |i| solver.summary(i)), alloc));
+        .map(|(first, word_ix)| Covariant::new(chain(root, first, word_ix, |i| solver.summary(i), alloc), alloc));
     let span = violation.witness.map_or(Span::default(), |w| w.at);
     let mut msg = Covariant::new(String::new(), alloc);
-    msg.push('`');
+    msg.push('`', alloc);
     provider.format_inst(root, &mut msg);
-    msg.push_str("` violates ");
+    msg.push_str("` violates ", alloc);
     match written {
-        Some(declared) => format_declared(declared, &mut msg),
-        None => msg.push_str("implicit pure row `/ {}`"),
+        Some(declared) => format_declared(declared, &mut msg, alloc),
+        None => msg.push_str("implicit pure row `/ {}`", alloc),
     }
-    msg.push_str(": ");
+    msg.push_str(": ", alloc);
     match violation.error {
         EffectError::UndeclaredEffects { missing } => {
-            msg.push_str("performs undeclared `");
-            format_effect_row(missing, &mut msg);
-            msg.push('`');
+            msg.push_str("performs undeclared `", alloc);
+            format_effect_row(missing, &mut msg, alloc);
+            msg.push('`', alloc);
         }
         EffectError::UnfulfilledEffects { extra } => {
-            msg.push_str("declared `");
-            format_effect_row(extra, &mut msg);
-            msg.push_str("` never occurs (stale mark)");
+            msg.push_str("declared `", alloc);
+            format_effect_row(extra, &mut msg, alloc);
+            msg.push_str("` never occurs (stale mark)", alloc);
         }
         other @ (EffectError::FnPtrEffectMismatch { .. } | EffectError::FnHeaderIncompatible) => {
             let _ = write!(msg, "{other}");
         }
     }
-    format_chain(steps.as_deref().map(CapVec::as_slice), provider, &mut msg);
+    format_chain(steps.as_deref().map(CapVec::as_slice), provider, &mut msg, alloc);
     EffectFinding {
         span,
         word: violation.word,
@@ -1690,43 +1692,44 @@ fn format_arg_finding<'a, P: EffectProvider>(
     violation: ArgViolation<EffectInst>,
     solver: &Solver<EffectInst>,
     provider: &P,
-) -> EffectFinding<'a> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> EffectFinding<'a> {
     let steps = match (violation.arg.value, violation.witness.zip(violation.extra.first())) {
         (Target::Body(callee_inst) | Target::Allocator(callee_inst), Some((first, word_ix))) => {
-            Some(Covariant::new(chain(callee_inst, first, word_ix, |i| solver.summary(i)), alloc))
+            Some(Covariant::new(chain(callee_inst, first, word_ix, |i| solver.summary(i), alloc), alloc))
         }
         (Target::Body(_) | Target::Allocator(_), None) | (Target::Row { .. } | Target::Unseen(_), _) => None,
     };
     let mut msg = Covariant::new(String::new(), alloc);
-    msg.push('`');
+    msg.push('`', alloc);
     provider.format_inst(owner, &mut msg);
     let _ = write!(
         msg,
         "` @{}..{}: argument #{} violates parameter bound `",
         violation.arg.at.lo, violation.arg.at.hi, violation.arg.arg
     );
-    format_effect_row(violation.arg.bound, &mut msg);
-    msg.push_str("` with disallowed `");
-    format_effect_row(violation.extra, &mut msg);
-    msg.push('`');
+    format_effect_row(violation.arg.bound, &mut msg, alloc);
+    msg.push_str("` with disallowed `", alloc);
+    format_effect_row(violation.extra, &mut msg, alloc);
+    msg.push('`', alloc);
     match violation.arg.value {
         Target::Body(inst) | Target::Allocator(inst) => {
-            msg.push_str(" in `");
+            msg.push_str(" in `", alloc);
             provider.format_inst(inst, &mut msg);
-            msg.push('`');
+            msg.push('`', alloc);
         }
         Target::Row { row, from } => {
-            msg.push_str(" (argument has `");
-            format_effect_row(row, &mut msg);
-            msg.push_str("` from ");
-            format_row_from(from, &mut msg);
-            msg.push(')');
+            msg.push_str(" (argument has `", alloc);
+            format_effect_row(row, &mut msg, alloc);
+            msg.push_str("` from ", alloc);
+            format_row_from(from, &mut msg, alloc);
+            msg.push(')', alloc);
         }
         Target::Unseen(why) => {
             let _ = write!(msg, " ({why})");
         }
     }
-    format_chain(steps.as_deref().map(CapVec::as_slice), provider, &mut msg);
+    format_chain(steps.as_deref().map(CapVec::as_slice), provider, &mut msg, alloc);
     EffectFinding {
         span: violation.arg.at,
         word: violation.extra.first().and_then(EffectSet::bit).unwrap_or(EffectSet::PURE),
@@ -1735,105 +1738,106 @@ fn format_arg_finding<'a, P: EffectProvider>(
     }
 }
 
-fn format_declared(declared: Declared, out: &mut Covariant<'_, String>) using alloc: Alloc<'_> {
+fn format_declared(declared: Declared, out: &mut Covariant<'_, String>, alloc: Alloc<'_>) {
     let row = match declared {
         Declared::Exact(row) => row,
         Declared::Bound(bound) => {
-            out.push_str("declared bound ");
+            out.push_str("declared bound ", alloc);
             bound
         }
     };
-    out.push('`');
-    format_effect_row(row, out);
-    out.push('`');
+    out.push('`', alloc);
+    format_effect_row(row, out, alloc);
+    out.push('`', alloc);
 }
 
-fn format_effect_row(set: EffectSet, out: &mut Covariant<'_, String>) using alloc: Alloc<'_> {
+fn format_effect_row(set: EffectSet, out: &mut Covariant<'_, String>, alloc: Alloc<'_>) {
     let caps = set.capability_bits();
     if !caps.is_pure() {
         let mut separator = "using (";
         for (name, bit) in EffectSet::WORDS {
             if caps.contains(bit) {
-                out.push_str(separator);
-                out.push_str(name);
+                out.push_str(separator, alloc);
+                out.push_str(name, alloc);
                 separator = ", ";
             }
         }
-        out.push_str(") ");
+        out.push_str(") ", alloc);
     }
-    set.intrinsic_only().emit_canonical(|s| out.push_str(s));
+    set.intrinsic_only().emit_canonical(|s| out.push_str(s, alloc));
 }
 
 fn format_chain<'a, P: EffectProvider>(
     steps: Option<&[Step<EffectInst>]>,
     provider: &P,
     out: &mut Covariant<'a, String>,
-) using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) {
     let Some(steps) = steps else { return };
-    out.push_str("; chain: ");
+    out.push_str("; chain: ", alloc);
     for (idx, step) in steps.iter().enumerate() {
         if idx > 0 {
-            out.push_str(" -> ");
+            out.push_str(" -> ", alloc);
         }
         provider.format_inst(step.body, out);
         let _ = write!(out, " @{}..{} (", step.witness.at.lo, step.witness.at.hi);
-        format_cause(step.witness.cause, provider, out);
+        format_cause(step.witness.cause, provider, out, alloc);
         if matches!(step.witness.cause, Cause::Unseen(Unseen::NoBody)) {
             if let Some(refusal) = provider.body_refusal(step.body) {
                 let _ = write!(out, ": {refusal}");
             }
         }
-        out.push(')');
+        out.push(')', alloc);
     }
 }
 
-fn format_cause<P: EffectProvider>(cause: Cause<EffectInst>, provider: &P, out: &mut Covariant<'_, String>) using alloc: Alloc<'_> {
+fn format_cause<P: EffectProvider>(cause: Cause<EffectInst>, provider: &P, out: &mut Covariant<'_, String>, alloc: Alloc<'_>) {
     match cause {
-        Cause::Op(op) => format_op(op, provider, out),
+        Cause::Op(op) => format_op(op, provider, out, alloc),
         Cause::Call { callee, via } => {
-            out.push_str("calls `");
+            out.push_str("calls `", alloc);
             provider.format_inst(callee, out);
-            out.push('`');
+            out.push('`', alloc);
             if let Some(param) = via {
                 let _ = write!(out, " (via param #{param})");
             }
         }
-        Cause::Row(from) => format_row_from(from, out),
+        Cause::Row(from) => format_row_from(from, out, alloc),
         Cause::Unseen(why) => {
             let _ = write!(out, "{why}");
         }
         Cause::Recursion { callee } => {
-            out.push_str("recursive call to `");
+            out.push_str("recursive call to `", alloc);
             provider.format_inst(callee, out);
-            out.push('`');
+            out.push('`', alloc);
         }
     }
 }
 
-fn format_op<P: EffectProvider>(op: Op, provider: &P, out: &mut Covariant<'_, String>) using alloc: Alloc<'_> {
+fn format_op<P: EffectProvider>(op: Op, provider: &P, out: &mut Covariant<'_, String>, alloc: Alloc<'_>) {
     match op {
-        Op::SharedToMut => out.push_str("shared-to-mutable pointer cast (`*const T as *mut T` / `UnsafeCell::get`)"),
+        Op::SharedToMut => out.push_str("shared-to-mutable pointer cast (`*const T as *mut T` / `UnsafeCell::get`)", alloc),
         Op::MutableStatic(key) => {
-            out.push_str("access to `static mut ");
+            out.push_str("access to `static mut ", alloc);
             provider.format_item(ItemKey(key.0), out);
-            out.push('`');
+            out.push('`', alloc);
         }
         Op::InteriorStatic(key) => {
-            out.push_str("access to interior-mutable `static ");
+            out.push_str("access to interior-mutable `static ", alloc);
             provider.format_item(ItemKey(key.0), out);
-            out.push('`');
+            out.push('`', alloc);
         }
-        Op::ThreadLocal => out.push_str("access to `#[thread_local]` static"),
-        Op::IntToPtr => out.push_str("integer-to-pointer cast (`from_exposed_addr` / `transmute`)"),
-        Op::Transmute => out.push_str("pointer-bearing `transmute`"),
-        Op::Assert => out.push_str("runtime panic check (assert)"),
-        Op::Abort => out.push_str("abort (`terminate`)"),
-        Op::Loop => out.push_str("unbounded loop"),
-        Op::Suspend => out.push_str("coroutine suspension (`suspend`)"),
+        Op::ThreadLocal => out.push_str("access to `#[thread_local]` static", alloc),
+        Op::IntToPtr => out.push_str("integer-to-pointer cast (`from_exposed_addr` / `transmute`)", alloc),
+        Op::Transmute => out.push_str("pointer-bearing `transmute`", alloc),
+        Op::Assert => out.push_str("runtime panic check (assert)", alloc),
+        Op::Abort => out.push_str("abort (`terminate`)", alloc),
+        Op::Loop => out.push_str("unbounded loop", alloc),
+        Op::Suspend => out.push_str("coroutine suspension (`suspend`)", alloc),
     }
 }
 
-fn format_row_from(from: RowFrom, out: &mut Covariant<'_, String>) using alloc: Alloc<'_> {
+fn format_row_from(from: RowFrom, out: &mut Covariant<'_, String>, alloc: Alloc<'_>) {
     out.push_str(match from {
         RowFrom::Foreign => "foreign function call",
         RowFrom::Intrinsic => "compiler intrinsic",
@@ -1841,7 +1845,8 @@ fn format_row_from(from: RowFrom, out: &mut Covariant<'_, String>) using alloc: 
         RowFrom::DynMethod => "`dyn` trait method effect row",
         RowFrom::Bound => "generic parameter effect bound",
         RowFrom::Trusted => "trusted effect row",
-    });
+    },
+    alloc);
 }
 
 #[cfg(test)]
@@ -1872,17 +1877,15 @@ mod unmarked_tests {
     #[test]
     fn declarations_separate_capabilities_from_intrinsic_rows() {
         let alloc = Alloc::global();
-        with alloc = alloc {
-            for (declared, expected) in [
-                (Declared::Exact(EffectSet::PURE), "`/ {}`"),
-                (Declared::Exact(EffectSet::STATE), "`/ {state}`"),
-                (Declared::Bound(EffectSet::PURE_BOUND), "declared bound `using (alloc) / {panic, diverge}`"),
-                (Declared::Exact(EffectSet::CAPABILITY_MASK), "`using (alloc, fs, net) / {}`"),
-            ] {
-                let mut out = Covariant::new(String::new(), alloc);
-                format_declared(declared, &mut out);
-                assert_eq!(out.as_str(), expected);
-            }
+        for (declared, expected) in [
+            (Declared::Exact(EffectSet::PURE), "`/ {}`"),
+            (Declared::Exact(EffectSet::STATE), "`/ {state}`"),
+            (Declared::Bound(EffectSet::PURE_BOUND), "declared bound `using (alloc) / {panic, diverge}`"),
+            (Declared::Exact(EffectSet::CAPABILITY_MASK), "`using (alloc, fs, net) / {}`"),
+        ] {
+            let mut out = Covariant::new(String::new(), alloc);
+            format_declared(declared, &mut out, alloc);
+            assert_eq!(out.as_str(), expected);
         }
     }
 
@@ -1946,19 +1949,20 @@ mod unmarked_tests {
         use blaze_typeck::{IntTy, List, PNode, UintTy};
 
         let alloc = Alloc::global();
-        with alloc = alloc {
+        {
             let mut types = PortableTys::new();
-            let unit = types.push(PortableTy::Unit);
-            let signed = types.push(PortableTy::Isize);
-            let unsigned = types.push(PortableTy::Usize);
-            let fixed = types.push(PortableTy::U64);
+            let unit = types.push(PortableTy::Unit, alloc);
+            let signed = types.push(PortableTy::Isize, alloc);
+            let unsigned = types.push(PortableTy::Usize, alloc);
+            let fixed = types.push(PortableTy::U64, alloc);
             let mut builder = AirBodyBuilder::new(types);
             builder.locals.push(LocalDecl {
                 ty: unit, kind: LocalKind::Return, mutable: false, drop_context: None, region_alloc: false,
-            });
-            builder.places.push(Place { local: Local(0), ty: unit, parent: None, projection: None });
-            builder.statements.push(Statement { kind: StmtKind::Return, span: SITE });
-            builder.blocks.push(BlockDecl { stmts: Range { start: 0, end: 1 }, kind: BlockKind::Normal });
+            },
+            alloc);
+            builder.places.push(Place { local: Local(0), ty: unit, parent: None, projection: None }, alloc);
+            builder.statements.push(Statement { kind: StmtKind::Return, span: SITE }, alloc);
+            builder.blocks.push(BlockDecl { stmts: Range { start: 0, end: 1 }, kind: BlockKind::Normal }, alloc);
             let body = Covariant::new(builder.finish(), alloc);
             let mut ground = blaze_typeck::PortableTys::new_in(alloc);
             let ground_types = [
@@ -1987,16 +1991,17 @@ mod unmarked_tests {
 
     fn check_unmarked(kind: StmtKind, edition: Option<BlazeEdition>) -> (EffectCheckOutcome<'static>, bool) {
         let alloc = Alloc::global();
-        with alloc = alloc {
+        {
             let mut types = PortableTys::new();
-            let unit = types.push(PortableTy::Unit);
+            let unit = types.push(PortableTy::Unit, alloc);
             let mut builder = AirBodyBuilder::new(types);
             builder.locals.push(LocalDecl {
                 ty: unit, kind: LocalKind::Return, mutable: false, drop_context: None, region_alloc: false,
-            });
-            builder.places.push(Place { local: Local(0), ty: unit, parent: None, projection: None });
-            builder.statements.push(Statement { kind, span: SITE });
-            builder.blocks.push(BlockDecl { stmts: Range { start: 0, end: 1 }, kind: BlockKind::Normal });
+            },
+            alloc);
+            builder.places.push(Place { local: Local(0), ty: unit, parent: None, projection: None }, alloc);
+            builder.statements.push(Statement { kind, span: SITE }, alloc);
+            builder.blocks.push(BlockDecl { stmts: Range { start: 0, end: 1 }, kind: BlockKind::Normal }, alloc);
             let body = Covariant::new(builder.finish(), alloc);
             let view = EffectAirView {
                 layout: blaze_ty::TargetLayout::new(blaze_ty::PtrBytes::B8),
@@ -2012,6 +2017,7 @@ mod unmarked_tests {
             let summary = FnEffectSummary::unmarked(&[], PTys::EMPTY);
             let outcome = check_body_effects_with_solver(
                 &mut solver, EffectInst::item(OWNER), &[], summary, edition, &NoCallees, &mut bodies,
+                alloc,
             );
             (outcome, bodies.requested)
         }

@@ -7,7 +7,7 @@
 #![cfg_attr(not(test), no_std)]
 // Keep exceptions local to the L1 allocator, read-back entry and native test fixtures.
 #![deny(unsafe_code)]
-#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![feature(allocator_ext, register_tool, custom_inner_attributes)]
 #![cfg_attr(test, feature(fn_static))]
 #![register_tool(blaze)]
 
@@ -1869,8 +1869,8 @@ fn exec_body<'a>(
             count: u32::try_from(checked.diags.len()).unwrap_or(u32::MAX),
         });
     }
-    with alloc = scratch {
-        blaze_typeck::project_exec(body, checked)
+    { let alloc = scratch;
+        blaze_typeck::project_exec(body, checked, alloc)
             .map_err(BuildError::Erasure)?
             .ok_or(BuildError::Malformed { what: "a verification owner reached runtime lowering" })
     }
@@ -2235,9 +2235,10 @@ pub fn object_reads(
     checked: &Checked<'_>,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-) -> Result<blaze_own::cap::Vec<vtable::ObjectRead>, BuildError> using alloc: blaze_own::Alloc<'_> {
+    alloc: blaze_own::Alloc<'_>,
+) -> Result<blaze_own::cap::Vec<vtable::ObjectRead>, BuildError> {
     let exec = crate::exec_body(body, checked, subst.scratch)?;
-    object_reads::read(&exec.body(), exec.checked(), subst, adts)
+    object_reads::read(&exec.body(), exec.checked(), subst, adts, alloc)
 }
 
 /// Builds the instance `subst` names of the `drop_in_place` lang fn as the drop glue of its

@@ -23,15 +23,15 @@ fn allocation(why: blaze_own::AllocFailure) -> io::Error {
 pub fn command_line<'a>(
     program: &std::path::Path,
     args: &[std::ffi::OsString],
+    alloc: Alloc<'a>,
 ) -> io::Result<LinearGuard<cap::Vec<u16>, impl FnOnce(cap::Vec<u16>) + 'a>>
-using alloc: Alloc<'a>
 {
     use std::os::windows::ffi::OsStrExt;
     // alloc: once per process spawned, which a CreateProcessW call dwarfs
     let program: Vec<u16> = program.as_os_str().encode_wide().collect();
     // alloc: once per process spawned, which a CreateProcessW call dwarfs
     let args: Vec<Vec<u16>> = args.iter().map(|it| it.encode_wide().collect()).collect();
-    let line = wide_command_line(&program, &args)?;
+    let line = wide_command_line(&program, &args, alloc)?;
     Ok(LinearGuard::new(line, move |v| v.drop_with(alloc)))
 }
 
@@ -39,15 +39,15 @@ using alloc: Alloc<'a>
 #[cfg(windows)]
 pub fn environment<'a>(
     env: &[(std::ffi::OsString, std::ffi::OsString)],
+    alloc: Alloc<'a>,
 ) -> io::Result<LinearGuard<cap::Vec<u16>, impl FnOnce(cap::Vec<u16>) + 'a>>
-using alloc: Alloc<'a>
 {
     use std::os::windows::ffi::OsStrExt;
     // alloc: once per process spawned, which a CreateProcessW call dwarfs
     let units: Vec<(Vec<u16>, Vec<u16>)> = env.iter()
         .map(|(name, value)| (name.encode_wide().collect(), value.encode_wide().collect()))
         .collect();
-    let block = wide_environment(&units)?;
+    let block = wide_environment(&units, alloc)?;
     Ok(LinearGuard::new(block, move |v| v.drop_with(alloc)))
 }
 
@@ -55,8 +55,8 @@ using alloc: Alloc<'a>
 pub fn wide_command_line(
     program: &[u16],
     args: &[impl AsRef<[u16]>],
+    alloc: Alloc<'_>,
 ) -> io::Result<cap::Vec<u16>>
-using alloc: Alloc<'_>
 {
     if program.iter().any(|&it| it == 0 || it == QUOTE) {
         // alloc: the error's message
@@ -66,22 +66,21 @@ using alloc: Alloc<'_>
             String::from_utf16_lossy(program)
         )));
     }
-    let units = cap::Vec::try_with_capacity(program.len().saturating_add(3).min(4096))
+    let units = cap::Vec::try_with_capacity(program.len().saturating_add(3).min(4096), alloc)
         .map_err(allocation)?;
     let mut line = LinearGuard::new(units, move |v| v.drop_with(alloc));
-    line.try_push(QUOTE).map_err(|r| allocation(r.why))?;
-    line.try_extend_from_slice(program).map_err(allocation)?;
-    line.try_push(QUOTE).map_err(|r| allocation(r.why))?;
+    line.try_push(QUOTE, alloc).map_err(|r| allocation(r.why))?;
+    line.try_extend_from_slice(program, alloc).map_err(allocation)?;
+    line.try_push(QUOTE, alloc).map_err(|r| allocation(r.why))?;
     for arg in args {
-        line.try_push(u16::from(b' ')).map_err(|r| allocation(r.why))?;
-        push_arg(&mut line, arg.as_ref())?;
+        line.try_push(u16::from(b' '), alloc).map_err(|r| allocation(r.why))?;
+        push_arg(&mut line, arg.as_ref(), alloc)?;
     }
-    line.try_push(0).map_err(|r| allocation(r.why))?;
+    line.try_push(0, alloc).map_err(|r| allocation(r.why))?;
     Ok(LinearGuard::dismiss(line))
 }
 
-fn push_arg(line: &mut cap::Vec<u16>, arg: &[u16]) -> io::Result<()>
-using alloc: Alloc<'_>
+fn push_arg(line: &mut cap::Vec<u16>, arg: &[u16], alloc: Alloc<'_>) -> io::Result<()>
 {
     if arg.contains(&0) {
         // alloc: the error's message
@@ -94,7 +93,7 @@ using alloc: Alloc<'_>
     let quoted =
         arg.is_empty() || arg.iter().any(|&it| it == u16::from(b' ') || it == u16::from(b'\t'));
     if quoted {
-        line.try_push(QUOTE).map_err(|r| allocation(r.why))?;
+        line.try_push(QUOTE, alloc).map_err(|r| allocation(r.why))?;
     }
     let mut slashes = 0;
     for &unit in arg {
@@ -102,24 +101,23 @@ using alloc: Alloc<'_>
             slashes += 1;
         } else {
             if unit == QUOTE {
-                line.try_extend_from_iter(core::iter::repeat(SLASH).take(slashes + 1))
+                line.try_extend_from_iter(core::iter::repeat(SLASH).take(slashes + 1), alloc)
                     .map_err(allocation)?;
             }
             slashes = 0;
         }
-        line.try_push(unit).map_err(|r| allocation(r.why))?;
+        line.try_push(unit, alloc).map_err(|r| allocation(r.why))?;
     }
     if quoted {
-        line.try_extend_from_iter(core::iter::repeat(SLASH).take(slashes))
+        line.try_extend_from_iter(core::iter::repeat(SLASH).take(slashes), alloc)
             .map_err(allocation)?;
-        line.try_push(QUOTE).map_err(|r| allocation(r.why))?;
+        line.try_push(QUOTE, alloc).map_err(|r| allocation(r.why))?;
     }
     Ok(())
 }
 
 /// [`environment`] of names and values in code units.
-pub fn wide_environment<T: AsRef<[u16]>>(env: &[(T, T)]) -> io::Result<cap::Vec<u16>>
-using alloc: Alloc<'_>
+pub fn wide_environment<T: AsRef<[u16]>>(env: &[(T, T)], alloc: Alloc<'_>) -> io::Result<cap::Vec<u16>>
 {
     let mut by_name = Vec::with_capacity(env.len().min(512));
     for (given, (name, value)) in env.iter().enumerate() {
@@ -147,15 +145,15 @@ using alloc: Alloc<'_>
     by_name.dedup_by(|later, kept| later.0 == kept.0);
     let mut block = LinearGuard::new(cap::Vec::<u16>::new(), move |v| v.drop_with(alloc));
     for (_, _, name, value) in by_name {
-        block.try_extend_from_slice(name).map_err(allocation)?;
-        block.try_push(EQUALS).map_err(|r| allocation(r.why))?;
-        block.try_extend_from_slice(value).map_err(allocation)?;
-        block.try_push(0).map_err(|r| allocation(r.why))?;
+        block.try_extend_from_slice(name, alloc).map_err(allocation)?;
+        block.try_push(EQUALS, alloc).map_err(|r| allocation(r.why))?;
+        block.try_extend_from_slice(value, alloc).map_err(allocation)?;
+        block.try_push(0, alloc).map_err(|r| allocation(r.why))?;
     }
     if block.is_empty() {
-        block.try_push(0).map_err(|r| allocation(r.why))?;
+        block.try_push(0, alloc).map_err(|r| allocation(r.why))?;
     }
-    block.try_push(0).map_err(|r| allocation(r.why))?;
+    block.try_push(0, alloc).map_err(|r| allocation(r.why))?;
     Ok(LinearGuard::dismiss(block))
 }
 
@@ -192,7 +190,7 @@ mod tests {
     fn line(program: &str, args: &[&str]) -> io::Result<String> {
         let args: Vec<Vec<u16>> = args.iter().map(|it| wide(it)).collect();
         let alloc = blaze_own::testing::heap().alloc();
-        let units = with alloc = alloc { wide_command_line(&wide(program), &args) }?;
+        let units = { wide_command_line(&wide(program), &args, alloc) }?;
         let line = units.as_slice().strip_suffix(&[0]).map(String::from_utf16);
         units.drop_with(alloc);
         Ok(crate::ok(crate::some(line)))
@@ -201,7 +199,7 @@ mod tests {
     fn environment(env: &[(&str, &str)]) -> io::Result<String> {
         let units: Vec<_> = env.iter().map(|(name, value)| (wide(name), wide(value))).collect();
         let alloc = blaze_own::testing::heap().alloc();
-        let block = with alloc = alloc { wide_environment(&units) }?;
+        let block = { wide_environment(&units, alloc) }?;
         let text = String::from_utf16(block.as_slice());
         block.drop_with(alloc);
         Ok(crate::ok(text))
@@ -401,7 +399,7 @@ mod tests {
             let args = tape.vec(0..=4, "args", |tape| units(tape, "a \t\"\\\né", 0..8, "arg"));
             let program = wide(r"C:\p q\a.exe");
             let alloc = blaze_own::testing::heap().alloc();
-            let units = crate::ok(with alloc = alloc { wide_command_line(&program, &args) });
+            let units = crate::ok({ wide_command_line(&program, &args, alloc) });
             let units = LinearGuard::new(units, move |v| v.drop_with(alloc));
             let ours = units.as_slice();
             assert_eq!(&split(&ours[..ours.len() - 1]), &args);
@@ -424,7 +422,7 @@ mod tests {
                 .collect();
             let alloc = blaze_own::testing::heap().alloc();
             let expected = reference_environment(&env);
-            let block = crate::ok(with alloc = alloc { wide_environment(&env) });
+            let block = crate::ok({ wide_environment(&env, alloc) });
             let matches = block.as_slice() == expected.as_slice();
             block.drop_with(alloc);
             assert!(matches, "environment differs from the reference for {env:?}");

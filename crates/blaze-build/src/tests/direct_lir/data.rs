@@ -95,9 +95,9 @@ fn copied_enum_discriminant_and_payload() {
     let other = body.pat(Pat::Wild);
     let result = body.local(payload);
     let zero = body.int(0, None);
-    with alloc = blaze_own::testing::heap().alloc() {
-        body.arms.0.push(Arm { pat: selected, guard: None, body: result });
-        body.arms.0.push(Arm { pat: other, guard: None, body: zero });
+    { let alloc = blaze_own::testing::heap().alloc();
+        body.arms.0.push(Arm { pat: selected, guard: None, body: result }, alloc);
+        body.arms.0.push(Arm { pat: other, guard: None, body: zero }, alloc);
     }
     let take = body.e(Expr::Match { scrutinee, arms: List { start: 0, len: 2 } });
     let root = body.block(
@@ -124,9 +124,9 @@ fn ordinary_and_thread_local_directories() {
     world.func(MAIN.0, "main", &[], U32);
     world.func(20, "N", &[], U32);
     world.func(21, "T", &[], U32);
-    with alloc = blaze_own::testing::heap().alloc() {
-        world.statics.0.push((ItemKey(20), StaticItem { thread_local: false, mutable: true, extern_weak: false }));
-        world.statics.0.push((ItemKey(21), StaticItem { thread_local: true, mutable: false, extern_weak: false }));
+    { let alloc = blaze_own::testing::heap().alloc();
+        world.statics.0.push((ItemKey(20), StaticItem { thread_local: false, mutable: true, extern_weak: false }), alloc);
+        world.statics.0.push((ItemKey(21), StaticItem { thread_local: true, mutable: false, extern_weak: false }), alloc);
     }
     let mut body = BodyBuf::new();
     let tls = body.path("T");

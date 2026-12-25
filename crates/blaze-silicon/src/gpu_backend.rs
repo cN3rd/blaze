@@ -184,7 +184,7 @@ impl MetalGpuBackend {
         let has_unified_memory = device.info().has_unified_memory;
         // Zero marks exhaustion so a backend prefix is never reissued.
         let backend_id = NEXT_BACKEND_ID
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| {
                 (id != 0).then(|| id.wrapping_add(1))
             })
             .map_err(|id| SiliconError::InvalidArgument(ErrorMsg::from_fmt(format_args!(

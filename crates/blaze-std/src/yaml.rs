@@ -173,7 +173,7 @@ pub fn read_in<A: Allocator + Copy>(
         stack: &mut stack,
         root: None,
     };
-    with alloc = scratch { parser.parse() }
+    { let alloc = scratch; parser.parse(alloc) }
 }
 
 /// Write `value` as YAML 1.2 Core Schema text into `out` using an iterative stack in `alloc`.
@@ -183,7 +183,7 @@ pub fn write_into<A: Allocator + Copy, W: fmt::Write>(
     out: &mut W,
 ) -> Result<(), YamlWriteError> {
     let erased = Erased::new(alloc);
-    with alloc = erased.handle() { write_into_planted(value, out, false) }
+    { let alloc = erased.handle(); write_into_planted(value, out, false, alloc) }
 }
 
 /// Serialize `value` into a new YAML 1.2 Core Schema [`String`] in `alloc`.
@@ -201,7 +201,7 @@ fn to_string_in_planted<A: Allocator + Copy>(
 ) -> Result<String<A>, YamlWriteError> {
     let mut out = String::new_in(alloc);
     let erased = Erased::new(alloc);
-    with alloc = erased.handle() { write_into_planted(value, &mut out, plant_skip_keyword_quote) }?;
+    ({ let alloc = erased.handle(); write_into_planted(value, &mut out, plant_skip_keyword_quote, alloc) })?;
     Ok(out)
 }
 
@@ -390,12 +390,12 @@ struct Parser<'a, 's, A: Allocator + Copy> {
 }
 
 impl<'a, A: Allocator + Copy> Parser<'a, '_, A> {
-    fn parse(&mut self) -> Result<Value<A>, YamlError> using alloc: Alloc<'_> {
+    fn parse(&mut self, alloc: Alloc<'_>) -> Result<Value<A>, YamlError> {
         let mut doc_started = false;
 
         loop {
             if self.in_flow() {
-                self.step_flow()?;
+                self.step_flow(alloc)?;
                 continue;
             }
 
@@ -428,7 +428,7 @@ impl<'a, A: Allocator + Copy> Parser<'a, '_, A> {
                         self.finish_inline_tail()?;
                     }
                     Some(_) => {
-                        self.parse_inline_value()?;
+                        self.parse_inline_value(alloc)?;
                     }
                 }
                 continue;
@@ -518,17 +518,17 @@ impl<'a, A: Allocator + Copy> Parser<'a, '_, A> {
                         *pending_item = true;
                     }
                     self.cur.skip_hspace();
-                    self.parse_after_dash()?;
+                    self.parse_after_dash(alloc)?;
                 }
                 Need::MapKey => {
                     let key_err_pos = self.cur;
                     let key = self.parse_block_map_key()?;
                     self.set_block_map_pending_key(key, key_err_pos)?;
                     self.cur.skip_hspace();
-                    self.parse_inline_value()?;
+                    self.parse_inline_value(alloc)?;
                 }
                 Need::NewValue => {
-                    self.parse_new_block_value()?;
+                    self.parse_new_block_value(alloc)?;
                 }
             }
         }
@@ -572,12 +572,12 @@ impl<'a, A: Allocator + Copy> Parser<'a, '_, A> {
         Ok(())
     }
 
-    fn push_frame(&mut self, frame: Frame<A>) -> Result<(), YamlError> using alloc: Alloc<'_> {
+    fn push_frame(&mut self, frame: Frame<A>, alloc: Alloc<'_>) -> Result<(), YamlError> {
         if self.stack.len() >= self.limits.most_depth {
             return Err(self.cur.err(YamlWhy::TooDeep { limit: self.limits.most_depth }));
         }
         self.count_node()?;
-        self.stack.try_push(frame)
+        self.stack.try_push(frame, alloc)
             .map_err(|r| self.cur.err(YamlWhy::Alloc(r.why)))?;
         Ok(())
     }
@@ -719,22 +719,23 @@ impl<'a, A: Allocator + Copy> Parser<'a, '_, A> {
         }
     }
 
-    fn parse_new_block_value(&mut self) -> Result<(), YamlError> using alloc: Alloc<'_> {
+    fn parse_new_block_value(&mut self, alloc: Alloc<'_>) -> Result<(), YamlError> {
         if self.cur.at_seq_entry() {
             let start_indent = self.cur.indent();
             self.push_frame(Frame::BlockSeq {
                 indent: start_indent,
                 items: Vec::new_in(self.alloc),
                 pending_item: true,
-            })?;
+            },
+            alloc)?;
             self.cur.bump_byte(); // '-'
             self.cur.skip_hspace();
-            return self.parse_after_dash();
+            return self.parse_after_dash(alloc);
         }
-        self.parse_non_seq_block_value()
+        self.parse_non_seq_block_value(alloc)
     }
 
-    fn parse_after_dash(&mut self) -> Result<(), YamlError> using alloc: Alloc<'_> {
+    fn parse_after_dash(&mut self, alloc: Alloc<'_>) -> Result<(), YamlError> {
         loop {
             match self.cur.peek() {
                 None | Some(b'\n' | b'\r' | b'#') => {
@@ -748,16 +749,17 @@ impl<'a, A: Allocator + Copy> Parser<'a, '_, A> {
                     indent: sub_indent,
                     items: Vec::new_in(self.alloc),
                     pending_item: true,
-                })?;
+                },
+                alloc)?;
                 self.cur.bump_byte(); // '-'
                 self.cur.skip_hspace();
                 continue;
             }
-            return self.parse_non_seq_block_value();
+            return self.parse_non_seq_block_value(alloc);
         }
     }
 
-    fn parse_non_seq_block_value(&mut self) -> Result<(), YamlError> using alloc: Alloc<'_> {
+    fn parse_non_seq_block_value(&mut self, alloc: Alloc<'_>) -> Result<(), YamlError> {
         let start_indent = self.cur.indent();
         match self.cur.peek() {
             Some(b'[') => {
@@ -765,7 +767,8 @@ impl<'a, A: Allocator + Copy> Parser<'a, '_, A> {
                 self.push_frame(Frame::FlowSeq {
                     items: Vec::new_in(self.alloc),
                     expect_value: true,
-                })
+                },
+                alloc)
             }
             Some(b'{') => {
                 self.cur.bump_byte();
@@ -773,7 +776,8 @@ impl<'a, A: Allocator + Copy> Parser<'a, '_, A> {
                     map: Map::new_in(self.alloc),
                     pending_key: None,
                     expect_entry: true,
-                })
+                },
+                alloc)
             }
             Some(b'|') => {
                 let text = self.parse_block_scalar(BlockStyle::Literal)?;
@@ -796,9 +800,10 @@ impl<'a, A: Allocator + Copy> Parser<'a, '_, A> {
                         indent: start_indent,
                         map: Map::new_in(self.alloc),
                         pending_key: Some(text),
-                    })?;
+                    },
+                    alloc)?;
                     self.cur.skip_hspace();
-                    self.parse_inline_value()
+                    self.parse_inline_value(alloc)
                 } else {
                     self.finish_inline_tail()?;
                     self.count_node()?;
@@ -816,9 +821,10 @@ impl<'a, A: Allocator + Copy> Parser<'a, '_, A> {
                         indent: start_indent,
                         map: Map::new_in(self.alloc),
                         pending_key: Some(key),
-                    })?;
+                    },
+                    alloc)?;
                     self.cur.skip_hspace();
-                    self.parse_inline_value()
+                    self.parse_inline_value(alloc)
                 } else {
                     let val = self.parse_plain_block_scalar()?;
                     self.count_node()?;
@@ -829,7 +835,7 @@ impl<'a, A: Allocator + Copy> Parser<'a, '_, A> {
         }
     }
 
-    fn parse_inline_value(&mut self) -> Result<(), YamlError> using alloc: Alloc<'_> {
+    fn parse_inline_value(&mut self, alloc: Alloc<'_>) -> Result<(), YamlError> {
         match self.cur.peek() {
             None | Some(b'\n' | b'\r' | b'#') => self.finish_inline_tail(),
             Some(b'[') => {
@@ -837,7 +843,8 @@ impl<'a, A: Allocator + Copy> Parser<'a, '_, A> {
                 self.push_frame(Frame::FlowSeq {
                     items: Vec::new_in(self.alloc),
                     expect_value: true,
-                })
+                },
+                alloc)
             }
             Some(b'{') => {
                 self.cur.bump_byte();
@@ -845,7 +852,8 @@ impl<'a, A: Allocator + Copy> Parser<'a, '_, A> {
                     map: Map::new_in(self.alloc),
                     pending_key: None,
                     expect_entry: true,
-                })
+                },
+                alloc)
             }
             Some(b'|') => {
                 let text = self.parse_block_scalar(BlockStyle::Literal)?;
@@ -998,7 +1006,7 @@ impl<'a, A: Allocator + Copy> Parser<'a, '_, A> {
         }
     }
 
-    fn step_flow(&mut self) -> Result<(), YamlError> using alloc: Alloc<'_> {
+    fn step_flow(&mut self, alloc: Alloc<'_>) -> Result<(), YamlError> {
         self.skip_flow_ws_and_comments();
         if self.cur.is_eof() {
             return Err(self.cur.err(YamlWhy::UnclosedFlow));
@@ -1044,7 +1052,7 @@ impl<'a, A: Allocator + Copy> Parser<'a, '_, A> {
                     }
                     return Err(self.cur.err(YamlWhy::UnexpectedToken));
                 }
-                self.parse_flow_value()
+                self.parse_flow_value(alloc)
             }
             FlowKind::Map { has_pending, expect_entry } => {
                 if has_pending {
@@ -1052,7 +1060,7 @@ impl<'a, A: Allocator + Copy> Parser<'a, '_, A> {
                         self.count_node()?;
                         return self.deliver_value(Value::Null);
                     }
-                    return self.parse_flow_value();
+                    return self.parse_flow_value(alloc);
                 }
                 if self.cur.peek() == Some(b'}') {
                     self.cur.bump_byte();
@@ -1094,14 +1102,15 @@ impl<'a, A: Allocator + Copy> Parser<'a, '_, A> {
         }
     }
 
-    fn parse_flow_value(&mut self) -> Result<(), YamlError> using alloc: Alloc<'_> {
+    fn parse_flow_value(&mut self, alloc: Alloc<'_>) -> Result<(), YamlError> {
         match self.cur.peek() {
             Some(b'[') => {
                 self.cur.bump_byte();
                 self.push_frame(Frame::FlowSeq {
                     items: Vec::new_in(self.alloc),
                     expect_value: true,
-                })
+                },
+                alloc)
             }
             Some(b'{') => {
                 self.cur.bump_byte();
@@ -1109,7 +1118,8 @@ impl<'a, A: Allocator + Copy> Parser<'a, '_, A> {
                     map: Map::new_in(self.alloc),
                     pending_key: None,
                     expect_entry: true,
-                })
+                },
+                alloc)
             }
             Some(b'"') => {
                 let s = self.parse_double_quoted()?;
@@ -1764,7 +1774,8 @@ fn write_into_planted<A: Allocator + Copy, W: fmt::Write>(
     value: &Value<A>,
     out: &mut W,
     plant_skip_keyword_quote: bool,
-) -> Result<(), YamlWriteError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), YamlWriteError> {
     let mut stack = LinearGuard::new(cap::Vec::<WriteTask<'_, A>>::new(), move |v| v.drop_with(alloc));
 
     match value {
@@ -1774,12 +1785,13 @@ fn write_into_planted<A: Allocator + Copy, W: fmt::Write>(
                     items: items.as_slice(),
                     idx: 0,
                     indent: 0,
-                })
+                },
+                alloc)
                 .map_err(|r| YamlWriteError::Alloc(r.why))?;
         }
         Value::Map(map) if !map.is_empty() => {
             stack
-                .try_push(WriteTask::MapEntries { map, idx: 0, indent: 0 })
+                .try_push(WriteTask::MapEntries { map, idx: 0, indent: 0 }, alloc)
                 .map_err(|r| YamlWriteError::Alloc(r.why))?;
         }
         Value::Null
@@ -1814,7 +1826,8 @@ fn write_into_planted<A: Allocator + Copy, W: fmt::Write>(
                                 items: sub.as_slice(),
                                 idx: 0,
                                 indent: cur_indent + 2,
-                            })
+                            },
+                            alloc)
                             .map_err(|r| YamlWriteError::Alloc(r.why))?;
                     }
                     Value::Map(sub) if !sub.is_empty() => {
@@ -1824,7 +1837,8 @@ fn write_into_planted<A: Allocator + Copy, W: fmt::Write>(
                                 map: sub,
                                 idx: 0,
                                 indent: cur_indent + 2,
-                            })
+                            },
+                            alloc)
                             .map_err(|r| YamlWriteError::Alloc(r.why))?;
                     }
                     Value::Null
@@ -1859,7 +1873,8 @@ fn write_into_planted<A: Allocator + Copy, W: fmt::Write>(
                                 items: sub.as_slice(),
                                 idx: 0,
                                 indent: cur_indent + 2,
-                            })
+                            },
+                            alloc)
                             .map_err(|r| YamlWriteError::Alloc(r.why))?;
                     }
                     Value::Map(sub) if !sub.is_empty() => {
@@ -1869,7 +1884,8 @@ fn write_into_planted<A: Allocator + Copy, W: fmt::Write>(
                                 map: sub,
                                 idx: 0,
                                 indent: cur_indent + 2,
-                            })
+                            },
+                            alloc)
                             .map_err(|r| YamlWriteError::Alloc(r.why))?;
                     }
                     Value::Null

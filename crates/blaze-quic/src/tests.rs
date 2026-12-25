@@ -51,62 +51,63 @@ impl CertVerifier for PinVerifier {
     }
 }
 
-fn der_tlv(tag: u8, body: &[u8]) -> Vec<u8> using alloc: Alloc<'_> {
-    let mut out = Vec::with_capacity(body.len() + 4);
-    out.push(tag);
+fn der_tlv(tag: u8, body: &[u8], alloc: Alloc<'_>) -> Vec<u8> {
+    let mut out = Vec::with_capacity(body.len() + 4, alloc);
+    out.push(tag, alloc);
     if let Ok(len) = u8::try_from(body.len()) {
         if len >= 0x80 {
-            out.push(0x81);
+            out.push(0x81, alloc);
         }
-        out.push(len);
+        out.push(len, alloc);
     } else {
-        out.push(0x82);
+        out.push(0x82, alloc);
         let len = must_ok(u16::try_from(body.len()), "test DER body fits two length octets");
-        out.extend_from_slice(&len.to_be_bytes());
+        out.extend_from_slice(&len.to_be_bytes(), alloc);
     }
-    out.extend_from_slice(body);
+    out.extend_from_slice(body, alloc);
     out
 }
 
-fn der_seq(parts: &[&[u8]]) -> Vec<u8> using alloc: Alloc<'_> {
+fn der_seq(parts: &[&[u8]], alloc: Alloc<'_>) -> Vec<u8> {
     let mut body = Vec::new();
     for p in parts {
-        body.extend_from_slice(p);
+        body.extend_from_slice(p, alloc);
     }
-    der_tlv(0x30, &body)
+    der_tlv(0x30, &body, alloc)
 }
 
-fn der_bit_string(bytes: &[u8]) -> Vec<u8> using alloc: Alloc<'_> {
-    let mut body = Vec::with_capacity(bytes.len() + 1);
-    body.push(0x00);
-    body.extend_from_slice(bytes);
-    der_tlv(0x03, &body)
+fn der_bit_string(bytes: &[u8], alloc: Alloc<'_>) -> Vec<u8> {
+    let mut body = Vec::with_capacity(bytes.len() + 1, alloc);
+    body.push(0x00, alloc);
+    body.extend_from_slice(bytes, alloc);
+    der_tlv(0x03, &body, alloc)
 }
 
-fn make_test_identity(seed_byte: u8) -> (Vec<u8>, [u8; 67], [u8; 32]) using alloc: Alloc<'_> {
+fn make_test_identity(seed_byte: u8, alloc: Alloc<'_>) -> (Vec<u8>, [u8; 67], [u8; 32]) {
     let scalar = p256_scalar_from_random([seed_byte; 32]);
     let key = must_ok(P256SigningKey::from_scalar_be(&scalar), "valid P-256 scalar");
     let alg = &[0x30, 0x0a, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02];
-    let localhost = der_tlv(0x0c, b"localhost");
-    let name = der_seq(&[&[0x06, 0x03, 0x55, 0x04, 0x03], &localhost]);
-    let rdn = der_tlv(0x31, &name);
-    let cn = der_seq(&[&rdn]);
+    let localhost = der_tlv(0x0c, b"localhost", alloc);
+    let name = der_seq(&[&[0x06, 0x03, 0x55, 0x04, 0x03], &localhost], alloc);
+    let rdn = der_tlv(0x31, &name, alloc);
+    let cn = der_seq(&[&rdn], alloc);
     // 2025-01-01 .. 2028-01-01
-    let start = der_tlv(0x17, b"250101000000Z");
-    let end = der_tlv(0x17, b"280101000000Z");
-    let validity = der_seq(&[&start, &end]);
+    let start = der_tlv(0x17, b"250101000000Z", alloc);
+    let end = der_tlv(0x17, b"280101000000Z", alloc);
+    let validity = der_seq(&[&start, &end], alloc);
     let spki_alg = der_seq(&[
         &[0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01],
         &[0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07],
-    ]);
-    let public_key = der_bit_string(key.public_key_uncompressed());
-    let spki = der_seq(&[&spki_alg, &public_key]);
-    let dns = der_tlv(0x82, b"localhost");
-    let san_val = der_seq(&[&dns]);
-    let octets = der_tlv(0x04, &san_val);
-    let san_ext = der_seq(&[&[0x06, 0x03, 0x55, 0x1d, 0x11], &octets]);
-    let extensions = der_seq(&[&san_ext]);
-    let exts = der_tlv(0xa3, &extensions);
+    ],
+    alloc);
+    let public_key = der_bit_string(key.public_key_uncompressed(), alloc);
+    let spki = der_seq(&[&spki_alg, &public_key], alloc);
+    let dns = der_tlv(0x82, b"localhost", alloc);
+    let san_val = der_seq(&[&dns], alloc);
+    let octets = der_tlv(0x04, &san_val, alloc);
+    let san_ext = der_seq(&[&[0x06, 0x03, 0x55, 0x1d, 0x11], &octets], alloc);
+    let extensions = der_seq(&[&san_ext], alloc);
+    let exts = der_tlv(0xa3, &extensions, alloc);
     let tbs = der_seq(&[
         &[0xa0, 0x03, 0x02, 0x01, 0x02],
         &[0x02, 0x01, seed_byte.max(1)],
@@ -116,10 +117,11 @@ fn make_test_identity(seed_byte: u8) -> (Vec<u8>, [u8; 67], [u8; 32]) using allo
         &cn,
         &spki,
         &exts,
-    ]);
+    ],
+    alloc);
     let (sig, sig_len) = key.sign_sha256_der(&tbs);
-    let signature = der_bit_string(must_some(sig.get(..sig_len), "valid byte range"));
-    let cert_der = der_seq(&[&tbs, alg, &signature]);
+    let signature = der_bit_string(must_some(sig.get(..sig_len), "valid byte range"), alloc);
+    let cert_der = der_seq(&[&tbs, alg, &signature], alloc);
     let pin = blaze_sha256::digest(&cert_der);
     (cert_der, key.to_pkcs8_der(), pin)
 }
@@ -185,8 +187,8 @@ impl LoopbackPair {
     }
 
     fn new() -> Self {
-        with alloc = alloc().local() {
-            let (cert, key, pin) = make_test_identity(7);
+        { let alloc = alloc().local();
+            let (cert, key, pin) = make_test_identity(7, alloc);
             Self::new_with_ticket(None, [0xaa; 32], &cert, &key, pin)
         }
     }
@@ -439,10 +441,10 @@ fn debug_redacts_new_token_buffers_and_ticket_nonces() {
     struct Output<'a>(&'a mut Vec<u8>);
     impl Write for Output<'_> {
         fn write_str(&mut self, s: &str) -> fmt::Result {
-            with alloc = alloc().local() { self.0.try_extend_from_slice(s.as_bytes()).map_err(|_| fmt::Error) }
+            { let alloc = alloc().local(); self.0.try_extend_from_slice(s.as_bytes(), alloc).map_err(|_| fmt::Error) }
         }
     }
-    with alloc = alloc().local() {
+    { let _alloc = alloc().local();
         let mut out = Vec::new();
         let (frame, _) = must_ok(crate::wire::decode_frame(&[7, 3, 11, 22, 33], self::alloc()), "decode frame");
         must_ok(write!(Output(&mut out), "{frame:?}"), "format frame");
@@ -492,13 +494,13 @@ fn version_negotiation_requires_an_initial_and_no_v1_echo() {
         else { panic!("expected Initial") };
         (dcid, scid)
     };
-    with alloc = alloc().local() {
-        let mut vn = Vec::from_slice(&[0x80, 0, 0, 0, 0]);
+    { let alloc = alloc().local();
+        let mut vn = Vec::from_slice(&[0x80, 0, 0, 0, 0], alloc);
         for cid in [local, original] {
-            vn.push(must_ok(u8::try_from(cid.len()), "value fits byte"));
-            vn.extend_from_slice(cid.as_bytes());
+            vn.push(must_ok(u8::try_from(cid.len()), "value fits byte"), alloc);
+            vn.extend_from_slice(cid.as_bytes(), alloc);
         }
-        vn.extend_from_slice(&2u32.to_be_bytes());
+        vn.extend_from_slice(&2u32.to_be_bytes(), alloc);
         let mut pair = LoopbackPair::new();
         pair.deliver_to_client(&vn);
         assert!(!pair.client_conn.is_closed());
@@ -506,7 +508,7 @@ fn version_negotiation_requires_an_initial_and_no_v1_echo() {
         initial.clear();
         assert!(pair.client_conn.poll_transmit(pair.now, 1, &mut initial).is_some());
         let without_echo = vn.len();
-        vn.extend_from_slice(&crate::QUIC_VERSION_1.to_be_bytes());
+        vn.extend_from_slice(&crate::QUIC_VERSION_1.to_be_bytes(), alloc);
         pair.deliver_to_client(&vn);
         assert!(!pair.client_conn.is_closed());
         pair.deliver_to_client(must_some(vn.as_slice().get(..without_echo), "valid byte range"));
@@ -631,7 +633,7 @@ fn loopback_handshake_streams_datagrams_and_close() {
     let accepted = must_some(sc.streams().accept(Dir::Bi), "server accepts stream");
     assert_eq!(accepted, sid);
 
-    with alloc = alloc().local() {
+    { let alloc = alloc().local();
         let mut received = Vec::new();
         let mut got_fin = false;
         {
@@ -639,7 +641,7 @@ fn loopback_handshake_streams_datagrams_and_close() {
             let mut chunks = must_ok(rs.read(true), "read stream");
             loop {
                 match chunks.next(4096) {
-                    Ok(Some(c)) => received.extend_from_slice(c.bytes.as_slice()),
+                    Ok(Some(c)) => received.extend_from_slice(c.bytes.as_slice(), alloc),
                     Ok(None) => {
                         got_fin = true;
                         break;
@@ -683,8 +685,8 @@ fn loopback_handshake_streams_datagrams_and_close() {
 
 #[test]
 fn zero_rtt_ticket_acceptance_and_fresh_server_refusal() {
-    with alloc = alloc().local() {
-        let (cert, key, pin) = make_test_identity(11);
+    { let alloc = alloc().local();
+        let (cert, key, pin) = make_test_identity(11, alloc);
         let ticket_key = [0xbb; 32];
 
         // First connection obtains a session ticket.
@@ -723,7 +725,7 @@ fn zero_rtt_ticket_acceptance_and_fresh_server_refusal() {
             let mut rs = sc.recv_stream(got_sid);
             let mut chunks = must_ok(rs.read(true), "read stream");
             while let Ok(Some(c)) = chunks.next(256) {
-                early_buf.extend_from_slice(c.bytes.as_slice());
+                early_buf.extend_from_slice(c.bytes.as_slice(), alloc);
             }
             let _ = chunks.finalize();
         }
@@ -758,7 +760,7 @@ fn zero_rtt_ticket_acceptance_and_fresh_server_refusal() {
             let mut rs = sc2.recv_stream(got_sid2);
             let mut chunks = must_ok(rs.read(true), "read stream");
             while let Ok(Some(c)) = chunks.next(256) {
-                retry_buf.extend_from_slice(c.bytes.as_slice());
+                retry_buf.extend_from_slice(c.bytes.as_slice(), alloc);
             }
             let _ = chunks.finalize();
         }
@@ -787,7 +789,7 @@ fn loss_recovery_delivers_stream_under_packet_drops() {
 
     let sc = must_some(pair.server_conn.as_mut(), "server accepted");
     let accepted = must_some(sc.streams().accept(Dir::Uni), "server accepted uni stream");
-    with alloc = alloc().local() {
+    { let alloc = alloc().local();
         let mut got = Vec::new();
         let mut fin = false;
         {
@@ -795,7 +797,7 @@ fn loss_recovery_delivers_stream_under_packet_drops() {
             let mut chunks = must_ok(rs.read(true), "read stream");
             loop {
                 match chunks.next(4096) {
-                    Ok(Some(c)) => got.extend_from_slice(c.bytes.as_slice()),
+                    Ok(Some(c)) => got.extend_from_slice(c.bytes.as_slice(), alloc),
                     Ok(None) => {
                         fin = true;
                         break;
@@ -827,15 +829,15 @@ fn initial_padding_and_exhausted_clock() {
     assert!(pair.client_conn.is_drained());
 }
 
-fn retry_packet(odcid: &[u8], dcid: &[u8], scid: &[u8], token: &[u8]) -> Vec<u8> using alloc: Alloc<'_> {
-    let mut packet = Vec::from_slice(&[0xff, 0, 0, 0, 1]);
+fn retry_packet(odcid: &[u8], dcid: &[u8], scid: &[u8], token: &[u8], alloc: Alloc<'_>) -> Vec<u8> {
+    let mut packet = Vec::from_slice(&[0xff, 0, 0, 0, 1], alloc);
     for cid in [dcid, scid] {
-        packet.push(must_ok(u8::try_from(cid.len()), "value fits byte"));
-        packet.extend_from_slice(cid);
+        packet.push(must_ok(u8::try_from(cid.len()), "value fits byte"), alloc);
+        packet.extend_from_slice(cid, alloc);
     }
-    packet.extend_from_slice(token);
+    packet.extend_from_slice(token, alloc);
     let tag = must_some(blaze_tls::compute_quic_retry_integrity_tag(odcid, &packet), "Retry tag");
-    packet.extend_from_slice(&tag);
+    packet.extend_from_slice(&tag, alloc);
     packet
 }
 
@@ -845,8 +847,8 @@ fn retry_rfc9001_appendix_a4() {
 
     let odcid = 0x8394_c8f0_3e51_5708u64.to_be_bytes();
     let source = 0xf067_a550_2a42_62b5u64.to_be_bytes();
-    with alloc = alloc().local() {
-        let packet = retry_packet(&odcid, &[], &source, b"token");
+    { let alloc = alloc().local();
+        let packet = retry_packet(&odcid, &[], &source, b"token", alloc);
         assert_eq!(packet.as_slice(), &[
             0xff, 0, 0, 0, 1, 0, 8, 0xf0, 0x67, 0xa5, 0x50, 0x2a, 0x42, 0x62, 0xb5,
             0x74, 0x6f, 0x6b, 0x65, 0x6e, 0x04, 0xa2, 0x65, 0xba, 0x2e, 0xff, 0x4d,
@@ -863,7 +865,7 @@ fn retry_rfc9001_appendix_a4() {
         let tag = must_some(packet.as_slice().get(tag_offset..), "valid byte range");
         assert_eq!(must_some(aad_packet.get(pn_offset..), "Retry token"), b"token");
         assert!(blaze_tls::verify_quic_retry_integrity_tag(&odcid, aad_packet, tag));
-        let empty = retry_packet(&odcid, &[], &source, b"");
+        let empty = retry_packet(&odcid, &[], &source, b"", alloc);
         assert!(inspect_packet(&empty, 0).is_err());
     }
 }
@@ -877,7 +879,7 @@ fn only_first_authenticated_retry_rekeys_and_replays_client_hello() {
 
     let mut pair = LoopbackPair::new();
     let mut packet = Buffer::new(alloc());
-    with alloc = alloc().local() {
+    { let alloc = alloc().local();
         let mut hello = Vec::new();
         let mut next_pn = 0;
         let mut ids = None;
@@ -912,14 +914,14 @@ fn only_first_authenticated_retry_rekeys_and_replays_client_hello() {
                     panic!("expected ClientHello CRYPTO");
                 };
                 assert_eq!(offset, must_ok(u64::try_from(flight.len()), "flight length"));
-                flight.extend_from_slice(data);
+                flight.extend_from_slice(data, alloc);
             }
             assert!(!flight.is_empty());
             if !token.is_empty() {
                 assert_eq!(flight.as_slice(), hello.as_slice());
                 // An exact replay after the second flight must not rewind CRYPTO either.
                 let (original, local) = must_some(ids, "Initial CIDs");
-                let replay = retry_packet(original.as_bytes(), local.as_bytes(), retry_scid, token);
+                let replay = retry_packet(original.as_bytes(), local.as_bytes(), retry_scid, token, alloc);
                 pair.deliver_to_client(&replay);
                 assert!(pair.client_conn.poll_transmit(pair.now, 1, &mut packet).is_none());
                 break;
@@ -928,9 +930,9 @@ fn only_first_authenticated_retry_rekeys_and_replays_client_hello() {
             let (original, local) = must_some(ids, "Initial CIDs");
             let odcid = original.as_bytes();
             let dcid = local.as_bytes();
-            let mut forged = retry_packet(odcid, dcid, retry_scid, b"forged");
+            let mut forged = retry_packet(odcid, dcid, retry_scid, b"forged", alloc);
             *must_some(forged.last_mut(), "last byte") ^= 1;
-            let mut modified = retry_packet(odcid, dcid, retry_scid, b"modified");
+            let mut modified = retry_packet(odcid, dcid, retry_scid, b"modified", alloc);
             *must_some(modified.first_mut(), "first byte") ^= 1; // Even the unused Retry bits are covered by the tag.
             pair.deliver_to_client(&forged);
             pair.deliver_to_client(&modified);
@@ -940,7 +942,7 @@ fn only_first_authenticated_retry_rekeys_and_replays_client_hello() {
                 (odcid, retry_scid.as_slice(), b"token".as_slice()),
                 (odcid, b"othercid".as_slice(), b"second".as_slice()),
             ] {
-                let bytes = retry_packet(original_id, dcid, source_id, payload);
+                let bytes = retry_packet(original_id, dcid, source_id, payload, alloc);
                 pair.deliver_to_client(&bytes);
             }
         }
@@ -969,8 +971,8 @@ fn authenticated_server_initial_precludes_retry_even_with_matching_scid() {
         &keys.local, &mut packet,
     ), Ok(()));
     pair.deliver_to_client(packet.as_slice());
-    with alloc = alloc().local() {
-        let retry = retry_packet(original.as_bytes(), local.as_bytes(), server.as_bytes(), b"late");
+    { let alloc = alloc().local();
+        let retry = retry_packet(original.as_bytes(), local.as_bytes(), server.as_bytes(), b"late", alloc);
         pair.deliver_to_client(&retry);
     }
 

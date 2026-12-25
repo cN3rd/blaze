@@ -53,26 +53,27 @@ pub fn synthesize_struct_slab(
     arena: &ComptimeTypeArena,
     edition: Edition,
     extensions: Extensions,
-) -> Result<ZirSlab, ParseError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ZirSlab, ParseError> {
     let empty = ZirFile::empty(edition, extensions, parser::VerificationEnabled::Disabled);
     let file = crate::lower::fill_file(empty, |file| {
-        file.line_starts.try_push(0).map_err(ParseError::refused)?;
+        file.line_starts.try_push(0, alloc).map_err(ParseError::refused)?;
 
         let fields = arena.synthesized_fields(entry);
         let field_count = u32::try_from(fields.len()).map_err(ParseError::size_limit)?;
         let total_insts = 1u32.checked_add(field_count).ok_or(ParseError::TooLarge)?;
 
-        let mut topology = BpTreeBuilder::new();
+        let mut topology = BpTreeBuilder::new(alloc);
         topology.open().map_err(ParseError::topology)?;
 
         // Struct item (item 0, instruction 0).
-        let struct_name_ptr = push_zir_name_with_detail(file, struct_name, entry.repr.as_str())?;
+        let struct_name_ptr = push_zir_name_with_detail(file, struct_name, entry.repr.as_str(), alloc)?;
         let struct_meta = ItemMetadata {
             repr: struct_repr_to_zir_metadata(entry.repr),
             blaze: blaze_flags::REFLECT,
         };
         let struct_data = u64::from(u16::from(K::STRUCT)) | (u64::from(total_insts) << 32);
-        push_synth_inst(file, ZirTag::AdtSig, inst_flags::PUBLIC, struct_data, 0)?;
+        push_synth_inst(file, ZirTag::AdtSig, inst_flags::PUBLIC, struct_data, 0, alloc)?;
         push_synth_item(
             file,
             ItemKind::Struct,
@@ -81,6 +82,7 @@ pub fn synthesize_struct_slab(
             struct_name_ptr,
             RangeU32 { start: 0, end: total_insts },
             entry.key.0,
+            alloc,
         )?;
 
         // Child fields (items 1..=field_count, instructions 1..=field_count).
@@ -92,14 +94,14 @@ pub fn synthesize_struct_slab(
 
             ty_buf.clear();
             arena
-                .format_type_name(field.ty, &mut ty_buf)
+                .format_type_name(field.ty, &mut ty_buf, alloc)
                 .map_err(ParseError::allocation)?;
             let ty_spelling = core::str::from_utf8(ty_buf.as_slice()).map_err(ParseError::Utf8)?;
             let fname = arena.str_at(field.name);
-            let fname_ptr = push_zir_name_with_detail(file, fname, ty_spelling)?;
+            let fname_ptr = push_zir_name_with_detail(file, fname, ty_spelling, alloc)?;
             let fflags = if field.vis.is_pub() { inst_flags::PUBLIC } else { 0 };
             let fdata = u64::from(u16::from(K::RECORD_FIELD)) | (1u64 << 32);
-            push_synth_inst(file, ZirTag::Item, fflags, fdata, field_item)?;
+            push_synth_inst(file, ZirTag::Item, fflags, fdata, field_item, alloc)?;
 
             let fhash = derive_child_hash(
                 SYNTH_FIELD_HASH_DOMAIN,
@@ -116,15 +118,17 @@ pub fn synthesize_struct_slab(
                 fname_ptr,
                 RangeU32 { start: field_item, end: field_item.checked_add(1).ok_or(ParseError::TooLarge)? },
                 fhash,
+                alloc,
             )?;
         }
 
         topology.close().map_err(ParseError::topology)?;
         let tree = topology.finish().map_err(ParseError::topology)?;
-        file.item_bp_bytes.try_extend_from_slice(tree.as_bytes()).map_err(ParseError::allocation)?;
+        file.item_bp_bytes.try_extend_from_slice(tree.as_bytes(), alloc).map_err(ParseError::allocation)?;
 
         file.view().validate().map_err(ParseError::record)
-    })?;
+    },
+    alloc)?;
     Ok(ZirSlab { file })
 }
 
@@ -140,7 +144,8 @@ pub fn expand_impl_for_to_slab(
     expanded: &ExpandedAssocList,
     edition: Edition,
     extensions: Extensions,
-) -> Result<ZirSlab, ParseError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ZirSlab, ParseError> {
     // Each block stores its snippets once in order, then reuses their spans for every field.
     let mut verification = parser::VerificationEnabled::Disabled;
     let mut scanned_end = 0;
@@ -154,7 +159,7 @@ pub fn expand_impl_for_to_slab(
             }
         }
     }
-    expand_impl_for_to_slab_with_verification(impl_target_name, expanded, edition, extensions, verification)
+    expand_impl_for_to_slab_with_verification(impl_target_name, expanded, edition, extensions, verification, alloc)
 }
 
 /// Lower an expanded impl using the source file's verification mode for every template
@@ -165,20 +170,21 @@ pub fn expand_impl_for_to_slab_with_verification(
     edition: Edition,
     extensions: Extensions,
     verification: parser::VerificationEnabled,
-) -> Result<ZirSlab, ParseError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ZirSlab, ParseError> {
     let file = crate::lower::fill_file(ZirFile::empty(edition, extensions, verification), |file| {
-        file.line_starts.try_push(0).map_err(ParseError::refused)?;
+        file.line_starts.try_push(0, alloc).map_err(ParseError::refused)?;
 
         let items = expanded.items();
         let count = u32::try_from(items.len()).map_err(ParseError::size_limit)?;
         let total_insts = 1u32.checked_add(count).ok_or(ParseError::TooLarge)?;
 
-        let mut topology = BpTreeBuilder::new();
+        let mut topology = BpTreeBuilder::new(alloc);
         topology.open().map_err(ParseError::topology)?;
 
-        let impl_name_ptr = push_zir_name_with_detail(file, impl_target_name, "")?;
+        let impl_name_ptr = push_zir_name_with_detail(file, impl_target_name, "", alloc)?;
         let impl_data = u64::from(u16::from(K::IMPL)) | (u64::from(total_insts) << 32);
-        push_synth_inst(file, ZirTag::ImplHead, 0, impl_data, 0)?;
+        push_synth_inst(file, ZirTag::ImplHead, 0, impl_data, 0, alloc)?;
         // The field expansion alone is shared by impls on different receivers.
         // Commit to the full receiver spelling, including its generic arguments.
         let mut key = Hasher::new_derive_key(SYNTH_IMPL_HASH_DOMAIN);
@@ -199,6 +205,7 @@ pub fn expand_impl_for_to_slab_with_verification(
             impl_name_ptr,
             RangeU32 { start: 0, end: total_insts },
             digest,
+            alloc,
         )?;
 
         // Expansion visits each block field-first. The first field introduces
@@ -211,7 +218,7 @@ pub fn expand_impl_for_to_slab_with_verification(
 
             let name = expanded.item_name(item);
             let body_snippet = expanded.str_at(item.body_snippet);
-            let name_ptr = push_zir_name_with_detail(file, name, body_snippet)?;
+            let name_ptr = push_zir_name_with_detail(file, name, body_snippet, alloc)?;
             let (kind, syntax, tag, mut flags) = match item.kind {
                 AssocItemKind::Fn => {
                     let span = (item.body_snippet.start, item.body_snippet.len);
@@ -221,7 +228,7 @@ pub fn expand_impl_for_to_slab_with_verification(
                             let flags = template_fn_modifiers(
                                 body_snippet, file.edition, file.extensions, file.verification, alloc,
                             ).ok_or(ParseError::BadExpansion("invalid function template header"))?;
-                            modifiers.try_push((span, flags)).map_err(ParseError::refused)?;
+                            modifiers.try_push((span, flags), alloc).map_err(ParseError::refused)?;
                             flags
                         }
                         Err(_) => return Err(ParseError::BadExpansion("out-of-order function template span")),
@@ -235,7 +242,7 @@ pub fn expand_impl_for_to_slab_with_verification(
                 flags |= inst_flags::PUBLIC;
             }
             let data = u64::from(u16::from(syntax)) | (1u64 << 32);
-            push_synth_inst(file, tag, flags, data, child_idx)?;
+            push_synth_inst(file, tag, flags, data, child_idx, alloc)?;
 
             let hash = derive_child_hash(
                 SYNTH_ASSOC_HASH_DOMAIN,
@@ -252,15 +259,17 @@ pub fn expand_impl_for_to_slab_with_verification(
                 name_ptr,
                 RangeU32 { start: child_idx, end: child_idx.checked_add(1).ok_or(ParseError::TooLarge)? },
                 hash,
+                alloc,
             )?;
         }
 
         topology.close().map_err(ParseError::topology)?;
         let tree = topology.finish().map_err(ParseError::topology)?;
-        file.item_bp_bytes.try_extend_from_slice(tree.as_bytes()).map_err(ParseError::allocation)?;
+        file.item_bp_bytes.try_extend_from_slice(tree.as_bytes(), alloc).map_err(ParseError::allocation)?;
 
         file.view().validate().map_err(ParseError::record)
-    })?;
+    },
+    alloc)?;
     Ok(ZirSlab { file })
 }
 
@@ -429,7 +438,8 @@ pub struct ZirComptimeForBlock<'a> {
 pub fn extract_comptime_for_blocks<'a>(
     view: ZirView<'a>,
     impl_item: ItemIdx,
-) -> CapVec<ZirComptimeForBlock<'a>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> CapVec<ZirComptimeForBlock<'a>> {
     if view.extensions.is_none() {
         return CapVec::new();
     }
@@ -496,7 +506,8 @@ pub fn extract_comptime_for_blocks<'a>(
             loop_var,
             iter_target: iter_target.trim(),
             token_range: toks,
-        }).is_err() {
+        },
+        alloc).is_err() {
             return CapVec::new();
         }
     }
@@ -575,7 +586,8 @@ fn assoc_kind(byte: u8) -> Option<AssocItemKind> {
 pub fn extract_comptime_for_template_items<'a>(
     view: ZirView<'a>,
     block: ZirComptimeForBlock<'a>,
-) -> CapVec<ZirComptimeForTemplateItem<'a>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> CapVec<ZirComptimeForTemplateItem<'a>> {
     // The loop's preorder instruction range indexes only its own declarations.
     // Jump over each child subtree, including any items nested in its body.
     let Ok(root) = usize::try_from(block.for_inst.0) else { return CapVec::new() };
@@ -638,7 +650,8 @@ pub fn extract_comptime_for_template_items<'a>(
             vis,
             name_template,
             body_snippet,
-        }).is_err() {
+        },
+        alloc).is_err() {
             return CapVec::new();
         }
     }
@@ -714,19 +727,20 @@ pub fn extract_explicit_impl_items<'a>(
     view: ZirView<'a>,
     impl_item: ItemIdx,
     for_blocks: &[ZirComptimeForBlock<'_>],
-) -> CapVec<ExistingAssocItem<'a>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> CapVec<ExistingAssocItem<'a>> {
     let Ok(idx) = usize::try_from(impl_item.0) else { return CapVec::new() };
     if view.item_kind.get(idx).copied() != Some(ItemKind::Impl.byte()) {
         return CapVec::new();
     }
     // An item belongs to a loop iff a loop starting no later than the item
     // reaches its end. Prefix maxima cover nested and unordered loop ranges.
-    let Ok(storage) = CapVec::<RangeU32>::try_with_capacity(for_blocks.len()) else {
+    let Ok(storage) = CapVec::<RangeU32>::try_with_capacity(for_blocks.len(), alloc) else {
         return CapVec::new();
     };
     let mut ranges = crate::scratch::guard(storage, alloc);
     for block in for_blocks {
-        if ranges.try_push(block.token_range).is_err() {
+        if ranges.try_push(block.token_range, alloc).is_err() {
             return CapVec::new();
         }
     }
@@ -763,7 +777,7 @@ pub fn extract_explicit_impl_items<'a>(
         }
         let Some(kind) = view.item_kind.get(i).copied().and_then(assoc_kind) else { continue };
         let name = view.item_name_text(i);
-        if !name.is_empty() && out.try_push(ExistingAssocItem { kind, name }).is_err() {
+        if !name.is_empty() && out.try_push(ExistingAssocItem { kind, name }, alloc).is_err() {
             return CapVec::new();
         }
     }
@@ -775,7 +789,8 @@ fn push_zir_name_with_detail(
     file: &mut ZirFile,
     name: &str,
     detail: &str,
-) -> Result<u32, ParseError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<u32, ParseError> {
     let name_start = u32::try_from(file.strings.len()).map_err(ParseError::size_limit)?;
     let name_len = u32::try_from(name.len()).map_err(ParseError::size_limit)?;
     let detail_start = name_start.checked_add(name_len).ok_or(ParseError::TooLarge)?;
@@ -783,23 +798,22 @@ fn push_zir_name_with_detail(
     detail_start.checked_add(detail_len).ok_or(ParseError::TooLarge)?;
     let ptr = u32::try_from(file.extra.len()).map_err(ParseError::size_limit)?;
     ptr.checked_add(4).ok_or(ParseError::TooLarge)?;
-    file.strings.try_extend_from_slice(name.as_bytes()).map_err(ParseError::allocation)?;
-    file.strings.try_extend_from_slice(detail.as_bytes()).map_err(ParseError::allocation)?;
-    file.extra.try_extend_from_slice(&[name_start, name_len, detail_start, detail_len])
+    file.strings.try_extend_from_slice(name.as_bytes(), alloc).map_err(ParseError::allocation)?;
+    file.strings.try_extend_from_slice(detail.as_bytes(), alloc).map_err(ParseError::allocation)?;
+    file.extra.try_extend_from_slice(&[name_start, name_len, detail_start, detail_len], alloc)
         .map_err(ParseError::allocation)?;
     Ok(ptr)
 }
 
-fn push_synth_inst(file: &mut ZirFile, tag: ZirTag, flag: u8, data: u64, item: u32) -> Result<(), ParseError>
-using alloc: Alloc<'_>
+fn push_synth_inst(file: &mut ZirFile, tag: ZirTag, flag: u8, data: u64, item: u32, alloc: Alloc<'_>) -> Result<(), ParseError>
 {
-    file.tags.try_push(tag.byte()).map_err(ParseError::refused)?;
-    file.flags.try_push(flag).map_err(ParseError::refused)?;
-    file.data.try_push(data).map_err(ParseError::refused)?;
-    file.inst_tokens.try_push(RangeU32 { start: 0, end: 0 }).map_err(ParseError::refused)?;
-    file.inst_item.try_push(item).map_err(ParseError::refused)?;
-    file.inst_span_delta.try_push(0).map_err(ParseError::refused)?;
-    file.inst_span_delta.try_push(0).map_err(ParseError::refused)?;
+    file.tags.try_push(tag.byte(), alloc).map_err(ParseError::refused)?;
+    file.flags.try_push(flag, alloc).map_err(ParseError::refused)?;
+    file.data.try_push(data, alloc).map_err(ParseError::refused)?;
+    file.inst_tokens.try_push(RangeU32 { start: 0, end: 0 }, alloc).map_err(ParseError::refused)?;
+    file.inst_item.try_push(item, alloc).map_err(ParseError::refused)?;
+    file.inst_span_delta.try_push(0, alloc).map_err(ParseError::refused)?;
+    file.inst_span_delta.try_push(0, alloc).map_err(ParseError::refused)?;
     Ok(())
 }
 
@@ -813,21 +827,22 @@ fn push_synth_item(
     name_ptr: u32,
     insts: RangeU32,
     hash: [u8; 32],
-) -> Result<(), ParseError> using alloc: Alloc<'_> {
-    file.item_kind.try_push(kind.byte()).map_err(ParseError::refused)?;
-    file.item_flags.try_push(0).map_err(ParseError::refused)?;
-    file.item_metadata.try_push(metadata).map_err(ParseError::refused)?;
-    file.item_parent.try_push(parent).map_err(ParseError::refused)?;
-    file.item_name.try_push(name_ptr).map_err(ParseError::refused)?;
-    file.item_disambig.try_push(0).map_err(ParseError::refused)?;
+    alloc: Alloc<'_>,
+) -> Result<(), ParseError> {
+    file.item_kind.try_push(kind.byte(), alloc).map_err(ParseError::refused)?;
+    file.item_flags.try_push(0, alloc).map_err(ParseError::refused)?;
+    file.item_metadata.try_push(metadata, alloc).map_err(ParseError::refused)?;
+    file.item_parent.try_push(parent, alloc).map_err(ParseError::refused)?;
+    file.item_name.try_push(name_ptr, alloc).map_err(ParseError::refused)?;
+    file.item_disambig.try_push(0, alloc).map_err(ParseError::refused)?;
     let body = insts.start.checked_add(1).ok_or(ParseError::TooLarge)?;
-    file.item_sig_range.try_push(RangeU32 { start: insts.start, end: body }).map_err(ParseError::refused)?;
-    file.item_body_range.try_push(RangeU32 { start: body, end: insts.end }).map_err(ParseError::refused)?;
-    file.item_sig_hash.try_push(hash).map_err(ParseError::refused)?;
-    file.item_body_hash.try_push(hash).map_err(ParseError::refused)?;
-    file.item_file_starts.try_push(file.source_len).map_err(ParseError::refused)?;
-    file.item_tokens.try_push(RangeU32 { start: 0, end: 0 }).map_err(ParseError::refused)?;
-    file.item_sig_tokens.try_push(RangeU32 { start: 0, end: 0 }).map_err(ParseError::refused)?;
+    file.item_sig_range.try_push(RangeU32 { start: insts.start, end: body }, alloc).map_err(ParseError::refused)?;
+    file.item_body_range.try_push(RangeU32 { start: body, end: insts.end }, alloc).map_err(ParseError::refused)?;
+    file.item_sig_hash.try_push(hash, alloc).map_err(ParseError::refused)?;
+    file.item_body_hash.try_push(hash, alloc).map_err(ParseError::refused)?;
+    file.item_file_starts.try_push(file.source_len, alloc).map_err(ParseError::refused)?;
+    file.item_tokens.try_push(RangeU32 { start: 0, end: 0 }, alloc).map_err(ParseError::refused)?;
+    file.item_sig_tokens.try_push(RangeU32 { start: 0, end: 0 }, alloc).map_err(ParseError::refused)?;
     Ok(())
 }
 
@@ -874,8 +889,8 @@ mod tests {
             impl<F: Fn() -> u8> Trait<fn() -> u8> for W<F> where F: Copy {}
             impl Trait for W<fn() -> u8> {}
         "#;
-        with alloc = alloc {
-            let file = guard(lower_file(src, Edition::Edition2024, Extensions::NONE).map_err(|_| "lower impls")?, alloc);
+        {
+            let file = guard(lower_file(src, Edition::Edition2024, Extensions::NONE, alloc).map_err(|_| "lower impls")?, alloc);
             let view = file.view();
             assert_eq!(extract_impl_receiver_name(view, ItemIdx(0)), Some("W<F>"));
             assert_eq!(extract_impl_receiver_name(view, ItemIdx(1)), Some("W<F>"));
@@ -902,13 +917,13 @@ mod tests {
             }
             impl Other { fn outside() {} }
         "#;
-        with alloc = alloc {
-            let file = guard(lower_file(src, Edition::Edition2024, ext).map_err(|_| "lower impls")?, alloc);
+        {
+            let file = guard(lower_file(src, Edition::Edition2024, ext, alloc).map_err(|_| "lower impls")?, alloc);
             let view = file.view();
-            let blocks = guard(extract_comptime_for_blocks(view, ItemIdx(0)), alloc);
+            let blocks = guard(extract_comptime_for_blocks(view, ItemIdx(0), alloc), alloc);
             assert_eq!(blocks.len(), 2);
-            let first = guard(extract_comptime_for_template_items(view, blocks[0]), alloc);
-            let second = guard(extract_comptime_for_template_items(view, blocks[1]), alloc);
+            let first = guard(extract_comptime_for_template_items(view, blocks[0], alloc), alloc);
+            let second = guard(extract_comptime_for_template_items(view, blocks[1], alloc), alloc);
             assert_eq!(first.len(), 2);
             assert_eq!(second.len(), 2);
             assert_eq!(first[0].vis, FieldVis::PubCrate);
@@ -916,7 +931,7 @@ mod tests {
             assert_eq!(second[0].vis, FieldVis::Private);
             assert_eq!(second[1].vis, FieldVis::Private);
             let reversed = [blocks[1], blocks[0]];
-            let explicit = guard(extract_explicit_impl_items(view, ItemIdx(0), &reversed), alloc);
+            let explicit = guard(extract_explicit_impl_items(view, ItemIdx(0), &reversed, alloc), alloc);
             assert_eq!(explicit.as_slice(), &[ExistingAssocItem { kind: AssocItemKind::Fn, name: "between" }]);
         }
         Ok(())
@@ -977,16 +992,16 @@ mod tests {
                 }
             }
         "#;
-        with alloc = alloc {
+        {
             let file = guard(
-                lower_file(src, Edition::Edition2024, Extensions::ALL_BLAZE).map_err(|_| "lower source")?,
+                lower_file(src, Edition::Edition2024, Extensions::ALL_BLAZE, alloc).map_err(|_| "lower source")?,
                 alloc,
             );
             let view = file.view();
             assert!(view.verification.is_enabled());
-            let blocks = guard(extract_comptime_for_blocks(view, ItemIdx(0)), alloc);
+            let blocks = guard(extract_comptime_for_blocks(view, ItemIdx(0), alloc), alloc);
             let [block] = blocks.as_slice() else { return Err("expected one loop") };
-            let items = guard(extract_comptime_for_template_items(view, *block), alloc);
+            let items = guard(extract_comptime_for_template_items(view, *block, alloc), alloc);
             let [item] = items.as_slice() else { return Err("expected one template") };
             let template = AssocItemTemplate {
                 kind: item.kind,
@@ -995,18 +1010,19 @@ mod tests {
                 body_snippet: item.body_snippet,
             };
             let mut arena = guard(ComptimeTypeArena::new(), alloc);
-            let ty = arena.prim(PrimType::U64).map_err(|_| "intern primitive")?;
+            let ty = arena.prim(PrimType::U64, alloc).map_err(|_| "intern primitive")?;
             let source = arena.register_source_struct(
                 "S", TypeKey::of_named("S"), StructRepr::Rust, &[FieldDesc::pub_field("id", ty)],
+                alloc,
             ).map_err(|_| "register struct")?;
             let expanded = guard(
-                expand_impl_for(&arena, source, block.loop_var, &[template], &[]).map_err(|_| "expand")?,
+                expand_impl_for(&arena, source, block.loop_var, &[template], &[], alloc).map_err(|_| "expand")?,
                 alloc,
             );
             // File attributes are outside the extracted template. Hold the expansion
             // constant so only the verification mode can change the impl fingerprint.
             let inferred = guard(
-                expand_impl_for_to_slab("S", &expanded, view.edition, view.extensions)
+                expand_impl_for_to_slab("S", &expanded, view.edition, view.extensions, alloc)
                     .map_err(|_| "lower snippet")?,
                 alloc,
             );
@@ -1014,6 +1030,7 @@ mod tests {
             let slab = guard(
                 expand_impl_for_to_slab_with_verification(
                     "S", &expanded, view.edition, view.extensions, view.verification,
+                    alloc,
                 ).map_err(|_| "lower with source settings")?,
                 alloc,
             );
@@ -1029,11 +1046,12 @@ mod tests {
     fn impl_slab_verification_is_shared_across_templates() -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
         let ext = parser::BlazeEdition::Blaze2026_11.default_extensions();
-        with alloc = alloc {
+        {
             let mut arena = guard(ComptimeTypeArena::new(), alloc);
-            let ty = arena.prim(PrimType::U64).map_err(|_| "intern primitive")?;
+            let ty = arena.prim(PrimType::U64, alloc).map_err(|_| "intern primitive")?;
             let source = arena.register_source_struct(
                 "S", TypeKey::of_named("S"), StructRepr::Rust, &[FieldDesc::pub_field("id", ty)],
+                alloc,
             ).map_err(|_| "register struct")?;
             for (enabled, body_snippet) in [
                 (false, "// #![feature(blaze_verify)]\nunsafe fn set_{f.name}() {}"),
@@ -1053,11 +1071,11 @@ mod tests {
                     },
                 ];
                 let expanded = guard(
-                    expand_impl_for(&arena, source, "f", &templates, &[]).map_err(|_| "expand templates")?,
+                    expand_impl_for(&arena, source, "f", &templates, &[], alloc).map_err(|_| "expand templates")?,
                     alloc,
                 );
                 let slab = guard(
-                    expand_impl_for_to_slab("S", &expanded, Edition::Edition2024, ext)
+                    expand_impl_for_to_slab("S", &expanded, Edition::Edition2024, ext, alloc)
                         .map_err(|_| "lower impl slab")?,
                     alloc,
                 );
@@ -1083,12 +1101,13 @@ mod tests {
     fn synthetic_signatures_preserve_modifiers_and_commit_to_the_receiver() -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
         let ext = parser::BlazeEdition::Blaze2026_11.default_extensions();
-        with alloc = alloc {
+        {
             let mut arena = guard(ComptimeTypeArena::new(), alloc);
-            let ty = arena.prim(PrimType::U64).map_err(|_| "intern primitive")?;
+            let ty = arena.prim(PrimType::U64, alloc).map_err(|_| "intern primitive")?;
             let source = arena.register_source_struct(
                 "S", TypeKey::of_named("S"), StructRepr::Rust,
                 &[FieldDesc::pub_field("id", ty), FieldDesc::pub_field("other", ty)],
+                alloc,
             ).map_err(|_| "register struct")?;
             let templates = [
                 AssocItemTemplate {
@@ -1117,8 +1136,8 @@ mod tests {
                     body_snippet: "(&self) -> unsafe fn() { callback }",
                 },
             ];
-            let expanded = guard(expand_impl_for(&arena, source, "f", &templates, &[]).map_err(|_| "expand templates")?, alloc);
-            let slab = guard(expand_impl_for_to_slab("A<u8>", &expanded, Edition::Edition2024, ext).map_err(|_| "lower impl slab")?, alloc);
+            let expanded = guard(expand_impl_for(&arena, source, "f", &templates, &[], alloc).map_err(|_| "expand templates")?, alloc);
+            let slab = guard(expand_impl_for_to_slab("A<u8>", &expanded, Edition::Edition2024, ext, alloc).map_err(|_| "lower impl slab")?, alloc);
             let view = slab.view();
             assert_eq!(view.flags[1], inst_flags::CONST | inst_flags::UNSAFE);
             assert_eq!(view.flags[2], inst_flags::PUBLIC | inst_flags::ASYNC);
@@ -1132,7 +1151,7 @@ mod tests {
                 assert!(view.item_exports_body(repeated));
             }
             for receiver in ["B<u8>", "A<u16>"] {
-                let other = guard(expand_impl_for_to_slab(receiver, &expanded, Edition::Edition2024, ext).map_err(|_| "lower alternate impl slab")?, alloc);
+                let other = guard(expand_impl_for_to_slab(receiver, &expanded, Edition::Edition2024, ext, alloc).map_err(|_| "lower alternate impl slab")?, alloc);
                 for i in 0..view.item_kind.len() {
                     assert_ne!(view.item_sig_hash[i], other.view().item_sig_hash[i]);
                     assert_ne!(view.item_body_hash[i], other.view().item_body_hash[i]);
@@ -1143,10 +1162,10 @@ mod tests {
                 name_template: "broken_{f.name}", body_snippet: "//! docs\ngen unsafe",
             };
             let invalid = guard(
-                expand_impl_for(&arena, source, "f", &[malformed], &[]).map_err(|_| "expand malformed template")?,
+                expand_impl_for(&arena, source, "f", &[malformed], &[], alloc).map_err(|_| "expand malformed template")?,
                 alloc,
             );
-            let result = expand_impl_for_to_slab("A<u8>", &invalid, Edition::Edition2024, ext)
+            let result = expand_impl_for_to_slab("A<u8>", &invalid, Edition::Edition2024, ext, alloc)
                 .map(|slab| guard(slab, alloc));
             assert!(matches!(result, Err(crate::ParseError::BadExpansion("invalid function template header"))));
         }
@@ -1157,10 +1176,10 @@ mod tests {
     fn synthesized_struct_slab_passes_validate_with_zero_tokens() -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
         let ext = parser::BlazeEdition::Blaze2026_11.default_extensions();
-        with alloc = alloc {
+        {
             let mut arena = guard(ComptimeTypeArena::new(), alloc);
-            let u64_ty = arena.prim(PrimType::U64).map_err(|_| "intern u64")?;
-            let f32_ty = arena.prim(PrimType::F32).map_err(|_| "intern f32")?;
+            let u64_ty = arena.prim(PrimType::U64, alloc).map_err(|_| "intern u64")?;
+            let f32_ty = arena.prim(PrimType::F32, alloc).map_err(|_| "intern f32")?;
             let user_ty = arena
                 .register_source_struct(
                     "User",
@@ -1170,13 +1189,14 @@ mod tests {
                         FieldDesc::pub_field("id", u64_ty),
                         FieldDesc::private_field("score", f32_ty),
                     ],
+                    alloc,
                 )
                 .map_err(|_| "register User")?;
 
-            let patch_ty = synthesize_partial(&mut arena, user_ty).map_err(|_| "synthesize partial")?;
+            let patch_ty = synthesize_partial(&mut arena, user_ty, alloc).map_err(|_| "synthesize partial")?;
             let entry = arena.get_synthesized_by_ty(patch_ty).ok_or("missing partial")?;
             let slab = guard(
-                synthesize_struct_slab("UserPatch", entry, &arena, Edition::Edition2024, ext)
+                synthesize_struct_slab("UserPatch", entry, &arena, Edition::Edition2024, ext, alloc)
                     .map_err(|_| "synthesized struct slab")?,
                 alloc,
             );
@@ -1198,10 +1218,10 @@ mod tests {
             assert_eq!(slab.file.item_parent[2], 0);
 
             // SoaColumns(Particle) slab validates identically.
-            let soa_ty = synthesize_soa_columns(&mut arena, user_ty).map_err(|_| "synthesize columns")?;
+            let soa_ty = synthesize_soa_columns(&mut arena, user_ty, alloc).map_err(|_| "synthesize columns")?;
             let soa_entry = arena.get_synthesized_by_ty(soa_ty).ok_or("missing columns")?;
             let soa_slab = guard(
-                synthesize_struct_slab("UserSoa", soa_entry, &arena, Edition::Edition2024, ext)
+                synthesize_struct_slab("UserSoa", soa_entry, &arena, Edition::Edition2024, ext, alloc)
                     .map_err(|_| "soa slab")?,
                 alloc,
             );
@@ -1230,8 +1250,8 @@ mod tests {
             }
         "#;
 
-        with alloc = alloc {
-            let file = guard(lower_file(src, Edition::Edition2024, ext).map_err(|_| "lower comptime file")?, alloc);
+        {
+            let file = guard(lower_file(src, Edition::Edition2024, ext, alloc).map_err(|_| "lower comptime file")?, alloc);
             let view = file.view();
 
             // 1. Concrete `type UserPatch = Partial(User);`
@@ -1255,18 +1275,18 @@ mod tests {
                 .find(|&i| view.item_kind[i] == ItemKind::Impl.byte())
                 .ok_or("impl User")?;
             let implementation = ItemIdx(u32::try_from(impl_idx).map_err(|_| "impl index overflow")?);
-            let blocks = guard(extract_comptime_for_blocks(view, implementation), alloc);
+            let blocks = guard(extract_comptime_for_blocks(view, implementation, alloc), alloc);
             assert_eq!(blocks.len(), 1);
             assert_eq!(blocks.as_slice()[0].loop_var, "f");
             assert_eq!(blocks.as_slice()[0].iter_target, "User::FIELDS");
 
-            let tmpls = guard(extract_comptime_for_template_items(view, blocks.as_slice()[0]), alloc);
+            let tmpls = guard(extract_comptime_for_template_items(view, blocks.as_slice()[0], alloc), alloc);
             assert_eq!(tmpls.len(), 2);
             assert_eq!(tmpls.as_slice()[0].name_template, "{f.name}");
             assert_eq!(tmpls.as_slice()[1].name_template, "set_{f.name}");
 
             let explicit = guard(
-                extract_explicit_impl_items(view, implementation, blocks.as_slice()),
+                extract_explicit_impl_items(view, implementation, blocks.as_slice(), alloc),
                 alloc,
             );
             assert_eq!(
@@ -1277,13 +1297,14 @@ mod tests {
 
             // 4. Expand directly into a validated ZirSlab!
             let mut arena = guard(ComptimeTypeArena::new(), alloc);
-            let u64_ty = arena.prim(PrimType::U64).map_err(|_| "intern primitive")?;
+            let u64_ty = arena.prim(PrimType::U64, alloc).map_err(|_| "intern primitive")?;
             let user_ty = arena
                 .register_source_struct(
                     "User",
                     TypeKey::of_named("app::User"),
                     StructRepr::Rust,
                     &[FieldDesc::pub_field("id", u64_ty)],
+                    alloc,
                 )
                 .map_err(|_| "register struct")?;
             let templates = [
@@ -1307,12 +1328,13 @@ mod tests {
                     blocks.as_slice()[0].loop_var,
                     &templates,
                     explicit.as_slice(),
+                    alloc,
                 )
                 .map_err(|_| "expand impl for")?,
                 alloc,
             );
             let slab = guard(
-                expand_impl_for_to_slab("User", &expanded, Edition::Edition2024, ext)
+                expand_impl_for_to_slab("User", &expanded, Edition::Edition2024, ext, alloc)
                     .map_err(|_| "expanded ZirSlab")?,
                 alloc,
             );
@@ -1323,7 +1345,7 @@ mod tests {
 
             // Plain Rust `Extensions::NONE` returns `None` for type alias extraction.
             let plain = guard(
-                lower_file(b"type Plain = Fn(u32);", Edition::Edition2024, Extensions::NONE)
+                lower_file(b"type Plain = Fn(u32);", Edition::Edition2024, Extensions::NONE, alloc)
                     .map_err(|_| "plain Rust alias")?,
                 alloc,
             );

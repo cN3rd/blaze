@@ -168,15 +168,14 @@ pub fn build_lang_items<'a, 't>(
     items: &[(LangName<'t>, ItemKey)],
     alloc: Alloc<'a>,
 ) -> Result<RecordBytes<'a>, LangItemsError<'t>> {
-    with alloc = alloc {
-        build_lang_items_record(krate, items)
-    }
+    build_lang_items_record(krate, items, alloc)
 }
 
 fn build_lang_items_record<'a, 't>(
     krate: CrateItemKey,
     items: &[(LangName<'t>, ItemKey)],
-) -> Result<RecordBytes<'a>, LangItemsError<'t>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<RecordBytes<'a>, LangItemsError<'t>> {
     if let Some(&(name, item)) = items.iter().find(|(_, item)| !item.is_of(krate)) {
         return Err(LangItemsError::ForeignItem { krate, name, item });
     }
@@ -201,8 +200,8 @@ fn build_lang_items_record<'a, 't>(
     for &(name, item) in entries.iter() {
         let at = u32::try_from(names.len()).map_err(|_| LangItemsError::TooLarge { bytes: total })?;
         let len = u32::try_from(name.0.len()).map_err(|_| LangItemsError::TooLarge { bytes: total })?;
-        names.extend_from_slice(name.0.as_bytes());
-        rows.push(LangEntry { item: item.0, name_at: at, name_len: len });
+        names.extend_from_slice(name.0.as_bytes(), alloc);
+        rows.push(LangEntry { item: item.0, name_at: at, name_len: len }, alloc);
     }
     let mut out = Writer::new(WriterOpts { schema: LANG_SCHEMA, alloc: alloc, capacity: None });
     let entries_at = out.push_slice(&rows);

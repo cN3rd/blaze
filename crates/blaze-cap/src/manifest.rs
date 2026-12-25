@@ -237,7 +237,7 @@ pub fn encode_blzcap<'id, A: Allocator>(
     alloc: &BrandedAlloc<'id, A>,
 ) -> Result<EncodedManifest<'id>, ManifestError> {
     let erased = Erased::new(alloc.alloc());
-    let bytes = with alloc = erased.handle() { encode_bytes(policy)? };
+    let bytes = { let alloc = erased.handle(); encode_bytes(policy, alloc)? };
     Ok(EncodedManifest { bytes, _brand: alloc.brand() })
 }
 
@@ -245,20 +245,20 @@ struct Scratch<'a, T>(Vec<T>, Alloc<'a>);
 
 impl<T> Drop for Scratch<'_, T> {
     fn drop(&mut self) {
-        with alloc = self.1 { self.0.clear_and_free(); }
+        { let alloc = self.1; self.0.clear_and_free(alloc); }
     }
 }
 
-fn encode_bytes(policy: &CapabilityPolicy<'_>) -> Result<Vec<u8>, ManifestError>
-using alloc: Alloc<'_> {
+fn encode_bytes(policy: &CapabilityPolicy<'_>, alloc: Alloc<'_>) -> Result<Vec<u8>, ManifestError>
+{
     validate_export_rules(policy)?;
     let mut out = Scratch(Vec::new(), alloc);
-    write_manifest(policy, &mut out.0)?;
+    write_manifest(policy, &mut out.0, alloc)?;
     Ok(blaze_own::replace_linear(&mut out.0, Vec::new()))
 }
 
-fn write_manifest(policy: &CapabilityPolicy<'_>, out: &mut Vec<u8>) -> Result<(), ManifestError>
-using alloc: Alloc<'_> {
+fn write_manifest(policy: &CapabilityPolicy<'_>, out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), ManifestError>
+{
     let mut flags: u16 = 0;
     if policy.allow_all {
         flags |= FLAG_ALLOW_ALL;
@@ -280,7 +280,7 @@ using alloc: Alloc<'_> {
         if out.len().saturating_add(bytes.len()) > MAX_MANIFEST_BYTES {
             return Err(ManifestError::TooLarge);
         }
-        out.try_extend_from_slice(bytes)?;
+        out.try_extend_from_slice(bytes, alloc)?;
         Ok(())
     };
     emit(&BLZCAP_MAGIC)?;
@@ -297,17 +297,17 @@ using alloc: Alloc<'_> {
         emit(&[rule.access.bits()])?;
         encode_len_str(&mut emit, rule.canonical_prefix.as_str())
     };
-    let fs_allow = write_section(policy.fs_allow.as_slice(), &mut fs)?;
-    let fs_deny = write_section(policy.fs_deny.as_slice(), &mut fs)?;
+    let fs_allow = write_section(policy.fs_allow.as_slice(), &mut fs, alloc)?;
+    let fs_deny = write_section(policy.fs_deny.as_slice(), &mut fs, alloc)?;
     let mut net = |rule: &NetRule| encode_net_rule(&mut emit, rule);
-    let net_allow = write_section(policy.net_allow.as_slice(), &mut net)?;
-    let net_deny = write_section(policy.net_deny.as_slice(), &mut net)?;
+    let net_allow = write_section(policy.net_allow.as_slice(), &mut net, alloc)?;
+    let net_deny = write_section(policy.net_deny.as_slice(), &mut net, alloc)?;
     let mut env = |rule: &EnvRule| encode_len_str(&mut emit, rule.var_name.as_str());
-    let env_allow = write_section(policy.env_allow.as_slice(), &mut env)?;
-    let env_deny = write_section(policy.env_deny.as_slice(), &mut env)?;
+    let env_allow = write_section(policy.env_allow.as_slice(), &mut env, alloc)?;
+    let env_deny = write_section(policy.env_deny.as_slice(), &mut env, alloc)?;
     let mut proc_rule = |rule: &ProcRule| encode_len_str(&mut emit, rule.executable.as_str());
-    let proc_allow = write_section(policy.proc_allow.as_slice(), &mut proc_rule)?;
-    let proc_deny = write_section(policy.proc_deny.as_slice(), &mut proc_rule)?;
+    let proc_allow = write_section(policy.proc_allow.as_slice(), &mut proc_rule, alloc)?;
+    let proc_deny = write_section(policy.proc_deny.as_slice(), &mut proc_rule, alloc)?;
     let counts = [fs_allow, fs_deny, net_allow, net_deny, env_allow, env_deny, proc_allow, proc_deny];
     let fields = out.as_mut_slice().get_mut(HEADER_LEN - COUNT_BYTES..HEADER_LEN)
         .ok_or(ManifestError::Truncated)?;
@@ -319,7 +319,7 @@ using alloc: Alloc<'_> {
         return Err(ManifestError::TooLarge);
     }
     let digest = blaze_blake3::hash(out.as_slice());
-    out.try_extend_from_slice(&digest)?;
+    out.try_extend_from_slice(&digest, alloc)?;
     Ok(())
 }
 
@@ -456,11 +456,12 @@ fn canonical_section<T: Ord>(rules: &[T], count: usize) -> bool {
 fn write_section<T: Copy + Ord>(
     slice: &[T],
     write: &mut impl FnMut(&T) -> Result<(), ManifestError>,
-) -> Result<u16, ManifestError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<u16, ManifestError> {
     if slice.len() > MAX_RULES_PER_SECTION {
         return Err(ManifestError::TooManyRules);
     }
-    let mut section = Scratch(Vec::try_from_slice(slice)?, alloc);
+    let mut section = Scratch(Vec::try_from_slice(slice, alloc)?, alloc);
     section.0.sort_unstable();
     section.0.dedup();
     let count = section.0.len();

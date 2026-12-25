@@ -44,7 +44,7 @@
 #![forbid(unsafe_code)]
 #![expect(internal_features, reason = "read repr integer tags with the safe discriminant_value intrinsic")]
 #![feature(core_intrinsics)]
-#![feature(allocator_api, variant_count, register_tool, custom_inner_attributes)]
+#![feature(variant_count, register_tool, custom_inner_attributes)]
 // `#![blaze::spelling_table = ".."]` on rules/path_by_spelling.rs: the module rules' file marks.
 #![register_tool(blaze)]
 #![deny(blaze::std_use)]
@@ -1634,11 +1634,11 @@ impl<'a> Findings<'a> {
 }
 
 impl FindingColumns {
-    fn push_edit(&mut self, range: Span, text: &str) -> Result<(), LintError> using alloc: Alloc<'_> {
+    fn push_edit(&mut self, range: Span, text: &str, alloc: Alloc<'_>) -> Result<(), LintError> {
         let from = count(self.text.len())?;
-        self.text.try_extend_from_slice(text.as_bytes())?;
+        self.text.try_extend_from_slice(text.as_bytes(), alloc)?;
         let to = count(self.text.len())?;
-        self.edits.try_push(Edit { range, text: Run { from, to } })?;
+        self.edits.try_push(Edit { range, text: Run { from, to } }, alloc)?;
         Ok(())
     }
 }
@@ -2819,8 +2819,8 @@ pub(crate) fn lint_in_scratch<'a>(
     out: &mut Findings<'a>,
 ) -> Result<engine::PassDone, LintError> {
     let alloc = scratch.alloc;
-    let mut done = with alloc = alloc {
-        engine::run_with(rules, unit, scratch, out)?
+    let mut done = {
+        engine::run_with(rules, unit, scratch, out, alloc)?
     };
     finish_scratch(rules, unit, variants, base, out, &mut done)?;
     Ok(done)
@@ -2836,8 +2836,8 @@ pub(crate) fn lint_in_scratch_with_wave1<'a>(
     wave1: &mut wave1::Stream<'_, '_>,
 ) -> Result<engine::PassDone, LintError> {
     let alloc = scratch.alloc;
-    let mut done = with alloc = alloc {
-        engine::run_with_wave1(rules, unit, scratch, out, wave1)?
+    let mut done = {
+        engine::run_with_wave1(rules, unit, scratch, out, wave1, alloc)?
     };
     finish_scratch(rules, unit, variants, base, out, &mut done)?;
     Ok(done)
@@ -2861,8 +2861,8 @@ fn finish_scratch(
 }
 
 fn copy_children<'a>(scratch: &Scratch<'a>) -> Result<LintOutput<'a, Vec<Scope>>, LintError> {
-    with alloc = scratch.alloc {
-        Ok(LintOutput::keep(Vec::try_from_slice(scratch.children())?, scratch.alloc))
+    { let alloc = scratch.alloc;
+        Ok(LintOutput::keep(Vec::try_from_slice(scratch.children(), alloc)?, scratch.alloc))
     }
 }
 
@@ -2909,8 +2909,8 @@ pub fn lint_own_with<'a>(
     out: &mut Findings<'a>,
 ) -> Result<Linted<'a>, LintError> {
     let alloc = scratch.alloc;
-    let mut done = with alloc = alloc {
-        engine::run_with(rules, &own.unit(scope), scratch, out)?
+    let mut done = {
+        engine::run_with(rules, &own.unit(scope), scratch, out, alloc)?
     };
     if rules.runs(Rule::VariantCount) {
         let variants = variants.ok_or(LintError::NoFact { rule: Rule::VariantCount })?;
@@ -2952,8 +2952,8 @@ pub fn lint_file_imports<'a>(
     out: &mut Findings<'a>,
 ) -> Result<Run, LintError> {
     let mut scratch = Scratch::new_in(alloc);
-    let done = with alloc = alloc {
-        engine::run_file_imports(full_text, scope, &mut scratch, out)?
+    let done = {
+        engine::run_file_imports(full_text, scope, &mut scratch, out, alloc)?
     };
     Ok(done.findings)
 }
@@ -2972,8 +2972,8 @@ pub fn unused_imports_for_range<'a>(
 ) -> Result<(), LintError> {
     let mut scratch = Scratch::new_in(alloc);
     let mut temp = Findings::new_in(alloc);
-    let done = with alloc = alloc {
-        engine::run_file_imports(full_text, scope, &mut scratch, &mut temp)?
+    let done = {
+        engine::run_file_imports(full_text, scope, &mut scratch, &mut temp, alloc)?
     };
     linted.cost.add_all(&done.cost);
     let map_span = |s: Span| -> Option<Span> {
@@ -2982,7 +2982,7 @@ pub fn unused_imports_for_range<'a>(
         }
         Some(Span::new(s.start - base, s.end - base))
     };
-    with alloc = out.allocator() {
+    { let alloc = out.allocator();
         let out = out.columns_mut();
         for finding in temp.list.iter() {
             let Some(range) = map_span(finding.range) else { continue };
@@ -2991,15 +2991,15 @@ pub fn unused_imports_for_range<'a>(
                 match *arg {
                     Arg::Span(span) => {
                         if let Some(mapped) = map_span(span) {
-                            out.args.try_push(Arg::Span(mapped))?;
+                            out.args.try_push(Arg::Span(mapped), alloc)?;
                         }
                     }
-                    Arg::Int(v) => out.args.try_push(Arg::Int(v))?,
+                    Arg::Int(v) => out.args.try_push(Arg::Int(v), alloc)?,
                     Arg::Text(run) => {
                         let from = count(out.text.len())?;
-                        out.text.try_extend_from_slice(temp.text_in(run).as_bytes())?;
+                        out.text.try_extend_from_slice(temp.text_in(run).as_bytes(), alloc)?;
                         let to = count(out.text.len())?;
-                        out.args.try_push(Arg::Text(Run { from, to }))?;
+                        out.args.try_push(Arg::Text(Run { from, to }), alloc)?;
                     }
                 }
             }
@@ -3013,7 +3013,7 @@ pub fn unused_imports_for_range<'a>(
                     // file-level `--fix` reconstructs the full-file edit directly.
                     let clamped = Span::new(edit.range.start.max(base), edit.range.end.min(end));
                     match map_span(clamped) {
-                        Some(mapped) => out.push_edit(mapped, temp.text_of(edit))?,
+                        Some(mapped) => out.push_edit(mapped, temp.text_of(edit), alloc)?,
                         None => {
                             ok = false;
                             break;
@@ -3021,11 +3021,11 @@ pub fn unused_imports_for_range<'a>(
                     }
                 }
                 if ok {
-                    out.fixes.try_push(Fix { edits: Run { from: edits_from, to: count(out.edits.len())? } })?;
+                    out.fixes.try_push(Fix { edits: Run { from: edits_from, to: count(out.edits.len())? } }, alloc)?;
                 }
             }
             let fixes = Run { from: fixes_from, to: count(out.fixes.len())? };
-            out.list.try_push(Finding { template: finding.template, range, args, fixes })?;
+            out.list.try_push(Finding { template: finding.template, range, args, fixes }, alloc)?;
         }
     }
     linted.findings.to = count(out.list.len())?;

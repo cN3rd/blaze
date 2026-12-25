@@ -163,15 +163,13 @@ pub fn pgo_cumulative_hot_cutoff(
         return 0;
     }
     let bodies = pgo.body_entries();
-    let mut weights = with alloc = alloc {
-        guard(CapVec::with_capacity(bodies.len()), alloc)
+    let mut weights = {
+        guard(CapVec::with_capacity(bodies.len(), alloc), alloc)
     };
     let mut total = 0u128;
     for entry in bodies.iter().filter(|entry| entry.weight > 0) {
         total += u128::from(entry.weight);
-        with alloc = alloc {
-            weights.0.push(entry.weight);
-        }
+        weights.0.push(entry.weight, alloc);
     }
     // Both tables are sorted by BodyId. An explicit weight, including zero,
     // takes precedence over a body's call-site weights.
@@ -186,9 +184,7 @@ pub fn pgo_cumulative_hot_cutoff(
         while explicit.next_if(|entry| entry.body < body).is_some() {}
         if weight > 0 && !explicit.peek().is_some_and(|entry| entry.body == body) {
             total += u128::from(weight);
-            with alloc = alloc {
-                weights.0.push(weight);
-            }
+            weights.0.push(weight, alloc);
         }
     }
     weights.0.sort_unstable_by(|a, b| b.cmp(a));
@@ -1358,8 +1354,9 @@ fn hash_adj_callees_into(
     self_sym: Symbol,
     adj_callee_syms: &[Symbol],
     alias_map: Option<&Map<[u8; 32], Symbol, FixedState, SharedAlloc<'static>>>,
-) -> bool using alloc: Alloc<'_> {
-    let mut mapped = guard(CapVec::with_capacity(adj_callee_syms.len()), alloc);
+    alloc: Alloc<'_>,
+) -> bool {
+    let mut mapped = guard(CapVec::with_capacity(adj_callee_syms.len(), alloc), alloc);
     let mut used_alias = false;
     for &csym in adj_callee_syms {
         if csym == self_sym {
@@ -1373,7 +1370,7 @@ fn hash_adj_callees_into(
         } else {
             csym
         };
-        mapped.0.push(eff.0);
+        mapped.0.push(eff.0, alloc);
     }
     mapped.0.sort_unstable();
     dedup_sorted(&mut mapped.0);
@@ -1450,8 +1447,8 @@ impl<'a> DedupHasher<'a> {
     }
 
     fn finish(mut self, adj_callee_syms: &[Symbol], scratch: Alloc<'_>) -> PreEmitLirHash {
-        let adj_used_alias = with alloc = scratch {
-            hash_adj_callees_into(&mut self.h, self.self_sym, adj_callee_syms, self.alias_map)
+        let adj_used_alias = { let alloc = scratch;
+            hash_adj_callees_into(&mut self.h, self.self_sym, adj_callee_syms, self.alias_map, alloc)
         };
         PreEmitLirHash {
             digest: self.h.finish().0,
@@ -1700,19 +1697,19 @@ fn is_dfs_descendant(dfs_in: &[u32], dfs_out: &[u32], ancestor: usize, node: usi
 
 /// Computes static loop nesting depth and loop block count over reachable `BlockKind::Normal`
 /// blocks of `view` using iterative DFS back-edge detection and bounded natural-loop reverse BFS.
-fn compute_loop_heat(view: blaze_lir::View<'_>) -> LoopHeat using alloc: Alloc<'_> {
+fn compute_loop_heat(view: blaze_lir::View<'_>, alloc: Alloc<'_>) -> LoopHeat {
     let blocks = view.blocks();
     if blocks == 0 || view.block_kind(Block(0)) != BlockKind::Normal {
         return LoopHeat { max_depth: 0, loop_blocks: 0 };
     }
 
     // 1. Build deduplicated forward CSR adjacency over normal blocks.
-    let mut succ_head = guard(CapVec::with_capacity(blocks.saturating_add(1)), alloc);
-    let mut succ_edges = guard(CapVec::with_capacity(blocks.saturating_mul(2)), alloc);
-    succ_head.0.push(0);
+    let mut succ_head = guard(CapVec::with_capacity(blocks.saturating_add(1), alloc), alloc);
+    let mut succ_edges = guard(CapVec::with_capacity(blocks.saturating_mul(2), alloc), alloc);
+    succ_head.0.push(0, alloc);
     for b in 0..blocks {
         let edge_start = succ_edges.0.len();
-        for_each_normal_succ(view, b, |to| succ_edges.0.push(to));
+        for_each_normal_succ(view, b, |to| succ_edges.0.push(to, alloc));
         if let Some(slice) = succ_edges.0.get_mut(edge_start..) {
             slice.sort_unstable();
         }
@@ -1731,21 +1728,21 @@ fn compute_loop_heat(view: blaze_lir::View<'_>) -> LoopHeat using alloc: Alloc<'
             }
         }
         succ_edges.0.truncate(write);
-        succ_head.0.push(succ_edges.0.len());
+        succ_head.0.push(succ_edges.0.len(), alloc);
     }
 
     // 2. Iterative DFS from entry block `0` to compute `(dfs_in, dfs_out)` intervals.
-    let mut dfs_in = guard(CapVec::with_capacity(blocks), alloc);
-    dfs_in.0.resize(blocks, u32::MAX);
-    let mut dfs_out = guard(CapVec::with_capacity(blocks), alloc);
-    dfs_out.0.resize(blocks, 0);
-    let mut stack = guard(CapVec::with_capacity(blocks), alloc);
+    let mut dfs_in = guard(CapVec::with_capacity(blocks, alloc), alloc);
+    dfs_in.0.resize(blocks, u32::MAX, alloc);
+    let mut dfs_out = guard(CapVec::with_capacity(blocks, alloc), alloc);
+    dfs_out.0.resize(blocks, 0, alloc);
+    let mut stack = guard(CapVec::with_capacity(blocks, alloc), alloc);
     let mut time = 0u32;
     if let Some(slot) = dfs_in.0.get_mut(0) {
         *slot = time;
         time = time.saturating_add(1);
     }
-    stack.0.push((0usize, succ_head.0.first().copied().unwrap_or(0)));
+    stack.0.push((0usize, succ_head.0.first().copied().unwrap_or(0)), alloc);
     while let Some((u, edge_idx)) = stack.0.last().copied() {
         let end = succ_head.0.get(u.saturating_add(1)).copied().unwrap_or(0);
         if edge_idx < end {
@@ -1759,7 +1756,7 @@ fn compute_loop_heat(view: blaze_lir::View<'_>) -> LoopHeat using alloc: Alloc<'
                         time = time.saturating_add(1);
                     }
                     let v_start = succ_head.0.get(v).copied().unwrap_or(0);
-                    stack.0.push((v, v_start));
+                    stack.0.push((v, v_start), alloc);
                 }
             }
         } else {
@@ -1782,7 +1779,7 @@ fn compute_loop_heat(view: blaze_lir::View<'_>) -> LoopHeat using alloc: Alloc<'
         if let Some(slice) = succ_edges.0.get(start..end) {
             for &h in slice {
                 if is_dfs_descendant(dfs_in.0.as_slice(), dfs_out.0.as_slice(), h, u) {
-                    back_edges.0.push((h, u));
+                    back_edges.0.push((h, u), alloc);
                 }
             }
         }
@@ -1793,26 +1790,26 @@ fn compute_loop_heat(view: blaze_lir::View<'_>) -> LoopHeat using alloc: Alloc<'
     back_edges.0.sort_unstable();
 
     // 4. Build reverse CSR predecessor table for bounded natural-loop discovery.
-    let mut pred_count = guard(CapVec::with_capacity(blocks), alloc);
-    pred_count.0.resize(blocks, 0);
+    let mut pred_count = guard(CapVec::with_capacity(blocks, alloc), alloc);
+    pred_count.0.resize(blocks, 0, alloc);
     for &v in succ_edges.0.iter() {
         if let Some(c) = pred_count.0.get_mut(v) {
             *c = usize::saturating_add(*c, 1);
         }
     }
-    let mut pred_head = guard(CapVec::with_capacity(blocks.saturating_add(1)), alloc);
+    let mut pred_head = guard(CapVec::with_capacity(blocks.saturating_add(1), alloc), alloc);
     let mut running = 0usize;
-    pred_head.0.push(0);
+    pred_head.0.push(0, alloc);
     for &c in pred_count.0.iter() {
         running = running.saturating_add(c);
-        pred_head.0.push(running);
+        pred_head.0.push(running, alloc);
     }
-    let mut pred_cursor = guard(CapVec::with_capacity(blocks), alloc);
+    let mut pred_cursor = guard(CapVec::with_capacity(blocks, alloc), alloc);
     if let Some(starts) = pred_head.0.get(..blocks) {
-        pred_cursor.0.extend_from_slice(starts);
+        pred_cursor.0.extend_from_slice(starts, alloc);
     }
-    let mut pred_edges = guard(CapVec::with_capacity(succ_edges.0.len()), alloc);
-    pred_edges.0.resize(succ_edges.0.len(), 0);
+    let mut pred_edges = guard(CapVec::with_capacity(succ_edges.0.len(), alloc), alloc);
+    pred_edges.0.resize(succ_edges.0.len(), 0, alloc);
     for u in 0..blocks {
         let start = succ_head.0.get(u).copied().unwrap_or(0);
         let end = succ_head.0.get(u.saturating_add(1)).copied().unwrap_or(start);
@@ -1830,11 +1827,11 @@ fn compute_loop_heat(view: blaze_lir::View<'_>) -> LoopHeat using alloc: Alloc<'
     }
 
     // 5. Accumulate per-block natural loop nesting depth across distinct loop headers.
-    let mut depth = guard(CapVec::with_capacity(blocks), alloc);
-    depth.0.resize(blocks, 0);
-    let mut seen_stamp = guard(CapVec::with_capacity(blocks), alloc);
-    seen_stamp.0.resize(blocks, 0);
-    let mut worklist = guard(CapVec::with_capacity(blocks), alloc);
+    let mut depth = guard(CapVec::with_capacity(blocks, alloc), alloc);
+    depth.0.resize(blocks, 0, alloc);
+    let mut seen_stamp = guard(CapVec::with_capacity(blocks, alloc), alloc);
+    seen_stamp.0.resize(blocks, 0, alloc);
+    let mut worklist = guard(CapVec::with_capacity(blocks, alloc), alloc);
 
     let mut stamp = 0u32;
     let mut idx = 0usize;
@@ -1866,7 +1863,7 @@ fn compute_loop_heat(view: blaze_lir::View<'_>) -> LoopHeat using alloc: Alloc<'
                 if let Some(d) = depth.0.get_mut(latch) {
                     *d = u32::saturating_add(*d, 1);
                 }
-                worklist.0.push(latch);
+                worklist.0.push(latch, alloc);
             }
         }
 
@@ -1886,7 +1883,7 @@ fn compute_loop_heat(view: blaze_lir::View<'_>) -> LoopHeat using alloc: Alloc<'
                         if let Some(d) = depth.0.get_mut(p) {
                             *d = u32::saturating_add(*d, 1);
                         }
-                        worklist.0.push(p);
+                        worklist.0.push(p, alloc);
                     }
                 }
             }
@@ -2388,11 +2385,11 @@ mod tests {
         let fn_shallow = build_single_loop_leaf(alloc);
         let fn_nested = build_nested_loop_leaf(alloc);
 
-        let heat = with alloc = alloc { compute_loop_heat(fn_init.view()) };
+        let heat = { compute_loop_heat(fn_init.view(), alloc) };
         assert_eq!(heat, LoopHeat { max_depth: 0, loop_blocks: 0 });
-        let heat = with alloc = alloc { compute_loop_heat(fn_shallow.view()) };
+        let heat = { compute_loop_heat(fn_shallow.view(), alloc) };
         assert_eq!(heat, LoopHeat { max_depth: 1, loop_blocks: 2 });
-        let heat = with alloc = alloc { compute_loop_heat(fn_nested.view()) };
+        let heat = { compute_loop_heat(fn_nested.view(), alloc) };
         assert_eq!(heat, LoopHeat { max_depth: 2, loop_blocks: 4 });
     }
     #[test]

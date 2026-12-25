@@ -57,28 +57,28 @@ fn starts(frequencies: &[u32; 256]) -> [u32; 256] {
 /// Empty input has no bytes. A constant stream stores just a count and symbol.
 /// Other streams store the ascending (symbol, frequency) entries, four initial
 /// decoder states, then the interleaved 16-bit renormalization words.
-pub fn encode(input: &[u8]) -> Result<Vec<u8>, Error> using alloc: Alloc<'_> {
+pub fn encode(input: &[u8], alloc: Alloc<'_>) -> Result<Vec<u8>, Error> {
     if input.is_empty() {
         return Ok(Vec::new());
     }
     let frequencies = frequencies(input);
     let present = frequencies.iter().filter(|&&frequency| frequency != 0).count();
     let header = if present == 1 { 3 } else { 2 + present * 3 + LANES * 4 };
-    let mut out = match Vec::try_with_capacity(header) {
+    let mut out = match Vec::try_with_capacity(header, alloc) {
         Ok(out) => out,
         Err(error) => return Err(Error::Allocation(error)),
     };
-    out.extend_from_slice(&present.narrow::<u16>().map_err(Error::Narrow)?.to_le_bytes());
+    out.extend_from_slice(&present.narrow::<u16>().map_err(Error::Narrow)?.to_le_bytes(), alloc);
     for (symbol, &frequency) in (0..=u8::MAX).zip(frequencies.iter()).filter(|&(_, &frequency)| frequency != 0) {
-        out.push(symbol);
+        out.push(symbol, alloc);
         if present > 1 {
-            out.extend_from_slice(&frequency.narrow::<u16>().map_err(Error::Narrow)?.to_le_bytes());
+            out.extend_from_slice(&frequency.narrow::<u16>().map_err(Error::Narrow)?.to_le_bytes(), alloc);
         }
     }
     if present == 1 {
         return Ok(out);
     }
-    out.resize(header, 0);
+    out.resize(header, 0, alloc);
     let starts = starts(&frequencies);
     // A floor reciprocal may underestimate by one. Correct it after the
     // widening multiply so the four hot lanes need no integer division.
@@ -104,8 +104,8 @@ pub fn encode(input: &[u8]) -> Result<Vec<u8>, Error> using alloc: Alloc<'_> {
             *state = ((quotient + correction) << SCALE) + remainder - correction * frequency + start;
         }
         let emitted = words.get(..len).ok_or(Error::State)?;
-        out.try_reserve(emitted.len()).map_err(Error::Allocation)?;
-        out.extend_from_slice(emitted);
+        out.try_reserve(emitted.len(), alloc).map_err(Error::Allocation)?;
+        out.extend_from_slice(emitted, alloc);
     }
     out.get_mut(header..).ok_or(Error::Length)?.reverse();
     let initial = out.get_mut(header - LANES * 4..header).ok_or(Error::Length)?;
@@ -203,14 +203,14 @@ mod tests {
     use blaze_sim::Config;
 
     fn round_trip(input: &[u8]) -> usize {
-        with alloc = blaze_own::testing::heap().alloc() {
-            let encoded = must_ok(encode(input), "encode rANS input");
+        { let alloc = blaze_own::testing::heap().alloc();
+            let encoded = must_ok(encode(input, alloc), "encode rANS input");
             let model = frequencies(input);
             assert_eq!(model.iter().sum::<u32>(), if input.is_empty() { 0 } else { TOTAL });
             for &symbol in input {
                 assert_ne!(model[usize::from(symbol)], 0);
             }
-            let mut decoded = Vec::from_elem(0, input.len());
+            let mut decoded = Vec::from_elem(0, input.len(), alloc);
             must_ok(decode(&encoded, &mut decoded), "decode rANS input");
             assert_eq!(decoded.as_slice(), input);
             encoded.len()
@@ -219,19 +219,20 @@ mod tests {
 
     #[test]
     fn rans_round_trips_short_constant_and_seeded_inputs() {
-        with alloc = blaze_own::testing::heap().alloc() {
+        { let alloc = blaze_own::testing::heap().alloc();
             for len in [0, 1, 2, 3, 4, 5, 15, 16, 17, 255, 256, 257, 4095, 4096, 4097] {
-                let constant = Vec::from_elem(255, len);
+                let constant = Vec::from_elem(255, len, alloc);
                 assert_eq!(round_trip(&constant), if len == 0 { 0 } else { 3 });
                 for seed in 1..=16u32 {
                     let mut state = seed;
-                    let mut input = Vec::with_capacity(len);
+                    let mut input = Vec::with_capacity(len, alloc);
                     input.extend_from_iter((0..len).map(|_| {
                         state ^= state << 13;
                         state ^= state >> 17;
                         state ^= state << 5;
                         state.to_be_bytes()[0]
-                    }));
+                    }),
+                    alloc);
                     round_trip(&input);
                     for byte in input.iter_mut() {
                         *byte &= 7;
@@ -239,8 +240,8 @@ mod tests {
                     round_trip(&input);
                 }
             }
-            let mut alphabet = Vec::with_capacity(256);
-            alphabet.extend_from_iter(0..=u8::MAX);
+            let mut alphabet = Vec::with_capacity(256, alloc);
+            alphabet.extend_from_iter(0..=u8::MAX, alloc);
             round_trip(&alphabet);
         }
     }
@@ -250,10 +251,11 @@ mod tests {
         blaze_sim::check(Config::cases(128), |tape| {
             let len = must_ok(usize::try_from(tape.below(1025, "rANS input length")), "input length");
             let alphabet = 1 + tape.below(256, "rANS alphabet size");
-            with alloc = blaze_own::testing::heap().alloc() {
-                let mut input = Vec::with_capacity(len);
+            { let alloc = blaze_own::testing::heap().alloc();
+                let mut input = Vec::with_capacity(len, alloc);
                 input.extend_from_iter((0..len)
-                    .map(|_| must_ok(u8::try_from(tape.below(alphabet, "rANS symbol")), "input symbol")));
+                    .map(|_| must_ok(u8::try_from(tape.below(alphabet, "rANS symbol")), "input symbol")),
+                    alloc);
                 round_trip(&input);
             }
         });
@@ -266,8 +268,8 @@ mod tests {
         for at in [0, 1] {
             let alloc = FailAt::at(&root, at);
             let erased = Erased::new(&alloc);
-            with alloc = erased.handle() {
-                let result = encode(&input);
+            { let alloc = erased.handle();
+                let result = encode(&input, alloc);
                 assert!(matches!(&result, Err(Error::Allocation(_))));
             }
             assert_eq!(alloc.seen(), at + 1);
@@ -276,11 +278,11 @@ mod tests {
 
     #[test]
     fn rans_compresses_structured_record_columns() {
-        with alloc = blaze_own::testing::heap().alloc() {
+        { let alloc = blaze_own::testing::heap().alloc();
             let mut input = Vec::new();
             for row in 0..4096u32 {
                 for field in [row % 13, row, row / 4, 0, 0, 0, 0, 0] {
-                    input.extend_from_slice(&field.to_le_bytes());
+                    input.extend_from_slice(&field.to_le_bytes(), alloc);
                 }
             }
             let encoded_bytes = round_trip(&input);
@@ -291,22 +293,22 @@ mod tests {
 
     #[test]
     fn rans_rejects_bad_models_states_and_stream_lengths() {
-        with alloc = blaze_own::testing::heap().alloc() {
-            let mut input = Vec::with_capacity(1025);
-            input.extend_from_iter((0..7u8).cycle().take(1025));
-            let encoded = must_ok(encode(&input), "encode rANS input");
-            let mut output = Vec::from_elem(0, input.len());
+        { let alloc = blaze_own::testing::heap().alloc();
+            let mut input = Vec::with_capacity(1025, alloc);
+            input.extend_from_iter((0..7u8).cycle().take(1025), alloc);
+            let encoded = must_ok(encode(&input, alloc), "encode rANS input");
+            let mut output = Vec::from_elem(0, input.len(), alloc);
             for len in 0..encoded.len() {
                 assert!(matches!(decode(&encoded[..len], &mut output), Err(Error::Length | Error::Model | Error::State)));
             }
-            let mut bad = encoded.clone_in();
+            let mut bad = encoded.clone_in(alloc);
             bad[3..5].fill(0);
             assert_eq!(decode(&bad, &mut output), Err(Error::Model));
-            let mut bad = encoded.clone_in();
+            let mut bad = encoded.clone_in(alloc);
             bad[23..27].fill(0);
             assert_eq!(decode(&bad, &mut output), Err(Error::State));
             let mut bad = encoded;
-            bad.push(0);
+            bad.push(0, alloc);
             assert_eq!(decode(&bad, &mut output), Err(Error::Length));
         }
     }

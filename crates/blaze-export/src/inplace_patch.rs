@@ -384,7 +384,7 @@ pub fn plan_inplace_patch<'a>(
 pub fn plan_inplace_patch_par<'a, R: ExportRunner>(
     image: &[u8], dir: &SlotDirectory<'_>, edits: &[PatchEdit<'_>], alloc: Alloc<'a>, runner: &R,
 ) -> Result<InPlacePatchOps<'a>, RelinkRequired> {
-    let result = with alloc = alloc { plan(image, dir.table, edits, PlacementPolicy::FixedSlots, runner) };
+    let result = { plan(image, dir.table, edits, PlacementPolicy::FixedSlots, runner, alloc) };
     result.map(|plan| plan.ops).map_err(|failure| match failure {
         PlanError::Refused(reason) => reason.fixed,
         PlanError::Export(error) => RelinkRequired::PatchWrite(error),
@@ -478,11 +478,9 @@ fn append_span<'b>(
     }
     let end = usize::try_from(end)
         .map_err(|error| Refusal::Integer { what: "patch data end", error })?;
-    with alloc = alloc {
-        bytes.try_resize(end, 0).map_err(|cause| ExportError::Allocation { what: "patch data", cause })?;
-        spans.try_push(PatchSpan { file_offset: at, data_offset, data_len })
-            .map_err(|err| ExportError::Allocation { what: "patch spans", cause: err.why })?;
-    }
+    bytes.try_resize(end, 0, alloc).map_err(|cause| ExportError::Allocation { what: "patch data", cause })?;
+    spans.try_push(PatchSpan { file_offset: at, data_offset, data_len }, alloc)
+        .map_err(|err| ExportError::Allocation { what: "patch spans", cause: err.why })?;
     bytes.as_mut_slice().get_mut(start..end).ok_or(PlanError::from(Refusal::ImageMismatch))
 }
 
@@ -505,11 +503,11 @@ pub fn plan_records_par_incremental_patch<'a, R: ExportRunner>(
     alloc: Alloc<'a>,
     runner: &R,
 ) -> Result<IncrementalPatchResult<'a>, ExportError> {
-    with alloc = alloc {
-        let mut edits = LinearGuard::new(Vec::try_with_capacity(changed.len())
+    {
+        let mut edits = LinearGuard::new(Vec::try_with_capacity(changed.len(), alloc)
             .map_err(|cause| ExportError::Allocation { what: "patch rows", cause })?, move |v| v.drop_with(alloc));
         for &(symbol, record) in changed {
-            edits.push(PatchEdit::from_record(symbol, record));
+            edits.push(PatchEdit::from_record(symbol, record), alloc);
         }
         plan_records_par_incremental_patch_checked(prev_binary, prev_slots, edits.as_slice(), alloc, runner)
     }
@@ -547,7 +545,7 @@ fn legacy_plan<'a, R: ExportRunner>(
     alloc: Alloc<'a>,
     runner: &R,
 ) -> Result<IncrementalPatchResult<'a>, ExportError> {
-    let result = with alloc = alloc { plan(image, previous, changed, policy, runner) };
+    let result = { plan(image, previous, changed, policy, runner, alloc) };
     Ok(match result {
         Ok(plan) => Patched(PatchBatch {
             updated_slots: plan.updated.ok_or(ExportError::IncompleteWorker { what: "incremental slots" })?,
@@ -711,7 +709,8 @@ fn plan<'a, R: ExportRunner>(
     changed: &[PatchEdit<'_>],
     policy: PlacementPolicy,
     runner: &R,
-) -> Result<Planned<'a>, PlanError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Planned<'a>, PlanError> {
     let fixed = policy == PlacementPolicy::FixedSlots;
     let platform = previous.platform();
     let x86 = platform.is_x86_64();
@@ -742,12 +741,12 @@ fn plan<'a, R: ExportRunner>(
         return Ok(Planned { ops, updated, link_times, relocated: 0 });
     }
     if fixed {
-        ops.updates.0.try_reserve_exact(changed.len())
+        ops.updates.0.try_reserve_exact(changed.len(), alloc)
             .map_err(|cause| ExportError::Allocation { what: "slot updates", cause })?;
     }
     ops.next_generation = previous.generation().checked_add(1).ok_or(Refusal::ImageMismatch)?;
     let batch = &mut ops.writes;
-    let mut edits = LinearGuard::new(Vec::try_from_slice(changed)
+    let mut edits = LinearGuard::new(Vec::try_from_slice(changed, alloc)
             .map_err(|cause| ExportError::Allocation { what: "patch edits", cause })?, move |v| v.drop_with(alloc));
     edits.sort_unstable_by_key(|edit| edit.symbol);
     if let Some((left, _)) = edits.iter().zip(edits.iter().skip(1)).find(|(a, b)| a.symbol == b.symbol) {
@@ -771,17 +770,17 @@ fn plan<'a, R: ExportRunner>(
                 {
                     move_count += 1;
                     if old.at != old.home_at {
-                        holes.try_push((old.at, FreeHole { at: old.at, cap: 0 }))
+                        holes.try_push((old.at, FreeHole { at: old.at, cap: 0 }), alloc)
                             .map_err(|err| ExportError::Allocation { what: "retired slots", cause: err.why })?;
                     }
                 }
             }
         }
         if move_count != 0 {
-            holes.try_reserve_exact(table.free_holes().len())
+            holes.try_reserve_exact(table.free_holes().len(), alloc)
                 .map_err(|cause| ExportError::Allocation { what: "free slots", cause })?;
             for &hole in table.free_holes() {
-                holes.push((hole.at, hole));
+                holes.push((hole.at, hole), alloc);
             }
             holes.sort_unstable_by_key(|row| row.0);
             if holes.iter().zip(holes.iter().skip(1)).any(|(a, b)| a.0 == b.0) {
@@ -793,7 +792,7 @@ fn plan<'a, R: ExportRunner>(
     }
     let leaves = holes.len().checked_next_power_of_two().ok_or(Refusal::ImageMismatch)?;
     let nodes = leaves.checked_mul(2).ok_or(Refusal::ImageMismatch)?;
-    let mut maxima = LinearGuard::new(Vec::<u64>::try_from_elem(0, nodes)
+    let mut maxima = LinearGuard::new(Vec::<u64>::try_from_elem(0, nodes, alloc)
             .map_err(|cause| ExportError::Allocation { what: "free slot index", cause })?, move |v| v.drop_with(alloc));
     for (i, row) in holes.iter().enumerate() {
         *maxima.as_mut_slice().get_mut(leaves + i).ok_or(Refusal::ImageMismatch)? = row.1.cap;
@@ -808,12 +807,12 @@ fn plan<'a, R: ExportRunner>(
         0
     };
     let split_count = changed.len().checked_add(1).ok_or(Refusal::ImageMismatch)?;
-    let mut splits = LinearGuard::new(Vec::<usize>::try_with_capacity(split_count)
+    let mut splits = LinearGuard::new(Vec::<usize>::try_with_capacity(split_count, alloc)
             .map_err(|cause| ExportError::Allocation { what: "patch splits", cause })?, move |v| v.drop_with(alloc));
-    splits.push(0);
-    let mut placements = LinearGuard::new(Vec::try_with_capacity(changed.len())
+    splits.push(0, alloc);
+    let mut placements = LinearGuard::new(Vec::try_with_capacity(changed.len(), alloc)
             .map_err(|cause| ExportError::Allocation { what: "patch rows", cause })?, move |v| v.drop_with(alloc));
-    let mut moves = LinearGuard::new(Vec::<(crate::layout::SlotEntry, u64)>::try_with_capacity(move_count)
+    let mut moves = LinearGuard::new(Vec::<(crate::layout::SlotEntry, u64)>::try_with_capacity(move_count, alloc)
         .map_err(|cause| ExportError::Allocation { what: "patch moves", cause })?, move |v| v.drop_with(alloc));
     let text_end = previous.text_at.checked_add(previous.text_len).ok_or(Refusal::ImageMismatch)?;
     let in_text = |at: u64, cap: u64| {
@@ -913,7 +912,7 @@ fn plan<'a, R: ExportRunner>(
             if !in_text(at, cap) || !in_text(old.home_at, old.home_cap) {
                 return Err(Refusal::ImageMismatch.into());
             }
-            moves.push((old, at));
+            moves.push((old, at), alloc);
             (at, cap)
         };
         if record.is_x86_64() != x86 || at % alignment != 0 {
@@ -921,8 +920,8 @@ fn plan<'a, R: ExportRunner>(
         }
         let write_len = if fixed || previous.is_incremental_padded() { cap } else { old.code_len.max(len) };
         append_span(batch, at, write_len, limit, alloc)?;
-        splits.push(batch.bytes().len());
-        placements.push((idx, at, cap));
+        splits.push(batch.bytes().len(), alloc);
+        placements.push((idx, at, cap), alloc);
     }
 
     if !holes.is_empty() {
@@ -936,7 +935,7 @@ fn plan<'a, R: ExportRunner>(
     let base = if fixed { previous.image_base_vaddr() } else { 0 };
     let view = previous.view();
     let mut results = LinearGuard::new(
-        Vec::<Option<Result<[u8; 32], Failure>>>::try_from_elem(None, edits.len())
+        Vec::<Option<Result<[u8; 32], Failure>>>::try_from_elem(None, edits.len(), alloc)
             .map_err(|cause| ExportError::Allocation { what: "patch results", cause })?,
         move |v| v.drop_with(alloc),
     );
@@ -992,7 +991,8 @@ fn plan<'a, R: ExportRunner>(
                 at,
                 capacity: cap,
                 abi_hash: edit.abi_hash,
-            });
+            },
+            alloc);
         }
     }
 
@@ -1046,12 +1046,12 @@ fn plan<'a, R: ExportRunner>(
             let last = range.end.checked_sub(1).ok_or(Refusal::ImageMismatch)? / sign::PAGE;
             for page in range.start / sign::PAGE..=last {
                 if pages.last() != Some(&page) {
-                    pages.try_push(page)
+                    pages.try_push(page, alloc)
                         .map_err(|err| ExportError::Allocation { what: "patch pages", cause: err.why })?;
                 }
             }
         }
-        let mut digests = LinearGuard::new(Vec::<Option<[u8; sign::HASH]>>::try_from_elem(None, pages.len())
+        let mut digests = LinearGuard::new(Vec::<Option<[u8; sign::HASH]>>::try_from_elem(None, pages.len(), alloc)
             .map_err(|cause| ExportError::Allocation { what: "page digests", cause })?, move |v| v.drop_with(alloc));
         let payload = image.get(..limit).ok_or(Refusal::ImageMismatch)?;
         sign::hash_pages_with_overlay_par(payload, batch.spans(), batch.bytes(), &pages, &mut digests, runner)?;

@@ -232,7 +232,8 @@ impl EGraph {
         &mut self,
         op: TermOp,
         args: &[u32],
-    ) -> Result<u32, EgglogError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<u32, EgglogError> {
         let arity = u8::try_from(args.len())?;
         if args.len() > MAX_ENODE_ARITY {
             return Err(EgglogError::InvalidArity(arity));
@@ -273,28 +274,28 @@ impl EGraph {
         if node_id == SENTINEL || u32::try_from(edge_end).is_err() {
             return Err(EgglogError::AllocFailed);
         }
-        self.nodes.try_reserve(1)?;
-        self.uf_parent.try_reserve(1)?;
-        self.class_size.try_reserve(1)?;
-        self.proof_parent.try_reserve(1)?;
-        self.use_head.try_reserve(1)?;
-        self.use_node.try_reserve(args.len())?;
-        self.use_next.try_reserve(args.len())?;
-        self.hashcons.try_reserve(1)?;
-        self.concrete.try_reserve(1)?;
-        self.concrete.try_insert(key, node_id).map_err(EgglogError::refused)?;
-        self.class_size.try_push(1).map_err(EgglogError::refused)?;
+        self.nodes.try_reserve(1, alloc)?;
+        self.uf_parent.try_reserve(1, alloc)?;
+        self.class_size.try_reserve(1, alloc)?;
+        self.proof_parent.try_reserve(1, alloc)?;
+        self.use_head.try_reserve(1, alloc)?;
+        self.use_node.try_reserve(args.len(), alloc)?;
+        self.use_next.try_reserve(args.len(), alloc)?;
+        self.hashcons.try_reserve(1, alloc)?;
+        self.concrete.try_reserve(1, alloc)?;
+        self.concrete.try_insert(key, node_id, alloc).map_err(EgglogError::refused)?;
+        self.class_size.try_push(1, alloc).map_err(EgglogError::refused)?;
         self.nodes
-            .try_push(ConcreteNode { op, arity, args: concrete_args, hash: term_hash })
+            .try_push(ConcreteNode { op, arity, args: concrete_args, hash: term_hash }, alloc)
             .map_err(EgglogError::refused)?;
         self.uf_parent
-            .try_push(node_id)
+            .try_push(node_id, alloc)
             .map_err(EgglogError::refused)?;
         self.proof_parent
-            .try_push(None)
+            .try_push(None, alloc)
             .map_err(EgglogError::refused)?;
         self.use_head
-            .try_push(SENTINEL)
+            .try_push(SENTINEL, alloc)
             .map_err(EgglogError::refused)?;
 
         // Register parent-use links on each child's canonical class for O(|affected|) rebuild.
@@ -304,10 +305,10 @@ impl EGraph {
             let head = self.use_head.as_mut_slice().get_mut(c_class)
                 .ok_or(EgglogError::InvalidNode(class))?;
             self.use_node
-                .try_push(node_id)
+                .try_push(node_id, alloc)
                 .map_err(EgglogError::refused)?;
             self.use_next
-                .try_push(*head)
+                .try_push(*head, alloc)
                 .map_err(EgglogError::refused)?;
             *head = edge_id;
         }
@@ -319,10 +320,11 @@ impl EGraph {
                 rep,
                 node_id,
                 ProofReason::Congruence { lhs: rep, rhs: node_id },
+                alloc,
             )?;
         } else {
             self.hashcons
-                .try_insert(canon, node_id)
+                .try_insert(canon, node_id, alloc)
                 .map_err(EgglogError::refused)?;
         }
 
@@ -336,11 +338,12 @@ impl EGraph {
         lhs: u32,
         rhs: u32,
         rule_id: RuleId,
-    ) -> Result<DeclaredEqAxiom, EgglogError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<DeclaredEqAxiom, EgglogError> {
         let l_hash = self.term_hash(lhs).ok_or(EgglogError::InvalidNode(lhs))?;
         let r_hash = self.term_hash(rhs).ok_or(EgglogError::InvalidNode(rhs))?;
         let axiom = DeclaredEqAxiom { rule_id, lhs_hash: l_hash, rhs_hash: r_hash };
-        self.union_internal(lhs, rhs, ProofReason::Axiom { rule_id, lhs, rhs })?;
+        self.union_internal(lhs, rhs, ProofReason::Axiom { rule_id, lhs, rhs }, alloc)?;
         Ok(axiom)
     }
 
@@ -349,7 +352,8 @@ impl EGraph {
         a: u32,
         b: u32,
         reason: ProofReason,
-    ) -> Result<bool, EgglogError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<bool, EgglogError> {
         let ra = self.find(a).0;
         let rb = self.find(b).0;
         if ra == rb {
@@ -379,7 +383,7 @@ impl EGraph {
             edge = *self.use_next.as_slice().get(idx).ok_or(EgglogError::NotProvable)?;
             count = count.checked_add(1).ok_or(EgglogError::AllocFailed)?;
         }
-        self.rebuild_worklist.try_reserve(count)?;
+        self.rebuild_worklist.try_reserve(count, alloc)?;
 
         // Attach `b`'s proof spanning tree onto `a` by reversing `b`'s path to its proof root.
         self.reroot_proof_tree(b)?;
@@ -400,7 +404,7 @@ impl EGraph {
             let parent_node = *self.use_node.as_slice().get(c_idx).ok_or(EgglogError::NotProvable)?;
             let link = self.use_next.as_mut_slice().get_mut(c_idx).ok_or(EgglogError::NotProvable)?;
             self.rebuild_worklist
-                .try_push(parent_node)
+                .try_push(parent_node, alloc)
                 .map_err(EgglogError::refused)?;
             // Splice edge onto `ra`'s use list.
             let next = core::mem::replace(link, *ra_head);
@@ -431,7 +435,7 @@ impl EGraph {
 
     /// Restores the congruence-closure invariant across all affected parent e-nodes up to
     /// `max_merges`.
-    pub fn rebuild(&mut self, max_merges: u32) -> Result<u32, EgglogError> using alloc: Alloc<'_> {
+    pub fn rebuild(&mut self, max_merges: u32, alloc: Alloc<'_>) -> Result<u32, EgglogError> {
         let start_merges = self.merges;
         while let Some(&node_id) = self.rebuild_worklist.as_slice().last() {
             let idx = usize::try_from(node_id)?;
@@ -459,6 +463,7 @@ impl EGraph {
                         existing,
                         node_id,
                         ProofReason::Congruence { lhs: existing, rhs: node_id },
+                        alloc,
                     )?;
                     let (last, prefix) = self.rebuild_worklist.as_mut_slice().split_last_mut()
                         .ok_or(EgglogError::NotProvable)?;
@@ -468,7 +473,7 @@ impl EGraph {
                 }
             } else {
                 self.hashcons
-                    .try_insert(canon, node_id)
+                    .try_insert(canon, node_id, alloc)
                     .map_err(EgglogError::refused)?;
             }
             let _ = self.rebuild_worklist.pop();
@@ -482,7 +487,8 @@ impl EGraph {
         &self,
         lhs: u32,
         rhs: u32,
-    ) -> Result<Option<EqualityProof>, EgglogError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Option<EqualityProof>, EgglogError> {
         let total = self.nodes.len();
         self.term_hash(lhs).ok_or(EgglogError::InvalidNode(lhs))?;
         self.term_hash(rhs).ok_or(EgglogError::InvalidNode(rhs))?;
@@ -493,18 +499,18 @@ impl EGraph {
         // Export the term DAG prefix in topological order (since concrete node children always
         // have smaller IDs than their parents, `0..total` is already topologically sorted!).
         let mut terms = LinearGuard::new(
-            CompactVec::<EqTermNode>::try_with_capacity(total)?,
+            CompactVec::<EqTermNode>::try_with_capacity(total, alloc)?,
             |v| v.drop_with(alloc),
         );
         for node in self.nodes.as_slice() {
             terms
-                .try_push(EqTermNode { op: node.op, arity: node.arity, args: node.args })
+                .try_push(EqTermNode { op: node.op, arity: node.arity, args: node.args }, alloc)
                 .map_err(EgglogError::refused)?;
         }
 
         let mut steps = LinearGuard::new(CompactVec::<EqStep>::new(), |v| v.drop_with(alloc));
         let mut memo = LinearGuard::new(Map::<(u32, u32), u32>::new(), |m| m.drop_with(alloc));
-        let _root_step = self.emit_eq_path(lhs, rhs, 0, &mut steps, &mut memo)?;
+        let _root_step = self.emit_eq_path(lhs, rhs, 0, &mut steps, &mut memo, alloc)?;
 
         let digest = compute_eq_proof_digest(lhs, rhs, terms.as_slice(), steps.as_slice());
         Ok(Some(EqualityProof {
@@ -523,14 +529,15 @@ impl EGraph {
         depth: usize,
         steps: &mut LinearGuard<CompactVec<EqStep>, impl FnOnce(CompactVec<EqStep>)>,
         memo: &mut Map<(u32, u32), u32>,
-    ) -> Result<u32, EgglogError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<u32, EgglogError> {
         if depth > MAX_EXPLAIN_DEPTH {
             return Err(EgglogError::ExplanationDepthExceeded);
         }
         if from == to {
             let idx = u32::try_from(steps.len())?;
             steps
-                .try_push(EqStep::Refl { term: from })
+                .try_push(EqStep::Refl { term: from }, alloc)
                 .map_err(EgglogError::refused)?;
             return Ok(idx);
         }
@@ -548,7 +555,7 @@ impl EGraph {
                 return Err(EgglogError::ExplanationDepthExceeded);
             }
             path_a
-                .try_push((cur, edge))
+                .try_push((cur, edge), alloc)
                 .map_err(EgglogError::refused)?;
             cur = edge.parent;
         }
@@ -566,7 +573,7 @@ impl EGraph {
                 return Err(EgglogError::ExplanationDepthExceeded);
             }
             path_b
-                .try_push((cur, edge))
+                .try_push((cur, edge), alloc)
                 .map_err(EgglogError::refused)?;
             cur = edge.parent;
         }
@@ -588,13 +595,13 @@ impl EGraph {
         // Emit forward steps `from -> lca` then reverse steps `lca -> to`.
         let mut acc_step: Option<u32> = None;
         for &(node, edge) in path_a.as_slice() {
-            let s = self.emit_single_edge(node, edge.parent, edge.reason, depth, steps, memo)?;
-            acc_step = Some(Self::chain_trans(acc_step, s, steps)?);
+            let s = self.emit_single_edge(node, edge.parent, edge.reason, depth, steps, memo, alloc)?;
+            acc_step = Some(Self::chain_trans(acc_step, s, steps, alloc)?);
         }
 
         for &(node, edge) in path_b.as_slice().iter().rev() {
-            let s = self.emit_single_edge(edge.parent, node, edge.reason, depth, steps, memo)?;
-            acc_step = Some(Self::chain_trans(acc_step, s, steps)?);
+            let s = self.emit_single_edge(edge.parent, node, edge.reason, depth, steps, memo, alloc)?;
+            acc_step = Some(Self::chain_trans(acc_step, s, steps, alloc)?);
         }
 
         match acc_step {
@@ -602,7 +609,7 @@ impl EGraph {
             None => {
                 let idx = u32::try_from(steps.len())?;
                 steps
-                    .try_push(EqStep::Refl { term: from })
+                    .try_push(EqStep::Refl { term: from }, alloc)
                     .map_err(EgglogError::refused)?;
                 Ok(idx)
             }
@@ -617,19 +624,20 @@ impl EGraph {
         depth: usize,
         steps: &mut LinearGuard<CompactVec<EqStep>, impl FnOnce(CompactVec<EqStep>)>,
         memo: &mut Map<(u32, u32), u32>,
-    ) -> Result<u32, EgglogError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<u32, EgglogError> {
         match reason {
             ProofReason::Axiom { rule_id, lhs, rhs } => {
                 let ax_step = u32::try_from(steps.len())?;
                 steps
-                    .try_push(EqStep::Axiom { rule_id, lhs, rhs })
+                    .try_push(EqStep::Axiom { rule_id, lhs, rhs }, alloc)
                     .map_err(EgglogError::refused)?;
                 if lhs == want_lhs && rhs == want_rhs {
                     Ok(ax_step)
                 } else {
                     let sym = u32::try_from(steps.len())?;
                     steps
-                        .try_push(EqStep::Sym { step: ax_step })
+                        .try_push(EqStep::Sym { step: ax_step }, alloc)
                         .map_err(EgglogError::refused)?;
                     Ok(sym)
                 }
@@ -654,8 +662,8 @@ impl EGraph {
                     *slot = match memo.get(&pair).copied() {
                         Some(step) => step,
                         None => {
-                            let step = self.emit_eq_path(pair.0, pair.1, next_depth, steps, memo)?;
-                            memo.try_insert(pair, step).map_err(EgglogError::refused)?;
+                            let step = self.emit_eq_path(pair.0, pair.1, next_depth, steps, memo, alloc)?;
+                            memo.try_insert(pair, step, alloc).map_err(EgglogError::refused)?;
                             step
                         }
                     };
@@ -669,6 +677,7 @@ impl EGraph {
                             arity: ln.arity,
                             arg_steps,
                         },
+                        alloc,
                     )
                     .map_err(EgglogError::refused)?;
                 Ok(cong_step)
@@ -680,13 +689,14 @@ impl EGraph {
         acc: Option<u32>,
         next: u32,
         steps: &mut LinearGuard<CompactVec<EqStep>, impl FnOnce(CompactVec<EqStep>)>,
-    ) -> Result<u32, EgglogError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<u32, EgglogError> {
         match acc {
             None => Ok(next),
             Some(prev) => {
                 let idx = u32::try_from(steps.len())?;
                 steps
-                    .try_push(EqStep::Trans { left: prev, right: next })
+                    .try_push(EqStep::Trans { left: prev, right: next }, alloc)
                     .map_err(EgglogError::refused)?;
                 Ok(idx)
             }
@@ -695,17 +705,17 @@ impl EGraph {
 
     /// Frees all e-graph buffers back to `alloc`.
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
-        self.rebuild_worklist.free();
-        self.use_next.free();
-        self.use_node.free();
-        self.use_head.free();
-        self.hashcons.free();
-        self.proof_parent.free();
-        self.concrete.free();
-        self.class_size.free();
-        self.uf_parent.free();
-        self.nodes.free();
+    pub fn free(self, alloc: Alloc<'_>) {
+        self.rebuild_worklist.free(alloc);
+        self.use_next.free(alloc);
+        self.use_node.free(alloc);
+        self.use_head.free(alloc);
+        self.hashcons.free(alloc);
+        self.proof_parent.free(alloc);
+        self.concrete.free(alloc);
+        self.class_size.free(alloc);
+        self.uf_parent.free(alloc);
+        self.nodes.free(alloc);
     }
 }
 
@@ -713,7 +723,7 @@ impl<'a> DropWith<Alloc<'a>> for EGraph {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free(alloc) }
     }
 }
 
@@ -877,7 +887,7 @@ impl EgglogEngine {
     }
 
     /// Registers a Horn-clause inference rule.
-    pub fn add_rule(&mut self, rule: HornClause) -> Result<(), EgglogError> using alloc: Alloc<'_> {
+    pub fn add_rule(&mut self, rule: HornClause, alloc: Alloc<'_>) -> Result<(), EgglogError> {
         let bound = Self::body_bindings(&rule.body, rule.body_len)?;
         if usize::from(rule.head.arity) > MAX_ARITY {
             return Err(EgglogError::InvalidArity(rule.head.arity));
@@ -894,9 +904,9 @@ impl EgglogEngine {
         if instantiate_atom(&rule.head, &bound).is_none() || self.rule_ids.contains_key(&rule.id) {
             return Err(EgglogError::NotProvable);
         }
-        self.rules.try_reserve(1)?;
-        self.rule_ids.try_insert(rule.id, ()).map_err(EgglogError::refused)?;
-        self.rules.try_push(rule).map_err(EgglogError::refused)?;
+        self.rules.try_reserve(1, alloc)?;
+        self.rule_ids.try_insert(rule.id, (), alloc).map_err(EgglogError::refused)?;
+        self.rules.try_push(rule, alloc).map_err(EgglogError::refused)?;
         self.delta_start = 0;
         Ok(())
     }
@@ -905,14 +915,15 @@ impl EgglogEngine {
     pub fn add_eq_rule(
         &mut self,
         rule: EqUnionRule,
-    ) -> Result<(), EgglogError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), EgglogError> {
         let bound = Self::body_bindings(&rule.body, rule.body_len)?;
         if bound.get(usize::from(rule.lhs_var)).copied().flatten().is_none()
             || bound.get(usize::from(rule.rhs_var)).copied().flatten().is_none()
         {
             return Err(EgglogError::NotProvable);
         }
-        self.eq_rules.try_push(rule).map_err(EgglogError::refused)?;
+        self.eq_rules.try_push(rule, alloc).map_err(EgglogError::refused)?;
         self.delta_start = 0;
         Ok(())
     }
@@ -923,11 +934,12 @@ impl EgglogEngine {
         lhs: u32,
         rhs: u32,
         rule_id: RuleId,
-    ) -> Result<DeclaredEqAxiom, EgglogError> using alloc: Alloc<'_> {
-        self.axioms.try_reserve(1)?;
-        let ax = self.egraph.union_axiom(lhs, rhs, rule_id)?;
+        alloc: Alloc<'_>,
+    ) -> Result<DeclaredEqAxiom, EgglogError> {
+        self.axioms.try_reserve(1, alloc)?;
+        let ax = self.egraph.union_axiom(lhs, rhs, rule_id, alloc)?;
         self.axioms
-            .try_push(ax)
+            .try_push(ax, alloc)
             .map_err(EgglogError::refused)?;
         Ok(ax)
     }
@@ -936,15 +948,17 @@ impl EgglogEngine {
     pub fn add_base_fact(
         &mut self,
         fact: Fact,
-    ) -> Result<bool, EgglogError> using alloc: Alloc<'_> {
-        self.insert_fact(fact, FactDeriv::Base)
+        alloc: Alloc<'_>,
+    ) -> Result<bool, EgglogError> {
+        self.insert_fact(fact, FactDeriv::Base, alloc)
     }
 
     fn insert_fact(
         &mut self,
         fact: Fact,
         deriv: FactDeriv,
-    ) -> Result<bool, EgglogError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<bool, EgglogError> {
         if !fact.is_canonical() {
             return Err(EgglogError::InvalidArity(fact.arity));
         }
@@ -958,32 +972,32 @@ impl EgglogEngine {
             return Err(EgglogError::AllocFailed);
         }
         // No partial relation, provenance or column links on allocation failure.
-        self.facts.try_reserve(1)?;
-        self.derivs.try_reserve(1)?;
-        self.fact_map.try_reserve(1)?;
-        self.rel_next.try_reserve(1)?;
-        self.rel_head.try_reserve(1)?;
-        self.col_head.try_reserve(usize::from(fact.arity))?;
-        self.col_next_0.try_reserve(1)?;
-        self.col_next_1.try_reserve(1)?;
-        self.col_next_2.try_reserve(1)?;
-        self.col_next_3.try_reserve(1)?;
+        self.facts.try_reserve(1, alloc)?;
+        self.derivs.try_reserve(1, alloc)?;
+        self.fact_map.try_reserve(1, alloc)?;
+        self.rel_next.try_reserve(1, alloc)?;
+        self.rel_head.try_reserve(1, alloc)?;
+        self.col_head.try_reserve(usize::from(fact.arity), alloc)?;
+        self.col_next_0.try_reserve(1, alloc)?;
+        self.col_next_1.try_reserve(1, alloc)?;
+        self.col_next_2.try_reserve(1, alloc)?;
+        self.col_next_3.try_reserve(1, alloc)?;
         self.facts
-            .try_push(fact)
+            .try_push(fact, alloc)
             .map_err(EgglogError::refused)?;
         self.derivs
-            .try_push(deriv)
+            .try_push(deriv, alloc)
             .map_err(EgglogError::refused)?;
         self.fact_map
-            .try_insert(fact, id)
+            .try_insert(fact, id, alloc)
             .map_err(EgglogError::refused)?;
 
         let prev_rel = self.rel_head.get(&fact.rel).copied().unwrap_or(SENTINEL);
         self.rel_next
-            .try_push(prev_rel)
+            .try_push(prev_rel, alloc)
             .map_err(EgglogError::refused)?;
         self.rel_head
-            .try_insert(fact.rel, id)
+            .try_insert(fact.rel, id, alloc)
             .map_err(EgglogError::refused)?;
 
         // Update column hash indices for all active columns (`0..arity`).
@@ -995,14 +1009,14 @@ impl EgglogEngine {
             // A chain contains at most one entry per previously inserted fact.
             let count = count.checked_add(1).ok_or(EgglogError::AllocFailed)?;
             self.col_head
-                .try_insert(key, (id, count))
+                .try_insert(key, (id, count), alloc)
                 .map_err(EgglogError::refused)?;
         }
         let [next_0, next_1, next_2, next_3] = nexts;
-        self.col_next_0.try_push(next_0).map_err(EgglogError::refused)?;
-        self.col_next_1.try_push(next_1).map_err(EgglogError::refused)?;
-        self.col_next_2.try_push(next_2).map_err(EgglogError::refused)?;
-        self.col_next_3.try_push(next_3).map_err(EgglogError::refused)?;
+        self.col_next_0.try_push(next_0, alloc).map_err(EgglogError::refused)?;
+        self.col_next_1.try_push(next_1, alloc).map_err(EgglogError::refused)?;
+        self.col_next_2.try_push(next_2, alloc).map_err(EgglogError::refused)?;
+        self.col_next_3.try_push(next_3, alloc).map_err(EgglogError::refused)?;
 
         Ok(true)
     }
@@ -1015,13 +1029,14 @@ impl EgglogEngine {
     pub fn saturate(
         &mut self,
         budget: FuelBudget,
-    ) -> Result<SaturationStats, EgglogError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<SaturationStats, EgglogError> {
         let initial_facts = u32::try_from(self.facts.len()).unwrap_or(u32::MAX);
         let mut iterations = 0u32;
         let mut join_steps = 0u64;
 
         // First rebuild any eagerly added e-graph unions.
-        let _ = self.egraph.rebuild(budget.max_merges)?;
+        let _ = self.egraph.rebuild(budget.max_merges, alloc)?;
 
         // A ground clause has no delta atom. Seed it even on an empty database.
         for i in 0..self.rules.len() {
@@ -1040,7 +1055,8 @@ impl EgglogEngine {
                     }
                     self.insert_fact(fact, FactDeriv::Derived {
                         rule: rule.id, premise_len: 0, premises: [0; MAX_BODY_ATOMS],
-                    })?;
+                    },
+                    alloc)?;
                 }
             }
         }
@@ -1065,18 +1081,18 @@ impl EgglogEngine {
             let mut delta_rel_head =
                 LinearGuard::new(Map::<RelationId, u32>::new(), |m| m.drop_with(alloc));
             let mut delta_rel_next = LinearGuard::new(
-                CompactVec::<u32>::try_with_capacity(delta.len())?,
+                CompactVec::<u32>::try_with_capacity(delta.len(), alloc)?,
                 |v| v.drop_with(alloc),
             );
             for (pos, fact) in delta.iter().enumerate() {
                 let rel = fact.rel;
                 let prev = delta_rel_head.get(&rel).copied().unwrap_or(SENTINEL);
                 delta_rel_next
-                    .try_push(prev)
+                    .try_push(prev, alloc)
                     .map_err(EgglogError::refused)?;
                 let pos_u32 = u32::try_from(pos)?;
                 delta_rel_head
-                    .try_insert(rel, pos_u32)
+                    .try_insert(rel, pos_u32, alloc)
                     .map_err(EgglogError::refused)?;
             }
 
@@ -1115,6 +1131,7 @@ impl EgglogEngine {
                             &mut premises,
                             &mut join_steps,
                             &mut pending_facts,
+                            alloc,
                         )?;
                     }
                 }
@@ -1143,6 +1160,7 @@ impl EgglogEngine {
                             &env,
                             &mut join_steps,
                             &mut pending_eqs,
+                            alloc,
                         )?;
                     }
                 }
@@ -1161,7 +1179,7 @@ impl EgglogEngine {
                         join_steps,
                     });
                 }
-                let _ = self.insert_fact(fact, deriv)?;
+                let _ = self.insert_fact(fact, deriv, alloc)?;
             }
 
             // Commit derived equalities into EGraph and run congruence closure rebuild.
@@ -1175,10 +1193,10 @@ impl EgglogEngine {
                             join_steps,
                         });
                     }
-                    self.add_eq_axiom(lhs, rhs, rule_id)?;
+                    self.add_eq_axiom(lhs, rhs, rule_id, alloc)?;
                 }
             }
-            let _ = self.egraph.rebuild(budget.max_merges)?;
+            let _ = self.egraph.rebuild(budget.max_merges, alloc)?;
             self.delta_start = delta_end;
         }
 
@@ -1217,7 +1235,8 @@ impl EgglogEngine {
             CompactVec<(Fact, FactDeriv)>,
             impl FnOnce(CompactVec<(Fact, FactDeriv)>),
         >,
-    ) -> Result<(), EgglogError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), EgglogError> {
         let body_n = usize::from(clause.body_len).min(MAX_BODY_ATOMS);
         if atom_idx == body_n {
             // Check inequality guards `neq`.
@@ -1241,6 +1260,7 @@ impl EgglogEngine {
                             premises: *premises,
                         },
                     ),
+                    alloc,
                 )
                 .map_err(EgglogError::refused)?;
             }
@@ -1257,6 +1277,7 @@ impl EgglogEngine {
                 premises,
                 join_steps,
                 out,
+                alloc,
             );
         }
 
@@ -1285,6 +1306,7 @@ impl EgglogEngine {
                     premises,
                     join_steps,
                     out,
+                    alloc,
                 )?;
             }
         }
@@ -1302,7 +1324,8 @@ impl EgglogEngine {
             CompactVec<(u32, u32, RuleId)>,
             impl FnOnce(CompactVec<(u32, u32, RuleId)>),
         >,
-    ) -> Result<(), EgglogError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), EgglogError> {
         let body_n = usize::from(rule.body_len).min(MAX_BODY_ATOMS);
         if atom_idx == body_n {
             let (Some(l), Some(r)) = (
@@ -1312,7 +1335,7 @@ impl EgglogEngine {
                 return Err(EgglogError::NotProvable);
             };
             if !self.egraph.are_equal(l, r) {
-                out.try_push((l, r, rule.id))
+                out.try_push((l, r, rule.id), alloc)
                     .map_err(EgglogError::refused)?;
             }
             return Ok(());
@@ -1326,6 +1349,7 @@ impl EgglogEngine {
                 env,
                 join_steps,
                 out,
+                alloc,
             );
         }
 
@@ -1349,6 +1373,7 @@ impl EgglogEngine {
                     &next_env,
                     join_steps,
                     out,
+                    alloc,
                 )?;
             }
         }
@@ -1399,7 +1424,8 @@ impl EgglogEngine {
     pub fn extract_proof(
         &self,
         target: Fact,
-    ) -> Result<Option<ProofTree>, EgglogError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Option<ProofTree>, EgglogError> {
         let Some(&root_fid) = self.fact_map.get(&target) else {
             return Ok(None);
         };
@@ -1408,7 +1434,7 @@ impl EgglogEngine {
         let mut emitted = LinearGuard::new(Map::<u32, u32>::new(), |m| m.drop_with(alloc));
         let mut stack = LinearGuard::new(CompactVec::<(u32, bool)>::new(), |v| v.drop_with(alloc));
         stack
-            .try_push((root_fid, false))
+            .try_push((root_fid, false), alloc)
             .map_err(EgglogError::refused)?;
 
         while let Some((fid, expanded)) = stack.pop() {
@@ -1419,13 +1445,13 @@ impl EgglogEngine {
             let deriv = *self.derivs.as_slice().get(f_idx).ok_or(EgglogError::NotProvable)?;
             if !expanded {
                 stack
-                    .try_push((fid, true))
+                    .try_push((fid, true), alloc)
                     .map_err(EgglogError::refused)?;
                 if let FactDeriv::Derived { premise_len, premises, .. } = deriv {
                     for &p in premises.iter().take(usize::from(premise_len)).rev() {
                         if !emitted.contains_key(&p) {
                             stack
-                                .try_push((p, false))
+                                .try_push((p, false), alloc)
                                 .map_err(EgglogError::refused)?;
                         }
                     }
@@ -1446,10 +1472,10 @@ impl EgglogEngine {
                 };
                 let step_idx = u32::try_from(steps.len())?;
                 steps
-                    .try_push(ProofStep { fact, derivation: step_deriv })
+                    .try_push(ProofStep { fact, derivation: step_deriv }, alloc)
                     .map_err(EgglogError::refused)?;
                 emitted
-                    .try_insert(fid, step_idx)
+                    .try_insert(fid, step_idx, alloc)
                     .map_err(EgglogError::refused)?;
             }
         }
@@ -1464,22 +1490,22 @@ impl EgglogEngine {
 
     /// Frees all engine buffers back to `alloc`.
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
-        self.axioms.free();
-        self.rule_ids.free();
-        self.eq_rules.free();
-        self.rules.free();
-        self.col_next_3.free();
-        self.col_next_2.free();
-        self.col_next_1.free();
-        self.col_next_0.free();
-        self.col_head.free();
-        self.rel_next.free();
-        self.rel_head.free();
-        self.fact_map.free();
-        self.derivs.free();
-        self.facts.free();
-        self.egraph.free();
+    pub fn free(self, alloc: Alloc<'_>) {
+        self.axioms.free(alloc);
+        self.rule_ids.free(alloc);
+        self.eq_rules.free(alloc);
+        self.rules.free(alloc);
+        self.col_next_3.free(alloc);
+        self.col_next_2.free(alloc);
+        self.col_next_1.free(alloc);
+        self.col_next_0.free(alloc);
+        self.col_head.free(alloc);
+        self.rel_next.free(alloc);
+        self.rel_head.free(alloc);
+        self.fact_map.free(alloc);
+        self.derivs.free(alloc);
+        self.facts.free(alloc);
+        self.egraph.free(alloc);
     }
 }
 
@@ -1487,7 +1513,7 @@ impl<'a> DropWith<Alloc<'a>> for EgglogEngine {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free(alloc) }
     }
 }
 
@@ -1498,13 +1524,14 @@ impl ProofProducer for EgglogEngine {
     fn produce(
         &mut self,
         query: &Self::Query,
-    ) -> Result<KernelProof, Self::Error> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<KernelProof, Self::Error> {
         match *query {
-            EgglogQuery::Fact(fact) => match self.extract_proof(fact)? {
+            EgglogQuery::Fact(fact) => match self.extract_proof(fact, alloc)? {
                 Some(tree) => Ok(KernelProof::Derivation(tree)),
                 None => Err(EgglogError::NotProvable),
             },
-            EgglogQuery::Equality { lhs, rhs } => match self.egraph.explain_eq(lhs, rhs)? {
+            EgglogQuery::Equality { lhs, rhs } => match self.egraph.explain_eq(lhs, rhs, alloc)? {
                 Some(eq_proof) => Ok(KernelProof::Equality(eq_proof)),
                 None => Err(EgglogError::NotProvable),
             },

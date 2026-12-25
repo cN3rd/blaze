@@ -31,7 +31,7 @@
 //! (zero recursion), zero-`unsafe`, and panic-free.
 
 #![no_std]
-#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
@@ -406,11 +406,11 @@ impl<A: Allocator> Regex<A> {
     {
         let mut ast = parse::parse_pattern_internal(pattern, limits, options, storage, plant)?;
         let erased = Erased::new(&storage);
-        with alloc = erased.handle() {
-            let nfa = nfa::compile_ast(&mut ast, limits, storage, plant)?;
+        { let alloc = erased.handle();
+            let nfa = nfa::compile_ast(&mut ast, limits, storage, plant, alloc)?;
             Ok(Self {
                 nfa,
-                named_captures: cap::Vec::try_from_slice(ast.named_captures.as_slice())
+                named_captures: cap::Vec::try_from_slice(ast.named_captures.as_slice(), alloc)
                     .map_err(RegexError::alloc)?,
                 capture_names: replace_linear(&mut ast.capture_names, cap::String::new()),
             })
@@ -510,7 +510,8 @@ impl<A: Allocator> Regex<A> {
         &self,
         text: &str,
         max_steps: usize,
-    ) -> Result<cap::Vec<Match>, RegexError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<cap::Vec<Match>, RegexError> {
         let max_steps = self.scan_limit(text, max_steps);
         let mut vm = PikeVmScratch::for_scan(self.nfa.state_count(), 2, alloc)?;
         let mut out = LinearGuard::new(cap::Vec::<Match>::new(), move |v| v.drop_with(alloc));
@@ -524,7 +525,7 @@ impl<A: Allocator> Regex<A> {
             let Some(m) = vm.match_zero() else {
                 break;
             };
-            out.try_push(m).map_err(|r| RegexError::alloc(r.why))?;
+            out.try_push(m, alloc).map_err(|r| RegexError::alloc(r.why))?;
             if m.end > m.start {
                 search_pos = m.end;
             } else if let Some(next_pos) = next_char_boundary(text, m.end) {
@@ -578,13 +579,14 @@ impl<A: Allocator> Regex<A> {
         text: &str,
         replacement: &str,
         max_steps: usize,
-    ) -> Result<cap::String, RegexError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<cap::String, RegexError> {
         let uses_captures = replacement.as_bytes().contains(&b'$');
         let slots = if uses_captures { self.nfa.num_slots() } else { 2 };
         let max_steps = self.scan_limit(text, max_steps);
         let mut vm = PikeVmScratch::for_scan(self.nfa.state_count(), slots, alloc)?;
         let mut out = LinearGuard::new(
-            cap::String::try_with_capacity(text.len().min(INITIAL_ITEMS)).map_err(RegexError::alloc)?,
+            cap::String::try_with_capacity(text.len().min(INITIAL_ITEMS), alloc).map_err(RegexError::alloc)?,
             move |v| v.drop_with(alloc),
         );
         let mut remaining = max_steps;
@@ -599,7 +601,7 @@ impl<A: Allocator> Regex<A> {
                 break;
             };
             if let Some(prefix) = text.get(last_copied..m.start) {
-                out.try_push_str(prefix).map_err(RegexError::alloc)?;
+                out.try_push_str(prefix, alloc).map_err(RegexError::alloc)?;
             }
             if uses_captures {
                 expand_replacement(
@@ -608,9 +610,10 @@ impl<A: Allocator> Regex<A> {
                     vm.best_slots(),
                     self.nfa.num_groups(),
                     &mut out,
+                    alloc,
                 )?;
             } else {
-                out.try_push_str(replacement).map_err(RegexError::alloc)?;
+                out.try_push_str(replacement, alloc).map_err(RegexError::alloc)?;
             }
             last_copied = m.end;
             if m.end > m.start {
@@ -622,7 +625,7 @@ impl<A: Allocator> Regex<A> {
             }
         }
         if let Some(tail) = text.get(last_copied..) {
-            out.try_push_str(tail).map_err(RegexError::alloc)?;
+            out.try_push_str(tail, alloc).map_err(RegexError::alloc)?;
         }
         Ok(LinearGuard::dismiss(out))
     }
@@ -633,7 +636,8 @@ impl<A: Allocator> Regex<A> {
         &self,
         text: &'t str,
         max_steps: usize,
-    ) -> Result<cap::Vec<&'t str>, RegexError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<cap::Vec<&'t str>, RegexError> {
         let max_steps = self.scan_limit(text, max_steps);
         let mut vm = PikeVmScratch::for_scan(self.nfa.state_count(), 2, alloc)?;
         let mut out = LinearGuard::new(cap::Vec::<&'t str>::new(), move |v| v.drop_with(alloc));
@@ -649,7 +653,7 @@ impl<A: Allocator> Regex<A> {
                 break;
             };
             let piece = text.get(last_end..m.start).unwrap_or("");
-            out.try_push(piece).map_err(|r| RegexError::alloc(r.why))?;
+            out.try_push(piece, alloc).map_err(|r| RegexError::alloc(r.why))?;
             last_end = m.end;
             if m.end > m.start {
                 search_pos = m.end;
@@ -660,7 +664,7 @@ impl<A: Allocator> Regex<A> {
             }
         }
         let tail = text.get(last_end..).unwrap_or("");
-        out.try_push(tail).map_err(|r| RegexError::alloc(r.why))?;
+        out.try_push(tail, alloc).map_err(|r| RegexError::alloc(r.why))?;
         Ok(LinearGuard::dismiss(out))
     }
 }
@@ -680,7 +684,8 @@ fn expand_replacement(
     slots: &[Option<usize>],
     num_groups: usize,
     out: &mut cap::String,
-) -> Result<(), RegexError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), RegexError> {
     let bytes = replacement.as_bytes();
     let mut i = 0usize;
     while i < bytes.len() {
@@ -697,14 +702,14 @@ fn expand_replacement(
                 i = i.saturating_add(1);
             }
             if let Some(lit) = replacement.get(start..i) {
-                out.try_push_str(lit).map_err(RegexError::alloc)?;
+                out.try_push_str(lit, alloc).map_err(RegexError::alloc)?;
             }
             continue;
         }
         // Found `$` at `i`.
         match bytes.get(i.saturating_add(1)).copied() {
             Some(b'$') => {
-                out.try_push('$').map_err(RegexError::alloc)?;
+                out.try_push('$', alloc).map_err(RegexError::alloc)?;
                 i = i.saturating_add(2);
             }
             Some(b'{') => {
@@ -725,11 +730,11 @@ fn expand_replacement(
                 }
                 if j > digit_start && bytes.get(j).copied() == Some(b'}') {
                     if !overflow {
-                        push_group_span(text, slots, num_groups, group, out)?;
+                        push_group_span(text, slots, num_groups, group, out, alloc)?;
                     }
                     i = j.saturating_add(1);
                 } else {
-                    out.try_push('$').map_err(RegexError::alloc)?;
+                    out.try_push('$', alloc).map_err(RegexError::alloc)?;
                     i = i.saturating_add(1);
                 }
             }
@@ -749,12 +754,12 @@ fn expand_replacement(
                     j = j.saturating_add(1);
                 }
                 if !overflow {
-                    push_group_span(text, slots, num_groups, group, out)?;
+                    push_group_span(text, slots, num_groups, group, out, alloc)?;
                 }
                 i = j;
             }
             Some(_) | None => {
-                out.try_push('$').map_err(RegexError::alloc)?;
+                out.try_push('$', alloc).map_err(RegexError::alloc)?;
                 i = i.saturating_add(1);
             }
         }
@@ -768,7 +773,8 @@ fn push_group_span(
     num_groups: usize,
     group: usize,
     out: &mut cap::String,
-) -> Result<(), RegexError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), RegexError> {
     if group >= num_groups {
         return Ok(());
     }
@@ -780,7 +786,7 @@ fn push_group_span(
     };
     if let (Some(Some(s)), Some(Some(e))) = (slots.get(start_slot), slots.get(end_slot)) {
         if let Some(slice) = text.get(*s..*e) {
-            out.try_push_str(slice).map_err(RegexError::alloc)?;
+            out.try_push_str(slice, alloc).map_err(RegexError::alloc)?;
         }
     }
     Ok(())

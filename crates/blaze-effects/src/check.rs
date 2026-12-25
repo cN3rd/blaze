@@ -470,8 +470,9 @@ pub fn chain<'s, I: Copy + Ord + 's>(
     first: Witness<I>,
     word: usize,
     summary: impl Fn(I) -> Option<&'s Summary<I>>,
-) -> Vec<Step<I>> using alloc: Alloc<'_> {
-    match try_chain(root, first, word, summary) {
+    alloc: Alloc<'_>,
+) -> Vec<Step<I>> {
+    match try_chain(root, first, word, summary, alloc) {
         Ok(steps) => steps,
         Err(error) => allocation_failed(error.why, alloc),
     }
@@ -483,8 +484,9 @@ pub fn try_chain<'s, I: Copy + Ord + 's>(
     first: Witness<I>,
     word: usize,
     summary: impl Fn(I) -> Option<&'s Summary<I>>,
-) -> Result<Vec<Step<I>>, WitnessAllocError> using alloc: Alloc<'_> {
-    collect_chain(Step { body: root, witness: first }, word, summary, core::convert::identity)
+    alloc: Alloc<'_>,
+) -> Result<Vec<Step<I>>, WitnessAllocError> {
+    collect_chain(Step { body: root, witness: first }, word, summary, core::convert::identity, alloc)
 }
 
 fn collect_chain<'s, I: Copy + Ord + 's, T: Copy>(
@@ -492,11 +494,12 @@ fn collect_chain<'s, I: Copy + Ord + 's, T: Copy>(
     word: usize,
     summary: impl Fn(I) -> Option<&'s Summary<I>>,
     project: impl Fn(Step<I>) -> T,
-) -> Result<Vec<T>, WitnessAllocError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<T>, WitnessAllocError> {
     let mut steps = guard(Vec::<T>::new(), alloc);
     let mut seen = guard(BTreeSet::new(), alloc);
-    while seen.try_insert(step.body)? {
-        steps.try_push(project(step))?;
+    while seen.try_insert(step.body, alloc)? {
+        steps.try_push(project(step), alloc)?;
         let Some(next) = step.next(word, &summary) else { break };
         step = next;
     }
@@ -607,9 +610,10 @@ pub fn build_witness_diagnostic<'s, I: Copy + Ord + 's>(
     word: EffectSet,
     first: Option<Witness<I>>,
     summary: impl Fn(I) -> Option<&'s Summary<I>>,
-) -> Result<WitnessDiagnostic<I>, WitnessAllocError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<WitnessDiagnostic<I>, WitnessAllocError> {
     let steps = if let (Some(witness), Some(index)) = (first, word.first()) {
-        collect_chain(Step { body: root, witness }, index, summary, StructuredStep::from_step)?
+        collect_chain(Step { body: root, witness }, index, summary, StructuredStep::from_step, alloc)?
     } else {
         Vec::new()
     };
@@ -624,9 +628,10 @@ pub fn diagnose_violation<'s, I: Copy + Ord + 's>(
     violation: Violation<I>,
     edition: EffectEdition,
     summary: impl Fn(I) -> Option<&'s Summary<I>>,
-) -> Result<WitnessDiagnostic<I>, WitnessAllocError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<WitnessDiagnostic<I>, WitnessAllocError> {
     let fix = violation.suggested_fix_for_edition(edition);
-    diagnose_with_fix(root, violation, fix, summary)
+    diagnose_with_fix(root, violation, fix, summary, alloc)
 }
 
 /// Select a repair using the declaration and judged body row, then trace its witness.
@@ -637,9 +642,10 @@ pub fn diagnose_violation_for_declared<'s, I: Copy + Ord + 's>(
     observed: EffectSet,
     edition: EffectEdition,
     summary: impl Fn(I) -> Option<&'s Summary<I>>,
-) -> Result<WitnessDiagnostic<I>, WitnessAllocError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<WitnessDiagnostic<I>, WitnessAllocError> {
     let fix = violation.suggested_fix_for_declared(declared, observed, edition);
-    diagnose_with_fix(root, violation, fix, summary)
+    diagnose_with_fix(root, violation, fix, summary, alloc)
 }
 
 fn diagnose_with_fix<'s, I: Copy + Ord + 's>(
@@ -647,7 +653,8 @@ fn diagnose_with_fix<'s, I: Copy + Ord + 's>(
     violation: Violation<I>,
     fix: RowFixAction,
     summary: impl Fn(I) -> Option<&'s Summary<I>>,
-) -> Result<WitnessDiagnostic<I>, WitnessAllocError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<WitnessDiagnostic<I>, WitnessAllocError> {
     // A legacy violation may lead with a capability that the intrinsic repair omits.
     // Its site cannot witness a different word.
     let words = match fix {
@@ -662,7 +669,7 @@ fn diagnose_with_fix<'s, I: Copy + Ord + 's>(
             let witness = word.first().and_then(|i| {
                 summary(root).and_then(|s| s.witness.get(i).copied().flatten())
             });
-            return build_witness_diagnostic(root, fix, word, witness, summary);
+            return build_witness_diagnostic(root, fix, word, witness, summary, alloc);
         }
         RowFixAction::ForbidHostInDevice(_)
         | RowFixAction::CoerceFnPtr { .. }
@@ -670,9 +677,9 @@ fn diagnose_with_fix<'s, I: Copy + Ord + 's>(
     };
     if !words.contains(violation.word) && let Some(word) = words.first().and_then(EffectSet::bit) {
         let witness = summary(root).and_then(|s| first_site(&judge(s), word).1);
-        return build_witness_diagnostic(root, fix, word, witness, summary);
+        return build_witness_diagnostic(root, fix, word, witness, summary, alloc);
     }
-    build_witness_diagnostic(root, fix, violation.word, violation.witness, summary)
+    build_witness_diagnostic(root, fix, violation.word, violation.witness, summary, alloc)
 }
 
 /// A malformed mark has no body-level repair. Stale rows have a fix but no sites.
@@ -681,24 +688,26 @@ pub fn diagnose_edition_error<'s, I: Copy + Ord + 's>(
     err: EditionCheckError<I>,
     edition: EffectEdition,
     summary: impl Fn(I) -> Option<&'s Summary<I>>,
-) -> Result<Option<WitnessDiagnostic<I>>, WitnessAllocError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<WitnessDiagnostic<I>>, WitnessAllocError> {
     match err {
         EditionCheckError::MalformedMark(_) => Ok(None),
-        EditionCheckError::Intrinsic(v) => diagnose_violation(root, v, edition, summary).map(Some),
+        EditionCheckError::Intrinsic(v) => diagnose_violation(root, v, edition, summary, alloc).map(Some),
         EditionCheckError::DeviceBoundConflict { forbidden_in_bound, violation } => build_witness_diagnostic(
             root,
             RowFixAction::ForbidHostInDevice(forbidden_in_bound),
             violation.word,
             violation.witness,
             summary,
+            alloc,
         )
         .map(Some),
         EditionCheckError::HostInDevice { forbidden, word, witness } => {
-            build_witness_diagnostic(root, RowFixAction::ForbidHostInDevice(forbidden), word, witness, summary)
+            build_witness_diagnostic(root, RowFixAction::ForbidHostInDevice(forbidden), word, witness, summary, alloc)
                 .map(Some)
         }
         EditionCheckError::MissingUsingCaps { caps, word, witness } => {
-            build_witness_diagnostic(root, RowFixAction::AddUsingCapabilities(caps), word, witness, summary)
+            build_witness_diagnostic(root, RowFixAction::AddUsingCapabilities(caps), word, witness, summary, alloc)
                 .map(Some)
         }
     }
@@ -721,8 +730,9 @@ pub struct ArgViolation<I> {
 pub fn check_bound_args<'s, I: Copy + Ord + 's>(
     args: &[BoundArg<I>],
     summary: impl Fn(I) -> Option<&'s Summary<I>>,
-) -> Result<Vec<ArgViolation<I>>, I> using alloc: Alloc<'_> {
-    match try_check_bound_args(args, summary) {
+    alloc: Alloc<'_>,
+) -> Result<Vec<ArgViolation<I>>, I> {
+    match try_check_bound_args(args, summary, alloc) {
         Ok(out) => Ok(out),
         Err(BoundArgError::Unsolved(i)) => Err(i),
         Err(BoundArgError::Allocation(why)) => allocation_failed(why, alloc),
@@ -740,11 +750,12 @@ pub enum BoundArgError<I> {
 pub fn try_check_bound_args<'s, I: Copy + Ord + 's>(
     args: &[BoundArg<I>],
     summary: impl Fn(I) -> Option<&'s Summary<I>>,
-) -> Result<Vec<ArgViolation<I>>, BoundArgError<I>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<ArgViolation<I>>, BoundArgError<I>> {
     let mut out = guard(Vec::new(), alloc);
     let mut judged = guard(BTreeMap::<I, Judged<I>>::new(), alloc);
     // Canonicalize before lookup so even the first missing summary is deterministic.
-    let mut ordered = guard(Vec::try_from_slice(args).map_err(BoundArgError::Allocation)?, alloc);
+    let mut ordered = guard(Vec::try_from_slice(args, alloc).map_err(BoundArgError::Allocation)?, alloc);
     ordered.sort_unstable_by_key(|a| (a.at.lo, a.at.hi, a.arg, a.bound, a.value));
     for a in ordered.iter() {
         let (row, witness) = match a.value {
@@ -754,7 +765,7 @@ pub fn try_check_bound_args<'s, I: Copy + Ord + 's>(
                     None => {
                         let s = summary(i).ok_or(BoundArgError::Unsolved(i))?;
                         let j = judge(s);
-                        let _previous = judged.try_insert(i, j)
+                        let _previous = judged.try_insert(i, j, alloc)
                             .map_err(|refused| BoundArgError::Allocation(refused.why))?;
                         j
                     }
@@ -773,7 +784,7 @@ pub fn try_check_bound_args<'s, I: Copy + Ord + 's>(
             (Some(ws), Some(i)) => ws.get(i).copied().flatten(),
             (None, _) | (Some(_), None) => None,
         };
-        out.try_push(ArgViolation { arg: *a, extra, witness: w })
+        out.try_push(ArgViolation { arg: *a, extra, witness: w }, alloc)
             .map_err(|refused| BoundArgError::Allocation(refused.why))?;
     }
     Ok(LinearGuard::dismiss(out))

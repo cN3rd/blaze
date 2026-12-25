@@ -10,7 +10,9 @@ description: "Load before builds, checks, tests, CI, releases, deploys, benchmar
 Use `blaze` for all builds, checks, tests, runs and smokes, including Rule-68 landing, the compiler
 (`blaze-cli`, `blaze-launcher`, core crates), `scripts`, user projects, demos, examples, `bstd` and
 Blaze-edition extensions (`edition = "blaze-2026.11"`). Never use `sccache`, `cargo` or `rustc`,
-including runtime shell-outs (`no-rustc`). Reject unbuilt stubs loudly by default everywhere
+including runtime shell-outs (`no-rustc`). One exception: Blaze's own sources must also build with
+stock Cargo and rustc (`docs/rust-build.md`, CI `rustc.yaml`); check that build when a change
+touches Rust semantics blaze's checker is lenient about (borrows, drop order, `Sync`, trait imports). Reject unbuilt stubs loudly by default everywhere
 (`no-fallback`). Never emit silent trap stubs or require `--deny-stubs`.
 
 **Native Zig compiler (`compiler/`).** The legacy C99 Stage-0 bootstrap (`tools/mblaze/`) has been

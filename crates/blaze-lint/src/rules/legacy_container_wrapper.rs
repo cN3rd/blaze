@@ -54,9 +54,9 @@ impl Locals {
         Self { modules: Vec::new(), ranges: Vec::new(), extern_aliases: 0 }
     }
 
-    pub(crate) fn free(self) using alloc: Alloc<'_> {
-        self.modules.free();
-        self.ranges.free();
+    pub(crate) fn free(self, alloc: Alloc<'_>) {
+        self.modules.free(alloc);
+        self.ranges.free(alloc);
     }
 
     fn key(name: Option<&str>) -> u8 {
@@ -83,47 +83,44 @@ impl Locals {
             .is_some_and(|&(k, _, end)| k == key && i < end)
     }
 
-    fn bind_both(&mut self, module: usize, key: u8, start: usize, end: usize) -> Result<(), LintError> using alloc: Alloc<'_> {
+    fn bind_both(&mut self, module: usize, key: u8, start: usize, end: usize, alloc: Alloc<'_>) -> Result<(), LintError> {
         for namespace in [Namespace::Type, Namespace::Value] {
-            self.ranges.try_push(((module, namespace, key), start, end))?;
+            self.ranges.try_push(((module, namespace, key), start, end), alloc)?;
         }
         Ok(())
     }
 
     fn bind_pattern(
         &mut self, view: &View<'_, '_>, module: usize, from: usize, to: usize, start: usize, end: usize,
-    ) -> Result<(), LintError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), LintError> {
         let mut outcome = Ok(());
         each_pattern_name(view, from, to, |at| {
             let key = Self::key(view.path_ident(at));
             if key != 0 && outcome.is_ok() {
-                with alloc = alloc {
-                    // The binding token itself is never a use, even after a field colon.
-                    // Only the value namespace is shadowed once the pattern succeeds.
-                    outcome = self.bind_both(module, key, at, at + 1);
-                    if outcome.is_ok() {
-                        outcome = self.ranges.try_push(((module, Namespace::Value, key), start, end))
-                            .map_err(LintError::from);
-                    }
+                outcome = self.bind_both(module, key, at, at + 1, alloc);
+                if outcome.is_ok() {
+                    outcome = self.ranges.try_push(((module, Namespace::Value, key), start, end), alloc)
+                        .map_err(LintError::from);
                 }
             }
         });
         outcome
     }
 
-    pub(crate) fn collect(view: &View<'_, '_>) -> Result<Self, LintError> using alloc: Alloc<'_> {
-        let local = super::local_macro_masks(view)?;
+    pub(crate) fn collect(view: &View<'_, '_>, alloc: Alloc<'_>) -> Result<Self, LintError> {
+        let local = super::local_macro_masks(view, alloc)?;
         let mut names = Self::new();
         let mut scopes = Vec::new();
         let mut imports = Vec::new();
-        let result = names.populate(view, &local, &mut scopes, &mut imports);
-        local.free();
-        scopes.free();
-        imports.free();
+        let result = names.populate(view, &local, &mut scopes, &mut imports, alloc);
+        local.free(alloc);
+        scopes.free(alloc);
+        imports.free(alloc);
         match result {
             Ok(()) => Ok(names),
             Err(error) => {
-                names.free();
+                names.free(alloc);
                 Err(error)
             }
         }
@@ -132,8 +129,9 @@ impl Locals {
     fn populate(
         &mut self, view: &View<'_, '_>, local: &super::LocalMacros, scopes: &mut Vec<(usize, usize)>,
         imports: &mut Vec<(usize, usize, u8, usize, usize)>,
-    ) -> Result<(), LintError> using alloc: Alloc<'_> {
-        module_scopes(view, &mut self.modules)?;
+        alloc: Alloc<'_>,
+    ) -> Result<(), LintError> {
+        module_scopes(view, &mut self.modules, alloc)?;
         let mut in_use = false;
         for i in code_tokens(view, local) {
             let Some(&module) = self.modules.get(i) else { break };
@@ -166,12 +164,12 @@ impl Locals {
                     let root = path_root(view, i, true).map(|(first, _)| first);
                     if legacy_root(imported) {
                         if alias || root != imported_at {
-                            self.ranges.try_push(((module, Namespace::Type, key), start, end))?;
+                            self.ranges.try_push(((module, Namespace::Type, key), start, end), alloc)?;
                         }
                     } else if let Some(first) = root.filter(|&first| !alias && legacy_root(view.path_ident(first))) {
-                        imports.try_push((first, module, key, start, end))?;
+                        imports.try_push((first, module, key, start, end), alloc)?;
                     } else {
-                        self.bind_both(module, key, start, end)?;
+                        self.bind_both(module, key, start, end, alloc)?;
                     }
                 }
             } else if view.is_ident(i, "use") {
@@ -185,17 +183,15 @@ impl Locals {
                     // A crate-root alias also rebinds `::name` in child modules.
                     self.extern_aliases |= key;
                 } else if key != 0 {
-                    self.ranges.try_push(((module, Namespace::Type, key), start, end))?;
+                    self.ranges.try_push(((module, Namespace::Type, key), start, end), alloc)?;
                 }
             } else if view.punct(i, b'{') {
-                scopes.try_push((i, view.closing(i).unwrap_or(end)))?;
+                scopes.try_push((i, view.closing(i).unwrap_or(end)), alloc)?;
             } else if matches!(view.ident(i), Some("match" | "for" | "if" | "while")) {
                 let mut outcome = Ok(());
                 control_patterns(view, i, end, |from, to, visible, stop| {
-                    with alloc = alloc {
-                        if outcome.is_ok() {
-                            outcome = self.bind_pattern(view, module, from, to, visible, stop);
-                        }
+                    if outcome.is_ok() {
+                        outcome = self.bind_pattern(view, module, from, to, visible, stop, alloc);
                     }
                 });
                 outcome?;
@@ -203,7 +199,7 @@ impl Locals {
                 if let Some(semi) = find_stmt_semi(view, i + 1, end) {
                     let Some(eq) = field_separator(view, i + 1, semi, b'=') else { continue };
                     let to = top_colon(view, i + 1, eq).unwrap_or(eq);
-                    self.bind_pattern(view, module, i + 1, to, semi + 1, end)?;
+                    self.bind_pattern(view, module, i + 1, to, semi + 1, end, alloc)?;
                 }
             } else if matches!(view.ident(i), Some("struct" | "enum" | "union" | "mod" | "type" | "trait" | "fn" | "impl" | "const" | "static")) {
                 let mut name = i + 1;
@@ -215,14 +211,14 @@ impl Locals {
                     if view.is_ident(i, "struct") && super::thread_bound_cache::struct_body_or_semi(view, i)
                         .is_some_and(|at| view.punct(at, b'(') || view.punct(at, b';'))
                     {
-                        self.bind_both(module, key, start, end)?;
+                        self.bind_both(module, key, start, end, alloc)?;
                     } else {
                         let namespace = if matches!(view.ident(i), Some("fn" | "const" | "static")) {
                             Namespace::Value
                         } else {
                             Namespace::Type
                         };
-                        self.ranges.try_push(((module, namespace, key), start, end))?;
+                        self.ranges.try_push(((module, namespace, key), start, end), alloc)?;
                     }
                 }
                 if view.is_ident(i, "fn") {
@@ -230,10 +226,8 @@ impl Locals {
                         let mut outcome = Ok(());
                         each_part(view, open + 1, close, |from, to| {
                             let Some(colon) = top_colon(view, from, to) else { return };
-                            with alloc = alloc {
-                                if outcome.is_ok() {
-                                    outcome = self.bind_pattern(view, module, from, colon, body, stop);
-                                }
+                            if outcome.is_ok() {
+                                outcome = self.bind_pattern(view, module, from, colon, body, stop, alloc);
                             }
                         });
                         outcome?;
@@ -248,9 +242,7 @@ impl Locals {
                         each_part(view, open + 1, close, |param, _| {
                             let key = Self::key(view.path_ident(param));
                             if key != 0 && outcome.is_ok() {
-                                with alloc = alloc {
-                                    outcome = self.ranges.try_push(((module, Namespace::Type, key), open, stop));
-                                }
+                                outcome = self.ranges.try_push(((module, Namespace::Type, key), open, stop), alloc);
                             }
                         });
                         outcome?;
@@ -263,7 +255,7 @@ impl Locals {
         imports.retain_mut(|(first, ..)| self.root_shadowed(view, *first));
         if !imports.is_empty() {
             for &(_, module, key, start, end) in imports.iter() {
-                self.bind_both(module, key, start, end)?;
+                self.bind_both(module, key, start, end, alloc)?;
             }
             self.index_ranges();
         }
@@ -555,7 +547,8 @@ fn type_plan(view: &View<'_, '_>, i: usize, range: Span, text: &'static str) -> 
 
 pub(super) fn check_at(
     view: &View<'_, '_>, cands: &mut Vec<Cand>, i: usize, in_use: bool, locals: &Locals,
-) -> Result<(), LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LintError> {
     let (kind, replacement) = match view.path_ident(i) {
         Some("Vec") if owns_vec(view, i) => (0, "bstd::cap::Vec"),
         Some("GuardedVec" | "CapVec") => (1, "bstd::cap::Vec"),
@@ -596,7 +589,7 @@ pub(super) fn check_at(
     } else {
         type_plan(view, i, range, replacement).unwrap_or(Plan::None)
     };
-    cands.try_push(Cand { template: RULE.template, range, arg: Some(Arg::Int(kind)), plan })?;
+    cands.try_push(Cand { template: RULE.template, range, arg: Some(Arg::Int(kind)), plan }, alloc)?;
     Ok(())
 }
 

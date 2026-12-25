@@ -1,4 +1,6 @@
 #![forbid(unsafe_code)]
+#![feature(register_tool)]
+#![register_tool(blaze)]
 
 //! Plan release, native, sysroot, or channel objects for R2. Upload only with `run: true`.
 

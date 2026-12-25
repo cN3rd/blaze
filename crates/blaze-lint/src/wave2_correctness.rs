@@ -266,7 +266,8 @@ impl<'a> State<'a> {
         i: usize,
         parent: usize,
         out: &mut Vec<SyntaxFinding>,
-    ) -> Result<(), LintError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), LintError> {
         let t = v.toks[i];
         if t.in_attr() {
             if self.active & TYPE_PAIRS != 0 && i < self.attrs.derive_end && t.k == K::Ident
@@ -286,13 +287,13 @@ impl<'a> State<'a> {
                 self.enumeration = None;
             } else if parent == open && t.k == K::P(b'=') {
                 if let Some(range) = unportable_discriminant(v, i, repr) {
-                    emit(out, Check::UnportableVariant, range)?;
+                    emit(out, Check::UnportableVariant, range, alloc)?;
                 }
             }
         }
 
         if self.implementation.is_some() {
-            self.impl_token(v, i, parent, out)?;
+            self.impl_token(v, i, parent, out, alloc)?;
         }
 
         if i > self.attrs.next {
@@ -314,10 +315,10 @@ impl<'a> State<'a> {
                 }
             }
             if self.attrs.derives != 0 && !self.attrs.conditional && v.ident(i + 1) {
-                self.record(v, parent, i + 1, self.attrs.derives, v.span(i, i + 1), out)?;
+                self.record(v, parent, i + 1, self.attrs.derives, v.span(i, i + 1), out, alloc)?;
             }
         } else if v.is(i, "impl") && v.word_trigger(i) {
-            self.impl_header(v, i, parent, out)?;
+            self.impl_header(v, i, parent, out, alloc)?;
         }
         Ok(())
     }
@@ -351,11 +352,12 @@ impl<'a> State<'a> {
         bits: u16,
         range: Span,
         out: &mut Vec<SyntaxFinding>,
-    ) -> Result<(), LintError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), LintError> {
         let spelling = v.at(name);
         let key = (parent, blaze_hash::fnv1a_64(spelling.as_bytes()));
-        let facts = with alloc = self.types.allocator() {
-            self.types.columns_mut().try_entry(key)?.or_insert(TypeFacts { name: v.span(name, name), seen: 0 })
+        let facts = { let alloc = self.types.allocator();
+            self.types.columns_mut().try_entry(key, alloc)?.or_insert(TypeFacts { name: v.span(name, name), seen: 0 })
         };
         if facts.name.of(v.text) != spelling {
             return Ok(());
@@ -369,13 +371,13 @@ impl<'a> State<'a> {
             (Check::ShadowDisplay, DISPLAY | TO_STRING),
         ] {
             if self.active & bit(check) != 0 && facts.seen & pair == pair && old & pair != pair {
-                emit(out, check, range)?;
+                emit(out, check, range, alloc)?;
             }
         }
         Ok(())
     }
 
-    fn impl_header(&mut self, v: Tokens<'_>, i: usize, parent: usize, out: &mut Vec<SyntaxFinding>) -> Result<(), LintError> using alloc: Alloc<'_> {
+    fn impl_header(&mut self, v: Tokens<'_>, i: usize, parent: usize, out: &mut Vec<SyntaxFinding>, alloc: Alloc<'_>) -> Result<(), LintError> {
         if self.attrs.conditional {
             return Ok(());
         }
@@ -436,7 +438,7 @@ impl<'a> State<'a> {
         let open = name + 1;
         let Some(end) = opens(v, open, "{") else { return Ok(()) };
         if facts != 0 {
-            self.record(v, parent, name, facts, v.span(i, name), out)?;
+            self.record(v, parent, name, facts, v.span(i, name), out, alloc)?;
         }
         if self.active & IMPL_BODIES != 0 && self.implementation.is_none() {
             self.implementation = kind.map(|kind| ImplBody {
@@ -446,12 +448,12 @@ impl<'a> State<'a> {
         Ok(())
     }
 
-    fn impl_token(&mut self, v: Tokens<'_>, i: usize, scope: usize, out: &mut Vec<SyntaxFinding>) -> Result<(), LintError> using alloc: Alloc<'_> {
+    fn impl_token(&mut self, v: Tokens<'_>, i: usize, scope: usize, out: &mut Vec<SyntaxFinding>, alloc: Alloc<'_>) -> Result<(), LintError> {
         let Some(body) = &mut self.implementation else { return Ok(()) };
         if i == body.end {
             if !body.visit_str {
                 if let Some(range) = body.visit_string {
-                    emit(out, Check::SerdeVisitor, range)?;
+                    emit(out, Check::SerdeVisitor, range, alloc)?;
                 }
             }
             self.implementation = None;
@@ -468,7 +470,7 @@ impl<'a> State<'a> {
                 ImplKind::Inherent if self.active & bit(Check::ShadowDisplay) != 0 => {
                     if let Some(range) = inherent_to_string(v, i) {
                         let (parent, name) = (body.parent, body.name);
-                        self.record(v, parent, name, TO_STRING, range, out)?;
+                        self.record(v, parent, name, TO_STRING, range, out, alloc)?;
                     }
                 }
                 ImplKind::Display | ImplKind::Debug | ImplKind::Inherent => {}
@@ -477,16 +479,16 @@ impl<'a> State<'a> {
         if self.active & FORMAT_CHECKS != 0 && v.is(i, "!") {
             let Some(body) = &self.implementation else { return Ok(()) };
             if scope != body.open && body.fmt.is_some_and(|fmt| i > fmt) {
-                format_macro(v, i, body.kind, self.active, out)?;
+                format_macro(v, i, body.kind, self.active, out, alloc)?;
             }
         }
         Ok(())
     }
 }
 
-fn emit(out: &mut Vec<SyntaxFinding>, check: Check, range: Span) -> Result<(), LintError> using alloc: Alloc<'_> {
+fn emit(out: &mut Vec<SyntaxFinding>, check: Check, range: Span, alloc: Alloc<'_>) -> Result<(), LintError> {
     let id = usize::from(core::intrinsics::discriminant_value(&check));
-    out.try_push(SyntaxFinding { lint: IDS[id], range })?;
+    out.try_push(SyntaxFinding { lint: IDS[id], range }, alloc)?;
     Ok(())
 }
 
@@ -498,11 +500,11 @@ fn type_fact_and_finding_growth_report_refusal() {
     let v = Tokens { text: "T", toks: &toks, links: &[NO_MATCH_POS] };
     let range = v.span(0, 0);
     let Some(mut state) = State::new(TYPE_PAIRS, storage.handle()) else { panic!("type checks disabled") };
-    with alloc = storage.handle() {
+    { let alloc = storage.handle();
         let mut out = Vec::new();
-        let fact = state.record(v, 0, 0, ORD, range, &mut out);
-        let finding = emit(&mut out, Check::DeriveOrd, range);
-        out.free();
+        let fact = state.record(v, 0, 0, ORD, range, &mut out, alloc);
+        let finding = emit(&mut out, Check::DeriveOrd, range, alloc);
+        out.free(alloc);
         for result in [fact, finding] {
             assert!(matches!(result, Err(LintError::Refused(blaze_own::AllocFailure::Refused { .. }))));
         }
@@ -565,7 +567,7 @@ fn unportable_discriminant(v: Tokens<'_>, i: usize, repr: Repr) -> Option<Span> 
     (!portable).then(|| v.span(variant, value))
 }
 
-fn format_macro(v: Tokens<'_>, i: usize, kind: ImplKind, active: u128, out: &mut Vec<SyntaxFinding>) -> Result<(), LintError> using alloc: Alloc<'_> {
+fn format_macro(v: Tokens<'_>, i: usize, kind: ImplKind, active: u128, out: &mut Vec<SyntaxFinding>, alloc: Alloc<'_>) -> Result<(), LintError> {
     let Some(root) = i.checked_sub(6) else { return Ok(()) };
     if !standard_root(v, root + 2) || !v.pair(root + 3, ":", ":") {
         return Ok(());
@@ -575,7 +577,7 @@ fn format_macro(v: Tokens<'_>, i: usize, kind: ImplKind, active: u128, out: &mut
     let name = v.prev(i);
     let printing = matches!(name, "print" | "println" | "eprint" | "eprintln");
     if printing && v.is(root + 2, "std") && active & bit(Check::PrintInFormat) != 0 {
-        emit(out, Check::PrintInFormat, v.span(root, end))?;
+        emit(out, Check::PrintInFormat, v.span(root, end), alloc)?;
     }
     if active & bit(Check::RecursiveFormat) == 0 {
         return Ok(());
@@ -596,7 +598,7 @@ fn format_macro(v: Tokens<'_>, i: usize, kind: ImplKind, active: u128, out: &mut
         && v.is(format + 2, "self") && end == format + 3
         || v.is(format, recursive.1) && end == format + 1
     {
-        emit(out, Check::RecursiveFormat, v.span(root, end))?;
+        emit(out, Check::RecursiveFormat, v.span(root, end), alloc)?;
     }
     Ok(())
 }

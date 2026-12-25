@@ -159,8 +159,8 @@ impl ExprScratch {
 }
 
 impl<'a, 'b, A: Allocator + Copy> Lower<'a, 'b, '_, '_, '_, '_, '_, A> {
-    pub(super) fn lower_into(&mut self, expr: ExprId, dest: PlaceId) -> Result<(), BuildError>
-using alloc: Alloc<'a> {
+    pub(super) fn lower_into(&mut self, expr: ExprId, dest: PlaceId, alloc: Alloc<'a>) -> Result<(), BuildError>
+{
         let expr = self.unadjusted_parens(expr)?;
         if self.depth == 256 {
             return Err(self.unsupported(expr, "AIR expression nesting exceeds 256 levels"));
@@ -176,22 +176,22 @@ using alloc: Alloc<'a> {
         // A lossless integer coercion has no adjustment row. In particular, a call
         // must write its own return type before we extend it into the destination.
         let widen = if !diverges && matches!(dest_node, PNode::Int(_) | PNode::Uint(_)) {
-            let src = self.adjusted_type(expr)?;
+            let src = self.adjusted_type(expr, alloc)?;
             src != ty && self.is_integer(src)?
         } else {
             false
         };
         self.depth += 1;
         let result = if diverges {
-            self.lower_never(expr)
+            self.lower_never(expr, alloc)
         } else if widen {
-            self.operand(expr).and_then(|operand| {
+            self.operand(expr, alloc).and_then(|operand| {
                 self.assign(dest, Value::Cast { kind: CastKind::IntToInt, operand, ty }, self.span(expr))
             })
         } else if adjusted.is_empty() {
-            self.unadjusted(expr, dest)
+            self.unadjusted(expr, dest, alloc)
         } else {
-            let result = self.adjusted_operand(expr, adjusted);
+            let result = self.adjusted_operand(expr, adjusted, alloc);
             result.and_then(|operand| self.assign(dest, Value::Use(operand), self.span(expr)))
         };
         self.depth -= 1;
@@ -214,11 +214,11 @@ using alloc: Alloc<'a> {
         adjustments(self.checked, expr)
     }
 
-    pub(super) fn adjusted_type(&mut self, expr: ExprId) -> Result<AirTy, BuildError> using alloc: Alloc<'a>
+    pub(super) fn adjusted_type(&mut self, expr: ExprId, alloc: Alloc<'a>) -> Result<AirTy, BuildError>
     {
         let ty =
             self.adjustments(expr).last().map_or_else(|| self.raw_ty(expr), |(_, ty)| Ok(ty))?;
-        self.check_type(ty)
+        self.check_type(ty, alloc)
     }
 
     pub(super) fn consume(&self, place: PlaceId) -> Result<Operand, BuildError> {
@@ -230,8 +230,8 @@ using alloc: Alloc<'a> {
         Ok(if copy { Operand::Copy(place) } else { Operand::Move(place) })
     }
 
-    fn to_place(&mut self, operand: Operand, expr: ExprId) -> Result<PlaceId, BuildError>
-using alloc: Alloc<'a> {
+    fn to_place(&mut self, operand: Operand, expr: ExprId, alloc: Alloc<'a>) -> Result<PlaceId, BuildError>
+{
         match operand {
             Operand::Copy(place) | Operand::Move(place) => Ok(place),
             Operand::Const(_) => {
@@ -239,7 +239,7 @@ using alloc: Alloc<'a> {
                 self.assert_no_forbidden_stack_copy(
                     self.classify_place_expr(expr)?, self.ground_row(ty)?,
                 )?;
-                self.materialize(operand, expr)
+                self.materialize(operand, expr, alloc)
             }
         }
     }
@@ -251,21 +251,23 @@ using alloc: Alloc<'a> {
         record_expr: ExprId,
         base_expr: ExprId,
         mutbl: Mutbl,
-    ) -> Result<PlaceId, BuildError> using alloc: Alloc<'a> {
-        let raw = self.check_type(self.raw_ty(base_expr)?)?;
+        alloc: Alloc<'a>,
+    ) -> Result<PlaceId, BuildError> {
+        let raw = self.check_type(self.raw_ty(base_expr)?, alloc)?;
         let pointee = self.ground_row(raw)?;
-        let reference = self.new_type(PNode::Ref(mutbl, pointee))?;
-        let address = self.constant(reference, ConstKind::Promoted(self.body.source_expr(record_expr).0))?;
-        let address = self.to_place(address, base_expr)?;
-        self.project(address, Proj::Deref, raw)
+        let reference = self.new_type(PNode::Ref(mutbl, pointee), alloc)?;
+        let address = self.constant(reference, ConstKind::Promoted(self.body.source_expr(record_expr).0), alloc)?;
+        let address = self.to_place(address, base_expr, alloc)?;
+        self.project(address, Proj::Deref, raw, alloc)
     }
 
     fn adjusted_operand(
         &mut self,
         expr: ExprId,
         adjusted: Adjustments<'_>,
+        alloc: Alloc<'a>,
     ) -> Result<Operand, BuildError>
-using alloc: Alloc<'a> {
+{
         let deref_prefix = adjusted
             .iter()
             .take_while(|(kind, _)| matches!(kind, AdjustKind::Deref { .. }))
@@ -273,7 +275,7 @@ using alloc: Alloc<'a> {
         for prefix in (1..=deref_prefix).rev() {
             if let Some(place) = self.captured_place(expr, ix(prefix)?)? {
                 let current = self.consume(place)?;
-                return self.apply_adjustments(expr, current, adjusted.suffix(prefix));
+                return self.apply_adjustments(expr, current, adjusted.suffix(prefix), alloc);
             }
         }
         let place_kind = self.classify_place_expr(expr)?;
@@ -283,23 +285,23 @@ using alloc: Alloc<'a> {
         let (current, adjusted) = if let (true, Some((AdjustKind::Borrow { raw: false, .. }, ty))) =
             (promoted, adjusted.first())
         {
-            let ty = self.check_type(ty)?;
-            (self.constant(ty, ConstKind::Promoted(self.body.source_expr(expr).0))?, adjusted.suffix(1))
+            let ty = self.check_type(ty, alloc)?;
+            (self.constant(ty, ConstKind::Promoted(self.body.source_expr(expr).0), alloc)?, adjusted.suffix(1))
         } else if promoted
             && matches!(adjusted.first(), Some((AdjustKind::Deref { overloaded: Some(Mutbl::Not) }, _)))
         {
             // The implicit borrow is promoted. Deref itself still runs at runtime.
-            (Operand::Copy(self.promoted_place(expr, expr, Mutbl::Not)?), adjusted)
+            (Operand::Copy(self.promoted_place(expr, expr, Mutbl::Not, alloc)?), adjusted)
         } else if matches!(
             adjusted.first(),
             Some((AdjustKind::Borrow { .. } | AdjustKind::Deref { .. }, _))
         ) && place_kind.is_some() {
             // The first adjustment uses the place without reading its value.
-            (Operand::Copy(self.place(expr)?), adjusted)
+            (Operand::Copy(self.place(expr, alloc)?), adjusted)
         } else {
-            (self.raw_operand(expr)?, adjusted)
+            (self.raw_operand(expr, alloc)?, adjusted)
         };
-        self.apply_adjustments(expr, current, adjusted)
+        self.apply_adjustments(expr, current, adjusted, alloc)
     }
 
     fn apply_adjustments(
@@ -307,26 +309,27 @@ using alloc: Alloc<'a> {
         expr: ExprId,
         mut current: Operand,
         adjusted: Adjustments<'_>,
-    ) -> Result<Operand, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Operand, BuildError> {
         let static_expr =
             matches!(self.classify_place_expr(expr)?, Some(PlaceKind::Static { .. }));
         for (step, (kind, ty)) in adjusted.iter().enumerate() {
-            let target = self.check_type(ty)?;
+            let target = self.check_type(ty, alloc)?;
             let span = self.span(expr);
             current = match kind {
                 AdjustKind::Deref { overloaded: None } => {
-                    let old = self.to_place(current, expr)?;
-                    let place = self.project(old, Proj::Deref, target)?;
+                    let old = self.to_place(current, expr, alloc)?;
+                    let place = self.project(old, Proj::Deref, target, alloc)?;
                     self.consume(place)?
                 }
                 AdjustKind::Borrow { mutbl, two_phase, raw } => {
-                    let src = self.to_place(current, expr)?;
+                    let src = self.to_place(current, expr, alloc)?;
                     if step == 0 && static_expr && self.place_row(src)?.parent.is_none() {
                         return Err(malformed(
                             "a static borrow materialized a stack temporary instead of borrowing the static place",
                         ));
                     }
-                    let dest = self.temp(target, expr)?;
+                    let dest = self.temp(target, expr, alloc)?;
                     if raw {
                         self.assign(
                             dest,
@@ -336,38 +339,38 @@ using alloc: Alloc<'a> {
                     } else {
                         let kind =
                             if two_phase { BorrowKind::TwoPhase } else { Self::borrow_kind(mutbl) };
-                        self.borrow(dest, src, kind, span)?;
+                        self.borrow(dest, src, kind, span, alloc)?;
                     }
                     self.consume(dest)?
                 }
                 AdjustKind::ReifyFnPointer => {
-                    self.cast_value(expr, current, target, CastKind::ReifyFnPointer)?
+                    self.cast_value(expr, current, target, CastKind::ReifyFnPointer, alloc)?
                 }
                 AdjustKind::ClosureFnPointer => {
-                    self.cast_value(expr, current, target, CastKind::ClosureFnPointer)?
+                    self.cast_value(expr, current, target, CastKind::ClosureFnPointer, alloc)?
                 }
                 AdjustKind::UnsafeFnPointer => {
-                    self.cast_value(expr, current, target, CastKind::UnsafeFnPointer)?
+                    self.cast_value(expr, current, target, CastKind::UnsafeFnPointer, alloc)?
                 }
                 AdjustKind::MutToConstPointer => {
-                    self.cast_value(expr, current, target, CastKind::MutToConstPointer)?
+                    self.cast_value(expr, current, target, CastKind::MutToConstPointer, alloc)?
                 }
-                AdjustKind::Unsize => self.cast_value(expr, current, target, CastKind::Unsize)?,
+                AdjustKind::Unsize => self.cast_value(expr, current, target, CastKind::Unsize, alloc)?,
                 AdjustKind::UniformityWiden => current,
                 AdjustKind::UnionInject { variant } => {
-                    self.lower_union_inject(expr, current, target, variant)?
+                    self.lower_union_inject(expr, current, target, variant, alloc)?
                 }
                 AdjustKind::NeverToAny => {
                     // The raw operand has already ended the reachable path.
-                    Operand::Move(self.local(target, NonParamLocalKind::Temp(expr.0), true)?)
+                    Operand::Move(self.local(target, NonParamLocalKind::Temp(expr.0), true, alloc)?)
                 }
                 AdjustKind::Deref { overloaded: Some(mutbl) } => {
-                    let old = self.to_place(current, expr)?;
+                    let old = self.to_place(current, expr, alloc)?;
                     let src = self.place_row(old)?.ty;
                     let place = if matches!(self.node(src)?, PNode::Adt(item, _)
                         if self.adts.lang_adt(blaze_typeck::LangItem::OwnedBox) == Some(item))
                     {
-                        self.project(old, Proj::DerefBox, target)?
+                        self.project(old, Proj::DerefBox, target, alloc)?
                     } else {
                         let method = self.adts.deref_fn(mutbl).ok_or(BuildError::NoLangFn {
                             expr: Some(expr),
@@ -379,12 +382,12 @@ using alloc: Alloc<'a> {
                             .ground
                             .intern_list(&[self_ty])
                             .map_err(BuildError::Erasure)?;
-                        self.call_place_method(expr, old, target, mutbl, method, args, None)?
+                        self.call_place_method(expr, old, target, mutbl, method, args, None, alloc)?
                     };
                     self.consume(place)?
                 }
                 AdjustKind::UnionWiden => {
-                    self.lower_union_widen(expr, current, target, span)?
+                    self.lower_union_widen(expr, current, target, span, alloc)?
                 }
                 AdjustKind::RecordProject => {
                     return Err(self.unsupported(expr, "a structural widening adjustment"));
@@ -400,12 +403,13 @@ using alloc: Alloc<'a> {
         payload: Operand,
         target: AirTy,
         variant: u32,
-    ) -> Result<Operand, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Operand, BuildError> {
         if !matches!(self.node(target)?, PNode::Union(members) if variant < members.len) {
             return Err(malformed("union injection without a valid destination member"));
         }
-        let dest = self.temp(target, expr)?;
-        let operands = self.ops(&[payload])?;
+        let dest = self.temp(target, expr, alloc)?;
+        let operands = self.ops(&[payload], alloc)?;
         self.assign(
             dest,
             Value::Aggregate { kind: AggregateKind::Adt(variant), ty: target, operands },
@@ -420,8 +424,9 @@ using alloc: Alloc<'a> {
         operand: Operand,
         ty: AirTy,
         kind: CastKind,
-    ) -> Result<Operand, BuildError> using alloc: Alloc<'a> {
-        let dest = self.temp(ty, expr)?;
+        alloc: Alloc<'a>,
+    ) -> Result<Operand, BuildError> {
+        let dest = self.temp(ty, expr, alloc)?;
         self.assign(dest, Value::Cast { kind, operand, ty }, self.span(expr))?;
         self.consume(dest)
     }
@@ -432,13 +437,14 @@ using alloc: Alloc<'a> {
         current: Operand,
         target: AirTy,
         span: Span,
-    ) -> Result<Operand, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Operand, BuildError> {
         if self.operand_type(current)? == target {
             return Ok(current);
         }
-        let source = self.to_place(current, expr)?;
-        let dest = self.temp(target, expr)?;
-        self.remap_union(expr, source, dest, UnionTransfer::Widen, span)?;
+        let source = self.to_place(current, expr, alloc)?;
+        let dest = self.temp(target, expr, alloc)?;
+        self.remap_union(expr, source, dest, UnionTransfer::Widen, span, alloc)?;
         self.consume(dest)
     }
 
@@ -451,7 +457,8 @@ using alloc: Alloc<'a> {
         dest: PlaceId,
         transfer: UnionTransfer,
         span: Span,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         let src_ty = self.place_row(src_place)?.ty;
         let target = self.place_row(dest)?.ty;
         let PNode::Union(src_list) = self.node(src_ty)? else {
@@ -471,7 +478,7 @@ using alloc: Alloc<'a> {
         let destinations = IndexSlots::try_for_slice(dst_members, alloc, |ty| u64::from(ty.0))
             .map_err(scratch_error)?;
         let mut remap = super::scratch(
-            CapVec::try_with_capacity(src_members.len().min(dst_members.len())).map_err(scratch_error)?,
+            CapVec::try_with_capacity(src_members.len().min(dst_members.len()), alloc).map_err(scratch_error)?,
             alloc,
         );
         for (src_idx, &member) in src_members.iter().enumerate() {
@@ -485,7 +492,7 @@ using alloc: Alloc<'a> {
             };
             let src_idx = ix(src_idx)?;
             let dst_idx = ix(dst_idx)?;
-            remap.try_push((src_idx, dst_idx, member)).map_err(|r| scratch_error(r.why))?;
+            remap.try_push((src_idx, dst_idx, member), alloc).map_err(|r| scratch_error(r.why))?;
         }
         if !matches!(transfer, UnionTransfer::Widen) && remap.len() != dst_members.len() {
             return Err(malformed("a residual union with members absent from the scrutinee"));
@@ -497,7 +504,7 @@ using alloc: Alloc<'a> {
             return Err(malformed("a union remap without any shared member"));
         }
         let switch = if src_list.len > 1 {
-            let tag = self.union_tag(expr, src_place, span)?;
+            let tag = self.union_tag(expr, src_place, span, alloc)?;
             let done = self.block(BlockKind::Normal)?;
             let otherwise = match transfer {
                 UnionTransfer::Probe(fail) | UnionTransfer::Narrow(fail) => fail,
@@ -506,7 +513,7 @@ using alloc: Alloc<'a> {
             let start = ix(self.air.0.cases.len())?;
             for &(src_idx, _, _) in remap.iter() {
                 let target = self.block(BlockKind::Normal)?;
-                self.air.0.cases.try_push(SwitchCase { value: u128::from(src_idx), target })
+                self.air.0.cases.try_push(SwitchCase { value: u128::from(src_idx), target }, alloc)
                     .map_err(|r| scratch_error(r.why))?;
             }
             let cases = Range { start, end: ix(self.air.0.cases.len())? };
@@ -526,18 +533,18 @@ using alloc: Alloc<'a> {
                     .ok_or(malformed("a missing union remap case"))?.target;
                 self.begin(block)?;
             }
-            let member_ty = self.air_type(member_pty)?;
+            let member_ty = self.air_type(member_pty, alloc)?;
             if matches!(self.node(member_ty)?, PNode::Never) {
                 self.emit(StmtKind::Unreachable, span)?;
                 continue;
             }
-            let down = self.project(src_place, Proj::Downcast(src_idx), src_ty)?;
-            let field = self.project(down, Proj::Field(0), member_ty)?;
+            let down = self.project(src_place, Proj::Downcast(src_idx), src_ty, alloc)?;
+            let field = self.project(down, Proj::Field(0), member_ty, alloc)?;
             let payload = match transfer {
                 UnionTransfer::Probe(_) => Operand::Copy(field),
                 UnionTransfer::Widen | UnionTransfer::Narrow(_) => self.consume(field)?,
             };
-            let operands = self.ops(&[payload])?;
+            let operands = self.ops(&[payload], alloc)?;
             self.assign(
                 dest,
                 Value::Aggregate { kind: AggregateKind::Adt(dst_idx), ty: target, operands },
@@ -553,36 +560,36 @@ using alloc: Alloc<'a> {
         Ok(())
     }
 
-    pub(super) fn operand(&mut self, expr: ExprId) -> Result<Operand, BuildError> using alloc: Alloc<'a>
+    pub(super) fn operand(&mut self, expr: ExprId, alloc: Alloc<'a>) -> Result<Operand, BuildError>
     {
         let expr = self.unadjusted_parens(expr)?;
         let adjusts = self.adjustments(expr);
         if adjusts.is_empty() {
-            self.raw_operand(expr)
+            self.raw_operand(expr, alloc)
         } else {
-            self.adjusted_operand(expr, adjusts)
+            self.adjusted_operand(expr, adjusts, alloc)
         }
     }
 
-    fn raw_operand(&mut self, expr: ExprId) -> Result<Operand, BuildError> using alloc: Alloc<'a>
+    fn raw_operand(&mut self, expr: ExprId, alloc: Alloc<'a>) -> Result<Operand, BuildError>
     {
-        let ty = self.check_type(self.raw_ty(expr)?)?;
+        let ty = self.check_type(self.raw_ty(expr)?, alloc)?;
         if self.node(ty)? == PNode::Never {
-            self.lower_never(expr)?;
+            self.lower_never(expr, alloc)?;
             let dead = self.block(BlockKind::Normal)?;
             self.begin(dead)?;
-            return Ok(Operand::Move(self.local(ty, NonParamLocalKind::Temp(expr.0), true)?));
+            return Ok(Operand::Move(self.local(ty, NonParamLocalKind::Temp(expr.0), true, alloc)?));
         }
         if self.classify_place_expr(expr)?.is_some() {
-            let place = self.place(expr)?;
+            let place = self.place(expr, alloc)?;
             return self.consume(place);
         }
         let form = self.expr(expr)?;
         if let Expr::Lit(lit) = form {
-            return self.literal(expr, lit);
+            return self.literal(expr, lit, alloc);
         }
         if let Expr::Paren(inner) = form {
-            return self.operand(inner);
+            return self.operand(inner, alloc);
         }
         if matches!(
             self.expr_def(expr),
@@ -592,8 +599,8 @@ using alloc: Alloc<'a> {
                 "a static lowered as a temporary value instead of a place",
             ));
         }
-        let dest = self.temp(ty, expr)?;
-        self.unadjusted(expr, dest)?;
+        let dest = self.temp(ty, expr, alloc)?;
+        self.unadjusted(expr, dest, alloc)?;
         if self.current.is_none() {
             let dead = self.block(BlockKind::Normal)?;
             self.begin(dead)?;
@@ -601,13 +608,13 @@ using alloc: Alloc<'a> {
         self.consume(dest)
     }
 
-    fn lower_never(&mut self, expr: ExprId) -> Result<(), BuildError> using alloc: Alloc<'a> {
+    fn lower_never(&mut self, expr: ExprId, alloc: Alloc<'a>) -> Result<(), BuildError> {
         if self.classify_place_expr(expr)?.is_some() {
-            self.place(expr)?;
+            self.place(expr, alloc)?;
         } else {
-            let ty = self.new_type(PNode::Never)?;
-            let dest = self.local(ty, NonParamLocalKind::Temp(expr.0), true)?;
-            self.unadjusted(expr, dest)?;
+            let ty = self.new_type(PNode::Never, alloc)?;
+            let dest = self.local(ty, NonParamLocalKind::Temp(expr.0), true, alloc)?;
+            self.unadjusted(expr, dest, alloc)?;
         }
         if self.current.is_some() {
             self.emit(StmtKind::Unreachable, self.span(expr))?;
@@ -615,16 +622,16 @@ using alloc: Alloc<'a> {
         Ok(())
     }
 
-    pub(super) fn discard(&mut self, expr: ExprId) -> Result<(), BuildError> using alloc: Alloc<'a>
+    pub(super) fn discard(&mut self, expr: ExprId, alloc: Alloc<'a>) -> Result<(), BuildError>
     {
         let ty =
             self.adjustments(expr).last().map_or_else(|| self.raw_ty(expr), |(_, ty)| Ok(ty))?;
-        let ty = self.check_type(ty)?;
-        let place = self.temp(ty, expr)?;
-        self.lower_into(expr, place)
+        let ty = self.check_type(ty, alloc)?;
+        let place = self.temp(ty, expr, alloc)?;
+        self.lower_into(expr, place, alloc)
     }
 
-    pub(super) fn place(&mut self, expr: ExprId) -> Result<PlaceId, BuildError> using alloc: Alloc<'a>
+    pub(super) fn place(&mut self, expr: ExprId, alloc: Alloc<'a>) -> Result<PlaceId, BuildError>
     {
         let mut expr = self.unadjusted_parens(expr)?;
         let form = loop {
@@ -636,7 +643,7 @@ using alloc: Alloc<'a> {
             expr = self.unadjusted_parens(inner)?;
         };
         let raw = self.raw_ty(expr)?;
-        let ty = self.check_type(raw)?;
+        let ty = self.check_type(raw, alloc)?;
         match self.classify_place_expr(expr)? {
             Some(PlaceKind::Local) => {
                 let Expr::Local(pat) = form else { return Err(malformed("an AIR local place")) };
@@ -646,8 +653,8 @@ using alloc: Alloc<'a> {
                 let Expr::TupleField { base, index } = form else {
                     return Err(malformed("an AIR tuple field place"));
                 };
-                let base = self.place_base(base)?;
-                self.project(base, Proj::Field(index), ty)
+                let base = self.place_base(base, alloc)?;
+                self.project(base, Proj::Field(index), ty, alloc)
             }
             Some(PlaceKind::Field) => {
                 let Expr::Field { base, .. } = form else {
@@ -662,17 +669,17 @@ using alloc: Alloc<'a> {
                     .ok_or(malformed("a checked field without a variant"))?;
                 let &index = self.checked.fields.column::<2>().get(row)
                     .ok_or(malformed("a checked field without an index"))?;
-                let base = self.place_base(base)?;
-                let base = self.variant_place(base, variant)?;
-                self.project(base, Proj::Field(index), ty)
+                let base = self.place_base(base, alloc)?;
+                let base = self.variant_place(base, variant, alloc)?;
+                self.project(base, Proj::Field(index), ty, alloc)
             }
             Some(PlaceKind::Index) => {
                 let Expr::Index { base, index } = form else {
                     return Err(malformed("an AIR index place"));
                 };
                 let base_expr = base;
-                let base_ty = self.adjusted_type(base_expr)?;
-                let index_ty = self.adjusted_type(index)?;
+                let base_ty = self.adjusted_type(base_expr, alloc)?;
+                let index_ty = self.adjusted_type(index, alloc)?;
                 let index_node = self.node(index_ty)?;
                 let usize_index = if let PNode::Pat(base, _) = index_node {
                     matches!(self.subst.ground.view().node(base), Ok(PNode::Uint(UintTy::Usize)))
@@ -685,17 +692,17 @@ using alloc: Alloc<'a> {
                     // This record contains the original base. The index is evaluated at runtime.
                     let mutbl =
                         if self.checked.index_is_mut(expr) { Mutbl::Mut } else { Mutbl::Not };
-                    let base = self.promoted_place(expr, base_expr, mutbl)?;
+                    let base = self.promoted_place(expr, base_expr, mutbl, alloc)?;
                     let adjusts = self.adjustments(base_expr);
                     if adjusts.is_empty() {
                         base
                     } else {
                         let operand = self.consume(base)?;
-                        let adjusted = self.apply_adjustments(base_expr, operand, adjusts)?;
-                        self.to_place(adjusted, base_expr)?
+                        let adjusted = self.apply_adjustments(base_expr, operand, adjusts, alloc)?;
+                        self.to_place(adjusted, base_expr, alloc)?
                     }
                 } else {
-                    self.place_base(base_expr)?
+                    self.place_base(base_expr, alloc)?
                 };
                 if !builtin {
                     let mutbl =
@@ -719,26 +726,27 @@ using alloc: Alloc<'a> {
                         method,
                         args,
                         Some(index),
+                        alloc,
                     );
                 }
                 let base_ty = self.place_row(base)?.ty;
                 let idx = if let PNode::Array(_, len) = self.node(base_ty)? {
                     // Keep symbolic dependencies in AIR without assigning a dead usize
                     // temporary. Ordinary blocks and adjusted expressions still run once.
-                    let idx = match self.constant_operand(index, Some(index_ty))? {
+                    let idx = match self.constant_operand(index, Some(index_ty), alloc)? {
                         Some(value) => value,
-                        None => self.operand(index)?,
+                        None => self.operand(index, alloc)?,
                     };
                     if let ConstKind::Scalar { bits } = self.const_arg_kind(len)? {
-                        if let Some(projection) = self.fixed_index(idx, bits)? {
-                            return self.project(base, projection, ty);
+                        if let Some(projection) = self.fixed_index(idx, bits, alloc)? {
+                            return self.project(base, projection, ty, alloc);
                         }
                     }
                     idx
                 } else {
-                    self.operand(index)?
+                    self.operand(index, alloc)?
                 };
-                let idx = self.to_place(idx, index)?;
+                let idx = self.to_place(idx, index, alloc)?;
                 let idx_row = self.place_row(idx)?;
                 let idx_ty = idx_row.ty;
                 let idx_local = idx_row.local;
@@ -746,35 +754,35 @@ using alloc: Alloc<'a> {
                 let idx = if idx == self.root_place(idx_local)? {
                     idx
                 } else {
-                    let tmp = self.temp(idx_ty, index)?;
+                    let tmp = self.temp(idx_ty, index, alloc)?;
                     self.assign(tmp, Value::Use(Operand::Copy(idx)), self.span(index))?;
                     tmp
                 };
                 let span = self.span(expr);
                 let node = self.node(base_ty)?;
                 let len = if let PNode::Array(_, len) = node {
-                    self.constant(idx_ty, self.const_arg_kind(len)?)?
+                    self.constant(idx_ty, self.const_arg_kind(len)?, alloc)?
                 } else if matches!(node, PNode::Slice(_)) {
-                    let len = self.temp(idx_ty, expr)?;
+                    let len = self.temp(idx_ty, expr, alloc)?;
                     self.assign(len, Value::Len(base), span)?;
                     Operand::Copy(len)
                 } else {
                     return Err(self.unsupported(expr, "an AIR index on a non-array place"));
                 };
                 let bound = Operand::Copy(idx);
-                let cond = self.test_value(expr, BinOp::Lt, bound, len)?;
+                let cond = self.test_value(expr, BinOp::Lt, bound, len, alloc)?;
                 if self.checked.is_bounds_elided(expr) {
                     self.emit(StmtKind::Assume(cond), span)?;
                 } else {
-                    self.assert(expr, cond, true, AssertKind::Bounds, &[len, bound])?;
+                    self.assert(expr, cond, true, AssertKind::Bounds, &[len, bound], alloc)?;
                 }
-                self.project(base, Proj::Index(self.place_row(idx)?.local), ty)
+                self.project(base, Proj::Index(self.place_row(idx)?.local), ty, alloc)
             }
             Some(PlaceKind::Deref) => {
                 let Expr::Unary { operand, .. } = form else {
                     return Err(malformed("an AIR dereference place"));
                 };
-                let base = self.place_base(operand)?;
+                let base = self.place_base(operand, alloc)?;
                 if self.adjustments(operand).last().map_or(false, |(kind, _)| {
                     matches!(kind, AdjustKind::Deref { overloaded: Some(_) })
                 }) {
@@ -784,9 +792,9 @@ using alloc: Alloc<'a> {
                 if matches!(self.node(base_ty)?, PNode::Adt(item, _)
                     if self.adts.lang_adt(blaze_typeck::LangItem::OwnedBox) == Some(item))
                 {
-                    return self.project(base, Proj::DerefBox, ty);
+                    return self.project(base, Proj::DerefBox, ty, alloc);
                 }
-                self.project(base, Proj::Deref, ty)
+                self.project(base, Proj::Deref, ty, alloc)
             }
             Some(PlaceKind::Static) => {
                 let Some(Def::Static(item, mutbl)) = self.expr_def(expr) else {
@@ -798,14 +806,14 @@ using alloc: Alloc<'a> {
                     return Err(malformed("an extern_weak static lowered as a memory place"));
                 }
                 let ground = self.ground_row(ty)?;
-                let ptr = self.new_type(PNode::Ptr(mutbl, ground))?;
-                let item = self.item(item, ref_kind::STATIC)?;
+                let ptr = self.new_type(PNode::Ptr(mutbl, ground), alloc)?;
+                let item = self.item(item, ref_kind::STATIC, alloc)?;
                 if facts.thread_local {
                     self.air.0.refs.get_mut(item.index())
                         .ok_or(malformed("an AIR thread-local reference"))?.flags |= ref_flags::IS_THREAD_LOCAL;
                 }
-                let addr = self.constant(ptr, ConstKind::StaticAddr(item))?;
-                let tmp = self.temp(ptr, expr)?;
+                let addr = self.constant(ptr, ConstKind::StaticAddr(item), alloc)?;
+                let tmp = self.temp(ptr, expr, alloc)?;
                 let value = if facts.thread_local {
                     let Operand::Const(id) = addr else {
                         return Err(malformed("a static address constant"));
@@ -815,7 +823,7 @@ using alloc: Alloc<'a> {
                     Value::Use(addr)
                 };
                 self.assign(tmp, value, self.span(expr))?;
-                self.project(tmp, Proj::Deref, ty)
+                self.project(tmp, Proj::Deref, ty, alloc)
             }
             None => {
                 let msg = if matches!(form, Expr::Path(_)) {
@@ -837,34 +845,35 @@ using alloc: Alloc<'a> {
         method: ItemKey,
         type_args: List,
         index: Option<ExprId>,
-    ) -> Result<PlaceId, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<PlaceId, BuildError> {
         let span = self.span(expr);
         let self_ty = self.ground_row(self.place_row(place)?.ty)?;
-        let receiver_ty = self.new_type(PNode::Ref(mutbl, self_ty))?;
-        let receiver = self.temp(receiver_ty, expr)?;
-        self.borrow(receiver, place, Self::borrow_kind(mutbl), span)?;
+        let receiver_ty = self.new_type(PNode::Ref(mutbl, self_ty), alloc)?;
+        let receiver = self.temp(receiver_ty, expr, alloc)?;
+        self.borrow(receiver, place, Self::borrow_kind(mutbl), span, alloc)?;
         let receiver = self.consume(receiver)?;
         let result_ty = self.ground_row(result)?;
-        let reference = self.new_type(PNode::Ref(mutbl, result_ty))?;
-        let output = self.temp(reference, expr)?;
-        let callee = self.direct_callee(method, type_args, true)?;
+        let reference = self.new_type(PNode::Ref(mutbl, result_ty), alloc)?;
+        let output = self.temp(reference, expr, alloc)?;
+        let callee = self.direct_callee(method, type_args, true, alloc)?;
         if let Some(index) = index {
-            let arg = self.operand(index)?;
-            self.emit_call(callee, &[receiver, arg], &[], Some(output), expr)?;
+            let arg = self.operand(index, alloc)?;
+            self.emit_call(callee, &[receiver, arg], &[], Some(output), expr, alloc)?;
         } else {
-            self.emit_call(callee, &[receiver], &[], Some(output), expr)?;
+            self.emit_call(callee, &[receiver], &[], Some(output), expr, alloc)?;
         }
-        self.project(output, Proj::Deref, result)
+        self.project(output, Proj::Deref, result, alloc)
     }
 
-    pub(super) fn place_base(&mut self, expr: ExprId) -> Result<PlaceId, BuildError>
-using alloc: Alloc<'a> {
+    pub(super) fn place_base(&mut self, expr: ExprId, alloc: Alloc<'a>) -> Result<PlaceId, BuildError>
+{
         let expr = self.unadjusted_parens(expr)?;
         if self.adjustments(expr).is_empty() && self.classify_place_expr(expr)?.is_some() {
-            self.place(expr)
+            self.place(expr, alloc)
         } else {
-            let operand = self.operand(expr)?;
-            self.to_place(operand, expr)
+            let operand = self.operand(expr, alloc)?;
+            self.to_place(operand, expr, alloc)
         }
     }
 
@@ -873,19 +882,21 @@ using alloc: Alloc<'a> {
         expr: ExprId,
         mutbl: Mutbl,
         kind: BorrowKind,
-    ) -> Result<(Operand, u32), BuildError> using alloc: Alloc<'a> {
-        let place = self.place_base(expr)?;
+        alloc: Alloc<'a>,
+    ) -> Result<(Operand, u32), BuildError> {
+        let place = self.place_base(expr, alloc)?;
         let pointee = self.ground_row(self.place_row(place)?.ty)?;
-        let ty = self.new_type(PNode::Ref(mutbl, pointee))?;
-        let reference = self.temp(ty, expr)?;
-        let loan = self.borrow(reference, place, kind, self.span(expr))?;
+        let ty = self.new_type(PNode::Ref(mutbl, pointee), alloc)?;
+        let reference = self.temp(ty, expr, alloc)?;
+        let loan = self.borrow(reference, place, kind, self.span(expr), alloc)?;
         Ok((Operand::Move(reference), loan))
     }
 
     /// Fold only a direct usize constant, using the same ground arguments as Stage B.
     fn fixed_index(
         &mut self, operand: Operand, len: u128,
-    ) -> Result<Option<Proj>, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Option<Proj>, BuildError> {
         let Operand::Const(id) = operand else { return Ok(None) };
         let width = self.adts.target_layout().ptr_bytes;
         let kind = self.air.0.consts.get(id.index())
@@ -902,7 +913,8 @@ using alloc: Alloc<'a> {
                 let mark = ground.len();
                 for arg in args {
                     ground.push(*self.ground_types.get(arg.index())
-                        .ok_or(malformed("an array index constant argument type"))?);
+                        .ok_or(malformed("an array index constant argument type"))?,
+                        alloc);
                 }
                 let &key = self.refs.get(item.index())
                     .ok_or(malformed("an array index constant item"))?;
@@ -939,9 +951,9 @@ using alloc: Alloc<'a> {
         }))
     }
 
-    fn literal(&mut self, expr: ExprId, lit: Lit) -> Result<Operand, BuildError>
-using alloc: Alloc<'a> {
-        let ty = self.check_type(self.raw_ty(expr)?)?;
+    fn literal(&mut self, expr: ExprId, lit: Lit, alloc: Alloc<'a>) -> Result<Operand, BuildError>
+{
+        let ty = self.check_type(self.raw_ty(expr)?, alloc)?;
         let owner = self.body.owner;
         // Literal payloads are stored by source id even after projection compacts AIR inputs.
         let source = self.body.source_expr(expr);
@@ -972,9 +984,9 @@ using alloc: Alloc<'a> {
                 }
                 .ok_or(missing)?;
                 let start = ix(self.air.0.data.len())?;
-                self.air.0.data.extend_from_slice(data);
+                self.air.0.data.extend_from_slice(data, alloc);
                 if matches!(lit, Lit::CStr) {
-                    self.air.0.data.push(0);
+                    self.air.0.data.push(0, alloc);
                 }
                 let bytes = Range { start, end: ix(self.air.0.data.len())? };
                 if matches!(lit, Lit::CStr) {
@@ -984,7 +996,7 @@ using alloc: Alloc<'a> {
                 }
             }
         };
-        self.constant(ty, kind)
+        self.constant(ty, kind, alloc)
     }
 
     pub(super) fn expr_def(&self, expr: ExprId) -> Option<Def> {
@@ -1004,13 +1016,13 @@ using alloc: Alloc<'a> {
         Ok(Some((item, args)))
     }
 
-    pub(super) fn ground_args(&mut self, args: List) -> Result<List, BuildError> using alloc: Alloc<'a> {
+    pub(super) fn ground_args(&mut self, args: List, alloc: Alloc<'a>) -> Result<List, BuildError> {
         let types = self.checked.types.view();
         let args = types.list(args).map_err(BuildError::Erasure)?;
         let mark = self.expr_scratch.0.ground.len();
         for &ty in args {
             let ground = self.ground_type(ty)?;
-            self.expr_scratch.0.ground.push(ground);
+            self.expr_scratch.0.ground.push(ground, alloc);
         }
         let result = self.subst
             .ground
@@ -1026,19 +1038,20 @@ using alloc: Alloc<'a> {
         key: ItemKey,
         args: List,
         method: bool,
-    ) -> Result<CalleeId, BuildError> using alloc: Alloc<'a> {
-        let air_args = self.type_list(args, 0)?;
+        alloc: Alloc<'a>,
+    ) -> Result<CalleeId, BuildError> {
+        let air_args = self.type_list(args, 0, alloc)?;
         let row = if self.adts.intrinsic(key).is_some() {
-            let item = self.item(key, ref_kind::INTRINSIC)?;
+            let item = self.item(key, ref_kind::INTRINSIC, alloc)?;
             Callee::Intrinsic { item, args: air_args }
         } else if method {
-            let item = self.item(key, ref_kind::METHOD)?;
+            let item = self.item(key, ref_kind::METHOD, alloc)?;
             Callee::Method { item, args: air_args }
         } else {
-            let item = self.item(key, ref_kind::FN)?;
+            let item = self.item(key, ref_kind::FN, alloc)?;
             Callee::FnItem { item, args: air_args }
         };
-        self.callee(row, super::CalleeTarget::Direct(Instance { item: key, args }))
+        self.callee(row, super::CalleeTarget::Direct(Instance { item: key, args }), alloc)
     }
 
     pub(super) fn emit_call(
@@ -1048,18 +1061,19 @@ using alloc: Alloc<'a> {
         using_args: &[Operand],
         dest: Option<PlaceId>,
         expr: ExprId,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
-        let args = self.ops(args)?;
-        let using_args = self.ops(using_args)?;
-        self.emit_call_ranges(callee, args, using_args, dest, expr, false)
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
+        let args = self.ops(args, alloc)?;
+        let using_args = self.ops(using_args, alloc)?;
+        self.emit_call_ranges(callee, args, using_args, dest, expr, false, alloc)
     }
 
-    pub(super) fn commit_operands(&mut self, mark: usize) -> Result<Range, BuildError>
-    using alloc: Alloc<'a> {
+    pub(super) fn commit_operands(&mut self, mark: usize, alloc: Alloc<'a>) -> Result<Range, BuildError>
+{
         let start = ix(self.air.0.operands.len())?;
         let operands = self.expr_scratch.0.operands.get(mark..)
             .ok_or(malformed("an invalid call operand mark"))?;
-        self.air.0.operands.extend_from_slice(operands);
+        self.air.0.operands.extend_from_slice(operands, alloc);
         self.expr_scratch.0.operands.truncate(mark);
         Ok(Range { start, end: ix(self.air.0.operands.len())? })
     }
@@ -1132,7 +1146,8 @@ using alloc: Alloc<'a> {
         dest: Option<PlaceId>,
         expr: ExprId,
         closure_dispatch: bool,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        _alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         let span = self.span(expr);
         let next = if let Some(dest) = dest {
             let ty = self.place_row(dest)?.ty;
@@ -1174,7 +1189,8 @@ using alloc: Alloc<'a> {
         args: List,
         slot: usize,
         sig: Option<blaze_typeck::FnSig<'_>>,
-    ) -> Result<Operand, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Operand, BuildError> {
         let default = self.adts.fn_param_default(item, slot).ok_or_else(|| {
             self.unsupported(expr, "missing Adts::fn_param_default for an omitted argument")
         })?;
@@ -1182,8 +1198,8 @@ using alloc: Alloc<'a> {
             self.unsupported(expr, "missing Adts::fn_call_sig for an omitted argument")
         })?;
         let input = *sig.inputs.get(slot).ok_or(malformed("a default outside the signature"))?;
-        let ground = self.ground_member(sig.types, input, args)?;
-        let ty = self.air_type(ground)?;
+        let ground = self.ground_member(sig.types, input, args, alloc)?;
+        let ty = self.air_type(ground, alloc)?;
         match default {
             crate::ParamDefault::Scalar(bits) => {
                 use blaze_typeck::FloatTy;
@@ -1258,12 +1274,12 @@ using alloc: Alloc<'a> {
                 if !valid {
                     return Err(malformed("invalid scalar parameter default for the declared input"));
                 }
-                self.constant(ty, ConstKind::Scalar { bits })
+                self.constant(ty, ConstKind::Scalar { bits }, alloc)
             }
             crate::ParamDefault::Thunk(key) => {
-                let thunk = self.direct_callee(key, args, false)?;
-                let tmp = self.temp(ty, expr)?;
-                self.emit_call(thunk, &[], &[], Some(tmp), expr)?;
+                let thunk = self.direct_callee(key, args, false, alloc)?;
+                let tmp = self.temp(ty, expr, alloc)?;
+                self.emit_call(thunk, &[], &[], Some(tmp), expr, alloc)?;
                 self.consume(tmp)
             }
         }
@@ -1276,7 +1292,8 @@ using alloc: Alloc<'a> {
         callee: Option<ExprId>,
         receiver: Option<ExprId>,
         args: List,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         let expressions = self
             .body
             .expr_lists
@@ -1286,7 +1303,7 @@ using alloc: Alloc<'a> {
             callee.and_then(|callee| self.expr_def(callee))
         {
             let dest = dest.ok_or(BuildError::Become { expr, why: BecomeRefusal::Ctor })?;
-            return self.aggregate(expr, dest, expressions, AggregateKind::Adt(variant));
+            return self.aggregate(expr, dest, expressions, AggregateKind::Adt(variant), alloc);
         }
         let checked = self.callee_of(expr)?;
         let through_fn_trait = checked.map_or(false, |(item, _)| {
@@ -1298,28 +1315,28 @@ using alloc: Alloc<'a> {
         let mut overloaded = false;
         let direct = match callee {
             Some(callee) => {
-                let ty = self.adjusted_type(callee)?;
+                let ty = self.adjusted_type(callee, alloc)?;
                 let node = self.node(ty)?;
                 if let PNode::FnDef(item, args) = node {
                     // The type determines the target, but computing the function
                     // item can still run code or check a place (e.g. table[i]()).
                     let value = self.unadjusted_parens(callee)?;
                     if !matches!(self.expr(value)?, Expr::Path(_)) || !self.adjustments(value).is_empty() {
-                        self.discard(value)?;
+                        self.discard(value, alloc)?;
                         if self.current.is_none() {
                             return Ok(());
                         }
                     }
                     match checked {
                         Some((resolved, written)) if !through_fn_trait => {
-                            Some((resolved, self.ground_args(written)?))
+                            Some((resolved, self.ground_args(written, alloc)?))
                         }
                         Some(_) | None => Some((item, args)),
                     }
                 } else if matches!(node, PNode::FnPtr(..)) {
                     None
                 } else if matches!(node, PNode::Closure { .. }) && !through_fn_trait && dest.is_some() {
-                    prefix = Some(self.closure_callee(callee, ty)?);
+                    prefix = Some(self.closure_callee(callee, ty, alloc)?);
                     None
                 } else {
                     if dest.is_none() {
@@ -1327,14 +1344,14 @@ using alloc: Alloc<'a> {
                     }
                     overloaded = through_fn_trait;
                     match checked {
-                        Some((key, written)) => Some((key, self.ground_args(written)?)),
+                        Some((key, written)) => Some((key, self.ground_args(written, alloc)?)),
                         None => None,
                     }
                 }
             }
             None => {
                 let (key, written) = checked.ok_or(malformed("a method call without a resolved callee"))?;
-                Some((key, self.ground_args(written)?))
+                Some((key, self.ground_args(written, alloc)?))
             }
         };
         if let (None, Some((item, _))) = (dest, direct) {
@@ -1347,24 +1364,24 @@ using alloc: Alloc<'a> {
         }
         if let (Some((item, args)), Some(dest)) = (direct, dest) {
             if receiver.is_none() && expressions.is_empty() {
-                if let Some(value) = self.layout_builtin(expr, dest, item, args)? {
+                if let Some(value) = self.layout_builtin(expr, dest, item, args, alloc)? {
                     return self.assign(dest, value, self.span(expr));
                 }
             }
             if matches!(self.adts.intrinsic(item), Some(Intrinsic::Table(Which::ConstEvalSelect))) {
-                return self.const_eval_select(expr, dest, receiver, expressions);
+                return self.const_eval_select(expr, dest, receiver, expressions, alloc);
             }
         }
         let function = callee;
         let callee = match (prefix, direct) {
             (Some((callee, _)), _) => callee,
-            (None, Some((key, args))) => self.direct_callee(key, args, receiver.is_some() || overloaded)?,
+            (None, Some((key, args))) => self.direct_callee(key, args, receiver.is_some() || overloaded, alloc)?,
             (None, None) => {
                 let expr =
                     callee.ok_or(malformed("an indirect call without a callee expression"))?;
-                let value = self.operand(expr)?;
-                let value = self.freeze(value, expr)?;
-                self.callee(Callee::Value(value), super::CalleeTarget::Indirect)?
+                let value = self.operand(expr, alloc)?;
+                let value = self.freeze(value, expr, alloc)?;
+                self.callee(Callee::Value(value), super::CalleeTarget::Indirect, alloc)?
             }
         };
         // Both closure_method_instance and checked Fn* calls use [Self, Args].
@@ -1400,16 +1417,16 @@ using alloc: Alloc<'a> {
         let activation_mark = self.expr_scratch.0.activations.len();
         let mark = self.expr_scratch.0.operands.len();
         if let Some((_, receiver)) = prefix {
-            self.expr_scratch.0.operands.push(receiver);
+            self.expr_scratch.0.operands.push(receiver, alloc);
         }
         if overloaded {
             let receiver = function.ok_or(malformed("an overloaded call without a receiver"))?;
-            let arg = self.call_argument(receiver)?;
-            self.expr_scratch.0.operands.push(arg);
+            let arg = self.call_argument(receiver, alloc)?;
+            self.expr_scratch.0.operands.push(arg, alloc);
         }
         if let Some(receiver) = receiver {
-            let arg = self.call_argument(receiver)?;
-            self.expr_scratch.0.operands.push(arg);
+            let arg = self.call_argument(receiver, alloc)?;
+            self.expr_scratch.0.operands.push(arg, alloc);
         }
         let written = self.expr_scratch.0.operands.len();
         let offset = usize::from(receiver.is_some());
@@ -1458,32 +1475,32 @@ using alloc: Alloc<'a> {
                     )
                 })
             {
-                self.constant_operand(arg, None)?
+                self.constant_operand(arg, None, alloc)?
             } else {
                 None
             };
             let operand = match constant {
                 Some(operand) => operand,
-                None => self.call_argument(arg)?,
+                None => self.call_argument(arg, alloc)?,
             };
             let slot = param.checked_add(offset).ok_or_else(invalid)?;
             let target = if (sig.is_none() && ground_inputs.is_none()) || !self.is_integer(self.operand_type(operand)?)? {
                 None
             } else if let (Some(sig), Some((_, args))) = (sig.filter(|s| slot < s.explicit_input_count()), ordinary) {
                 let input = *sig.inputs.get(slot).ok_or_else(invalid)?;
-                Some(self.ground_member(sig.types, input, args)?)
+                Some(self.ground_member(sig.types, input, args, alloc)?)
             } else if let Some(inputs) = ground_inputs {
                 self.subst.ground.view().list(inputs).map_err(BuildError::Erasure)?.get(slot).copied()
             } else {
                 None
             };
             let operand = if let Some(target) = target {
-                let ty = self.air_type(target)?;
-                self.widen_integer(operand, ty, arg)?
+                let ty = self.air_type(target, alloc)?;
+                self.widen_integer(operand, ty, arg, alloc)?
             } else {
                 operand
             };
-            self.expr_scratch.0.operands.push(operand);
+            self.expr_scratch.0.operands.push(operand, alloc);
         }
         // Freeze every supplied argument in source order before evaluating any
         // defaults. Only permute this call's written interval, never its receiver.
@@ -1492,7 +1509,7 @@ using alloc: Alloc<'a> {
                 let end = self.expr_scratch.0.operands.len();
                 for (param, &source) in plan.param_to_source.iter().enumerate() {
                     let value = if source == usize::MAX {
-                        self.default_argument(expr, item, args, param.checked_add(offset).ok_or_else(invalid)?, sig)?
+                        self.default_argument(expr, item, args, param.checked_add(offset).ok_or_else(invalid)?, sig, alloc)?
                     } else {
                         if plan.source_order.get(source).map(|row| row.param_index) != Some(param) {
                             return Err(invalid());
@@ -1500,7 +1517,7 @@ using alloc: Alloc<'a> {
                         *self.expr_scratch.0.operands.get(written..end)
                             .and_then(|values| values.get(source)).ok_or_else(invalid)?
                     };
-                    self.expr_scratch.0.operands.push(value);
+                    self.expr_scratch.0.operands.push(value, alloc);
                 }
                 let values = &mut self.expr_scratch.0.operands;
                 values.copy_within(end.., written);
@@ -1508,19 +1525,19 @@ using alloc: Alloc<'a> {
             } else if let Some(sig) = sig {
                 let supplied = self.expr_scratch.0.operands.len().checked_sub(mark).ok_or_else(invalid)?;
                 for slot in supplied..sig.explicit_input_count() {
-                    let value = self.default_argument(expr, item, args, slot, Some(sig))?;
-                    self.expr_scratch.0.operands.push(value);
+                    let value = self.default_argument(expr, item, args, slot, Some(sig), alloc)?;
+                    self.expr_scratch.0.operands.push(value, alloc);
                 }
             }
         }
         if spread_tuple && self.expr_scratch.0.operands.len() > written {
             let tuple = self.expr_scratch.0.operands.pop().ok_or_else(invalid)?;
-            self.spread_call_tuple(tuple, expressions.last().copied().unwrap_or(expr))?;
+            self.spread_call_tuple(tuple, expressions.last().copied().unwrap_or(expr), alloc)?;
         }
         let explicit = self.expr_scratch.0.operands.len().checked_sub(mark)
             .ok_or(malformed("an invalid explicit argument mark"))?;
         for row in self.checked.call_using_args_of(expr) {
-            let target = self.check_type(row.target_ty)?;
+            let target = self.check_type(row.target_ty, alloc)?;
             let operand = match row.pass {
                 UsingPassMode::CopyLocal => {
                     let place = self.binding(row.binding)?;
@@ -1536,13 +1553,13 @@ using alloc: Alloc<'a> {
                                 "an implicit capability reborrow of a non-reference",
                             ));
                         };
-                        let pointee = self.air_type(pointee)?;
-                        self.project(place, Proj::Deref, pointee)?
+                        let pointee = self.air_type(pointee, alloc)?;
+                        self.project(place, Proj::Deref, pointee, alloc)?
                     } else {
                         place
                     };
-                    let tmp = self.temp(target, expr)?;
-                    self.borrow(tmp, place, Self::borrow_kind(mutbl), self.span(expr))?;
+                    let tmp = self.temp(target, expr, alloc)?;
+                    self.borrow(tmp, place, Self::borrow_kind(mutbl), self.span(expr), alloc)?;
                     self.consume(tmp)?
                 }
                 UsingPassMode::Unsize { reborrow } | UsingPassMode::Convert { reborrow, .. } => {
@@ -1555,39 +1572,39 @@ using alloc: Alloc<'a> {
                                 "an implicit capability conversion reborrow of a non-reference",
                             ));
                         };
-                        let pointee = self.air_type(pointee)?;
-                        self.project(place, Proj::Deref, pointee)?
+                        let pointee = self.air_type(pointee, alloc)?;
+                        self.project(place, Proj::Deref, pointee, alloc)?
                     } else {
                         place
                     };
                     let source_ground =
                         self.ground_row(self.place_row(source)?.ty)?;
-                    let ref_ty = self.new_type(PNode::Ref(Mutbl::Not, source_ground))?;
-                    let tmp = self.temp(ref_ty, expr)?;
-                    self.borrow(tmp, source, BorrowKind::Shared, self.span(expr))?;
+                    let ref_ty = self.new_type(PNode::Ref(Mutbl::Not, source_ground), alloc)?;
+                    let tmp = self.temp(ref_ty, expr, alloc)?;
+                    self.borrow(tmp, source, BorrowKind::Shared, self.span(expr), alloc)?;
                     let ref_op = self.consume(tmp)?;
                     if let UsingPassMode::Convert { fn_key, .. } = row.pass {
                         // Match typeck's Provide<C> obligation: [Self, C] and one &Self receiver.
                         let capability = self.ground_row(target)?;
                         let args = self.subst.ground.intern_list(&[source_ground, capability])
                             .map_err(BuildError::Erasure)?;
-                        let provide = self.direct_callee(fn_key, args, true)?;
-                        let output = self.temp(target, expr)?;
+                        let provide = self.direct_callee(fn_key, args, true, alloc)?;
+                        let output = self.temp(target, expr, alloc)?;
                         let active = self.is_active_provider(place);
-                        self.emit_call(provide, &[ref_op], &[], Some(output), expr)?;
+                        self.emit_call(provide, &[ref_op], &[], Some(output), expr, alloc)?;
                         if active {
                             self.set_provider_region(output, self.active_alloc_region())?;
                         }
                         self.consume(output)?
                     } else {
-                        self.cast_value(expr, ref_op, target, CastKind::Unsize)?
+                        self.cast_value(expr, ref_op, target, CastKind::Unsize, alloc)?
                     }
                 }
                 UsingPassMode::CanonicalDefault { witness_adt, by_ref } => {
-                    self.lower_canonical_default_using(expr, target, witness_adt, by_ref)?
+                    self.lower_canonical_default_using(expr, target, witness_adt, by_ref, alloc)?
                 }
             };
-            self.expr_scratch.0.operands.push(operand);
+            self.expr_scratch.0.operands.push(operand, alloc);
         }
         for i in activation_mark..self.expr_scratch.0.activations.len() {
             let &loan = self.expr_scratch.0.activations.get(i)
@@ -1595,14 +1612,14 @@ using alloc: Alloc<'a> {
             self.emit(StmtKind::TwoPhaseActivate(loan), self.span(expr))?;
         }
         self.expr_scratch.0.activations.truncate(activation_mark);
-        let args = self.commit_operands(mark)?;
+        let args = self.commit_operands(mark, alloc)?;
         let split = args.start.checked_add(ix(explicit)?)
             .filter(|&split| split <= args.end)
             .ok_or(malformed("explicit arguments outside the call operand range"))?;
         let explicit_args = Range { end: split, ..args };
         let using_args = Range { start: split, ..args };
         if dest.is_some() {
-            return self.emit_call_ranges(callee, explicit_args, using_args, dest, expr, prefix.is_some());
+            return self.emit_call_ranges(callee, explicit_args, using_args, dest, expr, prefix.is_some(), alloc);
         }
         // A tail call bypasses both CallPoly write tracking and return_now.
         // Check the two ranges before cleanup and the terminal move resets.
@@ -1625,7 +1642,7 @@ using alloc: Alloc<'a> {
             self.record_origin(ret, result)?;
             self.record_checked_return(ret, entry)?;
         }
-        self.emit_tail_call(callee, args, expr)
+        self.emit_tail_call(callee, args, expr, alloc)
     }
 
     /// Synthesizes a zero-sized canonical default behavioral-trait witness at a call site
@@ -1638,10 +1655,11 @@ using alloc: Alloc<'a> {
         target: AirTy,
         witness_adt: ItemKey,
         by_ref: bool,
-    ) -> Result<Operand, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Operand, BuildError> {
         let span = self.span(expr);
         if !by_ref {
-            let tmp = self.synthesize_zst_using(expr, target)?;
+            let tmp = self.synthesize_zst_using(expr, target, alloc)?;
             return self.consume(tmp);
         }
         let PNode::Ref(_, pointee) = self.node(target)? else {
@@ -1649,7 +1667,7 @@ using alloc: Alloc<'a> {
                 "a by-ref canonical default capability with non-reference target",
             ));
         };
-        let pointee_air = self.air_type(pointee)?;
+        let pointee_air = self.air_type(pointee, alloc)?;
         if matches!(self.node(pointee_air)?, PNode::Dynamic(_)) {
             let witness_node = if witness_adt == ItemKey(0) {
                 PNode::Tuple(List::EMPTY)
@@ -1661,35 +1679,34 @@ using alloc: Alloc<'a> {
                 .ground
                 .intern(witness_node)
                 .map_err(BuildError::Erasure)?;
-            let witness_air = self.air_type(witness_ground)?;
-            let witness_place = self.synthesize_zst_using(expr, witness_air)?;
+            let witness_air = self.air_type(witness_ground, alloc)?;
+            let witness_place = self.synthesize_zst_using(expr, witness_air, alloc)?;
             let ref_ground = self
                 .subst
                 .ground
                 .intern(PNode::Ref(Mutbl::Not, witness_ground))
                 .map_err(BuildError::Erasure)?;
-            let ref_air = self.air_type(ref_ground)?;
-            let ref_tmp = self.temp(ref_air, expr)?;
-            self.borrow(ref_tmp, witness_place, BorrowKind::Shared, span)?;
+            let ref_air = self.air_type(ref_ground, alloc)?;
+            let ref_tmp = self.temp(ref_air, expr, alloc)?;
+            self.borrow(ref_tmp, witness_place, BorrowKind::Shared, span, alloc)?;
             let ref_op = self.consume(ref_tmp)?;
-            self.cast_value(expr, ref_op, target, CastKind::Unsize)
+            self.cast_value(expr, ref_op, target, CastKind::Unsize, alloc)
         } else {
-            let witness_place = self.synthesize_zst_using(expr, pointee_air)?;
-            let ref_tmp = self.temp(target, expr)?;
-            self.borrow(ref_tmp, witness_place, BorrowKind::Shared, span)?;
+            let witness_place = self.synthesize_zst_using(expr, pointee_air, alloc)?;
+            let ref_tmp = self.temp(target, expr, alloc)?;
+            self.borrow(ref_tmp, witness_place, BorrowKind::Shared, span, alloc)?;
             self.consume(ref_tmp)
         }
     }
 
-    fn synthesize_zst_using(&mut self, expr: ExprId, ty: AirTy) -> Result<PlaceId, BuildError>
-    using alloc: Alloc<'a>
+    fn synthesize_zst_using(&mut self, expr: ExprId, ty: AirTy, alloc: Alloc<'a>) -> Result<PlaceId, BuildError>
     {
         let kind = if matches!(self.node(ty)?, PNode::Tuple(_)) {
             AggregateKind::Tuple
         } else {
             AggregateKind::Adt(0)
         };
-        let tmp = self.temp(ty, expr)?;
+        let tmp = self.temp(ty, expr, alloc)?;
         self.assign(
             tmp,
             Value::Aggregate { kind, ty, operands: Range::EMPTY },
@@ -1698,7 +1715,7 @@ using alloc: Alloc<'a> {
         Ok(tmp)
     }
 
-    fn lower_become(&mut self, value: ExprId) -> Result<(), BuildError> using alloc: Alloc<'a> {
+    fn lower_become(&mut self, value: ExprId, alloc: Alloc<'a>) -> Result<(), BuildError> {
         let refuse = |expr, why| BuildError::Become { expr, why };
         if self.ready.is_some() {
             return Err(refuse(value, BecomeRefusal::Coroutine));
@@ -1717,16 +1734,16 @@ using alloc: Alloc<'a> {
         }
         let form = self.expr(call)?;
         if let Expr::Call { callee, args } = form {
-            self.call(call, None, Some(callee), None, args)
+            self.call(call, None, Some(callee), None, args, alloc)
         } else if let Expr::MethodCall { receiver, args, .. } = form {
-            self.call(call, None, None, Some(receiver), args)
+            self.call(call, None, None, Some(receiver), args, alloc)
         } else {
             Err(refuse(value, BecomeRefusal::NotACall))
         }
     }
 
-    fn emit_tail_call(&mut self, callee: CalleeId, args: Range, expr: ExprId) -> Result<(), BuildError>
-using alloc: Alloc<'a> {
+    fn emit_tail_call(&mut self, callee: CalleeId, args: Range, expr: ExprId, alloc: Alloc<'a>) -> Result<(), BuildError>
+{
         let pointer = match self.callee_row(callee)? {
             Callee::Value(value) => {
                 if matches!(self.node(self.operand_type(value)?)?, PNode::FnPtr(_, header) if header.c_variadic) {
@@ -1755,23 +1772,23 @@ using alloc: Alloc<'a> {
             }
             Ok(false)
         };
-        let mut ordered = super::scratch(CapVec::with_capacity(self.work.0.live.len()), alloc);
+        let mut ordered = super::scratch(CapVec::with_capacity(self.work.0.live.len(), alloc), alloc);
         for live in self.work.0.live.iter() {
             if kept(live)? {
-                ordered.push(*live);
+                ordered.push(*live, alloc);
             }
         }
         let mark = ordered.len();
         for live in self.work.0.live.iter() {
             if !kept(live)? {
-                ordered.push(*live);
+                ordered.push(*live, alloc);
             }
         }
         for live in ordered.iter_mut() {
             live.cleanup = None;
         }
         blaze_own::swap_linear(&mut self.work.0.live, &mut *ordered);
-        let result = self.run_defers(0, span)
+        let result = self.run_defers(0, span, alloc)
             .and_then(|()| self.drop_entries(mark, span))
             .and_then(|()| self.emit(StmtKind::TailCall { callee, args }, span));
         blaze_own::swap_linear(&mut self.work.0.live, &mut *ordered);
@@ -1782,7 +1799,8 @@ using alloc: Alloc<'a> {
         &mut self,
         operand: Operand,
         expr: ExprId,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         let ty = self.operand_type(operand)?;
         let PNode::Tuple(fields) = self.node(ty)? else {
             return Err(malformed("a call argument to unpack that is not a tuple"));
@@ -1791,14 +1809,14 @@ using alloc: Alloc<'a> {
         if count == 0 {
             return Ok(());
         }
-        let tuple = self.to_place(operand, expr)?;
+        let tuple = self.to_place(operand, expr, alloc)?;
         for field in 0..count {
             let ty = *self.subst.ground.view().list(fields).map_err(BuildError::Erasure)?
                 .get(field).ok_or(malformed("a missing call argument tuple field"))?;
-            let ty = self.air_type(ty)?;
-            let place = self.project(tuple, Proj::Field(ix(field)?), ty)?;
+            let ty = self.air_type(ty, alloc)?;
+            let place = self.project(tuple, Proj::Field(ix(field)?), ty, alloc)?;
             let value = self.consume(place)?;
-            self.expr_scratch.0.operands.push(value);
+            self.expr_scratch.0.operands.push(value, alloc);
         }
         Ok(())
     }
@@ -1809,22 +1827,23 @@ using alloc: Alloc<'a> {
         dest: PlaceId,
         receiver: Option<ExprId>,
         expressions: &[ExprId],
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         let (None, &[tuple, const_fn, runtime_fn]) = (receiver, expressions) else {
             return Err(malformed("a const_eval_select call without three arguments"));
         };
-        let operand = self.operand(tuple)?;
-        let operand = self.freeze(operand, tuple)?;
-        self.operand(const_fn)?;
-        let function = self.operand(runtime_fn)?;
+        let operand = self.operand(tuple, alloc)?;
+        let operand = self.freeze(operand, tuple, alloc)?;
+        self.operand(const_fn, alloc)?;
+        let function = self.operand(runtime_fn, alloc)?;
         let PNode::FnDef(item, generics) = self.node(self.operand_type(function)?)? else {
             return Err(self.unsupported(expr, "const_eval_select with a run-time function that is not a function item"));
         };
         let mark = self.expr_scratch.0.operands.len();
-        self.spread_call_tuple(operand, tuple)?;
-        let callee = self.direct_callee(item, generics, false)?;
-        let args = self.commit_operands(mark)?;
-        self.emit_call_ranges(callee, args, Range { start: args.end, end: args.end }, Some(dest), expr, false)
+        self.spread_call_tuple(operand, tuple, alloc)?;
+        let callee = self.direct_callee(item, generics, false, alloc)?;
+        let args = self.commit_operands(mark, alloc)?;
+        self.emit_call_ranges(callee, args, Range { start: args.end, end: args.end }, Some(dest), expr, false, alloc)
     }
 
     fn layout_builtin(
@@ -1833,7 +1852,8 @@ using alloc: Alloc<'a> {
         dest: PlaceId,
         item: ItemKey,
         args: List,
-    ) -> Result<Option<Value>, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Option<Value>, BuildError> {
         let intrinsic = self.adts.intrinsic(item);
         let wrapper = self.adts.witness_builtin(item);
         let size = matches!(intrinsic, Some(Intrinsic::Table(Which::SizeOf)))
@@ -1856,20 +1876,21 @@ using alloc: Alloc<'a> {
         if drop {
             let needs = self.concrete_needs_drop(ground)?;
             let dest_ty = self.place_row(dest)?.ty;
-            let result = self.constant(dest_ty, ConstKind::Scalar { bits: u128::from(needs) })?;
+            let result = self.constant(dest_ty, ConstKind::Scalar { bits: u128::from(needs) }, alloc)?;
             return Ok(Some(Value::Use(result)));
         }
-        let ty = self.air_type(ground)?;
+        let ty = self.air_type(ground, alloc)?;
         Ok(Some(if size { Value::SizeOf(ty) } else { Value::AlignOf(ty) }))
     }
 
     fn call_argument(
         &mut self,
         expr: ExprId,
+        alloc: Alloc<'a>,
     ) -> Result<Operand, BuildError>
-using alloc: Alloc<'a> {
+{
         let first = self.air.0.loans.len();
-        let value = self.operand(expr)?;
+        let value = self.operand(expr, alloc)?;
         let adjusted = self.adjustments(expr);
         // The call owns only the operand's final reservation. A nested call owns
         // any loans it activated while producing that operand.
@@ -1880,7 +1901,7 @@ using alloc: Alloc<'a> {
             if let Some((i, _)) = self.air.0.loans.iter().enumerate().skip(first).rev()
                 .find(|(_, loan)| loan.kind == BorrowKind::TwoPhase)
             {
-                self.expr_scratch.0.activations.push(ix(i)?);
+                self.expr_scratch.0.activations.push(ix(i)?, alloc);
             } else {
                 return Err(malformed("an AIR two-phase call argument without a reservation"));
             }
@@ -1890,7 +1911,7 @@ using alloc: Alloc<'a> {
             // call, allowing an earlier unwind to drop the owning Box normally.
             Ok(value)
         } else {
-            self.freeze(value, expr)
+            self.freeze(value, expr, alloc)
         }
     }
 
@@ -1898,7 +1919,8 @@ using alloc: Alloc<'a> {
     // Const generic parameters here are scalars, never shuffle vectors.
     fn constant_operand(
         &mut self, expr: ExprId, index_ty: Option<AirTy>,
-    ) -> Result<Option<Operand>, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Option<Operand>, BuildError> {
         let expr = self.unadjusted_parens(expr)?;
         if !self.adjustments(expr).is_empty() {
             return Ok(None);
@@ -1913,15 +1935,15 @@ using alloc: Alloc<'a> {
             {
                 return Ok(None);
             }
-            self.const_path_kind(expr)?
+            self.const_path_kind(expr, alloc)?
         } else {
             return Ok(None);
         };
         let ty = match index_ty {
             Some(ty) => ty,
-            None => self.check_type(self.raw_ty(expr)?)?,
+            None => self.check_type(self.raw_ty(expr)?, alloc)?,
         };
-        Ok(Some(self.constant(ty, kind)?))
+        Ok(Some(self.constant(ty, kind, alloc)?))
     }
 
     fn aggregate(
@@ -1930,33 +1952,34 @@ using alloc: Alloc<'a> {
         dest: PlaceId,
         fields: &[ExprId],
         kind: AggregateKind,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         let mark = self.expr_scratch.0.operands.len();
         let ty = self.place_row(dest)?.ty;
         for (index, &field) in fields.iter().enumerate() {
-            let operand = self.operand(field)?;
+            let operand = self.operand(field, alloc)?;
             let operand = if self.is_integer(self.operand_type(operand)?)? {
                 let target = match kind {
                     AggregateKind::Array => {
                         let PNode::Array(elem, _) = self.node(ty)? else {
                             return Err(malformed("an array initializer without an array type"));
                         };
-                        self.air_type(elem)?
+                        self.air_type(elem, alloc)?
                     }
-                    AggregateKind::Tuple => self.field_type(ty, 0, ix(index)?)?,
-                    AggregateKind::Adt(variant) => self.field_type(ty, variant, ix(index)?)?,
+                    AggregateKind::Tuple => self.field_type(ty, 0, ix(index)?, alloc)?,
+                    AggregateKind::Adt(variant) => self.field_type(ty, variant, ix(index)?, alloc)?,
                     AggregateKind::Closure | AggregateKind::Coroutine => {
                         return Err(malformed("a capture passed to a field initializer"));
                     }
                 };
-                self.widen_integer(operand, target, field)?
+                self.widen_integer(operand, target, field, alloc)?
             } else {
                 operand
             };
-            let operand = self.freeze(operand, field)?;
-            self.expr_scratch.0.operands.push(operand);
+            let operand = self.freeze(operand, field, alloc)?;
+            self.expr_scratch.0.operands.push(operand, alloc);
         }
-        let operands = self.commit_operands(mark)?;
+        let operands = self.commit_operands(mark, alloc)?;
         self.assign(dest, Value::Aggregate { kind, ty, operands }, self.span(expr))
     }
 
@@ -1966,7 +1989,8 @@ using alloc: Alloc<'a> {
         dest: PlaceId,
         fields: List,
         base: StructBase,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         let dest_ty = self.place_row(dest)?.ty;
         let ty = if matches!(self.node(dest_ty)?, PNode::Adt(..) | PNode::Record(..)) {
             dest_ty
@@ -1977,7 +2001,7 @@ using alloc: Alloc<'a> {
                 .get(expr.ix())
                 .copied()
                 .ok_or(malformed("a struct expression's checked type"))?;
-            self.check_type(checked_ty)?
+            self.check_type(checked_ty, alloc)?
         };
         let fields = self
             .body
@@ -2002,7 +2026,7 @@ using alloc: Alloc<'a> {
             let count = usize::try_from(def.fields.len).map_err(|_| malformed("variant length"))?;
             let fields = adt.fields.get(start..).and_then(|tail| tail.get(..count))
                 .ok_or(malformed("variant field types"))?;
-            self.expr_scratch.0.fields.extend_from_iter(fields.iter().map(|field| StructField::new(field.name)));
+            self.expr_scratch.0.fields.extend_from_iter(fields.iter().map(|field| StructField::new(field.name)), alloc);
             (variant, adt.kind == AdtKind::Union)
         } else if let PNode::Record(schema, _) = node {
             let fields = self
@@ -2011,7 +2035,7 @@ using alloc: Alloc<'a> {
                 .view()
                 .record_names(schema)
                 .ok_or(malformed("record field names"))?;
-            self.expr_scratch.0.fields.extend_from_iter(fields.iter().copied().map(StructField::new));
+            self.expr_scratch.0.fields.extend_from_iter(fields.iter().copied().map(StructField::new), alloc);
             (0, false)
         } else {
             return Err(malformed("a struct literal of non-aggregate type"));
@@ -2028,15 +2052,15 @@ using alloc: Alloc<'a> {
                 .ok_or(malformed("a union initializer's selected field"))?;
             self.expr_scratch.0.fields.truncate(mark);
             let index = ix(index)?;
-            let field_ty = self.field_type(ty, variant, index)?;
+            let field_ty = self.field_type(ty, variant, index, alloc)?;
             if dest_ty != ty {
-                let tmp = self.temp(ty, expr)?;
-                let target = self.project(tmp, Proj::Field(index), field_ty)?;
-                self.lower_into(field.expr, target)?;
+                let tmp = self.temp(ty, expr, alloc)?;
+                let target = self.project(tmp, Proj::Field(index), field_ty, alloc)?;
+                self.lower_into(field.expr, target, alloc)?;
                 return self.assign(dest, Value::Use(Operand::Move(tmp)), self.span(expr));
             }
-            let target = self.project(dest, Proj::Field(index), field_ty)?;
-            return self.lower_into(field.expr, target);
+            let target = self.project(dest, Proj::Field(index), field_ty, alloc)?;
+            return self.lower_into(field.expr, target, alloc);
         }
         let targets = self.expr_scratch.0.fields.get(mark..).ok_or(malformed("struct fields"))?;
         let names = StructField::index(targets, self.backing)?;
@@ -2044,16 +2068,16 @@ using alloc: Alloc<'a> {
             let targets = self.expr_scratch.0.fields.get(mark..).ok_or(malformed("struct fields"))?;
             let index = names.find_by(targets, field.name.0, |slot| slot.name == field.name)
                 .ok_or(malformed("a named field absent from its constructor"))?;
-            let operand = self.operand(field.expr)?;
+            let operand = self.operand(field.expr, alloc)?;
             let operand = if self.is_integer(self.operand_type(operand)?)? {
-                let target = self.field_type(ty, variant, ix(index)?)?;
-                self.widen_integer(operand, target, field.expr)?
+                let target = self.field_type(ty, variant, ix(index)?, alloc)?;
+                self.widen_integer(operand, target, field.expr, alloc)?
             } else {
                 operand
             };
             // Written fields are evaluated in source order. Materialize a use before
             // another initializer can modify its source.
-            let place = self.materialize(operand, field.expr)?;
+            let place = self.materialize(operand, field.expr, alloc)?;
             let value = self.consume(place)?;
             self.expr_scratch.0.fields.get_mut(mark..).and_then(|fields| fields.get_mut(index))
                 .ok_or(malformed("struct initializer field"))?.value = Some(value);
@@ -2068,7 +2092,7 @@ using alloc: Alloc<'a> {
             //    and materializing before any later spread can alias.
             let spread_mark = self.expr_scratch.0.spreads.len();
             for (spread_idx, &spread_expr) in spreads.iter().enumerate() {
-                let spread_air_ty = self.adjusted_type(spread_expr)?;
+                let spread_air_ty = self.adjusted_type(spread_expr, alloc)?;
                 let PNode::Record(spread_schema, _) = self.node(spread_air_ty)? else {
                     return Err(malformed("a record spread base of non-record type"));
                 };
@@ -2088,7 +2112,7 @@ using alloc: Alloc<'a> {
                         }
                     }
                 }
-                self.expr_scratch.0.spreads.push((spread_air_ty, None));
+                self.expr_scratch.0.spreads.push((spread_air_ty, None), alloc);
             }
             // Group winners in destination order without rescanning all targets per spread.
             let scratch = &mut self.expr_scratch.0;
@@ -2107,7 +2131,7 @@ using alloc: Alloc<'a> {
                 let mut source: Option<PlaceId> = None;
                 let has_later_spread = spread_idx + 1 < spreads.len();
                 if winner.is_none() {
-                    self.place_base(spread_expr)?;
+                    self.place_base(spread_expr, alloc)?;
                 }
                 while let Some(target_idx) = winner {
                     let field = self.expr_scratch.0.fields.get(target_idx)
@@ -2122,17 +2146,17 @@ using alloc: Alloc<'a> {
                         let src = match source {
                             Some(src) => src,
                             None => {
-                                let src = self.place_base(spread_expr)?;
+                                let src = self.place_base(spread_expr, alloc)?;
                                 source = Some(src);
                                 src
                             }
                         };
-                        let field_ty = self.field_type(spread_air_ty, 0, src_field_idx)?;
-                        self.project(src, Proj::Field(src_field_idx), field_ty)?
+                        let field_ty = self.field_type(spread_air_ty, 0, src_field_idx, alloc)?;
+                        self.project(src, Proj::Field(src_field_idx), field_ty, alloc)?
                     };
                     let op = self.consume(place)?;
                     let value = if has_later_spread {
-                        let mat = self.materialize(op, spread_expr)?;
+                        let mat = self.materialize(op, spread_expr, alloc)?;
                         self.consume(mat)?
                     } else {
                         op
@@ -2152,14 +2176,14 @@ using alloc: Alloc<'a> {
                     let src = match source {
                         Some(src) => src,
                         None => {
-                            let src = self.place_base(base)?;
-                            let src = self.variant_place(src, variant)?;
+                            let src = self.place_base(base, alloc)?;
+                            let src = self.variant_place(src, variant, alloc)?;
                             source = Some(src);
                             src
                         }
                     };
-                    let ty = self.check_type(ty)?;
-                    self.project(src, Proj::Field(index), ty)?
+                    let ty = self.check_type(ty, alloc)?;
+                    self.project(src, Proj::Field(index), ty, alloc)?
                 };
                 let value = self.consume(place)?;
                 self.expr_scratch.0.fields.get_mut(mark..)
@@ -2167,19 +2191,19 @@ using alloc: Alloc<'a> {
                     .ok_or(malformed("a struct update field outside its constructor"))?.value = Some(value);
             }
             if indices.is_empty() {
-                self.place_base(base)?;
+                self.place_base(base, alloc)?;
             }
         } else {
             let (indices, items) = self.checked.default_fields_of(expr);
             for (&index, &item) in indices.iter().zip(items) {
-                let field_ty = self.field_type(ty, variant, index)?;
+                let field_ty = self.field_type(ty, variant, index, alloc)?;
                 let args = if let PNode::Adt(_, args) = self.node(ty)? {
-                    self.type_list(args, 0)?
+                    self.type_list(args, 0, alloc)?
                 } else {
                     Range::EMPTY
                 };
-                let item = self.item(item, ref_kind::CONST)?;
-                let value = self.constant(field_ty, ConstKind::Item { item, args })?;
+                let item = self.item(item, ref_kind::CONST, alloc)?;
+                let value = self.constant(field_ty, ConstKind::Item { item, args }, alloc)?;
                 self.expr_scratch.0.fields.get_mut(mark..)
                     .and_then(|fields| fields.get_mut(idx(index)))
                     .ok_or(malformed("a default field outside its constructor"))?.value = Some(value);
@@ -2187,7 +2211,7 @@ using alloc: Alloc<'a> {
         }
         let start = ix(self.air.0.operands.len())?;
         for slot in self.expr_scratch.0.fields.get(mark..).ok_or(malformed("struct fields"))? {
-            self.air.0.operands.push(slot.value.ok_or(malformed("missing struct initializer field"))?);
+            self.air.0.operands.push(slot.value.ok_or(malformed("missing struct initializer field"))?, alloc);
         }
         self.expr_scratch.0.fields.truncate(mark);
         let operands = Range { start, end: ix(self.air.0.operands.len())? };
@@ -2212,10 +2236,11 @@ using alloc: Alloc<'a> {
         ty: AirTy,
         variant: u32,
         field: u32,
-    ) -> Result<AirTy, BuildError> using alloc: Alloc<'a>
+        alloc: Alloc<'a>,
+    ) -> Result<AirTy, BuildError>
     {
-        let ty = self.field_ground_type(self.ground_row(ty)?, variant, field)?;
-        self.air_type(ty)
+        let ty = self.field_ground_type(self.ground_row(ty)?, variant, field, alloc)?;
+        self.air_type(ty, alloc)
     }
 
     pub(super) fn field_ground_type(
@@ -2223,7 +2248,8 @@ using alloc: Alloc<'a> {
         ty: PTy,
         variant: u32,
         field: u32,
-    ) -> Result<PTy, BuildError> using alloc: Alloc<'a>
+        alloc: Alloc<'a>,
+    ) -> Result<PTy, BuildError>
     {
         let node = self.subst.ground.view().node(ty).map_err(BuildError::Erasure)?;
         if let PNode::Tuple(fields) | PNode::Record(_, fields) = node {
@@ -2276,7 +2302,7 @@ using alloc: Alloc<'a> {
             } else {
                 return Err(malformed("a field on a non-aggregate type"));
             };
-            self.ground_member(types, ty, args).map_err(|error| if let Some((item, absolute)) = path {
+            self.ground_member(types, ty, args, alloc).map_err(|error| if let Some((item, absolute)) = path {
                 error.in_field(item, absolute)
             } else {
                 error
@@ -2290,11 +2316,13 @@ using alloc: Alloc<'a> {
         types: blaze_typeck::PTys<'_>,
         ty: PTy,
         args: List,
-    ) -> Result<PTy, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<PTy, BuildError> {
         let view = self.subst.ground.view();
         let mark = self.expr_scratch.0.ground.len();
         self.expr_scratch.0.ground.extend_from_slice(
             view.list(args).map_err(BuildError::Erasure)?,
+            alloc,
         );
         let result = ground(
             types,
@@ -2312,16 +2340,17 @@ using alloc: Alloc<'a> {
         &mut self,
         base: PlaceId,
         variant: u32,
+        alloc: Alloc<'a>,
     ) -> Result<PlaceId, BuildError>
-using alloc: Alloc<'a> {
+{
         let ty = self.place_row(base)?.ty;
         let node = self.node(ty)?;
         if let PNode::Adt(item, _) = node {
             if self.adts.adt(item).ok_or(BuildError::NoAdt { adt: item })?.kind == AdtKind::Enum {
-                return self.project(base, Proj::Downcast(variant), ty);
+                return self.project(base, Proj::Downcast(variant), ty, alloc);
             }
         } else if matches!(node, PNode::Union(_)) {
-            return self.project(base, Proj::Downcast(variant), ty);
+            return self.project(base, Proj::Downcast(variant), ty, alloc);
         }
         Ok(base)
     }
@@ -2334,11 +2363,12 @@ using alloc: Alloc<'a> {
         site: blaze_typeck::const_try::DesugaredTryMatch,
         kind: AdjustKind,
         target: PTy,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         let expr = site.residual_call;
         let span = self.span(expr);
         let arg = site.residual_operand(self.body).ok_or(malformed("missing residual operand"))?;
-        let residual = self.place_base(arg)?;
+        let residual = self.place_base(arg, alloc)?;
         let source = self.place_row(residual)?.ty;
         let ret = self.ret.ok_or(malformed("a return without an AIR return place"))?;
         let ty = self.place_row(ret)?.ty;
@@ -2348,50 +2378,50 @@ using alloc: Alloc<'a> {
         let adt = self.adts.adt(item).ok_or(BuildError::NoAdt { adt: item })?;
         let err = ix(adt.variants.iter().position(|v| v.name == blaze_typeck::Name::of("Err"))
             .ok_or(malformed("a residual without Err"))?)?;
-        let target = self.check_type(target)?;
-        if item != output || self.field_type(ty, err, 0)? != target {
+        let target = self.check_type(target, alloc)?;
+        if item != output || self.field_type(ty, err, 0, alloc)? != target {
             return Err(malformed("a residual conversion for a different return type"));
         }
-        let payload_ty = self.field_type(source, err, 0)?;
-        let down = self.project(residual, Proj::Downcast(err), source)?;
-        let field = self.project(down, Proj::Field(0), payload_ty)?;
+        let payload_ty = self.field_type(source, err, 0, alloc)?;
+        let down = self.project(residual, Proj::Downcast(err), source, alloc)?;
+        let field = self.project(down, Proj::Field(0), payload_ty, alloc)?;
         let payload = self.consume(field)?;
         let converted = if let AdjustKind::UnionInject { variant } = kind {
-            self.lower_union_inject(expr, payload, target, variant)?
+            self.lower_union_inject(expr, payload, target, variant, alloc)?
         } else if kind == AdjustKind::UnionWiden {
-            self.lower_union_widen(expr, payload, target, span)?
+            self.lower_union_widen(expr, payload, target, span, alloc)?
         } else {
             return Err(malformed("a non-union residual conversion"));
         };
         if self.current.is_none() {
             return Ok(());
         }
-        let operands = self.ops(&[converted])?;
+        let operands = self.ops(&[converted], alloc)?;
         self.assign(ret, Value::Aggregate { kind: AggregateKind::Adt(err), ty, operands }, span)?;
-        self.return_now(span)
+        self.return_now(span, alloc)
     }
 
-    fn unadjusted(&mut self, expr: ExprId, dest: PlaceId) -> Result<(), BuildError> using alloc: Alloc<'a>
+    fn unadjusted(&mut self, expr: ExprId, dest: PlaceId, alloc: Alloc<'a>) -> Result<(), BuildError>
     {
         if let Some(region) = self.outlined_cold_expr(expr) {
-            return self.emit_outline(region, None, expr);
+            return self.emit_outline(region, None, expr, alloc);
         }
         let span = self.span(expr);
         let ty = self.place_row(dest)?.ty;
         if self.classify_place_expr(expr)?.is_some() {
-            let place = self.place(expr)?;
+            let place = self.place(expr, alloc)?;
             return self.assign(dest, Value::Use(self.consume(place)?), span);
         }
         match self.expr(expr)? {
             Expr::Lit(lit) => {
-                let value = self.literal(expr, lit)?;
+                let value = self.literal(expr, lit, alloc)?;
                 self.assign(dest, Value::Use(value), span)
             }
-            Expr::Path(_) => self.path(expr, dest, span),
-            Expr::Paren(inner) => self.lower_into(inner, dest),
-            Expr::Block { stmts, tail, .. } => self.lower_block(expr, stmts, tail, dest),
-            Expr::If { cond, then, else_ } => self.in_control(|cx| with alloc = alloc {
-                cx.lower_if(expr, cond, then, else_, dest)
+            Expr::Path(_) => self.path(expr, dest, span, alloc),
+            Expr::Paren(inner) => self.lower_into(inner, dest, alloc),
+            Expr::Block { stmts, tail, .. } => self.lower_block(expr, stmts, tail, dest, alloc),
+            Expr::If { cond, then, else_ } => self.in_control(|cx| {
+                cx.lower_if(expr, cond, then, else_, dest, alloc)
             }),
             Expr::Match { scrutinee, arms } => {
                 // Typeck marks both expressions as diverging when it omits FromResidual.
@@ -2408,40 +2438,40 @@ using alloc: Alloc<'a> {
                         ));
                     }
                 }
-                self.in_control(|cx| with alloc = alloc {
+                self.in_control(|cx| {
                     #[cfg(feature = "regex")]
-                    if cx.try_lower_regex_match(expr, scrutinee, arms, dest)? {
+                    if cx.try_lower_regex_match(expr, scrutinee, arms, dest, alloc)? {
                         return Ok(());
                     }
-                    cx.lower_match(expr, scrutinee, arms, dest, site)
+                    cx.lower_match(expr, scrutinee, arms, dest, site, alloc)
                 })
             }
-            Expr::Loop { body } => self.in_control(|cx| with alloc = alloc {
-                cx.lower_loop(expr, body, dest)
+            Expr::Loop { body } => self.in_control(|cx| {
+                cx.lower_loop(expr, body, dest, alloc)
             }),
-            Expr::Break { value, target } => self.lower_break(expr, value, target),
-            Expr::Continue { target } => self.lower_continue(expr, target),
+            Expr::Break { value, target } => self.lower_break(expr, value, target, alloc),
+            Expr::Continue { target } => self.lower_continue(expr, target, alloc),
             Expr::Return { value } => {
                 let ret = self.ret.ok_or(malformed("a return without an AIR return place"))?;
-                self.result(value, ret, span)?;
+                self.result(value, ret, span, alloc)?;
                 if self.current.is_some() {
-                    self.return_now(span)?;
+                    self.return_now(span, alloc)?;
                 }
                 Ok(())
             }
-            Expr::Call { callee, args } => self.call(expr, Some(dest), Some(callee), None, args),
+            Expr::Call { callee, args } => self.call(expr, Some(dest), Some(callee), None, args, alloc),
             Expr::MethodCall { receiver, args, .. } => {
-                self.call(expr, Some(dest), None, Some(receiver), args)
+                self.call(expr, Some(dest), None, Some(receiver), args, alloc)
             }
             Expr::Unary { op, operand } => {
                 // Rust permits the minimum signed literal even with parentheses
                 // between the minus and its magnitude, e.g. -(128i8).
                 let literal_negation = matches!(self.expr(self.unadjusted_parens(operand)?)?, Expr::Lit(Lit::Int(_)));
-                let operand = self.operand(operand)?;
+                let operand = self.operand(operand, alloc)?;
                 if let Some((item, args)) = self.callee_of(expr)? {
-                    let args = self.ground_args(args)?;
-                    let target = self.direct_callee(item, args, true)?;
-                    return self.emit_call(target, &[operand], &[], Some(dest), expr);
+                    let args = self.ground_args(args, alloc)?;
+                    let target = self.direct_callee(item, args, true, alloc)?;
+                    return self.emit_call(target, &[operand], &[], Some(dest), expr, alloc);
                 }
                 let op = match op {
                     RustUn::Not => UnOp::Not,
@@ -2450,22 +2480,22 @@ using alloc: Alloc<'a> {
                         return Err(malformed("deref sent through AIR unary lowering"));
                     }
                 };
-                let operand = self.scalar_base_operand(expr, operand)?;
+                let operand = self.scalar_base_operand(expr, operand, alloc)?;
                 if op == UnOp::Neg
                     && !literal_negation
                     && self.adts.overflow_checks().on()
                 {
                     if let Some(min) = self.int_min(self.operand_type(operand)?)? {
                         let min =
-                            self.constant(self.operand_type(operand)?, ConstKind::Scalar { bits: min })?;
-                        let overflow = self.test_value(expr, BinOp::Eq, operand, min)?;
-                        self.assert(expr, overflow, false, AssertKind::OverflowNeg, &[])?;
+                            self.constant(self.operand_type(operand)?, ConstKind::Scalar { bits: min }, alloc)?;
+                        let overflow = self.test_value(expr, BinOp::Eq, operand, min, alloc)?;
+                        self.assert(expr, overflow, false, AssertKind::OverflowNeg, &[], alloc)?;
                     }
                 }
                 self.assign(dest, Value::Unary { op, operand }, span)
             }
-            Expr::Binary { op: RustBin::And | RustBin::Or, lhs, rhs } => self.in_control(|cx| with alloc = alloc {
-                cx.short_circuit(expr, lhs, rhs, dest)
+            Expr::Binary { op: RustBin::And | RustBin::Or, lhs, rhs } => self.in_control(|cx| {
+                cx.short_circuit(expr, lhs, rhs, dest, alloc)
             }),
             Expr::Binary { op, lhs, rhs } => {
                 if matches!(
@@ -2473,66 +2503,66 @@ using alloc: Alloc<'a> {
                     RustBin::Eq | RustBin::Ne | RustBin::Lt | RustBin::Le | RustBin::Gt | RustBin::Ge
                 ) {
                     if let Some((item, args)) = self.callee_of(expr)? {
-                        let (lhs, _) = self.operator_reference(lhs, Mutbl::Not, BorrowKind::Shared)?;
-                        let (rhs, _) = self.operator_reference(rhs, Mutbl::Not, BorrowKind::Shared)?;
-                        let args = self.ground_args(args)?;
-                        let callee = self.direct_callee(item, args, true)?;
-                        return self.emit_call(callee, &[lhs, rhs], &[], Some(dest), expr);
+                        let (lhs, _) = self.operator_reference(lhs, Mutbl::Not, BorrowKind::Shared, alloc)?;
+                        let (rhs, _) = self.operator_reference(rhs, Mutbl::Not, BorrowKind::Shared, alloc)?;
+                        let args = self.ground_args(args, alloc)?;
+                        let callee = self.direct_callee(item, args, true, alloc)?;
+                        return self.emit_call(callee, &[lhs, rhs], &[], Some(dest), expr, alloc);
                     }
                 }
-                let lhs = self.operand(lhs)?;
-                let lhs = self.freeze(lhs, expr)?;
-                let rhs = self.operand(rhs)?;
-                self.binary(expr, dest, op, lhs, rhs)
+                let lhs = self.operand(lhs, alloc)?;
+                let lhs = self.freeze(lhs, expr, alloc)?;
+                let rhs = self.operand(rhs, alloc)?;
+                self.binary(expr, dest, op, lhs, rhs, alloc)
             }
             Expr::Assign { lhs, rhs } => {
                 if matches!(self.expr(lhs)?, Expr::Underscore) {
                     if self.is_pure_local_place(rhs)? {
-                        return self.unit(dest, span);
+                        return self.unit(dest, span, alloc);
                     }
-                    let _ = self.place_base(rhs)?;
+                    let _ = self.place_base(rhs, alloc)?;
                     if self.current.is_none() {
                         return Ok(());
                     }
-                    return self.unit(dest, span);
+                    return self.unit(dest, span, alloc);
                 }
-                let source = self.operand(rhs)?;
-                let source = self.freeze(source, expr)?;
-                let target = self.place(lhs)?;
-                let source = self.widen_integer(source, self.place_row(target)?.ty, rhs)?;
+                let source = self.operand(rhs, alloc)?;
+                let source = self.freeze(source, expr, alloc)?;
+                let target = self.place(lhs, alloc)?;
+                let source = self.widen_integer(source, self.place_row(target)?.ty, rhs, alloc)?;
                 self.drop_assignment_target(target, source, span)?;
                 self.assign(target, Value::Use(source), span)?;
-                self.unit(dest, span)
+                self.unit(dest, span, alloc)
             }
             Expr::AssignOp { op, lhs, rhs } => {
                 if let Some((item, args)) = self.callee_of(expr)? {
                     // Reserve the receiver before the RHS, which can still read the receiver.
                     let (lhs, loan) =
-                        self.operator_reference(lhs, Mutbl::Mut, BorrowKind::TwoPhase)?;
-                    let rhs = self.operand(rhs)?;
-                    let rhs = self.freeze(rhs, expr)?;
-                    let args = self.ground_args(args)?;
-                    let callee = self.direct_callee(item, args, true)?;
+                        self.operator_reference(lhs, Mutbl::Mut, BorrowKind::TwoPhase, alloc)?;
+                    let rhs = self.operand(rhs, alloc)?;
+                    let rhs = self.freeze(rhs, expr, alloc)?;
+                    let args = self.ground_args(args, alloc)?;
+                    let callee = self.direct_callee(item, args, true, alloc)?;
                     self.emit(StmtKind::TwoPhaseActivate(loan), span)?;
-                    return self.emit_call(callee, &[lhs, rhs], &[], Some(dest), expr);
+                    return self.emit_call(callee, &[lhs, rhs], &[], Some(dest), expr, alloc);
                 }
-                let rhs = self.operand(rhs)?;
-                let rhs = self.freeze(rhs, expr)?;
-                let lhs = self.place(lhs)?;
-                self.binary(expr, lhs, op, Operand::Copy(lhs), rhs)?;
-                self.unit(dest, span)
+                let rhs = self.operand(rhs, alloc)?;
+                let rhs = self.freeze(rhs, expr, alloc)?;
+                let lhs = self.place(lhs, alloc)?;
+                self.binary(expr, lhs, op, Operand::Copy(lhs), rhs, alloc)?;
+                self.unit(dest, span, alloc)
             }
             Expr::Ref { mutbl, operand } => {
                 if self.checked.promoted.binary_search(&expr).is_ok() {
-                    let value = self.constant(ty, ConstKind::Promoted(self.body.source_expr(expr).0))?;
+                    let value = self.constant(ty, ConstKind::Promoted(self.body.source_expr(expr).0), alloc)?;
                     return self.assign(dest, Value::Use(value), span);
                 }
-                let src = self.place_base(operand)?;
-                self.borrow(dest, src, Self::borrow_kind(mutbl), span)?;
+                let src = self.place_base(operand, alloc)?;
+                self.borrow(dest, src, Self::borrow_kind(mutbl), span, alloc)?;
                 Ok(())
             }
             Expr::RawRef { mutbl, operand } => {
-                let src = self.place_base(operand)?;
+                let src = self.place_base(operand, alloc)?;
                 self.assign(
                     dest,
                     Value::RawAddress { place: src, mutable: mutbl == Mutbl::Mut },
@@ -2540,16 +2570,16 @@ using alloc: Alloc<'a> {
                 )
             }
             Expr::OutRef { operand } => {
-                let src = self.place(operand)?;
-                self.borrow(dest, src, BorrowKind::Out, span)?;
+                let src = self.place(operand, alloc)?;
+                self.borrow(dest, src, BorrowKind::Out, span, alloc)?;
                 Ok(())
             }
             Expr::Cast { operand, .. } => {
-                let operand = self.operand(operand)?;
+                let operand = self.operand(operand, alloc)?;
                 if self.operand_type(operand)? == ty {
                     return self.assign(dest, Value::Use(operand), span);
                 }
-                self.cast(expr, dest, operand, ty)
+                self.cast(expr, dest, operand, ty, alloc)
             }
             Expr::Tuple { elems } | Expr::Array { elems } => {
                 let kind = if matches!(self.expr(expr)?, Expr::Tuple { .. }) {
@@ -2562,7 +2592,7 @@ using alloc: Alloc<'a> {
                     .expr_lists
                     .get(super::list_range(elems)?)
                     .ok_or(malformed("aggregate element expressions"))?;
-                self.aggregate(expr, dest, elems, kind)
+                self.aggregate(expr, dest, elems, kind, alloc)
             }
             Expr::Repeat { elem, .. } => {
                 let PNode::Array(element, len) = self.node(ty)? else {
@@ -2576,35 +2606,35 @@ using alloc: Alloc<'a> {
                     if !matches!(self.expr(elem)?, Expr::ConstBlock { .. })
                         && !matches!(self.expr_def(elem), Some(Def::Const(_)))
                     {
-                        self.discard(elem)?;
+                        self.discard(elem, alloc)?;
                     }
                     if self.current.is_none() {
                         return Ok(());
                     }
-                    return self.aggregate(expr, dest, &[], AggregateKind::Array);
+                    return self.aggregate(expr, dest, &[], AggregateKind::Array, alloc);
                 }
-                let operand = self.operand(elem)?;
-                let element = self.air_type(element)?;
-                let operand = self.widen_integer(operand, element, elem)?;
-                let count_ty = self.new_type(PNode::Uint(blaze_typeck::UintTy::Usize))?;
-                let Operand::Const(count) = self.constant(count_ty, kind)?
+                let operand = self.operand(elem, alloc)?;
+                let element = self.air_type(element, alloc)?;
+                let operand = self.widen_integer(operand, element, elem, alloc)?;
+                let count_ty = self.new_type(PNode::Uint(blaze_typeck::UintTy::Usize), alloc)?;
+                let Operand::Const(count) = self.constant(count_ty, kind, alloc)?
                 else {
                     return Err(malformed("a repeat constant"));
                 };
                 self.assign(dest, Value::Repeat { operand, count }, span)
             }
             Expr::Struct { fields, base, .. } | Expr::Record { fields, base } => {
-                self.struct_expr(expr, dest, fields, base)
+                self.struct_expr(expr, dest, fields, base, alloc)
             }
             Expr::ConstBlock { .. } => {
                 // Layout resolves Anon through const_block_record at the concrete instance.
                 // Keep the block's assertions and discharged `?` arms out of runtime AIR.
-                let value = self.constant(ty, ConstKind::Anon(self.body.source_expr(expr).0))?;
+                let value = self.constant(ty, ConstKind::Anon(self.body.source_expr(expr).0), alloc)?;
                 self.assign(dest, Value::Use(value), span)
             }
-            Expr::Closure { is_async: false, .. } => self.closure_value(expr, dest),
+            Expr::Closure { is_async: false, .. } => self.closure_value(expr, dest, alloc),
             Expr::Do(request) => {
-                let operand = self.operand(request)?;
+                let operand = self.operand(request, alloc)?;
                 let resume = self.block(BlockKind::Normal)?;
                 let drop = self.block(BlockKind::Normal)?;
                 self.emit(
@@ -2612,13 +2642,13 @@ using alloc: Alloc<'a> {
                     span,
                 )?;
                 self.begin(drop)?;
-                self.exit_scope(0, 0, span)?;
+                self.exit_scope(0, 0, span, alloc)?;
                 self.emit(StmtKind::Cancelled, span)?;
                 self.begin(resume)
             }
             Expr::Defer(cleanup) => {
-                self.work.0.defers.push(cleanup);
-                self.unit(dest, span)
+                self.work.0.defers.push(cleanup, alloc);
+                self.unit(dest, span, alloc)
             }
             Expr::Let { .. } if {
                 let is_pattern = self.body.is_pattern_expr(expr).is_some();
@@ -2626,22 +2656,22 @@ using alloc: Alloc<'a> {
                 let is_pattern = is_pattern || self.adts.fixture_pattern_boolean() == Some(expr);
                 is_pattern
             } => {
-                self.in_control(|cx| with alloc = alloc { cx.pattern_boolean(expr, dest) })
+                self.in_control(|cx| { cx.pattern_boolean(expr, dest, alloc) })
             }
             Expr::Let { .. } => {
                 Err(self.unsupported(expr, "an AIR let expression outside a condition"))
             }
-            Expr::Become { value } => self.lower_become(value),
-            Expr::AsyncBlock { .. } => self.coroutine_value(expr, dest),
-            Expr::Await(operand) => self.lower_await(expr, operand, dest),
+            Expr::Become { value } => self.lower_become(value, alloc),
+            Expr::AsyncBlock { .. } => self.coroutine_value(expr, dest, alloc),
+            Expr::Await(operand) => self.lower_await(expr, operand, dest, alloc),
             Expr::Closure { is_async: true, .. } => {
                 Err(self.unsupported(expr, "an async closure expression in AIR"))
             }
             Expr::Asm { pieces, operands, options, clobber_abis, arch } => {
-                self.inline_asm(expr, dest, pieces, operands, options, clobber_abis, arch)
+                self.inline_asm(expr, dest, pieces, operands, options, clobber_abis, arch, alloc)
             }
-            Expr::OffsetOf { ty, fields } => self.offset_of(expr, ty, fields, dest),
-            Expr::FormatArgs { args, uses } => self.format_args(expr, dest, args, uses),
+            Expr::OffsetOf { ty, fields } => self.offset_of(expr, ty, fields, dest, alloc),
+            Expr::FormatArgs { args, uses } => self.format_args(expr, dest, args, uses, alloc),
             Expr::Missing | Expr::Underscore | Expr::Local(_) | Expr::Field { .. }
             | Expr::TupleField { .. } | Expr::Index { .. } => {
                 Err(malformed("an expression sent to non-place AIR value lowering"))
@@ -2918,13 +2948,14 @@ using alloc: Alloc<'a> {
         written: PTy,
         fields: List,
         dest: PlaceId,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         let adts = self.adts;
         let ground = ground(
             self.body.types, written, self.subst.args, self.subst.ground,
             self.subst.scratch, adts.facts(),
         )?;
-        let owner = self.air_type(ground)?;
+        let owner = self.air_type(ground, alloc)?;
         let mut ty = owner;
         let steps = self.body.segments.get(super::list_range(fields)?)
             .filter(|steps| !steps.is_empty()).ok_or(malformed("an offset_of field path"))?;
@@ -2952,7 +2983,7 @@ using alloc: Alloc<'a> {
             let index = ix(index)?;
             if adts.symbolic_air() {
                 // Symbolic AIR keeps declaration indices until the layouts are ground.
-                self.air.0.data.extend_from_slice(&index.to_le_bytes());
+                self.air.0.data.extend_from_slice(&index.to_le_bytes(), alloc);
             } else {
                 let ground = self.ground_row(ty)?;
                 let layout = layouts.of(ground, &mut LayoutCx {
@@ -2962,14 +2993,14 @@ using alloc: Alloc<'a> {
                     .ok_or(malformed("an offset_of field without a layout offset"))?;
                 total = total.checked_add(offset).ok_or(malformed("an offset_of path past u64"))?;
             }
-            ty = self.field_type(ty, 0, index)?;
+            ty = self.field_type(ty, 0, index, alloc)?;
         }
         let value = if adts.symbolic_air() {
             let fields = Range { start, end: ix(self.air.0.data.len())? };
             Value::OffsetOf { ty: owner, fields }
         } else {
             let ty = self.place_row(dest)?.ty;
-            Value::Use(self.constant(ty, ConstKind::Scalar { bits: u128::from(total) })?)
+            Value::Use(self.constant(ty, ConstKind::Scalar { bits: u128::from(total) }, alloc)?)
         };
         self.assign(dest, value, self.span(expr))
     }
@@ -2991,8 +3022,9 @@ using alloc: Alloc<'a> {
 
     fn capture_env_tuple(
         &mut self, expr: ExprId, closure_dest: Option<PlaceId>,
+        alloc: Alloc<'a>,
     ) -> Result<(PlaceId, Option<super::AllocRegionId>, OriginRegion), BuildError>
-using alloc: Alloc<'a> {
+{
         let provider = self.captured_alloc_region(expr)?;
         let captured_alloc = provider.map(|(_, region)| region);
         let mut closure_region = captured_alloc;
@@ -3000,7 +3032,7 @@ using alloc: Alloc<'a> {
         let mark = self.expr_scratch.0.operands.len();
         let type_mark = self.expr_scratch.0.ground.len();
         for field in self.checked.env_fields_by::<blaze_typeck::Places>(expr) {
-            let (mut place, taken) = self.capture_source(field)?;
+            let (mut place, taken) = self.capture_source(field, alloc)?;
             for offset in taken..field.len {
                 use blaze_typeck::env_fields::CaptureProj;
                 let (kind, ty) = self
@@ -3008,21 +3040,21 @@ using alloc: Alloc<'a> {
                     .capture_proj(field.start.checked_add(offset)
                         .ok_or(malformed("closure capture projection overflow"))?)
                     .ok_or(malformed("closure capture projection"))?;
-                let ty = self.check_type(ty)?;
+                let ty = self.check_type(ty, alloc)?;
                 let projection = match kind {
                     CaptureProj::Deref if field.derefs_box(self.checked, offset) == Some(true) => {
                         Proj::DerefBox
                     }
                     CaptureProj::Deref => Proj::Deref,
                     CaptureProj::Field { variant, field } => {
-                        place = self.variant_place(place, variant)?;
+                        place = self.variant_place(place, variant, alloc)?;
                         Proj::Field(field)
                     }
                     CaptureProj::Index => {
                         return Err(self.unsupported(expr, "an indexed closure capture"));
                     }
                 };
-                place = self.project(place, projection, ty)?;
+                place = self.project(place, projection, ty, alloc)?;
             }
             // Validate owners against the captured alloc even if another
             // provider prevents attributing the whole environment to it.
@@ -3063,15 +3095,15 @@ using alloc: Alloc<'a> {
                 CaptureKind::ByRef | CaptureKind::ByMutRef => {
                     let mutbl =
                         if field.how == CaptureKind::ByRef { Mutbl::Not } else { Mutbl::Mut };
-                    let ty = self.capture_type(field, self.place_row(place)?.ty)?;
-                    let dest = self.temp(ty, expr)?;
-                    self.borrow(dest, place, Self::borrow_kind(mutbl), self.span(expr))?;
+                    let ty = self.capture_type(field, self.place_row(place)?.ty, alloc)?;
+                    let dest = self.temp(ty, expr, alloc)?;
+                    self.borrow(dest, place, Self::borrow_kind(mutbl), self.span(expr), alloc)?;
                     self.consume(dest)?
                 }
             };
             let ty = self.ground_row(self.operand_type(operand)?)?;
-            self.expr_scratch.0.operands.push(operand);
-            self.expr_scratch.0.ground.push(ty);
+            self.expr_scratch.0.operands.push(operand, alloc);
+            self.expr_scratch.0.ground.push(ty, alloc);
         }
         let span = self.span(expr);
         let list = self
@@ -3081,9 +3113,9 @@ using alloc: Alloc<'a> {
                 .ok_or(malformed("a closure environment type mark"))?)
             .map_err(BuildError::Erasure)?;
         self.expr_scratch.0.ground.truncate(type_mark);
-        let tuple_ty = self.new_type(PNode::Tuple(list))?;
-        let tuple = self.temp(tuple_ty, expr)?;
-        let captures = self.commit_operands(mark)?;
+        let tuple_ty = self.new_type(PNode::Tuple(list), alloc)?;
+        let tuple = self.temp(tuple_ty, expr, alloc)?;
+        let captures = self.commit_operands(mark, alloc)?;
         self.assign(
             tuple,
             Value::Aggregate { kind: AggregateKind::Tuple, ty: tuple_ty, operands: captures },
@@ -3092,14 +3124,14 @@ using alloc: Alloc<'a> {
         Ok((tuple, closure_region, origin))
     }
 
-    fn closure_value(&mut self, expr: ExprId, dest: PlaceId) -> Result<(), BuildError>
-using alloc: Alloc<'a> {
+    fn closure_value(&mut self, expr: ExprId, dest: PlaceId, alloc: Alloc<'a>) -> Result<(), BuildError>
+{
         let ty = self.place_row(dest)?.ty;
         let PNode::Closure { .. } = self.node(ty)? else {
             return Err(malformed("a closure expression's AIR type"));
         };
-        let (tuple, captured_alloc, origin) = self.capture_env_tuple(expr, Some(dest))?;
-        let operands = self.ops(&[Operand::Move(tuple)])?;
+        let (tuple, captured_alloc, origin) = self.capture_env_tuple(expr, Some(dest), alloc)?;
+        let operands = self.ops(&[Operand::Move(tuple)], alloc)?;
         self.assign(
             dest,
             Value::Aggregate { kind: AggregateKind::Closure, ty, operands },
@@ -3112,14 +3144,14 @@ using alloc: Alloc<'a> {
         Ok(())
     }
 
-    fn coroutine_value(&mut self, expr: ExprId, dest: PlaceId) -> Result<(), BuildError>
-using alloc: Alloc<'a> {
+    fn coroutine_value(&mut self, expr: ExprId, dest: PlaceId, alloc: Alloc<'a>) -> Result<(), BuildError>
+{
         let ty = self.place_row(dest)?.ty;
         let PNode::Coroutine { .. } = self.node(ty)? else {
             return Err(malformed("a coroutine expression's AIR type"));
         };
-        let (tuple, _, _) = self.capture_env_tuple(expr, None)?;
-        let operands = self.ops(&[Operand::Move(tuple)])?;
+        let (tuple, _, _) = self.capture_env_tuple(expr, None, alloc)?;
+        let operands = self.ops(&[Operand::Move(tuple)], alloc)?;
         self.assign(
             dest,
             Value::Aggregate { kind: AggregateKind::Coroutine, ty, operands },
@@ -3170,7 +3202,8 @@ using alloc: Alloc<'a> {
         expr: ExprId,
         operand: ExprId,
         dest: PlaceId,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         let coro = self
             .coro
             .ok_or(malformed("an AIR `.await` outside a coroutine body"))?;
@@ -3185,11 +3218,11 @@ using alloc: Alloc<'a> {
         let held_checked = self.checked.awaited_of(expr).ok_or_else(|| {
             self.unsupported(expr, "`.await` whose held future the check did not record")
         })?;
-        let held_ty = self.check_type(held_checked)?;
+        let held_ty = self.check_type(held_checked, alloc)?;
         let held_ground = self.ground_row(held_ty)?;
 
         let op_mark = self.work.0.live.len();
-        let op = self.operand(operand)?;
+        let op = self.operand(operand, alloc)?;
         if self.current.is_none() {
             return Ok(());
         }
@@ -3200,13 +3233,14 @@ using alloc: Alloc<'a> {
             true,
             Some(Identity::Temp(expr, Role::Awaitee)),
             Some(expr),
+            alloc,
         )?;
         let fut_local = self.place_row(fut)?.local;
         self.emit(StmtKind::StorageLive(fut_local), span)?;
 
-        let into_args = self.ground_args(into_args)?;
-        let into_callee = self.direct_callee(into_item, into_args, true)?;
-        self.emit_call(into_callee, &[op], &[], Some(fut), expr)?;
+        let into_args = self.ground_args(into_args, alloc)?;
+        let into_callee = self.direct_callee(into_item, into_args, true, alloc)?;
+        self.emit_call(into_callee, &[op], &[], Some(fut), expr, alloc)?;
         if self.current.is_none() {
             return Ok(());
         }
@@ -3246,17 +3280,18 @@ using alloc: Alloc<'a> {
         let planted = if cfg!(test)
             && coro.plant == StatePlant::BuilderSlot
         {
-            let u64_ty = self.new_type(PNode::Uint(UintTy::U64))?;
+            let u64_ty = self.new_type(PNode::Uint(UintTy::U64), alloc)?;
             let slot = self.local_with_identity(
                 u64_ty,
                 NonParamLocalKind::Temp(expr.0),
                 true,
                 None,
                 Some(expr),
+                alloc,
             )?;
             let local = self.place_row(slot)?.local;
             self.emit(StmtKind::StorageLive(local), span)?;
-            let seven = self.constant(u64_ty, ConstKind::Scalar { bits: 7 })?;
+            let seven = self.constant(u64_ty, ConstKind::Scalar { bits: 7 }, alloc)?;
             self.assign(slot, Value::Use(seven), span)?;
             Some((slot, local, u64_ty))
         } else {
@@ -3266,26 +3301,26 @@ using alloc: Alloc<'a> {
         let out_ty = self.place_row(dest)?.ty;
         let out_ground = self.ground_row(out_ty)?;
         let out_never = matches!(self.node(out_ty)?, PNode::Never);
-        let fut_ref_ty = self.new_type(PNode::Ref(Mutbl::Mut, held_ground))?;
+        let fut_ref_ty = self.new_type(PNode::Ref(Mutbl::Mut, held_ground), alloc)?;
         let fut_ref_ground = self.ground_row(fut_ref_ty)?;
         let pin_args = self
             .subst
             .ground
             .intern_list(&[fut_ref_ground])
             .map_err(BuildError::Erasure)?;
-        let pin_ty = self.new_type(PNode::Adt(coro.items.pin, pin_args))?;
+        let pin_ty = self.new_type(PNode::Adt(coro.items.pin, pin_args), alloc)?;
         let poll_args = self
             .subst
             .ground
             .intern_list(&[out_ground])
             .map_err(BuildError::Erasure)?;
-        let poll_ty = self.new_type(PNode::Adt(coro.items.poll, poll_args))?;
+        let poll_ty = self.new_type(PNode::Adt(coro.items.poll, poll_args), alloc)?;
         let poll_callee_args = self
             .subst
             .ground
             .intern_list(&[held_ground])
             .map_err(BuildError::Erasure)?;
-        let poll_callee = self.direct_callee(poll_item, poll_callee_args, true)?;
+        let poll_callee = self.direct_callee(poll_item, poll_callee_args, true, alloc)?;
 
         // Loop-local scratch slots: live strictly within one poll iteration,
         // never across `StmtKind::Suspend`.
@@ -3295,6 +3330,7 @@ using alloc: Alloc<'a> {
             true,
             None,
             Some(expr),
+            alloc,
         )?;
         let fut_ref_local = self.place_row(fut_ref)?.local;
         let pin = self.local_with_identity(
@@ -3303,6 +3339,7 @@ using alloc: Alloc<'a> {
             true,
             None,
             Some(expr),
+            alloc,
         )?;
         let pin_local = self.place_row(pin)?.local;
         let poll_res = self.local_with_identity(
@@ -3311,6 +3348,7 @@ using alloc: Alloc<'a> {
             true,
             None,
             Some(expr),
+            alloc,
         )?;
         let poll_res_local = self.place_row(poll_res)?.local;
 
@@ -3325,6 +3363,7 @@ using alloc: Alloc<'a> {
                 true,
                 None,
                 Some(expr),
+                alloc,
             )?;
             let sink_local = self.place_row(sink)?.local;
             self.emit(StmtKind::StorageLive(sink_local), span)?;
@@ -3333,9 +3372,9 @@ using alloc: Alloc<'a> {
         }
 
         self.emit(StmtKind::StorageLive(fut_ref_local), span)?;
-        self.borrow(fut_ref, fut, BorrowKind::Mut, span)?;
+        self.borrow(fut_ref, fut, BorrowKind::Mut, span, alloc)?;
         self.emit(StmtKind::StorageLive(pin_local), span)?;
-        let pin_ops = self.ops(&[Operand::Move(fut_ref)])?;
+        let pin_ops = self.ops(&[Operand::Move(fut_ref)], alloc)?;
         self.assign(
             pin,
             Value::Aggregate { kind: AggregateKind::Adt(0), ty: pin_ty, operands: pin_ops },
@@ -3349,6 +3388,7 @@ using alloc: Alloc<'a> {
             &[],
             Some(poll_res),
             expr,
+            alloc,
         )?;
         if self.current.is_none() {
             return Ok(());
@@ -3362,20 +3402,21 @@ using alloc: Alloc<'a> {
         } else {
             let ready = self.block(BlockKind::Normal)?;
             let (tag_node, variants) = self.enum_discriminant_info(expr, coro.items.poll)?;
-            let tag_ty = self.new_type(tag_node)?;
+            let tag_ty = self.new_type(tag_node, alloc)?;
             let tag = self.local_with_identity(
                 tag_ty,
                 NonParamLocalKind::Temp(expr.0),
                 true,
                 None,
                 Some(expr),
+                alloc,
             )?;
             let tag_local = self.place_row(tag)?.local;
             self.emit(StmtKind::StorageLive(tag_local), span)?;
             self.assign(tag, Value::Discriminant(poll_res), span)?;
             let ready_disc = self.variant_discriminant(coro.items.poll, coro.items.ready, variants)?;
             let case_start = ix(self.air.0.cases.len())?;
-            self.air.0.cases.push(SwitchCase { value: ready_disc, target: ready });
+            self.air.0.cases.push(SwitchCase { value: ready_disc, target: ready }, alloc);
             let cases = Range { start: case_start, end: ix(self.air.0.cases.len())? };
             self.emit(
                 StmtKind::SwitchInt { on: Operand::Copy(tag), cases, otherwise: pending },
@@ -3385,7 +3426,7 @@ using alloc: Alloc<'a> {
             self.begin(pending)?;
             self.emit(StmtKind::StorageDead(tag_local), span)?;
             self.emit(StmtKind::StorageDead(poll_res_local), span)?;
-            let pending_ops = self.ops(&[])?;
+            let pending_ops = self.ops(&[], alloc)?;
             self.assign(
                 coro.result,
                 Value::Aggregate {
@@ -3401,20 +3442,20 @@ using alloc: Alloc<'a> {
             )?;
 
             self.begin(cancel)?;
-            self.exit_scope(0, 0, span)?;
+            self.exit_scope(0, 0, span, alloc)?;
             self.emit(StmtKind::Cancelled, span)?;
 
             self.begin(ready)?;
             self.emit(StmtKind::StorageDead(tag_local), span)?;
-            let down = self.project(poll_res, Proj::Downcast(coro.items.ready), poll_ty)?;
-            let payload = self.project(down, Proj::Field(0), out_ty)?;
+            let down = self.project(poll_res, Proj::Downcast(coro.items.ready), poll_ty, alloc)?;
+            let payload = self.project(down, Proj::Field(0), out_ty, alloc)?;
             let value = self.consume(payload)?;
             self.assign(dest, Value::Use(value), span)?;
             self.emit(StmtKind::StorageDead(poll_res_local), span)?;
             if let Some((_, local, _)) = planted {
                 self.emit(StmtKind::StorageDead(local), span)?;
             }
-            self.exit_scope(fut_mark, defer_mark, span)?;
+            self.exit_scope(fut_mark, defer_mark, span, alloc)?;
             self.work.0.live.truncate(fut_mark);
             self.work.0.defers.truncate(defer_mark);
             return Ok(());
@@ -3423,7 +3464,7 @@ using alloc: Alloc<'a> {
         // `out_never` path: `Poll::Ready(!)` is uninhabited, so poll always yields `Pending`.
         self.begin(pending)?;
         self.emit(StmtKind::StorageDead(poll_res_local), span)?;
-        let pending_ops = self.ops(&[])?;
+        let pending_ops = self.ops(&[], alloc)?;
         self.assign(
             coro.result,
             Value::Aggregate {
@@ -3439,13 +3480,13 @@ using alloc: Alloc<'a> {
         )?;
 
         self.begin(cancel)?;
-        self.exit_scope(0, 0, span)?;
+        self.exit_scope(0, 0, span, alloc)?;
         self.emit(StmtKind::Cancelled, span)?;
         Ok(())
     }
 
-    fn capture_source(&mut self, field: blaze_typeck::EnvField) -> Result<(PlaceId, u32), BuildError>
-using alloc: Alloc<'a> {
+    fn capture_source(&mut self, field: blaze_typeck::EnvField, _alloc: Alloc<'a>) -> Result<(PlaceId, u32), BuildError>
+{
         if let Some(place) = self.work.0.bindings.get(field.base.ix()).copied().flatten() {
             return Ok((place, 0));
         }
@@ -3474,20 +3515,20 @@ using alloc: Alloc<'a> {
         Ok((place, outer.len))
     }
 
-    fn path(&mut self, expr: ExprId, dest: PlaceId, span: Span) -> Result<(), BuildError>
-using alloc: Alloc<'a> {
+    fn path(&mut self, expr: ExprId, dest: PlaceId, span: Span, alloc: Alloc<'a>) -> Result<(), BuildError>
+{
         let ty = self.place_row(dest)?.ty;
         let kind = if let PNode::FnDef(key, args) = self.node(ty)? {
             ConstKind::FnItem {
-                item: self.item(key, ref_kind::FN)?,
-                args: self.type_list(args, 0)?,
+                item: self.item(key, ref_kind::FN, alloc)?,
+                args: self.type_list(args, 0, alloc)?,
             }
         } else {
             match self.expr_def(expr) {
                 Some(Def::Ctor { variant, .. }) => {
-                    return self.aggregate(expr, dest, &[], AggregateKind::Adt(variant));
+                    return self.aggregate(expr, dest, &[], AggregateKind::Adt(variant), alloc);
                 }
-                Some(Def::Const(_) | Def::TyParam(_)) => self.const_path_kind(expr)?,
+                Some(Def::Const(_) | Def::TyParam(_)) => self.const_path_kind(expr, alloc)?,
                 Some(Def::Static(item, _)) => {
                     let facts =
                         self.adts.static_item(item).ok_or(BuildError::NoStatic { expr, item })?;
@@ -3495,9 +3536,9 @@ using alloc: Alloc<'a> {
                         if facts.thread_local {
                             return Err(self.unsupported(expr, "a thread-local extern_weak static"));
                         }
-                        ConstKind::StaticAddr(self.item(item, ref_kind::STATIC)?)
+                        ConstKind::StaticAddr(self.item(item, ref_kind::STATIC, alloc)?)
                     } else {
-                        let place = self.place(expr)?;
+                        let place = self.place(expr, alloc)?;
                         return self.assign(dest, Value::Use(self.consume(place)?), span);
                     }
                 }
@@ -3507,18 +3548,18 @@ using alloc: Alloc<'a> {
                 }
             }
         };
-        let value = self.constant(ty, kind)?;
+        let value = self.constant(ty, kind, alloc)?;
         self.assign(dest, Value::Use(value), span)
     }
 
-    pub(super) fn const_path_kind(&mut self, expr: ExprId) -> Result<ConstKind, BuildError>
-    using alloc: Alloc<'a> {
+    pub(super) fn const_path_kind(&mut self, expr: ExprId, alloc: Alloc<'a>) -> Result<ConstKind, BuildError>
+{
         match self.expr_def(expr) {
             Some(Def::Const(key)) => {
-                let args = self.ground_args(self.checked.const_args_of(expr).unwrap_or(List::EMPTY))?;
+                let args = self.ground_args(self.checked.const_args_of(expr).unwrap_or(List::EMPTY), alloc)?;
                 Ok(ConstKind::Item {
-                    item: self.item(key, ref_kind::CONST)?,
-                    args: self.type_list(args, 0)?,
+                    item: self.item(key, ref_kind::CONST, alloc)?,
+                    args: self.type_list(args, 0, alloc)?,
                 })
             }
             Some(Def::TyParam(index)) => {
@@ -3549,8 +3590,9 @@ using alloc: Alloc<'a> {
         expr: ExprId,
         source: PlaceId,
         item: ItemKey,
+        alloc: Alloc<'a>,
     ) -> Result<Operand, BuildError>
-    using alloc: Alloc<'a> {
+{
         let (ty, variants) = self.enum_discriminant_info(expr, item)?;
         let constant = if variants == 1 {
             let value = self.adts.facts().discriminant(item, 0).map_err(missing_record)?.unwrap_or(0);
@@ -3558,27 +3600,27 @@ using alloc: Alloc<'a> {
         } else {
             None
         };
-        let ty = self.new_type(ty)?;
+        let ty = self.new_type(ty, alloc)?;
         if let Some(bits) = constant {
-            return self.constant(ty, ConstKind::Scalar { bits });
+            return self.constant(ty, ConstKind::Scalar { bits }, alloc);
         }
-        let tag = self.temp(ty, expr)?;
+        let tag = self.temp(ty, expr, alloc)?;
         self.assign(tag, Value::Discriminant(source), self.span(expr))?;
         Ok(Operand::Copy(tag))
     }
 
-    pub(super) fn freeze(&mut self, operand: Operand, expr: ExprId) -> Result<Operand, BuildError>
-using alloc: Alloc<'a> {
+    pub(super) fn freeze(&mut self, operand: Operand, expr: ExprId, alloc: Alloc<'a>) -> Result<Operand, BuildError>
+{
         if matches!(operand, Operand::Const(_)) {
             return Ok(operand);
         }
-        let tmp = self.materialize(operand, expr)?;
+        let tmp = self.materialize(operand, expr, alloc)?;
         self.consume(tmp)
     }
 
-    fn materialize(&mut self, operand: Operand, expr: ExprId) -> Result<PlaceId, BuildError>
-    using alloc: Alloc<'a> {
-        let tmp = self.temp(self.operand_type(operand)?, expr)?;
+    fn materialize(&mut self, operand: Operand, expr: ExprId, alloc: Alloc<'a>) -> Result<PlaceId, BuildError>
+{
+        let tmp = self.temp(self.operand_type(operand)?, expr, alloc)?;
         self.assign(tmp, Value::Use(operand), self.span(expr))?;
         Ok(tmp)
     }
@@ -3606,10 +3648,11 @@ using alloc: Alloc<'a> {
         value: Operand,
         dst_ty: AirTy,
         expr: ExprId,
-    ) -> Result<Operand, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Operand, BuildError> {
         let src = self.operand_type(value)?;
         if src != dst_ty && self.is_integer(dst_ty)? && self.is_integer(src)? {
-            self.cast_value(expr, value, dst_ty, CastKind::IntToInt)
+            self.cast_value(expr, value, dst_ty, CastKind::IntToInt, alloc)
         } else {
             Ok(value)
         }
@@ -3619,8 +3662,9 @@ using alloc: Alloc<'a> {
         &mut self,
         expr: ExprId,
         operand: Operand,
+        alloc: Alloc<'a>,
     ) -> Result<Operand, BuildError>
-using alloc: Alloc<'a> {
+{
         let ty = self.operand_type(operand)?;
         let PNode::Pat(mut base, _) = self.node(ty)? else {
             return Ok(operand);
@@ -3638,8 +3682,8 @@ using alloc: Alloc<'a> {
                 return Err(self.unsupported(expr, "a refined AIR scalar with a non-scalar base"));
             }
         };
-        let ty = self.air_type(base)?;
-        self.cast_value(expr, operand, ty, kind)
+        let ty = self.air_type(base, alloc)?;
+        self.cast_value(expr, operand, ty, kind, alloc)
     }
 
     pub(super) fn int_shape(&self, ty: AirTy) -> Result<Option<(u32, bool)>, BuildError> {
@@ -3687,11 +3731,12 @@ using alloc: Alloc<'a> {
         op: BinOp,
         lhs: Operand,
         rhs: Operand,
-    ) -> Result<Operand, BuildError> using alloc: Alloc<'a> {
-        let lhs = self.scalar_base_operand(expr, lhs)?;
-        let rhs = self.scalar_base_operand(expr, rhs)?;
-        let ty = self.new_type(PNode::Bool)?;
-        self.emit_binary(expr, ty, op, lhs, rhs)
+        alloc: Alloc<'a>,
+    ) -> Result<Operand, BuildError> {
+        let lhs = self.scalar_base_operand(expr, lhs, alloc)?;
+        let rhs = self.scalar_base_operand(expr, rhs, alloc)?;
+        let ty = self.new_type(PNode::Bool, alloc)?;
+        self.emit_binary(expr, ty, op, lhs, rhs, alloc)
     }
 
     fn emit_binary(
@@ -3701,8 +3746,9 @@ using alloc: Alloc<'a> {
         op: BinOp,
         lhs: Operand,
         rhs: Operand,
-    ) -> Result<Operand, BuildError> using alloc: Alloc<'a> {
-        let place = self.temp(ty, expr)?;
+        alloc: Alloc<'a>,
+    ) -> Result<Operand, BuildError> {
+        let place = self.temp(ty, expr, alloc)?;
         self.assign(place, Value::Binary { op, lhs, rhs }, self.span(expr))?;
         Ok(Operand::Copy(place))
     }
@@ -3714,11 +3760,12 @@ using alloc: Alloc<'a> {
         expected: bool,
         kind: AssertKind,
         msg: &[Operand],
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         let span = self.span(expr);
         let next = self.block(BlockKind::Normal)?;
         let unwind = self.unwind(self.work.0.live.len(), span)?;
-        let msg = self.ops(msg)?;
+        let msg = self.ops(msg, alloc)?;
         self.emit(StmtKind::Assert { cond, expected, kind, msg, next, unwind }, span)?;
         self.begin(next)
     }
@@ -3730,14 +3777,15 @@ using alloc: Alloc<'a> {
         op: RustBin,
         lhs: Operand,
         rhs: Operand,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         if let Some((item, args)) = self.callee_of(expr)? {
-            let args = self.ground_args(args)?;
-            let callee = self.direct_callee(item, args, true)?;
-            return self.emit_call(callee, &[lhs, rhs], &[], Some(dest), expr);
+            let args = self.ground_args(args, alloc)?;
+            let callee = self.direct_callee(item, args, true, alloc)?;
+            return self.emit_call(callee, &[lhs, rhs], &[], Some(dest), expr, alloc);
         }
-        let lhs = self.scalar_base_operand(expr, lhs)?;
-        let rhs = self.scalar_base_operand(expr, rhs)?;
+        let lhs = self.scalar_base_operand(expr, lhs, alloc)?;
+        let rhs = self.scalar_base_operand(expr, rhs, alloc)?;
         let op = match op {
             RustBin::Add => BinOp::Add,
             RustBin::Sub => BinOp::Sub,
@@ -3764,22 +3812,22 @@ using alloc: Alloc<'a> {
             return self.assign(dest, Value::Binary { op, lhs, rhs }, self.span(expr));
         };
         if matches!(op, BinOp::Div | BinOp::Rem) {
-            let zero = self.constant(ty, ConstKind::Scalar { bits: 0 })?;
-            let is_zero = self.test_value(expr, BinOp::Eq, rhs, zero)?;
+            let zero = self.constant(ty, ConstKind::Scalar { bits: 0 }, alloc)?;
+            let is_zero = self.test_value(expr, BinOp::Eq, rhs, zero, alloc)?;
             let kind = if op == BinOp::Div {
                 AssertKind::DivisionByZero
             } else {
                 AssertKind::RemainderByZero
             };
-            self.assert(expr, is_zero, false, kind, &[])?;
+            self.assert(expr, is_zero, false, kind, &[], alloc)?;
             if let Some(min) = self.int_min(ty)? {
-                let min = self.constant(ty, ConstKind::Scalar { bits: min })?;
+                let min = self.constant(ty, ConstKind::Scalar { bits: min }, alloc)?;
                 let neg_one =
-                    self.constant(ty, ConstKind::Scalar { bits: u128::MAX >> (128 - width) })?;
-                let is_min = self.test_value(expr, BinOp::Eq, lhs, min)?;
-                let is_neg_one = self.test_value(expr, BinOp::Eq, rhs, neg_one)?;
-                let overflow = self.test_value(expr, BinOp::BitAnd, is_min, is_neg_one)?;
-                self.assert(expr, overflow, false, AssertKind::Overflow(op), &[])?;
+                    self.constant(ty, ConstKind::Scalar { bits: u128::MAX >> (128 - width) }, alloc)?;
+                let is_min = self.test_value(expr, BinOp::Eq, lhs, min, alloc)?;
+                let is_neg_one = self.test_value(expr, BinOp::Eq, rhs, neg_one, alloc)?;
+                let overflow = self.test_value(expr, BinOp::BitAnd, is_min, is_neg_one, alloc)?;
+                self.assert(expr, overflow, false, AssertKind::Overflow(op), &[], alloc)?;
             }
         }
         let checked = self.adts.overflow_checks().on();
@@ -3790,14 +3838,14 @@ using alloc: Alloc<'a> {
                 .ok_or(malformed("an AIR shift with a non-integer count"))?;
             if checked {
                 if rhs_signed {
-                    let zero = self.constant(rhs_ty, ConstKind::Scalar { bits: 0 })?;
-                    let negative = self.test_value(expr, BinOp::Lt, rhs, zero)?;
-                    self.assert(expr, negative, false, AssertKind::Overflow(op), &[])?;
+                    let zero = self.constant(rhs_ty, ConstKind::Scalar { bits: 0 }, alloc)?;
+                    let negative = self.test_value(expr, BinOp::Lt, rhs, zero, alloc)?;
+                    self.assert(expr, negative, false, AssertKind::Overflow(op), &[], alloc)?;
                 }
                 if let Some(bits) = shift_upper_bound(width, rhs_width, rhs_signed) {
-                    let too_large = self.constant(rhs_ty, ConstKind::Scalar { bits })?;
-                    let overflow = self.test_value(expr, BinOp::Ge, rhs, too_large)?;
-                    self.assert(expr, overflow, false, AssertKind::Overflow(op), &[])?;
+                    let too_large = self.constant(rhs_ty, ConstKind::Scalar { bits }, alloc)?;
+                    let overflow = self.test_value(expr, BinOp::Ge, rhs, too_large, alloc)?;
+                    self.assert(expr, overflow, false, AssertKind::Overflow(op), &[], alloc)?;
                 }
             }
             let (rhs, count_ty) = if checked {
@@ -3809,58 +3857,58 @@ using alloc: Alloc<'a> {
                 let count_ty = if signed_rem {
                     // Converting -1 to unsigned first adds 2^N before the remainder.
                     let int = if rhs_width > 64 { blaze_typeck::IntTy::I128 } else { blaze_typeck::IntTy::I64 };
-                    self.new_type(PNode::Int(int))?
+                    self.new_type(PNode::Int(int), alloc)?
                 } else if reduce == BinOp::Rem || rhs_width - u32::from(rhs_signed) < width.ilog2() {
                     // The mask must fit the positive range too, or a later widening
                     // cast can sign-extend the reduced count (e.g. i3 into u8).
                     let unsigned = if rhs_width > 64 { UintTy::U128 } else { UintTy::U64 };
-                    self.new_type(PNode::Uint(unsigned))?
+                    self.new_type(PNode::Uint(unsigned), alloc)?
                 } else {
                     rhs_ty
                 };
                 let count = if count_ty == rhs_ty {
                     rhs
                 } else {
-                    self.cast_value(expr, rhs, count_ty, CastKind::IntToInt)?
+                    self.cast_value(expr, rhs, count_ty, CastKind::IntToInt, alloc)?
                 };
-                let bound = self.constant(count_ty, ConstKind::Scalar { bits })?;
+                let bound = self.constant(count_ty, ConstKind::Scalar { bits }, alloc)?;
                 let reduced = if signed_rem {
                     let bits = if rhs_width > 64 { 127 } else { 63 };
-                    let sign = self.constant(count_ty, ConstKind::Scalar { bits })?;
+                    let sign = self.constant(count_ty, ConstKind::Scalar { bits }, alloc)?;
                     signed_shift_count(count, bound, sign, |op, a, b| {
-                        self.emit_binary(expr, count_ty, op, a, b)
+                        self.emit_binary(expr, count_ty, op, a, b, alloc)
                     })?
                 } else {
-                    self.emit_binary(expr, count_ty, reduce, count, bound)?
+                    self.emit_binary(expr, count_ty, reduce, count, bound, alloc)?
                 };
                 (reduced, count_ty)
             };
             let rhs = if count_ty == ty {
                 rhs
             } else {
-                self.cast_value(expr, rhs, ty, CastKind::IntToInt)?
+                self.cast_value(expr, rhs, ty, CastKind::IntToInt, alloc)?
             };
             return self.assign(dest, Value::Binary { op, lhs, rhs }, self.span(expr));
         }
         if checked && matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul) {
-            let result = self.emit_binary(expr, ty, op, lhs, rhs)?;
+            let result = self.emit_binary(expr, ty, op, lhs, rhs, alloc)?;
             if op == BinOp::Mul {
-                self.assert_mul(expr, ty, width, signed, lhs, rhs, result)?;
+                self.assert_mul(expr, ty, width, signed, lhs, rhs, result, alloc)?;
             } else {
                 let overflow = if !signed && op == BinOp::Add {
-                    self.test_value(expr, BinOp::Lt, result, lhs)?
+                    self.test_value(expr, BinOp::Lt, result, lhs, alloc)?
                 } else if !signed {
-                    self.test_value(expr, BinOp::Lt, lhs, rhs)?
+                    self.test_value(expr, BinOp::Lt, lhs, rhs, alloc)?
                 } else {
-                    let first = self.emit_binary(expr, ty, BinOp::BitXor, lhs, result)?;
+                    let first = self.emit_binary(expr, ty, BinOp::BitXor, lhs, result, alloc)?;
                     let second_base = if op == BinOp::Add { result } else { lhs };
-                    let second = self.emit_binary(expr, ty, BinOp::BitXor, rhs, second_base)?;
+                    let second = self.emit_binary(expr, ty, BinOp::BitXor, rhs, second_base, alloc)?;
                     let overflow_bits =
-                        self.emit_binary(expr, ty, BinOp::BitAnd, first, second)?;
-                    let zero = self.constant(ty, ConstKind::Scalar { bits: 0 })?;
-                    self.test_value(expr, BinOp::Lt, overflow_bits, zero)?
+                        self.emit_binary(expr, ty, BinOp::BitAnd, first, second, alloc)?;
+                    let zero = self.constant(ty, ConstKind::Scalar { bits: 0 }, alloc)?;
+                    self.test_value(expr, BinOp::Lt, overflow_bits, zero, alloc)?
                 };
-                self.assert(expr, overflow, false, AssertKind::Overflow(op), &[])?;
+                self.assert(expr, overflow, false, AssertKind::Overflow(op), &[], alloc)?;
             }
             return self.assign(dest, Value::Use(result), self.span(expr));
         }
@@ -3876,32 +3924,33 @@ using alloc: Alloc<'a> {
         lhs: Operand,
         rhs: Operand,
         result: Operand,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         let span = self.span(expr);
         let join = self.block(BlockKind::Normal)?;
-        let zero = self.constant(ty, ConstKind::Scalar { bits: 0 })?;
-        let is_zero = self.test_value(expr, BinOp::Eq, rhs, zero)?;
-        self.test_switch(is_zero, 1, join, span)?;
+        let zero = self.constant(ty, ConstKind::Scalar { bits: 0 }, alloc)?;
+        let is_zero = self.test_value(expr, BinOp::Eq, rhs, zero, alloc)?;
+        self.test_switch(is_zero, 1, join, span, alloc)?;
         if signed {
             let neg_one =
-                self.constant(ty, ConstKind::Scalar { bits: u128::MAX >> (128 - width) })?;
-            let is_neg_one = self.test_value(expr, BinOp::Eq, rhs, neg_one)?;
+                self.constant(ty, ConstKind::Scalar { bits: u128::MAX >> (128 - width) }, alloc)?;
+            let is_neg_one = self.test_value(expr, BinOp::Eq, rhs, neg_one, alloc)?;
             let negative_one = self.block(BlockKind::Normal)?;
-            self.test_switch(is_neg_one, 1, negative_one, span)?;
+            self.test_switch(is_neg_one, 1, negative_one, span, alloc)?;
             let division_path = self
                 .current
                 .take()
                 .ok_or(malformed("missing AIR multiplication check continuation"))?;
             self.begin(negative_one)?;
-            let min = self.constant(ty, ConstKind::Scalar { bits: 1u128 << (width - 1) })?;
-            let overflow = self.test_value(expr, BinOp::Eq, lhs, min)?;
-            self.assert(expr, overflow, false, AssertKind::Overflow(BinOp::Mul), &[])?;
+            let min = self.constant(ty, ConstKind::Scalar { bits: 1u128 << (width - 1) }, alloc)?;
+            let overflow = self.test_value(expr, BinOp::Eq, lhs, min, alloc)?;
+            self.assert(expr, overflow, false, AssertKind::Overflow(BinOp::Mul), &[], alloc)?;
             self.emit(StmtKind::Goto(join), span)?;
             self.current = Some(division_path);
         }
-        let quotient = self.emit_binary(expr, ty, BinOp::Div, result, rhs)?;
-        let overflow = self.test_value(expr, BinOp::Ne, quotient, lhs)?;
-        self.assert(expr, overflow, false, AssertKind::Overflow(BinOp::Mul), &[])?;
+        let quotient = self.emit_binary(expr, ty, BinOp::Div, result, rhs, alloc)?;
+        let overflow = self.test_value(expr, BinOp::Ne, quotient, lhs, alloc)?;
+        self.assert(expr, overflow, false, AssertKind::Overflow(BinOp::Mul), &[], alloc)?;
         self.emit(StmtKind::Goto(join), span)?;
         self.begin(join)
     }
@@ -3912,37 +3961,38 @@ using alloc: Alloc<'a> {
         dest: PlaceId,
         operand: Operand,
         ty: AirTy,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         let span = self.span(expr);
-        let mut operand = self.scalar_base_operand(expr, operand)?;
+        let mut operand = self.scalar_base_operand(expr, operand, alloc)?;
         let mut from = self.node(self.operand_type(operand)?)?;
         let to = self.node(ty)?;
         if let (PNode::Adt(item, _), PNode::Int(_) | PNode::Uint(_)) = (from, to) {
             let source = match operand {
                 Operand::Copy(place) => place,
-                Operand::Move(_) | Operand::Const(_) => self.materialize(operand, expr)?,
+                Operand::Move(_) | Operand::Const(_) => self.materialize(operand, expr, alloc)?,
             };
-            let operand = self.enum_discriminant(expr, source, item)?;
+            let operand = self.enum_discriminant(expr, source, item, alloc)?;
             return self.assign(dest, Value::Cast { kind: CastKind::IntToInt, operand, ty }, span);
         }
         if matches!(from, PNode::FnDef(..)) && matches!(to, PNode::Int(_) | PNode::Uint(_)) {
             // Reification produces a code address. A thin raw pointer carries it without
             // needing the function signature for a call that will never occur here.
-            let unit = self.new_type(PNode::Tuple(List::EMPTY))?;
+            let unit = self.new_type(PNode::Tuple(List::EMPTY), alloc)?;
             from = PNode::Ptr(Mutbl::Not, self.ground_row(unit)?);
-            let ptr = self.new_type(from)?;
-            operand = self.cast_value(expr, operand, ptr, CastKind::ReifyFnPointer)?;
+            let ptr = self.new_type(from, alloc)?;
+            operand = self.cast_value(expr, operand, ptr, CastKind::ReifyFnPointer, alloc)?;
         }
         let mut kind = self.cast_kind(expr, from, to)?;
         let address = PNode::Uint(blaze_typeck::UintTy::Usize);
         // Stage B's address conversions require pointer-width integers.
         if kind == CastKind::ExposeAddr && to != address {
-            let address = self.new_type(address)?;
-            operand = self.cast_value(expr, operand, address, kind)?;
+            let address = self.new_type(address, alloc)?;
+            operand = self.cast_value(expr, operand, address, kind, alloc)?;
             kind = CastKind::IntToInt;
         } else if kind == CastKind::FromExposedAddr && from != address {
-            let address = self.new_type(address)?;
-            operand = self.cast_value(expr, operand, address, CastKind::IntToInt)?;
+            let address = self.new_type(address, alloc)?;
+            operand = self.cast_value(expr, operand, address, CastKind::IntToInt, alloc)?;
         }
         self.assign(dest, Value::Cast { kind, operand, ty }, span)
     }
@@ -3987,9 +4037,9 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
 
     /// Pure type-only check (emits zero AIR) verifying `scrutinee` peels through `<= 256`
     /// references to `PNode::Str`, preventing double evaluation of `scrutinee` on fast-path bailout.
-    fn scrutinee_peels_to_str(&mut self, scrutinee: ExprId) -> Result<bool, BuildError>
-    using alloc: Alloc<'a> {
-        let mut ty = self.adjusted_type(scrutinee)?;
+    fn scrutinee_peels_to_str(&mut self, scrutinee: ExprId, alloc: Alloc<'a>) -> Result<bool, BuildError>
+{
+        let mut ty = self.adjusted_type(scrutinee, alloc)?;
         for _ in 0..256 {
             if matches!(self.node(ty)?, PNode::Str) {
                 return Ok(true);
@@ -3997,13 +4047,13 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             let Some(inner) = self.pattern_pointee(ty)? else {
                 return Ok(false);
             };
-            ty = self.air_type(inner)?;
+            ty = self.air_type(inner, alloc)?;
         }
         Ok(false)
     }
 
-    fn regex_str_place(&mut self, mut source: PlaceId) -> Result<Option<PlaceId>, BuildError>
-    using alloc: Alloc<'a> {
+    fn regex_str_place(&mut self, mut source: PlaceId, alloc: Alloc<'a>) -> Result<Option<PlaceId>, BuildError>
+{
         for _ in 0..256 {
             let ty = self.place_row(source)?.ty;
             if matches!(self.node(ty)?, PNode::Str) {
@@ -4012,7 +4062,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             let Some(inner) = self.pattern_pointee(ty)? else {
                 return Ok(None);
             };
-            let inner = self.air_type(inner)?;
+            let inner = self.air_type(inner, alloc)?;
             source = self.project(source, Proj::Deref, inner)?;
         }
         Ok(None)
@@ -4028,8 +4078,9 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         source: PlaceId,
         fail: Block,
         expr: ExprId,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
-        let Some(str_place) = self.regex_str_place(source)? else {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
+        let Some(str_place) = self.regex_str_place(source, alloc)? else {
             return Err(BuildError::UnsupportedPat {
                 pat,
                 what: "a regex pattern with an incompatible non-`str` scrutinee",
@@ -4061,7 +4112,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         }
         let matched = self.block(BlockKind::Normal)?;
         let span = self.pat_span(pat);
-        self.emit_compiled_regex_dispatch(&report.compiled, str_place, &[matched], fail, expr, span)?;
+        self.emit_compiled_regex_dispatch(&report.compiled, str_place, &[matched], fail, expr, span, alloc)?;
         self.begin(matched)
     }
 
@@ -4075,13 +4126,14 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         scrutinee: ExprId,
         arms_list: List,
         dest: PlaceId,
-    ) -> Result<bool, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<bool, BuildError> {
         let arms = self
             .body
             .arms
             .get(super::list_range(arms_list)?)
             .ok_or(malformed("AIR match arms"))?;
-        if arms.is_empty() || !self.scrutinee_peels_to_str(scrutinee)? {
+        if arms.is_empty() || !self.scrutinee_peels_to_str(scrutinee, alloc)? {
             return Ok(false);
         }
 
@@ -4100,7 +4152,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             if arm.guard.is_some() {
                 return Ok(false);
             }
-            let has_binds = !self.pattern_bindings(arm.pat, None)?.0.is_empty();
+            let has_binds = !self.pattern_bindings(arm.pat, None, alloc)?.0.is_empty();
             arm_has_bindings.push(has_binds);
             work.clear();
             work.push(arm.pat);
@@ -4186,8 +4238,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         let span = self.span(expr);
         let outer = self.work.0.live.len();
         let outer_defers = self.work.0.defers.len();
-        let scrutinee_place = self.place_base(scrutinee)?;
-        let Some(str_place) = self.regex_str_place(scrutinee_place)? else {
+        let scrutinee_place = self.place_base(scrutinee, alloc)?;
+        let Some(str_place) = self.regex_str_place(scrutinee_place, alloc)? else {
             return Err(malformed("a regex match scrutinee whose type peeled to `str` failed deref"));
         };
 
@@ -4224,6 +4276,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             fallback_block,
             expr,
             span,
+            alloc,
         )?;
 
         for ((arm, &entry), &has_bindings) in arms.iter().zip(arm_entry_blocks.iter()).zip(arm_has_bindings.iter()) {
@@ -4236,9 +4289,9 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             if has_bindings {
                 self.bind_pattern(arm.pat, scrutinee_place)?;
             }
-            self.lower_into(arm.body, dest)?;
+            self.lower_into(arm.body, dest, alloc)?;
             if self.current.is_some() {
-                self.exit_scope(mark, defers, span)?;
+                self.exit_scope(mark, defers, span, alloc)?;
                 self.emit(StmtKind::Goto(join), span)?;
             }
             self.work.0.live.truncate(mark);
@@ -4252,7 +4305,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
 
         if self.has_jump(join)? {
             self.begin(join)?;
-            self.exit_scope(outer, outer_defers, span)?;
+            self.exit_scope(outer, outer_defers, span, alloc)?;
         }
         self.work.0.live.truncate(outer);
         self.work.0.defers.truncate(outer_defers);
@@ -4267,9 +4320,10 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         fallback: Block,
         expr: ExprId,
         span: Span,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         if let Some(trie) = compiled.suffix_fast_path() {
-            self.emit_reverse_suffix_trie(trie, str_place, arm_blocks, fallback, expr, span)
+            self.emit_reverse_suffix_trie(trie, str_place, arm_blocks, fallback, expr, span, alloc)
         } else {
             self.emit_complete_dfa(
                 compiled.dfa(),
@@ -4279,6 +4333,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 fallback,
                 expr,
                 span,
+                alloc,
             )
         }
     }
@@ -4293,14 +4348,15 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         fallback: Block,
         expr: ExprId,
         span: Span,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         let n_nodes = trie.node_count();
         if n_nodes == 0 {
             return self.emit(StmtKind::Goto(fallback), span);
         }
-        let len = self.pattern_len(str_place, expr, span)?;
+        let len = self.pattern_len(str_place, expr, span, alloc)?;
         let usize_ty = self.operand_type(len)?;
-        let byte_ty = self.new_type(PNode::Uint(UintTy::U8))?;
+        let byte_ty = self.new_type(PNode::Uint(UintTy::U8), alloc)?;
         let idx_local = self.local(usize_ty, NonParamLocalKind::Temp(expr.0), true)?;
 
         let mut node_blocks = super::scratch(CapVec::<Block>::with_capacity(n_nodes), alloc);
@@ -4332,8 +4388,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             }
 
             let d_const = self.constant(usize_ty, ConstKind::Scalar { bits: Cast::<usize, u128>::widen(depth) })?;
-            let has_more = self.test_value(expr, BinOp::Gt, len, d_const)?;
-            self.test_switch(has_more, 0, default_target, span)?;
+            let has_more = self.test_value(expr, BinOp::Gt, len, d_const, alloc)?;
+            self.test_switch(has_more, 0, default_target, span, alloc)?;
 
             let next_depth = depth.checked_add(1).ok_or(malformed("regex suffix depth overflow"))?;
             let offset = self.constant(usize_ty, ConstKind::Scalar { bits: Cast::<usize, u128>::widen(next_depth) })?;
@@ -4369,7 +4425,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         fallback: Block,
         expr: ExprId,
         span: Span,
-    ) -> Result<(), BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), BuildError> {
         let num_states = dfa.state_count();
         let num_classes = dfa.class_count();
         if num_states == 0 || num_classes == 0 {
@@ -4383,10 +4440,10 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             return self.emit(StmtKind::Goto(fallback), span);
         }
 
-        let len = self.pattern_len(str_place, expr, span)?;
+        let len = self.pattern_len(str_place, expr, span, alloc)?;
         let usize_ty = self.operand_type(len)?;
-        let byte_ty = self.new_type(PNode::Uint(UintTy::U8))?;
-        let u32_ty = self.new_type(PNode::Uint(UintTy::U32))?;
+        let byte_ty = self.new_type(PNode::Uint(UintTy::U8), alloc)?;
+        let u32_ty = self.new_type(PNode::Uint(UintTy::U32), alloc)?;
 
         let idx = self.local(usize_ty, NonParamLocalKind::Temp(expr.0), true)?;
         let state = self.local(u32_ty, NonParamLocalKind::Temp(expr.0), true)?;
@@ -4407,8 +4464,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
 
         // 1. Loop head: check `idx < len`, load `b0 = str[idx]`, split ASCII vs non-ASCII.
         self.begin(loop_head)?;
-        let more = self.test_value(expr, BinOp::Lt, Operand::Copy(idx), len)?;
-        self.test_switch(more, 0, accept_dispatch, span)?;
+        let more = self.test_value(expr, BinOp::Lt, Operand::Copy(idx), len, alloc)?;
+        self.test_switch(more, 0, accept_dispatch, span, alloc)?;
 
         let b0_proj = Proj::Index(self.place_row(idx)?.local);
         let b0_place = self.project(str_place, b0_proj, byte_ty)?;
@@ -4416,8 +4473,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         self.assign(b0_local, Value::Use(Operand::Copy(b0_place)), span)?;
 
         let c_128 = self.constant(byte_ty, ConstKind::Scalar { bits: 128 })?;
-        let is_ascii = self.test_value(expr, BinOp::Lt, Operand::Copy(b0_local), c_128)?;
-        self.test_switch(is_ascii, 0, non_ascii_block, span)?;
+        let is_ascii = self.test_value(expr, BinOp::Lt, Operand::Copy(b0_local), c_128, alloc)?;
+        self.test_switch(is_ascii, 0, non_ascii_block, span, alloc)?;
 
         // 2. ASCII fast path: `idx += 1`, classify `b0` in 1 `SwitchInt`.
         self.assign(
@@ -4496,8 +4553,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             let b4 = self.block(BlockKind::Normal)?;
             let step_done = self.block(BlockKind::Normal)?;
 
-            let is_2 = self.test_value(expr, BinOp::Lt, Operand::Copy(b0_local), c_e0)?;
-            self.test_switch(is_2, 0, b3_or_4, span)?;
+            let is_2 = self.test_value(expr, BinOp::Lt, Operand::Copy(b0_local), c_e0, alloc)?;
+            self.test_switch(is_2, 0, b3_or_4, span, alloc)?;
             self.assign(
                 idx,
                 Value::Binary { op: BinOp::Add, lhs: Operand::Copy(idx), rhs: two_usize },
@@ -4506,8 +4563,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             self.emit(StmtKind::Goto(step_done), span)?;
 
             self.begin(b3_or_4)?;
-            let is_3 = self.test_value(expr, BinOp::Lt, Operand::Copy(b0_local), c_f0)?;
-            self.test_switch(is_3, 0, b4, span)?;
+            let is_3 = self.test_value(expr, BinOp::Lt, Operand::Copy(b0_local), c_f0, alloc)?;
+            self.test_switch(is_3, 0, b4, span, alloc)?;
             self.assign(
                 idx,
                 Value::Binary { op: BinOp::Add, lhs: Operand::Copy(idx), rhs: three_usize },
@@ -4550,31 +4607,31 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             let classify_cp = self.block(BlockKind::Normal)?;
 
             // 2-byte UTF-8: ((b0 & 0x1F) << 6) | (b1 & 0x3F)
-            let is_2 = self.test_value(expr, BinOp::Lt, Operand::Copy(b0_local), c_e0)?;
-            self.test_switch(is_2, 0, b3_or_4, span)?;
+            let is_2 = self.test_value(expr, BinOp::Lt, Operand::Copy(b0_local), c_e0, alloc)?;
+            self.test_switch(is_2, 0, b3_or_4, span, alloc)?;
             let m0 = self.local(u32_ty, NonParamLocalKind::Temp(expr.0), false)?;
             self.assign(m0, Value::Binary { op: BinOp::BitAnd, lhs: Operand::Copy(b0_u32), rhs: c_1f }, span)?;
             let s0 = self.local(u32_ty, NonParamLocalKind::Temp(expr.0), false)?;
             self.assign(s0, Value::Binary { op: BinOp::Shl, lhs: Operand::Copy(m0), rhs: c_6 }, span)?;
-            let c1 = self.load_utf8_cont(str_place, idx, tmp_idx, one_usize, byte_ty, u32_ty, c_3f, expr, span)?;
+            let c1 = self.load_utf8_cont(str_place, idx, tmp_idx, one_usize, byte_ty, u32_ty, c_3f, expr, span, alloc)?;
             self.assign(cp, Value::Binary { op: BinOp::BitOr, lhs: Operand::Copy(s0), rhs: Operand::Copy(c1) }, span)?;
             self.assign(idx, Value::Binary { op: BinOp::Add, lhs: Operand::Copy(idx), rhs: two_usize }, span)?;
             self.emit(StmtKind::Goto(classify_cp), span)?;
 
             // 3-byte UTF-8: ((b0 & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F)
             self.begin(b3_or_4)?;
-            let is_3 = self.test_value(expr, BinOp::Lt, Operand::Copy(b0_local), c_f0)?;
-            self.test_switch(is_3, 0, b4, span)?;
+            let is_3 = self.test_value(expr, BinOp::Lt, Operand::Copy(b0_local), c_f0, alloc)?;
+            self.test_switch(is_3, 0, b4, span, alloc)?;
             let m0 = self.local(u32_ty, NonParamLocalKind::Temp(expr.0), false)?;
             self.assign(m0, Value::Binary { op: BinOp::BitAnd, lhs: Operand::Copy(b0_u32), rhs: c_0f }, span)?;
             let s0 = self.local(u32_ty, NonParamLocalKind::Temp(expr.0), false)?;
             self.assign(s0, Value::Binary { op: BinOp::Shl, lhs: Operand::Copy(m0), rhs: c_12 }, span)?;
-            let c1 = self.load_utf8_cont(str_place, idx, tmp_idx, one_usize, byte_ty, u32_ty, c_3f, expr, span)?;
+            let c1 = self.load_utf8_cont(str_place, idx, tmp_idx, one_usize, byte_ty, u32_ty, c_3f, expr, span, alloc)?;
             let s1 = self.local(u32_ty, NonParamLocalKind::Temp(expr.0), false)?;
             self.assign(s1, Value::Binary { op: BinOp::Shl, lhs: Operand::Copy(c1), rhs: c_6 }, span)?;
             let p01 = self.local(u32_ty, NonParamLocalKind::Temp(expr.0), false)?;
             self.assign(p01, Value::Binary { op: BinOp::BitOr, lhs: Operand::Copy(s0), rhs: Operand::Copy(s1) }, span)?;
-            let c2 = self.load_utf8_cont(str_place, idx, tmp_idx, two_usize, byte_ty, u32_ty, c_3f, expr, span)?;
+            let c2 = self.load_utf8_cont(str_place, idx, tmp_idx, two_usize, byte_ty, u32_ty, c_3f, expr, span, alloc)?;
             self.assign(cp, Value::Binary { op: BinOp::BitOr, lhs: Operand::Copy(p01), rhs: Operand::Copy(c2) }, span)?;
             self.assign(idx, Value::Binary { op: BinOp::Add, lhs: Operand::Copy(idx), rhs: three_usize }, span)?;
             self.emit(StmtKind::Goto(classify_cp), span)?;
@@ -4585,17 +4642,17 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             self.assign(m0, Value::Binary { op: BinOp::BitAnd, lhs: Operand::Copy(b0_u32), rhs: c_07 }, span)?;
             let s0 = self.local(u32_ty, NonParamLocalKind::Temp(expr.0), false)?;
             self.assign(s0, Value::Binary { op: BinOp::Shl, lhs: Operand::Copy(m0), rhs: c_18 }, span)?;
-            let c1 = self.load_utf8_cont(str_place, idx, tmp_idx, one_usize, byte_ty, u32_ty, c_3f, expr, span)?;
+            let c1 = self.load_utf8_cont(str_place, idx, tmp_idx, one_usize, byte_ty, u32_ty, c_3f, expr, span, alloc)?;
             let s1 = self.local(u32_ty, NonParamLocalKind::Temp(expr.0), false)?;
             self.assign(s1, Value::Binary { op: BinOp::Shl, lhs: Operand::Copy(c1), rhs: c_12 }, span)?;
             let p01 = self.local(u32_ty, NonParamLocalKind::Temp(expr.0), false)?;
             self.assign(p01, Value::Binary { op: BinOp::BitOr, lhs: Operand::Copy(s0), rhs: Operand::Copy(s1) }, span)?;
-            let c2 = self.load_utf8_cont(str_place, idx, tmp_idx, two_usize, byte_ty, u32_ty, c_3f, expr, span)?;
+            let c2 = self.load_utf8_cont(str_place, idx, tmp_idx, two_usize, byte_ty, u32_ty, c_3f, expr, span, alloc)?;
             let s2 = self.local(u32_ty, NonParamLocalKind::Temp(expr.0), false)?;
             self.assign(s2, Value::Binary { op: BinOp::Shl, lhs: Operand::Copy(c2), rhs: c_6 }, span)?;
             let p012 = self.local(u32_ty, NonParamLocalKind::Temp(expr.0), false)?;
             self.assign(p012, Value::Binary { op: BinOp::BitOr, lhs: Operand::Copy(p01), rhs: Operand::Copy(s2) }, span)?;
-            let c3 = self.load_utf8_cont(str_place, idx, tmp_idx, three_usize, byte_ty, u32_ty, c_3f, expr, span)?;
+            let c3 = self.load_utf8_cont(str_place, idx, tmp_idx, three_usize, byte_ty, u32_ty, c_3f, expr, span, alloc)?;
             self.assign(cp, Value::Binary { op: BinOp::BitOr, lhs: Operand::Copy(p012), rhs: Operand::Copy(c3) }, span)?;
             self.assign(idx, Value::Binary { op: BinOp::Add, lhs: Operand::Copy(idx), rhs: four_usize }, span)?;
             self.emit(StmtKind::Goto(classify_cp), span)?;
@@ -4605,8 +4662,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             let c_surr = self.constant(u32_ty, ConstKind::Scalar { bits: 0xD800 })?;
             let c_surr_len = self.constant(u32_ty, ConstKind::Scalar { bits: 0x800 })?;
             let after_adj = self.block(BlockKind::Normal)?;
-            let above_surr = self.test_value(expr, BinOp::Ge, Operand::Copy(cp), c_surr)?;
-            self.test_switch(above_surr, 0, after_adj, span)?;
+            let above_surr = self.test_value(expr, BinOp::Ge, Operand::Copy(cp), c_surr, alloc)?;
+            self.test_switch(above_surr, 0, after_adj, span, alloc)?;
             self.assign(cp, Value::Binary { op: BinOp::Sub, lhs: Operand::Copy(cp), rhs: c_surr_len }, span)?;
             self.emit(StmtKind::Goto(after_adj), span)?;
             self.begin(after_adj)?;
@@ -4621,10 +4678,10 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 let next_check = self.block(BlockKind::Normal)?;
                 let c_lo = self.constant(u32_ty, ConstKind::Scalar { bits: u128::from(lo) })?;
                 let c_hi = self.constant(u32_ty, ConstKind::Scalar { bits: u128::from(hi) })?;
-                let ge_lo = self.test_value(expr, BinOp::Ge, Operand::Copy(cp), c_lo)?;
-                self.test_switch(ge_lo, 0, next_check, span)?;
-                let le_hi = self.test_value(expr, BinOp::Le, Operand::Copy(cp), c_hi)?;
-                self.test_switch(le_hi, 0, next_check, span)?;
+                let ge_lo = self.test_value(expr, BinOp::Ge, Operand::Copy(cp), c_lo, alloc)?;
+                self.test_switch(ge_lo, 0, next_check, span, alloc)?;
+                let le_hi = self.test_value(expr, BinOp::Le, Operand::Copy(cp), c_hi, alloc)?;
+                self.test_switch(le_hi, 0, next_check, span, alloc)?;
                 let c_const = self.constant(u32_ty, ConstKind::Scalar { bits: Cast::<usize, u128>::widen(c_idx) })?;
                 self.assign(cls, Value::Use(c_const), span)?;
                 self.emit(StmtKind::Goto(transition_block), span)?;
@@ -4727,7 +4784,8 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         mask_3f: Operand,
         expr: ExprId,
         span: Span,
-    ) -> Result<PlaceId, BuildError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<PlaceId, BuildError> {
         self.assign(
             tmp_idx,
             Value::Binary { op: BinOp::Add, lhs: Operand::Copy(idx), rhs: off },
@@ -4808,10 +4866,8 @@ mod record_multi_spread_tests {
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
         let mut fields = crate::guarded::scratch(CapVec::new(), alloc);
-        with alloc = alloc {
-            for i in (0..65).rev() {
-                fields.push(StructField::new(blaze_typeck::Name::of_index(i)));
-            }
+        for i in (0..65).rev() {
+            fields.push(StructField::new(blaze_typeck::Name::of_index(i)), alloc);
         }
         let names = StructField::index(&fields, alloc)?;
         for (i, field) in fields.iter().enumerate() {

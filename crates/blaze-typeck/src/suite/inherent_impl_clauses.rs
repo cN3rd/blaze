@@ -248,9 +248,9 @@ fn inherent_assoc_const_whose_impl_clause_fails_yields_to_in_scope_trait() {
     let only_inh = fx.imp("impl<T: IsOpt> OnlyInh<T>", 1, only_t, None, &[], Vec::from([t_is_opt]));
     fx.impl_const(only_inh, "YES", u16_);
 
-    let sp_u8 = fx.adt(sp, &[u8_]);
-    let sp_u16 = fx.adt(sp, &[u16_]);
-    let only_u8 = fx.adt(only, &[u8_]);
+    let _sp_u8 = fx.adt(sp, &[u8_]);
+    let _sp_u16 = fx.adt(sp, &[u16_]);
+    let _only_u8 = fx.adt(only, &[u8_]);
 
     let f_trait = fx.func("f_trait", 0, &[], u8_, Vec::new());
     let f_trait_wrong_ret = fx.func("f_trait_wrong_ret", 0, &[], u16_, Vec::new());

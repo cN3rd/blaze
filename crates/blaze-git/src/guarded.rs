@@ -60,8 +60,8 @@ pub(crate) fn guard<'a, T: for<'b> DropWith<Alloc<'b>>>(
 pub struct Text<'a>(Guarded<'a, String>);
 
 impl<'a> Text<'a> {
-    pub(crate) fn new(text: &str) -> Self using alloc: Alloc<'a> {
-        Self::from_guard(guard(String::from_str(text), alloc))
+    pub(crate) fn new(text: &str, alloc: Alloc<'a>) -> Self {
+        Self::from_guard(guard(String::from_str(text, alloc), alloc))
     }
 
     pub(crate) fn from_guard(#[blaze::consumes] value: Guarded<'a, String>) -> Self {
@@ -70,7 +70,7 @@ impl<'a> Text<'a> {
 
     /// Copy a string into the result's allocator.
     pub fn from_str_in(text: &str, alloc: Alloc<'a>) -> Self {
-        with alloc = alloc { Self::new(text) }
+        Self::new(text, alloc)
     }
 
     /// Borrow the UTF-8 contents.
@@ -123,12 +123,12 @@ pub struct Scratch<'a, T>(Guarded<'a, Vec<T>>);
 impl<'a, T> Scratch<'a, T> {
     /// Bind the allocator at a driver boundary.
     pub fn new_in(alloc: Alloc<'a>) -> Self {
-        with alloc = alloc { Self::new() }
+        Self::new(alloc)
     }
 
     /// Reserve up to 64 MiB initially. Larger hints grow as elements arrive.
     pub fn with_capacity_in(capacity: usize, alloc: Alloc<'a>) -> Self {
-        with alloc = alloc { Self::with_capacity(capacity) }
+        Self::with_capacity(capacity, alloc)
     }
 
     /// Copy a slice into the result's allocator.
@@ -136,7 +136,7 @@ impl<'a, T> Scratch<'a, T> {
     where
         T: Clone,
     {
-        with alloc = alloc { Self(guard(Vec::from_slice(values), alloc)) }
+        Self(guard(Vec::from_slice(values, alloc), alloc))
     }
 
     pub(crate) fn alloc(&self) -> Alloc<'a> {
@@ -145,16 +145,16 @@ impl<'a, T> Scratch<'a, T> {
 
     /// Grow with the grant already held for cleanup.
     pub fn push_in(&mut self, #[blaze::consumes] value: T) {
-        with alloc = self.alloc() { self.0.0.push(value) }
+        { let alloc = self.alloc(); self.0.0.push(value, alloc) }
     }
 
-    pub(crate) fn new() -> Self using alloc: Alloc<'a> {
+    pub(crate) fn new(alloc: Alloc<'a>) -> Self {
         Self(guard(Vec::new(), alloc))
     }
 
-    pub(crate) fn with_capacity(capacity: usize) -> Self using alloc: Alloc<'a> {
+    pub(crate) fn with_capacity(capacity: usize, alloc: Alloc<'a>) -> Self {
         let max_hint = (64 << 20) / core::mem::size_of::<T>().max(1);
-        Self(guard(Vec::with_capacity(capacity.min(max_hint)), alloc))
+        Self(guard(Vec::with_capacity(capacity.min(max_hint), alloc), alloc))
     }
 }
 
@@ -196,13 +196,13 @@ impl<T: PartialEq> PartialEq for Scratch<'_, T> {
 impl<T: Eq> Eq for Scratch<'_, T> {}
 
 #[cfg(test)]
-pub(crate) fn format_into(out: &mut String, args: fmt::Arguments<'_>) using alloc: Alloc<'_> {
+pub(crate) fn format_into(out: &mut String, args: fmt::Arguments<'_>, alloc: Alloc<'_>) {
     struct Writer<'s, 'a>(&'s mut String, Alloc<'a>);
 
     impl fmt::Write for Writer<'_, '_> {
         fn write_str(&mut self, text: &str) -> fmt::Result {
-            with alloc = self.1 {
-                self.0.push_str(text);
+            { let alloc = self.1;
+                self.0.push_str(text, alloc);
             }
             Ok(())
         }
@@ -217,8 +217,6 @@ pub(crate) fn format_scratch<'a>(
     args: fmt::Arguments<'_>,
 ) -> Guarded<'a, String> {
     let mut buffer = guard(String::new(), alloc);
-    with alloc = alloc {
-        format_into(&mut buffer.0, args);
-    }
+    format_into(&mut buffer.0, args, alloc);
     buffer
 }

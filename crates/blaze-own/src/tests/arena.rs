@@ -160,9 +160,9 @@ fn a_test_arena_resets_and_frees() {
         // The first chunk, of the size asked for; then one for what it cannot hold.
         arena.put(1u64);
         assert_eq!(test.held(), 1 << 10);
-        with alloc = arena.alloc() {
+        { let alloc = arena.alloc();
             let mut big = cap::Vec::new();
-            big.extend_from_iter((0..=u8::MAX).cycle().take(5000));
+            big.extend_from_iter((0..=u8::MAX).cycle().take(5000), alloc);
             assert!(test.held() > 1 << 10, "a second chunk for what the first could not hold");
             assert!(big.iter().copied().eq((0..=u8::MAX).cycle().take(5000)));
             big.drop_in_bump();
@@ -174,9 +174,9 @@ fn a_test_arena_resets_and_frees() {
     let small = arena.put_slice(&[1u32, 2, 3]);
     assert_eq!(small, [1, 2, 3]);
     let total = testing::with_arena(|arena| {
-        with alloc = arena.alloc() {
+        { let alloc = arena.alloc();
             let mut v = cap::Vec::new();
-            v.extend_from_iter(1u64..=100);
+            v.extend_from_iter(1u64..=100, alloc);
             let total = v.iter().sum::<u64>();
             v.drop_in_bump();
             total
@@ -193,17 +193,17 @@ fn arena_string_matches_std() {
     const PIECES: [&str; 6] = ["", "a", "é", "日本", "🦀", "xyz"];
     blaze_sim::check(cases(300), |tape: &Tape| -> Result<(), Broke> {
         testing::with_arena(|arena| {
-            with alloc = arena.alloc() {
+            { let alloc = arena.alloc();
                 let mut ours = cap::String::new();
                 let mut model = StdString::new();
                 for _ in 0..tape.index(40, "steps") {
                     let piece = PIECES[tape.index(PIECES.len(), "piece")];
                     if tape.coin("append") {
-                        ours.push_str(piece);
+                        ours.push_str(piece, alloc);
                         model.push_str(piece);
                     } else if tape.coin("character") {
                         let ch = piece.chars().next().unwrap_or('z');
-                        ours.push(ch);
+                        ours.push(ch, alloc);
                         model.push(ch);
                     } else {
                         let cuts: StdVec<usize> = model.char_indices().map(|(at, _)| at).chain([model.len()]).collect();
@@ -227,18 +227,18 @@ fn arena_string_matches_std() {
 fn arena_string_refuses_a_piece_whole_and_checks_boundaries() {
     let inline = Inline::<8>::new();
     let erased = Erased::new(&inline);
-    with alloc = erased.handle() {
-        let mut s = cap::String::with_capacity(8);
-        s.push_str("abcdef");
-        assert!(matches!(s.try_push_str("ghi"), Err(AllocFailure::Refused { .. })));
+    { let alloc = erased.handle();
+        let mut s = cap::String::with_capacity(8, alloc);
+        s.push_str("abcdef", alloc);
+        assert!(matches!(s.try_push_str("ghi", alloc), Err(AllocFailure::Refused { .. })));
         assert_eq!(s.as_str(), "abcdef", "the refused piece wrote nothing");
-        s.push('g');
+        s.push('g', alloc);
         assert_eq!(s.as_str(), "abcdefg");
         s.truncate(0);
-        s.push_str("日本");
+        s.push_str("日本", alloc);
         let caught = catch_unwind(AssertUnwindSafe(|| s.truncate(1)));
         assert!(caught.is_err(), "a cut inside a character panics");
         assert_eq!(s.as_str(), "日本");
-        s.free();
+        s.free(alloc);
     }
 }

@@ -21,7 +21,7 @@ fn drops_of(w: &TestWorld, b: &BodyBuf, root: ExprId, g: PNode) -> Result<Vec<i3
     let seen = {
         let mut gb = BodyBuf::new();
         let p = gb.bind("to_drop");
-        with alloc = blaze_own::testing::heap().alloc() {
+        { let alloc = blaze_own::testing::heap().alloc();
             gb.params.0.push(p);
         }
         let groot = gb.block(&[], None);

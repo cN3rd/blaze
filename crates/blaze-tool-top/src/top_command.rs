@@ -424,7 +424,7 @@ fn run_interactive_tui(
 
         let erased = Erased::new(cx.frame());
         let alloc = erased.handle();
-        let mut frame_buf = with alloc = alloc { guard(String::with_capacity(16 * 1024), alloc) };
+        let mut frame_buf = { guard(String::with_capacity(16 * 1024, alloc), alloc) };
         let mut scratch = Frame::with_reserve(256 * 1024, bstd::mem::Tag::Other)
             .map_err(|err| CliError::context("blaze top: cannot allocate scratch frame", err))?;
 
@@ -584,10 +584,8 @@ pub(crate) fn render_snapshot_tab<'f>(
 ) -> Result<Guarded<'f, String>, CliError> {
     let value = build_snapshot_value(snap, sort, alloc);
     let mut text = guard(String::new(), alloc);
-    with alloc = alloc {
-        bstd::tab::write_into(&value, &mut text.0, bstd::tab::WriteOptions::PRETTY)
-            .map_err(|err| CliError::context("blaze top: failed to encode blaze-tab snapshot", err))?;
-    }
+    bstd::tab::write_into(&value, &mut text.0, bstd::tab::WriteOptions::PRETTY, alloc)
+        .map_err(|err| CliError::context("blaze top: failed to encode blaze-tab snapshot", err))?;
     Ok(text)
 }
 
@@ -598,8 +596,8 @@ pub(crate) fn render_snapshot_json<'f>(
     alloc: Alloc<'f>,
 ) -> Result<Guarded<'f, String>, CliError> {
     let value = build_snapshot_value(snap, sort, alloc);
-    let text = with alloc = alloc {
-        bstd::json::to_string_planted(&value, bstd::json::WriteOptions::COMPACT, blaze_own::planted::NoPlant)
+    let text = {
+        bstd::json::to_string_planted(&value, bstd::json::WriteOptions::COMPACT, blaze_own::planted::NoPlant, alloc)
             .map_err(|err| CliError::context("blaze top: failed to encode JSON snapshot", err))?
     };
     Ok(guard(text, alloc))

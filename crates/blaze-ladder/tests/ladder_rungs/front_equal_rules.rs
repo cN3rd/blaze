@@ -1790,8 +1790,8 @@ pub extern "C" fn __rust_enable_lse() {}
         let mut maker = blaze_ladder::run::make_one::Maker::new(names_rec, Some(main_key), &builder, a);
         let mut walk = blaze_ladder::body_ids::Walk::new_in(a);
         let mut main_name = blaze_ladder::body_ids::EntryBuffer::new(blaze_own::cap::Vec::new(), a);
-        with alloc = a {
-            blaze_ladder::symbols::encode_instance_into(main_key, List::EMPTY, ground.view(), &mut main_name).must("encode main");
+        { let alloc = a;
+            blaze_ladder::symbols::encode_instance_into(main_key, List::EMPTY, ground.view(), &mut main_name, alloc).must("encode main");
         }
         let main_row = walk.root::<RunError>((main_key, &main_name), 256).must("root main");
         let init_row = walk.root_static::<RunError>(rust_lse_init_key, 256).must("root RUST_LSE_INIT");
@@ -1810,8 +1810,8 @@ pub extern "C" fn __rust_enable_lse() {}
             match walk.kind(r) {
                 blaze_ladder::body_ids::RowKind::Instance => {
                     let view = blaze_ladder::code_records::EntryView::read(entry_bytes).must("entry view");
-                    with alloc = a {
-                        exported_fns.push(blaze_export::RecordFunction { symbol: sym, record: view.record, tier: blaze_export::Tier::Fast });
+                    { let alloc = a;
+                        exported_fns.push(blaze_export::RecordFunction { symbol: sym, record: view.record, tier: blaze_export::Tier::Fast }, alloc);
                     }
                 }
                 blaze_ladder::body_ids::RowKind::Static => {
@@ -1826,8 +1826,8 @@ pub extern "C" fn __rust_enable_lse() {}
                             let idx = usize::try_from(w.target).must("target idx");
                             Some(dv.target(idx))
                         };
-                        with alloc = a {
-                            words.push(blaze_export::DataWord { at: w.at, target, addend: w.addend });
+                        { let alloc = a;
+                            words.push(blaze_export::DataWord { at: w.at, target, addend: w.addend }, alloc);
                         }
                     }
                     let place = match dv.place() {
@@ -1837,7 +1837,7 @@ pub extern "C" fn __rust_enable_lse() {}
                     };
                     let align = u32::try_from(dv.align()).must("datum align");
                     let words_slice = frame.alloc_slice_copy(words.as_slice());
-                    with alloc = a {
+                    { let alloc = a;
                         exported_data.push(blaze_export::Data {
                             target: blaze_code::record::Target { space: blaze_code::record::Space::Static, symbol: sym },
                             bytes: dv.bytes(),
@@ -1845,7 +1845,8 @@ pub extern "C" fn __rust_enable_lse() {}
                             words: words_slice,
                             outside: &[],
                             place,
-                        });
+                        },
+                        alloc);
                     }
                 }
                 blaze_ladder::body_ids::RowKind::ThreadLocal => panic!("unexpected thread local"),

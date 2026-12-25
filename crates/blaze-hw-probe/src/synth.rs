@@ -164,7 +164,8 @@ pub fn synthesize_top_k_schedules(
     problem: ProblemSpec,
     profile: &HardwareProfile,
     top_k: usize,
-) -> Result<Vec<SynthesizedSchedule>, SynthError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<SynthesizedSchedule>, SynthError> {
     let ctx = SynthContext::validate(problem, profile)?;
     if top_k == 0 {
         return Ok(Vec::new());
@@ -176,7 +177,7 @@ pub fn synthesize_top_k_schedules(
         move |rows| rows.drop_with(alloc),
     );
     enumerate_verified(&ctx, |score, sched| {
-        ranked.push((score, sched));
+        ranked.push((score, sched), alloc);
     });
 
     if ranked.is_empty() {
@@ -186,9 +187,9 @@ pub fn synthesize_top_k_schedules(
     ranked.sort_unstable_by(|(sa, a), (sb, b)| compare_candidates(*sa, a, *sb, b));
     ranked.truncate(top_k);
 
-    let mut out = LinearGuard::new(Vec::with_capacity(ranked.len()), |v| v.drop_with(alloc));
+    let mut out = LinearGuard::new(Vec::with_capacity(ranked.len(), alloc), |v| v.drop_with(alloc));
     for (_, sched) in ranked.iter().copied() {
-        out.push(sched);
+        out.push(sched, alloc);
     }
     Ok(LinearGuard::dismiss(out))
 }

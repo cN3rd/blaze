@@ -124,7 +124,7 @@ pub struct DetachedSpec<'a> {
     pub dir: &'a str,
 }
 
-pub use crate::procs::{RunError, RunFault, RunStep};
+pub(crate) use crate::procs::{RunError, RunFault, RunStep};
 
 /// A child's end: how it ended, and what is left of it ([`RunChild::Left`]: a served child's
 /// channel end, still read for what it wrote before its end; nothing for a simulation's).

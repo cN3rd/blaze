@@ -37,7 +37,7 @@ use core::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering, fence};
 /// One recorded action, as plain words: `handler` is the `sa_sigaction` word (`SIG_DFL` is 0),
 /// `flags` the `sa_flags` bits, `mask` the `sa_mask` bytes in `W` words.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Value<const W: usize> {
+pub(super) struct Value<const W: usize> {
     pub handler: usize,
     pub flags: u32,
     pub mask: [u64; W],
@@ -46,12 +46,12 @@ pub struct Value<const W: usize> {
 /// The row's sequence did not settle within the tries given: a writer held it (or many writers
 /// took turns) for that long. The caller stops the process naming the signal (rule 18).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Busy;
+pub(super) struct Busy;
 
 /// How a write or a read is carried out. `None` in every build; the other two are the
 /// interleaving test's planted bugs (row_model.rs), each one half of the protocol removed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Plant {
+pub(super) enum Plant {
     None,
     /// A writer that bumps the sequence once: no odd claim and no fence, the fields stored
     /// first and `seq + 2` stored `Release` after. A reader can return a half-written value
@@ -71,7 +71,7 @@ pub enum Plant {
 }
 
 /// The seqlocked row: a sequence and the fields of one [`Value`].
-pub struct Row<const W: usize> {
+pub(super) struct Row<const W: usize> {
     seq: AtomicU64,
     handler: AtomicUsize,
     flags: AtomicU32,
@@ -80,7 +80,7 @@ pub struct Row<const W: usize> {
 
 impl<const W: usize> Row<W> {
     /// A row holding SIG_DFL (handler word 0), no flags and an empty mask, for a `static`.
-    pub const fn new() -> Row<W> {
+    pub(super) const fn new() -> Row<W> {
         Row {
             seq: AtomicU64::new(0),
             handler: AtomicUsize::new(0),
@@ -90,7 +90,7 @@ impl<const W: usize> Row<W> {
     }
 
     /// Writes `value` and answers the value it replaced. `tries` bounds the claim.
-    pub fn replace(&self, value: &Value<W>, tries: u32, plant: Plant) -> Result<Value<W>, Busy> {
+    pub(super) fn replace(&self, value: &Value<W>, tries: u32, plant: Plant) -> Result<Value<W>, Busy> {
         if let Plant::BumpOnce = plant {
             // The planted bug: no claim, fields first, the sequence after.
             let before = self.fields();
@@ -127,14 +127,14 @@ impl<const W: usize> Row<W> {
     }
 
     /// Reads one whole value. `tries` bounds the attempts.
-    pub fn read(&self, tries: u32) -> Result<Value<W>, Busy> {
+    pub(super) fn read(&self, tries: u32) -> Result<Value<W>, Busy> {
         self.read_with(tries, Plant::None).map(|(value, _attempts)| value)
     }
 
     /// [`Row::read`], answering also the attempts it took (1: the first settled; more: the
     /// sequence was odd or moved between the two loads, and the read went again). The model
     /// test counts retries with it and passes [`Plant::NoRecheck`] as its control.
-    pub fn read_with(&self, tries: u32, plant: Plant) -> Result<(Value<W>, u32), Busy> {
+    pub(super) fn read_with(&self, tries: u32, plant: Plant) -> Result<(Value<W>, u32), Busy> {
         let mut tried = 0u32;
         loop {
             let first = self.seq.load(Ordering::Acquire);

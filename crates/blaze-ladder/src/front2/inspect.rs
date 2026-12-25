@@ -213,8 +213,8 @@ impl<'s, A: Allocator> NameTable<'s, A> {
     pub fn insert(&mut self, name: Name, text: &'s str) {
         let (by_name, storage) = &mut *self.by_name;
         let erased = Erased::new(&*storage);
-        with alloc = erased.handle() {
-            by_name.insert(name, text);
+        { let alloc = erased.handle();
+            by_name.insert(name, text, alloc);
         }
     }
 
@@ -370,8 +370,8 @@ pub fn format_ty_in<'a, 'n, S, A, B>(
     B: Allocator + Copy,
 {
     let erased = Erased::new(scratch);
-    with alloc = erased.handle() {
-        format_ty(tys, root, cx, out);
+    { let alloc = erased.handle();
+        format_ty(tys, root, cx, out, alloc);
     }
 }
 
@@ -380,15 +380,16 @@ fn format_ty<'a, 'n, S, A, B>(
     root: PTy,
     cx: &TypeFmtCx<'a, 'n, S, A>,
     out: &mut OwnString<B>,
-) using alloc: Alloc<'_>
+    alloc: Alloc<'_>,
+)
 where
     S: NamesSource<'n>,
     A: Allocator,
     B: Allocator,
 {
-    let mut stack = guard(Vec::with_capacity(32), alloc);
+    let mut stack = guard(Vec::with_capacity(32, alloc), alloc);
     let stack = &mut stack.0;
-    stack.push(FmtOp::Ty(root));
+    stack.push(FmtOp::Ty(root), alloc);
     let mut expanded = 0usize;
 
     while let Some(op) = stack.pop() {
@@ -426,30 +427,30 @@ where
                             Mutbl::Not => "&",
                             Mutbl::Mut => "&mut ",
                         });
-                        stack.push(FmtOp::Ty(inner));
+                        stack.push(FmtOp::Ty(inner), alloc);
                     }
                     PNode::OutRef(inner) => {
                         out.push_str("&out ");
-                        stack.push(FmtOp::Ty(inner));
+                        stack.push(FmtOp::Ty(inner), alloc);
                     }
                     PNode::Ptr(mutbl, inner) => {
                         out.push_str(match mutbl {
                             Mutbl::Not => "*const ",
                             Mutbl::Mut => "*mut ",
                         });
-                        stack.push(FmtOp::Ty(inner));
+                        stack.push(FmtOp::Ty(inner), alloc);
                     }
                     PNode::Slice(inner) => {
                         out.push('[');
-                        stack.push(FmtOp::Static("]"));
-                        stack.push(FmtOp::Ty(inner));
+                        stack.push(FmtOp::Static("]"), alloc);
+                        stack.push(FmtOp::Ty(inner), alloc);
                     }
                     PNode::Array(elem, len) => {
                         out.push('[');
-                        stack.push(FmtOp::Static("]"));
-                        stack.push(FmtOp::Ty(len));
-                        stack.push(FmtOp::Static("; "));
-                        stack.push(FmtOp::Ty(elem));
+                        stack.push(FmtOp::Static("]"), alloc);
+                        stack.push(FmtOp::Ty(len), alloc);
+                        stack.push(FmtOp::Static("; "), alloc);
+                        stack.push(FmtOp::Ty(elem), alloc);
                     }
                     PNode::Tuple(list) => {
                         let Ok(elems) = tys.list(list) else {
@@ -461,13 +462,13 @@ where
                         } else if elems.len() == 1 {
                             if let Some(&first) = elems.first() {
                                 out.push('(');
-                                stack.push(FmtOp::Static(",)"));
-                                stack.push(FmtOp::Ty(first));
+                                stack.push(FmtOp::Static(",)"), alloc);
+                                stack.push(FmtOp::Ty(first), alloc);
                             }
                         } else {
                             out.push('(');
-                            stack.push(FmtOp::Static(")"));
-                            push_joined(stack, elems, ", ");
+                            stack.push(FmtOp::Static(")"), alloc);
+                            push_joined(stack, elems, ", ", alloc);
                         }
                     }
                     PNode::Record(schema, list) => {
@@ -481,24 +482,26 @@ where
                         }
                         let names = tys.record_names(schema);
                         out.push_str("{ ");
-                        stack.push(FmtOp::Static(" }"));
+                        stack.push(FmtOp::Static(" }"), alloc);
                         for idx in (0..fields.len()).rev() {
                             if idx + 1 < fields.len() {
-                                stack.push(FmtOp::Static(", "));
+                                stack.push(FmtOp::Static(", "), alloc);
                             }
                             if let Some(&field_ty) = fields.get(idx) {
-                                stack.push(FmtOp::Ty(field_ty));
-                                stack.push(FmtOp::Static(": "));
+                                stack.push(FmtOp::Ty(field_ty), alloc);
+                                stack.push(FmtOp::Static(": "), alloc);
                                 match names.and_then(|ns| ns.get(idx).copied()) {
                                     Some(name) => stack.push(FmtOp::Name {
                                         name,
                                         fallback_index: idx,
-                                    }),
+                                    },
+                                    alloc),
                                     None => {
                                         stack.push(FmtOp::Name {
                                             name: Name(0),
                                             fallback_index: idx,
-                                        });
+                                        },
+                                        alloc);
                                     }
                                 }
                             }
@@ -512,7 +515,7 @@ where
                         if members.is_empty() {
                             out.push_str("!");
                         } else {
-                            push_joined(stack, members, " | ");
+                            push_joined(stack, members, " | ", alloc);
                         }
                     }
                     PNode::Adt(key, args) => {
@@ -520,8 +523,8 @@ where
                         if let Ok(arg_slice) = tys.list(args) {
                             if !arg_slice.is_empty() {
                                 out.push('<');
-                                stack.push(FmtOp::Static(">"));
-                                push_joined(stack, arg_slice, ", ");
+                                stack.push(FmtOp::Static(">"), alloc);
+                                push_joined(stack, arg_slice, ", ", alloc);
                             }
                         }
                     }
@@ -531,8 +534,8 @@ where
                         if let Ok(arg_slice) = tys.list(args) {
                             if !arg_slice.is_empty() {
                                 out.push_str("::<");
-                                stack.push(FmtOp::Static(">"));
-                                push_joined(stack, arg_slice, ", ");
+                                stack.push(FmtOp::Static(">"), alloc);
+                                push_joined(stack, arg_slice, ", ", alloc);
                             }
                         }
                     }
@@ -546,19 +549,20 @@ where
                                 Ok(PNode::Tuple(l)) if l.len == 0
                             );
                             if !is_unit {
-                                stack.push(FmtOp::Ty(ret));
-                                stack.push(FmtOp::Static(" -> "));
+                                stack.push(FmtOp::Ty(ret), alloc);
+                                stack.push(FmtOp::Static(" -> "), alloc);
                             }
                             if header.c_variadic {
                                 stack.push(FmtOp::Static(if inputs.is_empty() {
                                     "...)"
                                 } else {
                                     ", ...)"
-                                }));
+                                }),
+                                alloc);
                             } else {
-                                stack.push(FmtOp::Static(")"));
+                                stack.push(FmtOp::Static(")"), alloc);
                             }
-                            push_joined(stack, inputs, ", ");
+                            push_joined(stack, inputs, ", ", alloc);
                         } else {
                             out.push(')');
                         }
@@ -568,8 +572,8 @@ where
                     }
                     PNode::Future(_, output, _) => {
                         out.push_str("impl Future<Output = ");
-                        stack.push(FmtOp::Static(">"));
-                        stack.push(FmtOp::Ty(output));
+                        stack.push(FmtOp::Static(">"), alloc);
+                        stack.push(FmtOp::Ty(output), alloc);
                     }
                     PNode::Coroutine { ordinal, .. } => {
                         let _ = write!(out, "{{coroutine#{ordinal}}}");
@@ -595,8 +599,8 @@ where
                         if let Ok(arg_slice) = tys.list(args) {
                             if !arg_slice.is_empty() {
                                 out.push('<');
-                                stack.push(FmtOp::Static(">"));
-                                push_joined(stack, arg_slice, ", ");
+                                stack.push(FmtOp::Static(">"), alloc);
+                                push_joined(stack, arg_slice, ", ", alloc);
                             }
                         }
                     }
@@ -604,26 +608,26 @@ where
                         if let Ok([self_ty, rest @ ..]) = tys.list(args) {
                             let self_ty = *self_ty;
                             out.push('<');
-                            stack.push(FmtOp::Name { name, fallback_index: 0 });
-                            stack.push(FmtOp::Static(">::"));
+                            stack.push(FmtOp::Name { name, fallback_index: 0 }, alloc);
+                            stack.push(FmtOp::Static(">::"), alloc);
                             if !rest.is_empty() {
-                                stack.push(FmtOp::Static(">"));
-                                push_joined(stack, rest, ", ");
-                                stack.push(FmtOp::Static("<"));
+                                stack.push(FmtOp::Static(">"), alloc);
+                                push_joined(stack, rest, ", ", alloc);
+                                stack.push(FmtOp::Static("<"), alloc);
                             }
-                            stack.push(FmtOp::Item(trait_));
-                            stack.push(FmtOp::Static(" as "));
-                            stack.push(FmtOp::Ty(self_ty));
+                            stack.push(FmtOp::Item(trait_), alloc);
+                            stack.push(FmtOp::Static(" as "), alloc);
+                            stack.push(FmtOp::Ty(self_ty), alloc);
                         } else {
                             cx.write_item_short(trait_, out);
                             out.push_str("::");
-                            stack.push(FmtOp::Name { name, fallback_index: 0 });
+                            stack.push(FmtOp::Name { name, fallback_index: 0 }, alloc);
                         }
                     }
                     PNode::Dynamic(list) => {
                         out.push_str("dyn ");
                         if let Ok(preds) = tys.list(list) {
-                            push_joined(stack, preds, " + ");
+                            push_joined(stack, preds, " + ", alloc);
                         }
                     }
                     PNode::ExTrait(key, args) => {
@@ -631,22 +635,22 @@ where
                         if let Ok(arg_slice) = tys.list(args) {
                             if !arg_slice.is_empty() {
                                 out.push('<');
-                                stack.push(FmtOp::Static(">"));
-                                push_joined(stack, arg_slice, ", ");
+                                stack.push(FmtOp::Static(">"), alloc);
+                                push_joined(stack, arg_slice, ", ", alloc);
                             }
                         }
                     }
                     PNode::ExProj { name, term, .. } => {
-                        stack.push(FmtOp::Ty(term));
-                        stack.push(FmtOp::Static(" = "));
-                        stack.push(FmtOp::Name { name, fallback_index: 0 });
+                        stack.push(FmtOp::Ty(term), alloc);
+                        stack.push(FmtOp::Static(" = "), alloc);
+                        stack.push(FmtOp::Name { name, fallback_index: 0 }, alloc);
                     }
                     PNode::ExAuto(key) | PNode::Foreign(key) => {
                         cx.write_item_short(key, out);
                     }
                     PNode::Pat(base, _) => {
-                        stack.push(FmtOp::Static(" is .."));
-                        stack.push(FmtOp::Ty(base));
+                        stack.push(FmtOp::Static(" is .."), alloc);
+                        stack.push(FmtOp::Ty(base), alloc);
                     }
                 }
             }
@@ -654,13 +658,13 @@ where
     }
 }
 
-fn push_joined(stack: &mut Vec<FmtOp>, items: &[PTy], sep: &'static str) using alloc: Alloc<'_> {
+fn push_joined(stack: &mut Vec<FmtOp>, items: &[PTy], sep: &'static str, alloc: Alloc<'_>) {
     for idx in (0..items.len()).rev() {
         if idx + 1 < items.len() {
-            stack.push(FmtOp::Static(sep));
+            stack.push(FmtOp::Static(sep), alloc);
         }
         if let Some(&ty) = items.get(idx) {
-            stack.push(FmtOp::Ty(ty));
+            stack.push(FmtOp::Ty(ty), alloc);
         }
     }
 }
@@ -818,9 +822,9 @@ pub(super) fn clamp_char_boundary(s: &str, offset: usize) -> usize {
 fn has_infer_hole<A: Allocator + Copy>(tys: PTys<'_>, root: PTy, alloc: A) -> Option<bool> {
     let erased = Erased::new(alloc);
     let scratch = erased.handle();
-    let mut stack = with alloc = scratch {
-        let mut stack = guard(Vec::with_capacity(16), alloc);
-        stack.0.push(root);
+    let mut stack = { let alloc = scratch;
+        let mut stack = guard(Vec::with_capacity(16, alloc), alloc);
+        stack.0.push(root, alloc);
         stack
     };
     let mut steps = 0usize;
@@ -833,8 +837,8 @@ fn has_infer_hole<A: Allocator + Copy>(tys: PTys<'_>, root: PTy, alloc: A) -> Op
         if matches!(node, PNode::Infer) {
             return Some(true);
         }
-        with alloc = scratch {
-            type_children_into(tys, node, &mut stack.0).ok()?;
+        { let alloc = scratch;
+            type_children_into(tys, node, &mut stack.0, alloc).ok()?;
         }
     }
     Some(false)
@@ -1034,10 +1038,10 @@ fn ident_matches_tail(text: &str, ident: &str) -> bool {
 }
 
 /// Marks `root_pat` and all of its descendant pattern IDs in `marked` iteratively.
-fn mark_pat_tree(body: &BodyView<'_>, root_pat: PatId, marked: &mut [bool]) using alloc: Alloc<'_> {
-    let mut stack = guard(Vec::with_capacity(16), alloc);
+fn mark_pat_tree(body: &BodyView<'_>, root_pat: PatId, marked: &mut [bool], alloc: Alloc<'_>) {
+    let mut stack = guard(Vec::with_capacity(16, alloc), alloc);
     let stack = &mut stack.0;
-    stack.push(root_pat);
+    stack.push(root_pat, alloc);
     let mut steps = 0usize;
     while let Some(pid) = stack.pop() {
         steps += 1;
@@ -1051,36 +1055,36 @@ fn mark_pat_tree(body: &BodyView<'_>, root_pat: PatId, marked: &mut [bool]) usin
         *slot = true;
         let Some(&pat) = body.pats.get(pid.ix()) else { continue };
         match pat {
-            Pat::Bind { sub: Some(sub), .. } | Pat::Ref { inner: sub, .. } => stack.push(sub),
+            Pat::Bind { sub: Some(sub), .. } | Pat::Ref { inner: sub, .. } => stack.push(sub, alloc),
             Pat::Tuple { elems, .. }
             | Pat::TupleStruct { elems, .. }
             | Pat::Slice { elems, .. } => {
                 if let Some(slice) = body.pat_lists.get(elems.range()) {
                     for &child in slice {
-                        stack.push(child);
+                        stack.push(child, alloc);
                     }
                 }
             }
             Pat::Or { alts } => {
                 if let Some(slice) = body.pat_lists.get(alts.range()) {
                     for &child in slice {
-                        stack.push(child);
+                        stack.push(child, alloc);
                     }
                 }
             }
             Pat::Struct { fields, .. } | Pat::Record { fields, .. } => {
                 if let Some(slice) = body.field_pats.get(fields.range()) {
                     for fp in slice {
-                        stack.push(fp.pat);
+                        stack.push(fp.pat, alloc);
                     }
                 }
             }
             Pat::Range { lo, hi, .. } => {
                 if let Some(p) = lo {
-                    stack.push(p);
+                    stack.push(p, alloc);
                 }
                 if let Some(p) = hi {
-                    stack.push(p);
+                    stack.push(p, alloc);
                 }
             }
             Pat::Missing | Pat::Wild | Pat::Bind { sub: None, .. } | Pat::Lit(_) | Pat::NegLit(_) | Pat::Path(_) | Pat::Regex { .. } => {}
@@ -1155,9 +1159,9 @@ where
     // `Try::branch` / `Try::from_residual` / `ControlFlow` nodes.
     let erased = Erased::new(alloc);
     let scratch = erased.handle();
-    let mut synthetic_expr = with alloc = scratch {
+    let mut synthetic_expr = { let alloc = scratch;
         let mut flags = guard(Vec::new(), alloc);
-        flags.0.resize(body_view.exprs.len(), false);
+        flags.0.resize(body_view.exprs.len(), false, alloc);
         flags
     };
     let synthetic_expr = synthetic_expr.0.as_mut_slice();
@@ -1184,8 +1188,8 @@ where
         }
         if let Some(arm_slice) = body_view.arms.get(arms.range()) {
             for arm in arm_slice {
-                with alloc = scratch {
-                    mark_expr_shallow_synthetic(body_view, arm.body, synthetic_expr);
+                { let alloc = scratch;
+                    mark_expr_shallow_synthetic(body_view, arm.body, synthetic_expr, alloc);
                 }
             }
         }
@@ -1218,22 +1222,22 @@ where
 
     // 3. Binding hints: locals, match arms (including narrowed union residuals), if-let, closure params.
     if opts.bindings {
-        let mut skip_pat = with alloc = scratch {
+        let mut skip_pat = { let alloc = scratch;
             let mut flags = guard(Vec::new(), alloc);
-            flags.0.resize(body_view.pats.len(), false);
+            flags.0.resize(body_view.pats.len(), false, alloc);
             flags
         };
         let skip_pat = skip_pat.0.as_mut_slice();
 
         // Skip fn parameters (always explicitly typed in Rust signatures).
         for &p in body_view.params {
-            with alloc = scratch { mark_pat_tree(body_view, p, skip_pat) };
+            { let alloc = scratch; mark_pat_tree(body_view, p, skip_pat, alloc) };
         }
         // Skip `let pat: ConcreteTy = ...` when the annotation has no `_` hole.
         for stmt in body_view.stmts {
             if let Stmt::Let { pat, ty: Some(ann_ty), .. } = *stmt {
                 if has_infer_hole(body_view.types, ann_ty, alloc) != Some(true) {
-                    with alloc = scratch { mark_pat_tree(body_view, pat, skip_pat) };
+                    { let alloc = scratch; mark_pat_tree(body_view, pat, skip_pat, alloc) };
                 }
             }
         }
@@ -1245,7 +1249,7 @@ where
                         for (&p, &opt_ty) in p_slice.iter().zip(t_slice.iter()) {
                             if let Some(ann_ty) = opt_ty {
                                 if has_infer_hole(body_view.types, ann_ty, alloc) != Some(true) {
-                                    with alloc = scratch { mark_pat_tree(body_view, p, skip_pat) };
+                                    { let alloc = scratch; mark_pat_tree(body_view, p, skip_pat, alloc) };
                                 }
                             }
                         }
@@ -1444,10 +1448,10 @@ where
     hints
 }
 
-fn mark_expr_shallow_synthetic(body: &BodyView<'_>, root: ExprId, marked: &mut [bool]) using alloc: Alloc<'_> {
-    let mut stack = guard(Vec::with_capacity(8), alloc);
+fn mark_expr_shallow_synthetic(body: &BodyView<'_>, root: ExprId, marked: &mut [bool], alloc: Alloc<'_>) {
+    let mut stack = guard(Vec::with_capacity(8, alloc), alloc);
     let stack = &mut stack.0;
-    stack.push(root);
+    stack.push(root, alloc);
     let mut steps = 0usize;
     while let Some(eid) = stack.pop() {
         steps += 1;
@@ -1462,13 +1466,13 @@ fn mark_expr_shallow_synthetic(body: &BodyView<'_>, root: ExprId, marked: &mut [
         let Some(&expr) = body.exprs.get(eid.ix()) else { continue };
         match expr {
             Expr::Return { value: Some(v) } | Expr::Become { value: v } | Expr::Break { value: Some(v), .. } | Expr::Paren(v) => {
-                stack.push(v);
+                stack.push(v, alloc);
             }
             Expr::Call { callee, args } => {
-                stack.push(callee);
+                stack.push(callee, alloc);
                 if let Some(slice) = body.expr_lists.get(args.range()) {
                     for &a in slice {
-                        stack.push(a);
+                        stack.push(a, alloc);
                     }
                 }
             }
@@ -1967,13 +1971,14 @@ pub(super) fn inspect_source_detailed<A: Allocator + Copy>(
                     Some((At::File(0), off)) => usize::try_from(off).unwrap_or(0),
                     Some((At::File(_) | At::Expansion(_), _)) | None => source.find(it.text).unwrap_or(0),
                 };
-                with alloc = scratch {
+                { let alloc = scratch;
                     candidates.0.push(FnCandidate::Free {
                         lib: lib_key,
                         name,
                         text: it.text,
                         byte_start,
-                    });
+                    },
+                    alloc);
                 }
             }
             ItemKind::Impl => {
@@ -1997,14 +2002,15 @@ pub(super) fn inspect_source_detailed<A: Allocator + Copy>(
                         .or_else(|| impl_it.text.find(member.text))
                         .unwrap_or(0);
                     search_from = rel.saturating_add(member.text.len());
-                    with alloc = scratch {
+                    { let alloc = scratch;
                         candidates.0.push(FnCandidate::Member {
                             container_lib: lib_key,
                             container_name,
                             member_name: m_name,
                             text: member.text,
                             byte_start: container_start.saturating_add(rel),
-                        });
+                        },
+                        alloc);
                     }
                 });
             }

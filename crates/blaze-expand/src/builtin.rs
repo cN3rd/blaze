@@ -72,7 +72,7 @@ fn run<'a>(
         | BuiltinFn::FormatArgs
         | BuiltinFn::FormatArgsNl
         | BuiltinFn::ConstFormatArgs => {
-            return with alloc = out.alloc { eager(which, out, rec) };
+            return { let alloc = out.alloc; eager(which, out, rec, alloc) };
         }
         BuiltinFn::Stringify => stringify(out)?,
         BuiltinFn::Cfg => cfg(out, rec)?,
@@ -106,9 +106,9 @@ impl Args<'_> {
     /// The `,`-separated arguments, each an expression (rustc's `get_exprs_from_tts`) without
     /// the invisible groups around it, a trailing `,` taken: the parser's list
     /// ([`Words::list`]), so `f::<A, B>()` is one argument.
-    fn split<'b>(&self) -> Result<Guarded<'b, Vec<core::ops::Range<usize>>>, ExtentError> using alloc: Alloc<'b> {
+    fn split<'b>(&self, alloc: Alloc<'b>) -> Result<Guarded<'b, Vec<core::ops::Range<usize>>>, ExtentError> {
         let words = Words::new(self.stream, alloc);
-        let mut pieces = words.list(Prefix::Expr, 0..self.stream.len())?;
+        let mut pieces = words.list(Prefix::Expr, 0..self.stream.len(), alloc)?;
         for piece in pieces.0.iter_mut() {
             *piece = self.stream.peel_invisible(piece.clone());
         }
@@ -186,7 +186,8 @@ fn eager<'a>(
     which: BuiltinFn,
     out: &mut Out<'_, 'a>,
     rec: &mut Recorder<'_, '_, impl ExpandCx>,
-) -> Result<Step, ExpandError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Step, ExpandError> {
     let call = out.call;
     let input = call.input();
     let end = if matches!(which, BuiltinFn::FormatArgs | BuiltinFn::FormatArgsNl | BuiltinFn::ConstFormatArgs)
@@ -212,8 +213,8 @@ fn eager<'a>(
                 out.exp.nested.try_reserve(1, Table::Tokens)?;
                 out.exp.nested.push(nested);
             } else {
-                reserve_table(&mut calls.0, 1, Table::Tokens)?;
-                calls.0.push(nested);
+                reserve_table(&mut calls.0, 1, Table::Tokens, alloc)?;
+                calls.0.push(nested, alloc);
             }
         }
         Ok(())
@@ -235,25 +236,25 @@ fn eager<'a>(
     let mut at = 0;
     for (n, (nested, answer)) in calls.0.iter().zip(answers.iter()).enumerate() {
         while at < wide(nested.path.start) {
-            reserve_table(&mut from.0, 1, Table::Tokens)?;
+            reserve_table(&mut from.0, 1, Table::Tokens, alloc)?;
             stream.push_from(input, at)?;
-            from.0.push(TokenOrigin::Input(index(at)));
+            from.0.push(TokenOrigin::Input(index(at)), alloc);
             at += 1;
         }
         let in_answer =
             |error| ExpandError::Stream { stream: Some(Stream::Answer(index(n))), error };
         stream.try_reserve(answer.len(), answer.text_table().len()).map_err(in_answer)?;
-        reserve_table(&mut from.0, answer.len(), Table::Tokens).map_err(in_answer)?;
+        reserve_table(&mut from.0, answer.len(), Table::Tokens, alloc).map_err(in_answer)?;
         for token in 0..answer.len() {
             stream.push_from(*answer, token).map_err(in_answer)?;
-            from.0.push(TokenOrigin::Input(nested.path.start));
+            from.0.push(TokenOrigin::Input(nested.path.start), alloc);
         }
         at = wide(nested.args.end);
     }
     while at < input.len() {
-        reserve_table(&mut from.0, 1, Table::Tokens)?;
+        reserve_table(&mut from.0, 1, Table::Tokens, alloc)?;
         stream.push_from(input, at)?;
-        from.0.push(TokenOrigin::Input(index(at)));
+        from.0.push(TokenOrigin::Input(index(at)), alloc);
         at += 1;
     }
     run_eager(which, &Args { stream: &stream, from: Some(from.0.as_slice()) }, out, rec)?;
@@ -312,7 +313,7 @@ fn arguments<'b>(
     args: &Args<'_>,
     out: &mut Out<'_, 'b>,
 ) -> Result<Option<Guarded<'b, Vec<core::ops::Range<usize>>>>, ExpandError> {
-    let split = with alloc = out.alloc { args.split() };
+    let split = { let alloc = out.alloc; args.split(alloc) };
     match split {
         Ok(pieces) => Ok(Some(pieces)),
         Err(error) => {
@@ -420,12 +421,12 @@ fn concat_bytes(
     args: &Args<'_>,
     out: &mut Out<'_, '_>,
 ) -> Result<(), ExpandError> {
-    with alloc = out.alloc {
-        concat_bytes_in(args, out)
+    { let alloc = out.alloc;
+        concat_bytes_in(args, out, alloc)
     }
 }
 
-fn concat_bytes_in(args: &Args<'_>, out: &mut Out<'_, '_>) -> Result<(), ExpandError> using alloc: Alloc<'_> {
+fn concat_bytes_in(args: &Args<'_>, out: &mut Out<'_, '_>, alloc: Alloc<'_>) -> Result<(), ExpandError> {
     let mut value = Buf::new_in(alloc);
     let words = Words::new(args.stream, alloc);
     // Syntax errors anywhere in the argument list take priority over the first
@@ -448,7 +449,8 @@ fn concat_bytes_in(args: &Args<'_>, out: &mut Out<'_, '_>) -> Result<(), ExpandE
                 Atom::Bool(_) => Err(("cannot concatenate a boolean literal", None)),
             }
         };
-    });
+    },
+    alloc);
     if let Err((message, at)) = parsed.map_err(|e| args_refused(args, e)).and(bytes) {
         return refuse(out, message, at);
     }
@@ -1113,10 +1115,8 @@ pub(crate) fn stringified(
                     (Delim::Paren, _) => "(",
                     (Delim::Invisible, _) => "",
                 })?;
-                with alloc = alloc {
-                    levels.0.try_reserve(1).map_err(|_| StreamError::TooLarge { table: Table::Tokens })?;
-                    levels.0.push(spaced);
-                }
+                levels.0.try_reserve(1, alloc).map_err(|_| StreamError::TooLarge { table: Table::Tokens })?;
+                levels.0.push(spaced, alloc);
                 prev = None;
                 prev_joint_dot = false;
                 continue;

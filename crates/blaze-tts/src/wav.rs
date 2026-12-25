@@ -87,15 +87,15 @@ impl WavBuffer {
 
     /// Releases the byte buffer back into `alloc`.
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
-        self.bytes.free();
+    pub fn free(self, alloc: Alloc<'_>) {
+        self.bytes.free(alloc);
     }
 }
 
 impl<'a> DropWith<Alloc<'a>> for WavBuffer {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        with alloc = alloc { self.free() }
+        self.free(alloc)
     }
 }
 
@@ -235,7 +235,8 @@ fn read_u32_le(bytes: &[u8], off: usize) -> Result<u32, TtsError> {
 pub fn encode_wav(
     samples: &[f32],
     opts: WavEncodeOpts,
-) -> Result<WavBuffer, TtsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<WavBuffer, TtsError> {
     let rate = opts.pcm.rate;
     let channels = opts.pcm.channels;
     let FrameLayout { block_align, byte_rate } = FrameLayout::try_new(opts.pcm, opts.format)
@@ -259,9 +260,9 @@ pub fn encode_wav(
     let total_bytes = WAV_HEADER_BYTES
         .checked_add(data_bytes_usize)
         .ok_or(TtsError::InvalidAudioFormat { rate, channels })?;
-    let out = Vec::try_with_capacity(total_bytes).map_err(TtsError::Allocation)?;
+    let out = Vec::try_with_capacity(total_bytes, alloc).map_err(TtsError::Allocation)?;
     let mut out = LinearGuard::new(out, |v| v.drop_with(alloc));
-    let mut append = |bytes: &[u8]| out.try_extend_from_slice(bytes).map_err(TtsError::Allocation);
+    let mut append = |bytes: &[u8]| out.try_extend_from_slice(bytes, alloc).map_err(TtsError::Allocation);
 
     // RIFF header (12 bytes)
     append(b"RIFF")?;

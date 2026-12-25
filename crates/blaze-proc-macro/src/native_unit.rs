@@ -434,7 +434,7 @@ pub fn script_can_skip_clang_shelf(
     if !host_tools::granted(&table, unit.name.as_str(), alloc).is_empty() {
         return false;
     }
-    let features = with alloc = alloc { crate::module::sorted_unit_features(unit) };
+    let features = { crate::module::sorted_unit_features(unit, alloc) };
     let module_dir = match crate::script_unit::module_of_native_inputs(
         store,
         unit.name.as_str(),
@@ -632,9 +632,7 @@ impl<'w, 'a> RunWorkGuard<'w, 'a> {
         work_root: bstd::fs::Dir<bstd::fs::ReadWrite>,
         alloc: Alloc<'a>,
     ) -> Self {
-        with alloc = alloc {
-            Self { fs_root, work_root, dirs: Scratch::new(), external_dirs: Scratch::new(), files: Scratch::new(), alloc }
-        }
+        Self { fs_root, work_root, dirs: Scratch::new(alloc), external_dirs: Scratch::new(alloc), files: Scratch::new(alloc), alloc }
     }
 
     fn world(&self) -> (&bstd::io::Io, &bstd::fs::Dir<bstd::fs::ReadWrite>) {
@@ -642,22 +640,22 @@ impl<'w, 'a> RunWorkGuard<'w, 'a> {
     }
 
     pub(crate) fn push_dir(&mut self, rel: &str) {
-        with alloc = self.alloc {
-            self.dirs.push(guard(CapString::from_str(rel), self.alloc));
+        { let alloc = self.alloc;
+            self.dirs.push(guard(CapString::from_str(rel, alloc), self.alloc), alloc);
         }
     }
 
     pub(crate) fn push_external_dir(&mut self, base: &str, rel: &str) {
-        with alloc = self.alloc {
-            let base = guard(CapString::from_str(base), self.alloc);
-            let rel = guard(CapString::from_str(rel), self.alloc);
-            self.external_dirs.push((base, rel));
+        { let alloc = self.alloc;
+            let base = guard(CapString::from_str(base, alloc), self.alloc);
+            let rel = guard(CapString::from_str(rel, alloc), self.alloc);
+            self.external_dirs.push((base, rel), alloc);
         }
     }
 
     pub(crate) fn push_file(&mut self, rel: &str) {
-        with alloc = self.alloc {
-            self.files.push(guard(CapString::from_str(rel), self.alloc));
+        { let alloc = self.alloc;
+            self.files.push(guard(CapString::from_str(rel, alloc), self.alloc), alloc);
         }
     }
 }
@@ -727,7 +725,8 @@ fn create_private_cfg_dir_in<'a>(
     candidates: &[(&str, bool)],
     tag: &str,
     expected_uid: u32,
-) -> Result<(Guarded<'a, CapString>, Guarded<'a, CapString>), Guarded<'a, CapString>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(Guarded<'a, CapString>, Guarded<'a, CapString>), Guarded<'a, CapString>> {
     #[cfg(not(unix))]
     let _ = expected_uid;
     let mut last_error = None;
@@ -757,18 +756,18 @@ fn create_private_cfg_dir_in<'a>(
         }
         for attempt in 0u64..64 {
             let seq = NEXT_PRIVATE_CFG_SEQ.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-            let mut rel = guard(CapString::from_str(tag), alloc);
-            rel.0.push('-');
-            rel.0.push_str(blaze_core::decimal::decimal(seq, &mut [0; 20]));
-            rel.0.push('-');
-            rel.0.push_str(blaze_core::decimal::decimal(attempt, &mut [0; 20]));
-            let full = join_parts(&[base, "/", rel.0.as_str()]);
+            let mut rel = guard(CapString::from_str(tag, alloc), alloc);
+            rel.0.push('-', alloc);
+            rel.0.push_str(blaze_core::decimal::decimal(seq, &mut [0; 20]), alloc);
+            rel.0.push('-', alloc);
+            rel.0.push_str(blaze_core::decimal::decimal(attempt, &mut [0; 20]), alloc);
+            let full = join_parts(&[base, "/", rel.0.as_str()], alloc);
             let mut builder = DirBuilder::new();
             builder.recursive(false);
             #[cfg(unix)]
             builder.mode(0o700);
             match builder.create(full.0.as_str()) {
-                Ok(()) => return Ok((guard(CapString::from_str(base), alloc), rel)),
+                Ok(()) => return Ok((guard(CapString::from_str(base, alloc), alloc), rel)),
                 Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
                 Err(error) => {
                     last_error = Some((base, error));
@@ -780,7 +779,7 @@ fn create_private_cfg_dir_in<'a>(
     let reason = "no whitespace-free private user-owned directory ($XDG_RUNTIME_DIR or $HOME/.blaze/cfg-tmp) is available for Linux clang.cfg staging";
     Err(match last_error {
         Some((base, error)) => format_scratch(alloc, format_args!("{reason}. Last I/O failure under {base}: {error}")),
-        None => guard(CapString::from_str(reason), alloc),
+        None => guard(CapString::from_str(reason, alloc), alloc),
     })
 }
 
@@ -797,20 +796,20 @@ pub(crate) fn create_private_cfg_dir<'a>(
     let home = home.as_deref().and_then(|path| path.to_str()).map(|path| path.trim_end_matches('/'));
     let home_cfg = home
         .filter(|home| home.starts_with('/') && !home.bytes().any(|b| b.is_ascii_whitespace()))
-        .map(|home| with alloc = alloc { join_parts(&[home, "/", blaze_paths::home::ROOT, "/cfg-tmp"]) });
+        .map(|home| { join_parts(&[home, "/", blaze_paths::home::ROOT, "/cfg-tmp"], alloc) });
     #[cfg(unix)]
     let expected_uid = blaze_sys::posix::thread::geteuid();
     #[cfg(not(unix))]
     let expected_uid = 0u32;
-    with alloc = alloc {
-        let mut candidates = Scratch::with_capacity(2);
+    {
+        let mut candidates = Scratch::with_capacity(2, alloc);
         if let Some(dir) = xdg {
-            candidates.push((dir, false));
+            candidates.push((dir, false), alloc);
         }
         if let Some(dir) = &home_cfg {
-            candidates.push((dir.0.as_str(), true));
+            candidates.push((dir.0.as_str(), true), alloc);
         }
-        create_private_cfg_dir_in(candidates.as_slice(), tag, expected_uid)
+        create_private_cfg_dir_in(candidates.as_slice(), tag, expected_uid, alloc)
     }
 }
 
@@ -829,9 +828,10 @@ fn stage_linux_clang_cfg<'a>(
     shelf: Shelf<'_>,
     embed_runtime_paths: bool,
     work_guard: &mut RunWorkGuard<'_, 'a>,
-) -> Result<Guarded<'a, CapString>, NativeUnitError> using alloc: Alloc<'a> {
-    let default_rel = join_parts(&["cfg/", run_key]);
-    let default_dir = join_parts(&[native.work, "/", default_rel.0.as_str()]);
+    alloc: Alloc<'a>,
+) -> Result<Guarded<'a, CapString>, NativeUnitError> {
+    let default_rel = join_parts(&["cfg/", run_key], alloc);
+    let default_dir = join_parts(&[native.work, "/", default_rel.0.as_str()], alloc);
     let (stage_base, stage_rel, cfg_dir) = if default_dir.0.as_str().bytes().any(|b| b.is_ascii_whitespace()) {
         let fifo_leaf = native
             .jobs
@@ -841,20 +841,20 @@ fn stage_linux_clang_cfg<'a>(
             .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.'))
             .unwrap_or("run");
         let short_key = run_key.get(..16).unwrap_or(run_key);
-        let tag = join_parts(&["blaze-clang-cfg-", fifo_leaf, "-", short_key]);
+        let tag = join_parts(&["blaze-clang-cfg-", fifo_leaf, "-", short_key], alloc);
         let (base, rel) = create_private_cfg_dir(tag.0.as_str(), alloc).map_err(|why| NativeUnitError::Files {
             package: pkg_label.to_owned(),
             folder: default_dir.0.as_str().to_owned(),
             why: why.0.as_str().to_owned(),
         })?;
         work_guard.push_external_dir(base.0.as_str(), rel.0.as_str());
-        let full = join_parts(&[base.0.as_str(), "/", rel.0.as_str()]);
+        let full = join_parts(&[base.0.as_str(), "/", rel.0.as_str()], alloc);
         (base, rel, full)
     } else {
         work_guard.push_dir(default_rel.0.as_str());
         let (io, work_root) = work_guard.world();
         let created = fresh_folder_on(io, work_root, native.work, default_rel.0.as_str(), &[], pkg_label, alloc)?;
-        (guard(CapString::from_str(native.work), alloc), default_rel, guard(CapString::from_str(&created), alloc))
+        (guard(CapString::from_str(native.work, alloc), alloc), default_rel, guard(CapString::from_str(&created, alloc), alloc))
     };
     let failed = |why: &str| NativeUnitError::Files {
         package: pkg_label.to_owned(),
@@ -864,22 +864,22 @@ fn stage_linux_clang_cfg<'a>(
     let cfg_text = match native.sysroot {
         Sysroot::LinuxHost => {
             let ld_lld_path = {
-                let shelf_ld = join_parts(&[native.shelf, "/bin/ld.lld"]);
+                let shelf_ld = join_parts(&[native.shelf, "/bin/ld.lld"], alloc);
                 if Path::new(shelf_ld.0.as_str()).exists() {
                     Some(shelf_ld)
                 } else {
                     #[cfg(unix)]
-                    let shelf_lld = join_parts(&[native.shelf, "/bin/lld"]);
-                    let staged_ld = join_parts(&[cfg_dir.0.as_str(), "/ld.lld"]);
+                    let shelf_lld = join_parts(&[native.shelf, "/bin/lld"], alloc);
+                    let staged_ld = join_parts(&[cfg_dir.0.as_str(), "/ld.lld"], alloc);
                     #[cfg(unix)]
                     unix_symlink(shelf_lld.0.as_str(), staged_ld.0.as_str())
                         .map_err(|e| failed(format_scratch(alloc, format_args!("could not link ld.lld: {e}")).0.as_str()))?;
                     Some(staged_ld)
                 }
             };
-            let mut rpath_strs = Scratch::new();
+            let mut rpath_strs = Scratch::new(alloc);
             for rpath in native.sdk_rpaths.iter() {
-                rpath_strs.push(rpath);
+                rpath_strs.push(rpath, alloc);
             }
             let link = toolchain::LinuxClangLink {
                 lib_dir: native.sdk_lib,
@@ -899,15 +899,15 @@ fn stage_linux_clang_cfg<'a>(
                 sha256,
                 |_| Some(sha256),
             )
-            .map_err(|err| with alloc = alloc { failed(err.format_message().as_str()) })?;
+            .map_err(|err| { failed(err.format_message(alloc).as_str()) })?;
             toolchain::format_pinned_cross_clang_cfg(&verified, shown_maps, shelf, alloc)
         }
         Sysroot::MacosSdk => {
             return Err(failed("stage_linux_clang_cfg called for MacosSdk"));
         }
     };
-    let cfg_path = join_parts(&[cfg_dir.0.as_str(), "/clang.cfg"]);
-    let cfg_rel_file = join_parts(&[stage_rel.0.as_str(), "/clang.cfg"]);
+    let cfg_path = join_parts(&[cfg_dir.0.as_str(), "/clang.cfg"], alloc);
+    let cfg_rel_file = join_parts(&[stage_rel.0.as_str(), "/clang.cfg"], alloc);
     let io = native.fs_root.world();
     let stage_root = subdir_for_abs(native.fs_root, stage_base.0.as_str())
         .map_err(|e| failed(crate::record::home_why_str(&e.why)))?;
@@ -1120,7 +1120,7 @@ pub fn native_outputs<'a>(
     alloc: Alloc<'a>,
 ) -> Result<ScriptRun<'a>, NativeUnitError> {
     let placement = NativePlacement { script, serves, because, target_cfg: graph_unit(graph, serves)?.cfg.as_slice() };
-    with alloc = alloc { native_outputs_in(setting, graph, placement, tree, root, deps, producers) }
+    native_outputs_in(setting, graph, placement, tree, root, deps, producers, alloc)
 }
 
 /// The selected side can override the served unit's cfg without changing the graph.
@@ -1160,7 +1160,7 @@ pub fn source_outputs<'a>(
     let target_cfg = side_cfg.unwrap_or(served.cfg.as_slice());
     let name = unit.name.as_str();
     let version = unit.version.as_str();
-    let features = with alloc = alloc { crate::module::sorted_unit_features(unit) };
+    let features = { crate::module::sorted_unit_features(unit, alloc) };
     let given = Given {
         package: PackageFacts { name, version, meta: graph.meta_of(unit.package).map(|meta| meta.vars()), links: None },
         seen: root.seen(), features: unit.features.as_slice(), target_cfg, target: inputs.target, host: inputs.host, deps: &[],
@@ -1189,7 +1189,8 @@ pub(crate) fn native_outputs_in<'a>(
     root: crate::script_sandbox::ScriptRoot,
     deps: &[DepMetadata<'_>],
     producers: &[(&str, &DepProducer)],
-) -> Result<ScriptRun<'a>, NativeUnitError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<ScriptRun<'a>, NativeUnitError> {
     let NativePlacement { script, serves, because, target_cfg } = placement;
     let unit = graph_unit(graph, script)?;
     let (name, version) = (unit.name.as_str(), unit.version.as_str());
@@ -1225,7 +1226,7 @@ pub(crate) fn native_outputs_in<'a>(
             return Ok(run);
         }
     }
-    let features = crate::module::sorted_unit_features(unit);
+    let features = crate::module::sorted_unit_features(unit, alloc);
     let facts = PackageFacts { name, version, meta: graph.meta_of(unit.package).map(|meta| meta.vars()), links: unit.links.as_ref().map(|l| l.as_str()) };
     // Brief N8: the key holds each `links` value in the record's form (the wasm sight: a
     // function of the producers' records alone) and what the producers serve (`views.key`
@@ -1233,9 +1234,9 @@ pub(crate) fn native_outputs_in<'a>(
     // below). A value under neither of a producer's trees is refused here, naming it.
     let dep_error = |why: LayError| NativeUnitError::DepLinks { package: pkg(), why };
     let viewed = dep_mount::view_with_stored(&tree, producers, deps, alloc).map_err(|e| dep_error(LayError::View(e)))?;
-    let mut keyed = Scratch::new();
+    let mut keyed = Scratch::new(alloc);
     for (dep, value) in deps.iter().zip(viewed.values.iter()) {
-        keyed.push(DepMetadata { links: dep.links, key: dep.key, value: value.as_str() });
+        keyed.push(DepMetadata { links: dep.links, key: dep.key, value: value.as_str() }, alloc);
     }
     let given = Given { package: facts, seen: root.seen(), features: unit.features.as_slice(), target_cfg, target: setting.target, host: setting.host, deps: &keyed };
     let env = blaze_build_script::env(&given, alloc);
@@ -1270,18 +1271,18 @@ pub(crate) fn native_outputs_in<'a>(
     // Every granted program is keyed at its real path: the tool under its name, then each
     // program it starts under `<tool>+<path>` (sorted after the tool's own name, in the table's
     // sorted order); a shelf row's program (nm-row: nm, the shelf's llvm-nm) under the shelf.
-    let mut programs = Scratch::new();
+    let mut programs = Scratch::new(alloc);
     for tool in tools.iter() {
         for (at, program) in tool.programs_in(native.shelf, alloc).into_iter().enumerate() {
-            let mut name = guard(CapString::from_str(tool.name), alloc);
+            let mut name = guard(CapString::from_str(tool.name, alloc), alloc);
             if at > 0 {
-                name.0.push('+');
-                name.0.push_str(program.as_str());
+                name.0.push('+', alloc);
+                name.0.push_str(program.as_str(), alloc);
             }
-            programs.push((name, program, *tool));
+            programs.push((name, program, *tool), alloc);
         }
     }
-    let mut tool_keys = Scratch::new();
+    let mut tool_keys = Scratch::new(alloc);
     for (name, program, tool) in programs.iter() {
         let program = program.as_str();
         let real = std::fs::canonicalize(program).map_err(|e| NativeUnitError::Read { path: program.to_owned(), why: e.to_string() })?;
@@ -1290,7 +1291,7 @@ pub(crate) fn native_outputs_in<'a>(
         }
         let (dir, file) = program.rsplit_once('/').unwrap_or(("/", program));
         let digest = read_file(native.fs_root, if dir.is_empty() { "/" } else { dir }, file, blaze_sha256::digest)?;
-        tool_keys.push(HostToolKey::of(tool, name.0.as_str(), digest));
+        tool_keys.push(HostToolKey::of(tool, name.0.as_str(), digest), alloc);
     }
 
     // The key: the compiler by its shelf digest, the SDK by its version (D69), the tools.
@@ -1305,16 +1306,16 @@ pub(crate) fn native_outputs_in<'a>(
             };
             let (settings, built) = (text(blaze_apple_sdk::SETTINGS)?, text(blaze_apple_sdk::SYSTEM_VERSION)?);
             let (_, id) = blaze_apple_sdk::identity_of(&settings, &built).map_err(|why| NativeUnitError::Read { path: native.sdk.to_owned(), why: format!("{why}, which a native script's key holds (D69)") })?;
-            join_parts(&["macos-sdk ", &id.to_string()])
+            join_parts(&["macos-sdk ", &id.to_string()], alloc)
         }
         Sysroot::LinuxHost => {
             // `OwnedNativeSetting::sdk_version` covers the complete FHS `/usr` or NixOS split
             // header/lib/gcc/rpath/dynamic-linker content tree (Rule 21).
-            join_parts(&["linux-host ", native.sdk_version])
+            join_parts(&["linux-host ", native.sdk_version], alloc)
         }
         Sysroot::Pinned { sha256 } => {
             let hex = blaze_hex::encode_in(&sha256, alloc);
-            join_parts(&["pinned ", hex.as_str()])
+            join_parts(&["pinned ", hex.as_str()], alloc)
         }
     };
     let compiler = if native.shelf.is_empty() {
@@ -1373,7 +1374,7 @@ pub(crate) fn native_outputs_in<'a>(
         limits: RunLimits::STANDARD,
         runner: runner_key(Runner::Native { because }, &parts),
     };
-    let mut scratch = GuardedVec::new();
+    let mut scratch = GuardedVec::new(alloc);
     // What the producers serve is in the key, as for a wasm reader (rule 21).
     let base: ContentId = viewed.views.key(key::base(&inputs, &mut scratch));
 
@@ -1524,58 +1525,58 @@ pub(crate) fn native_outputs_in<'a>(
     if !laid.folders.is_empty() {
         work_guard.push_dir(deps_rel.0.as_str());
     }
-    let mut run_deps = Scratch::new();
+    let mut run_deps = Scratch::new(alloc);
     for (dep, value) in deps.iter().zip(laid.values.iter()) {
-        run_deps.push(DepMetadata { links: dep.links, key: dep.key, value: value.as_str() });
+        run_deps.push(DepMetadata { links: dep.links, key: dep.key, value: value.as_str() }, alloc);
     }
     let run_env = blaze_build_script::env(&Given { deps: &run_deps, ..given }, alloc);
-    let mut laid_folders = Scratch::new();
+    let mut laid_folders = Scratch::new(alloc);
     for folder in laid.folders.iter() {
-        laid_folders.push(folder.as_str());
+        laid_folders.push(folder.as_str(), alloc);
     }
-    let mut dep_reads = Scratch::new();
+    let mut dep_reads = Scratch::new(alloc);
     if let Some(ws) = ws_root_dir.as_deref().filter(|&ws| ws != package_dir.as_str()) {
-        dep_reads.push(ws);
+        dep_reads.push(ws, alloc);
     }
     if let Some(written) = written_root.as_deref() {
-        dep_reads.push(written);
+        dep_reads.push(written, alloc);
     }
-    dep_reads.extend_from_slice(&laid_folders);
-    let mut dep_shown = Scratch::new();
+    dep_reads.extend_from_slice(&laid_folders, alloc);
+    let mut dep_shown = Scratch::new(alloc);
     for (real, shown) in laid.shown.iter() {
-        dep_shown.push((real.as_str(), shown.as_str()));
+        dep_shown.push((real.as_str(), shown.as_str()), alloc);
     }
     // Linux Landlock extra sysroot roots — exact 1:1 parity with `resolve_linux_sysroot`'s
     // `sdk_version` (`<sdk_extra>/include`, NixOS `sdk_lib`/`sdk_rpaths`, keyed FHS libc/CRT
     // files, external symlink targets, and external `sdk_dynamic_linker`) (Rule 21, Rule 30).
-    let mut sysroot_extra_reads = Scratch::new();
+    let mut sysroot_extra_reads = Scratch::new(alloc);
     if native.sysroot == Sysroot::LinuxHost {
         for path in native.sdk_extra_reads.iter() {
-            sysroot_extra_reads.push(path);
+            sysroot_extra_reads.push(path, alloc);
         }
     }
     let shelf = Shelf { dir: native.shelf, clang_major };
     let linux_clang_cfg = if !native.shelf.is_empty() && matches!(native.sysroot, Sysroot::LinuxHost | Sysroot::Pinned { .. }) {
-        let mut shown_maps = Scratch::new();
-        shown_maps.push(("/out", out_dir.as_str()));
-        shown_maps.push((root.seen().mount(), package_dir.as_str()));
+        let mut shown_maps = Scratch::new(alloc);
+        shown_maps.push(("/out", out_dir.as_str()), alloc);
+        shown_maps.push((root.seen().mount(), package_dir.as_str()), alloc);
         for (real, shown) in dep_shown.iter() {
-            shown_maps.push((*shown, *real));
+            shown_maps.push((*shown, *real), alloc);
         }
-        shown_maps.push(("/sdk", native.sdk));
+        shown_maps.push(("/sdk", native.sdk), alloc);
         if let Some(extra) = native.sdk_extra {
-            shown_maps.push(("/sdk-headers", extra));
+            shown_maps.push(("/sdk-headers", extra), alloc);
         }
         if let Some(lib) = native.sdk_lib {
-            shown_maps.push(("/sdk-lib", lib));
+            shown_maps.push(("/sdk-lib", lib), alloc);
         }
         if let Some(gcc_lib) = native.sdk_gcc_lib {
-            shown_maps.push(("/sdk-gcc", gcc_lib));
+            shown_maps.push(("/sdk-gcc", gcc_lib), alloc);
         }
         for rpath in native.sdk_rpaths.iter() {
-            shown_maps.push(("/sdk-rpath", rpath));
+            shown_maps.push(("/sdk-rpath", rpath), alloc);
         }
-        shown_maps.push(("/toolchain/clang", native.shelf));
+        shown_maps.push(("/toolchain/clang", native.shelf), alloc);
         Some(stage_linux_clang_cfg(
             &native,
             setting.target,
@@ -1585,6 +1586,7 @@ pub(crate) fn native_outputs_in<'a>(
             shelf,
             host_tools::runs_out_dir(&tools),
             &mut work_guard,
+            alloc,
         )?)
     } else {
         None
@@ -1658,6 +1660,7 @@ pub(crate) fn native_outputs_in<'a>(
                 ran: &ran,
                 asked: &asked,
             },
+            alloc,
         ),
         None => None,
     };
@@ -1711,12 +1714,12 @@ fn strip_dir_prefix<'p>(path: &'p str, dir: &str) -> Option<&'p str> {
     }
 }
 
-fn normalize_under_workspace<'a>(base_rel: &str, raw_rel: &str) -> RerunTarget<'a> using alloc: Alloc<'a> {
-    let mut segs = Scratch::new();
+fn normalize_under_workspace<'a>(base_rel: &str, raw_rel: &str, alloc: Alloc<'a>) -> RerunTarget<'a> {
+    let mut segs = Scratch::new(alloc);
     if !base_rel.is_empty() {
         for seg in base_rel.split('/') {
             if !seg.is_empty() {
-                segs.push(seg);
+                segs.push(seg, alloc);
             }
         }
     }
@@ -1728,7 +1731,7 @@ fn normalize_under_workspace<'a>(base_rel: &str, raw_rel: &str) -> RerunTarget<'
                     return RerunTarget::Escape;
                 }
             }
-            part => segs.push(part),
+            part => segs.push(part, alloc),
         }
     }
     if segs.is_empty() {
@@ -1737,9 +1740,9 @@ fn normalize_under_workspace<'a>(base_rel: &str, raw_rel: &str) -> RerunTarget<'
     let mut out = guard(CapString::new(), alloc);
     for (idx, seg) in segs.iter().enumerate() {
         if idx > 0 {
-            out.0.push('/');
+            out.0.push('/', alloc);
         }
-        out.0.push_str(seg);
+        out.0.push_str(seg, alloc);
     }
     RerunTarget::WorkspaceRel(out)
 }
@@ -1747,7 +1750,7 @@ fn normalize_under_workspace<'a>(base_rel: &str, raw_rel: &str) -> RerunTarget<'
 /// Resolves a `cargo:rerun-if-changed=<raw>` path to a normalized workspace-relative path.
 /// Returns `WorkspaceRoot` or `Escape` when the path cannot be safely narrowed below the full
 /// workspace root, causing certification to fall back to the coarse workspace read list.
-fn resolve_rerun_path<'a>(raw: &str, ws_real: &str, pkg_rel: &str, out_dir: &str) -> RerunTarget<'a> using alloc: Alloc<'a> {
+fn resolve_rerun_path<'a>(raw: &str, ws_real: &str, pkg_rel: &str, out_dir: &str, alloc: Alloc<'a>) -> RerunTarget<'a> {
     if raw.is_empty() {
         return RerunTarget::Escape;
     }
@@ -1759,14 +1762,14 @@ fn resolve_rerun_path<'a>(raw: &str, ws_real: &str, pkg_rel: &str, out_dir: &str
             return RerunTarget::OutDir;
         }
         if let Some(rest) = strip_dir_prefix(raw, ws_real) {
-            return normalize_under_workspace("", rest);
+            return normalize_under_workspace("", rest, alloc);
         }
         if let Some(rest) = strip_dir_prefix(raw, "/workspace") {
-            return normalize_under_workspace("", rest);
+            return normalize_under_workspace("", rest, alloc);
         }
         return RerunTarget::Escape;
     }
-    normalize_under_workspace(pkg_rel, raw)
+    normalize_under_workspace(pkg_rel, raw, alloc)
 }
 
 fn covers_package(rel: &str, pkg_rel: &str) -> bool {
@@ -1776,13 +1779,13 @@ fn covers_package(rel: &str, pkg_rel: &str) -> bool {
     rel == pkg_rel || strip_dir_prefix(rel, pkg_rel).is_some()
 }
 
-fn join_rel<'a>(base: &str, sub: &str) -> GuardedString<'a> using alloc: Alloc<'a> {
+fn join_rel<'a>(base: &str, sub: &str, alloc: Alloc<'a>) -> GuardedString<'a> {
     if base.is_empty() {
-        GuardedString::from_str(sub)
+        GuardedString::from_str(sub, alloc)
     } else if sub.is_empty() {
-        GuardedString::from_str(base)
+        GuardedString::from_str(base, alloc)
     } else {
-        let mut path = GuardedString::with_capacity(base.len() + 1 + sub.len());
+        let mut path = GuardedString::with_capacity(base.len() + 1 + sub.len(), alloc);
         path.push_str(base);
         path.push('/');
         path.push_str(sub);
@@ -1839,7 +1842,7 @@ pub fn certify_member_reads<'a>(
     input: CertifyInput<'a, '_>,
     alloc: Alloc<'a>,
 ) -> Option<GuardedVec<'a, (&'static str, GuardedString<'a>, Option<ContentId>)>> {
-    with alloc = alloc { certify_member_reads_in(input) }
+    certify_member_reads_in(input, alloc)
 }
 
 type ReadSpec<'a> = (&'static str, GuardedString<'a>, Option<ContentId>);
@@ -1856,7 +1859,7 @@ fn certification_observation<T, E>(result: Result<T, E>) -> Option<T> {
     }
 }
 
-fn certify_member_reads_in<'a>(input: CertifyInput<'a, '_>) -> Option<GuardedVec<'a, ReadSpec<'a>>> using alloc: Alloc<'a> {
+fn certify_member_reads_in<'a>(input: CertifyInput<'a, '_>, alloc: Alloc<'a>) -> Option<GuardedVec<'a, ReadSpec<'a>>> {
     if input.ran.headers_read != 0 || !input.run.host_tools.is_empty() || !input.ran.outputs.errors.is_empty() {
         return None;
     }
@@ -1939,23 +1942,23 @@ fn certify_member_reads_in<'a>(input: CertifyInput<'a, '_>) -> Option<GuardedVec
     };
 
     if !input.ran.rerun_if_changed.is_empty() {
-        let mut candidates = Scratch::new();
+        let mut candidates = Scratch::new(alloc);
         for raw in input.ran.rerun_if_changed.iter() {
-            match resolve_rerun_path(raw.as_str(), input.ws_real, pkg_rel, input.out_dir) {
+            match resolve_rerun_path(raw.as_str(), input.ws_real, pkg_rel, input.out_dir, alloc) {
                 RerunTarget::OutDir => {}
                 RerunTarget::WorkspaceRoot | RerunTarget::Escape => {
                     cleanup_cert_dir(fs_root, &cert_out_dir, alloc);
                     return None;
                 }
-                RerunTarget::WorkspaceRel(rel) => candidates.push(rel),
+                RerunTarget::WorkspaceRel(rel) => candidates.push(rel, alloc),
             }
         }
         candidates.sort_unstable_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
 
-        let mut confined_files = Scratch::new();
-        let mut granted_dirs = Scratch::new();
-        let mut granted_dir_rels = Scratch::new();
-        let mut specs: GuardedVec<'a, ReadSpec<'a>> = GuardedVec::new();
+        let mut confined_files = Scratch::new(alloc);
+        let mut granted_dirs = Scratch::new(alloc);
+        let mut granted_dir_rels = Scratch::new(alloc);
+        let mut specs: GuardedVec<'a, ReadSpec<'a>> = GuardedVec::new(alloc);
 
         let mut previous = None;
         for rel_str in candidates.iter().map(|candidate| candidate.0.as_str()) {
@@ -1970,7 +1973,7 @@ fn certify_member_reads_in<'a>(input: CertifyInput<'a, '_>) -> Option<GuardedVec
                     return None;
                 }
                 Ok(None) => {
-                    specs.push(("file:", GuardedString::from_str(rel_str), None));
+                    specs.push(("file:", GuardedString::from_str(rel_str, alloc), None));
                 }
                 Ok(Some(digest)) if digest == NOT_A_FILE => {
                     if !input.tree.is_direct(rel_str) {
@@ -1978,7 +1981,7 @@ fn certify_member_reads_in<'a>(input: CertifyInput<'a, '_>) -> Option<GuardedVec
                         return None;
                     }
                     let listing = certification_observation(TreeRead::Listing.answer(input.tree, rel_str))?;
-                    specs.push(("dir:", GuardedString::from_str(rel_str), listing));
+                    specs.push(("dir:", GuardedString::from_str(rel_str, alloc), listing));
                     let full_dir = format_scratch(alloc, format_args!("{}/{rel_str}", input.ws_real));
                     let sub_cap = match subdir_for_abs(fs_root, full_dir.0.as_str()) {
                         Ok(dir) => dir,
@@ -1989,7 +1992,7 @@ fn certify_member_reads_in<'a>(input: CertifyInput<'a, '_>) -> Option<GuardedVec
                     };
                     let (sub_dirs, sub_files) = certification_observation(walk_tree(&sub_cap, alloc))?;
                     for sub in sub_dirs.iter() {
-                        let sub_rel = join_rel(rel_str, sub.0.as_str());
+                        let sub_rel = join_rel(rel_str, sub.0.as_str(), alloc);
                         if !input.tree.is_direct(sub_rel.as_str()) {
                             cleanup_cert_dir(fs_root, &cert_out_dir, alloc);
                             return None;
@@ -1998,7 +2001,7 @@ fn certify_member_reads_in<'a>(input: CertifyInput<'a, '_>) -> Option<GuardedVec
                         specs.push(("dir:", sub_rel, sub_listing));
                     }
                     for file in sub_files.iter() {
-                        let file_rel = join_rel(rel_str, file.0.as_str());
+                        let file_rel = join_rel(rel_str, file.0.as_str(), alloc);
                         if !input.tree.is_direct(file_rel.as_str()) {
                             cleanup_cert_dir(fs_root, &cert_out_dir, alloc);
                             return None;
@@ -2006,16 +2009,16 @@ fn certify_member_reads_in<'a>(input: CertifyInput<'a, '_>) -> Option<GuardedVec
                         let file_digest = certification_observation(TreeRead::File.answer(input.tree, file_rel.as_str()))?;
                         specs.push(("file:", file_rel, file_digest));
                     }
-                    granted_dirs.push(full_dir);
-                    granted_dir_rels.push(guard(CapString::from_str(rel_str), alloc));
+                    granted_dirs.push(full_dir, alloc);
+                    granted_dir_rels.push(guard(CapString::from_str(rel_str, alloc), alloc), alloc);
                 }
                 Ok(Some(digest)) => {
                     if !input.tree.is_direct(rel_str) {
                         cleanup_cert_dir(fs_root, &cert_out_dir, alloc);
                         return None;
                     }
-                    confined_files.push(guard(CapString::from_str(rel_str), alloc));
-                    specs.push(("file:", GuardedString::from_str(rel_str), Some(digest)));
+                    confined_files.push(guard(CapString::from_str(rel_str, alloc), alloc), alloc);
+                    specs.push(("file:", GuardedString::from_str(rel_str, alloc), Some(digest)));
                 }
             }
         }
@@ -2027,11 +2030,11 @@ fn certify_member_reads_in<'a>(input: CertifyInput<'a, '_>) -> Option<GuardedVec
         if !has_cwd_anchor {
             let mut anchored = false;
             for name in ["build.rs", "Cargo.toml"] {
-                let anchor = join_rel(pkg_rel, name);
+                let anchor = join_rel(pkg_rel, name, alloc);
                 if input.tree.is_direct(anchor.as_str()) {
                     if let Ok(Some(digest)) = TreeRead::File.answer(input.tree, anchor.as_str()) {
                         if digest != NOT_A_FILE {
-                            confined_files.push(guard(CapString::from_str(anchor.as_str()), alloc));
+                            confined_files.push(guard(CapString::from_str(anchor.as_str(), alloc), alloc), alloc);
                             specs.push(("file:", anchor, Some(digest)));
                             anchored = true;
                             break;
@@ -2045,14 +2048,14 @@ fn certify_member_reads_in<'a>(input: CertifyInput<'a, '_>) -> Option<GuardedVec
             }
         }
 
-        let mut confined_refs = Scratch::with_capacity(confined_files.len());
-        confined_refs.extend_from_iter(confined_files.iter().map(|file| file.0.as_str()));
+        let mut confined_refs = Scratch::with_capacity(confined_files.len(), alloc);
+        confined_refs.extend_from_iter(confined_files.iter().map(|file| file.0.as_str()), alloc);
         confined_refs.sort_unstable();
         confined_refs.dedup();
-        let mut cert_reads = Scratch::new();
-        cert_reads.extend_from_slice(input.laid_folders);
+        let mut cert_reads = Scratch::new(alloc);
+        cert_reads.extend_from_slice(input.laid_folders, alloc);
         for dir in granted_dirs.iter() {
-            cert_reads.push(dir.0.as_str());
+            cert_reads.push(dir.0.as_str(), alloc);
         }
 
         let cert_run = NativeScript {
@@ -2090,10 +2093,10 @@ fn certify_member_reads_in<'a>(input: CertifyInput<'a, '_>) -> Option<GuardedVec
             }
         };
         let (sub_dirs, sub_files) = certification_observation(walk_tree(&pkg_cap, alloc))?;
-        let mut out = GuardedVec::with_capacity((1 + sub_dirs.len() + sub_files.len()).min(4096));
-        out.push(("dir:", GuardedString::from_str(pkg_rel), pkg_listing));
+        let mut out = GuardedVec::with_capacity((1 + sub_dirs.len() + sub_files.len()).min(4096), alloc);
+        out.push(("dir:", GuardedString::from_str(pkg_rel, alloc), pkg_listing));
         for sub in sub_dirs.iter() {
-            let sub_rel = join_rel(pkg_rel, sub.0.as_str());
+            let sub_rel = join_rel(pkg_rel, sub.0.as_str(), alloc);
             if !input.tree.is_direct(sub_rel.as_str()) {
                 return None;
             }
@@ -2101,7 +2104,7 @@ fn certify_member_reads_in<'a>(input: CertifyInput<'a, '_>) -> Option<GuardedVec
             out.push(("dir:", sub_rel, listing));
         }
         for file in sub_files.iter() {
-            let file_rel = join_rel(pkg_rel, file.0.as_str());
+            let file_rel = join_rel(pkg_rel, file.0.as_str(), alloc);
             if !input.tree.is_direct(file_rel.as_str()) {
                 return None;
             }
@@ -2175,8 +2178,8 @@ pub(crate) mod tests {
             root: unit_text("build.rs"),
             features: graph_column(alloc),
             cfg: graph_column(alloc),
-            deps: with alloc = alloc {
-                Scratch::from_iter(deps.iter().map(|&u| UnitDep { name: unit_text("dep"), unit: UnitId(u) }))
+            deps: {
+                Scratch::from_iter(deps.iter().map(|&u| UnitDep { name: unit_text("dep"), unit: UnitId(u) }), alloc)
             },
             build_script: build_script.map(UnitId),
             links: None,
@@ -2186,7 +2189,7 @@ pub(crate) mod tests {
     /// The external unit graph owns its vectors. Fixtures supply fixed arrays.
     pub(crate) fn unit_graph<const N: usize>(resolver: Resolver, units: [Unit<'static>; N]) -> UnitGraph<'static> {
         let alloc = blaze_own::testing::heap().alloc();
-        let units = with alloc = alloc { Scratch::from_iter(units) };
+        let units = { Scratch::from_iter(units, alloc) };
         UnitGraph { units, resolver, meta: graph_column(alloc), left_out: graph_column(alloc) }
     }
 
@@ -2277,7 +2280,7 @@ pub(crate) mod tests {
         let ws = "/repo";
         let pkg = "crates/chainspec";
         let out = "/work/out/abc";
-        let resolved = |raw: &str| with alloc = alloc { super::resolve_rerun_path(raw, ws, pkg, out) };
+        let resolved = |raw: &str| { super::resolve_rerun_path(raw, ws, pkg, out, alloc) };
         assert!(matches!(resolved("build.rs"), super::RerunTarget::WorkspaceRel(path) if path.0.as_str() == "crates/chainspec/build.rs"));
         assert!(matches!(resolved("src/zone_verifier/pcrs.json"), super::RerunTarget::WorkspaceRel(path) if path.0.as_str() == "crates/chainspec/src/zone_verifier/pcrs.json"));
         assert!(matches!(resolved("../../mainnet-network-identity.json"), super::RerunTarget::WorkspaceRel(path) if path.0.as_str() == "mainnet-network-identity.json"));
@@ -2482,7 +2485,7 @@ pub(crate) mod tests {
         let staged_dir_path;
         {
             let mut guard = super::RunWorkGuard::with_world(&fs_root, work_root, alloc);
-            let cfg_path = (with alloc = alloc {
+            let cfg_path = ({
                 super::stage_linux_clang_cfg(
                     &native,
                     "aarch64-unknown-linux-gnu",
@@ -2492,6 +2495,7 @@ pub(crate) mod tests {
                     blaze_build_script::toolchain::Shelf { dir: native.shelf, clang_major: "23" },
                     false,
                     &mut guard,
+                    alloc,
                 )
             })
             .unwrap_or_else(|e| panic!("whitespace home must stage clang.cfg cleanly: {e}"));
@@ -2542,11 +2546,12 @@ pub(crate) mod tests {
 
         // 1. Non-private (0o755) parent and whitespace parent are skipped; private 0o700 owned by
         //    `my_uid` succeeds.
-        let (base, rel) = (with alloc = alloc {
+        let (base, rel) = ({
             super::create_private_cfg_dir_in(
                 &[("/tmp", false), (shared_s, false), ("/path with spaces", false), (private_s, false)],
                 "blaze-test-cfg",
                 my_uid,
+                alloc,
             )
         })
         .ok()
@@ -2557,19 +2562,19 @@ pub(crate) mod tests {
 
         // 2. Subsequent call creates a distinct atomic dir without touching the earlier one.
         std::fs::write(created.join("sentinel"), b"keep").required("sentinel");
-        let (base2, rel2) = (with alloc = alloc { super::create_private_cfg_dir_in(&[(private_s, false)], "blaze-test-cfg", my_uid) }).ok().required("second dir");
+        let (base2, rel2) = ({ super::create_private_cfg_dir_in(&[(private_s, false)], "blaze-test-cfg", my_uid, alloc) }).ok().required("second dir");
         assert_eq!(base2.0.as_str(), private_s);
         assert_ne!(rel.0.as_str(), rel2.0.as_str());
         assert_eq!(std::fs::read(created.join("sentinel")).required("sentinel intact"), b"keep");
 
         // 3. A mode-0700 parent owned by a different uid is refused loudly.
         let wrong_uid = my_uid.wrapping_add(1);
-        let uid_err = (with alloc = alloc { super::create_private_cfg_dir_in(&[(private_s, false)], "blaze-test-cfg", wrong_uid) }).err()
+        let uid_err = ({ super::create_private_cfg_dir_in(&[(private_s, false)], "blaze-test-cfg", wrong_uid, alloc) }).err()
             .required("mode-0700 directory owned by another uid must be refused");
         assert!(uid_err.0.as_str().contains("no whitespace-free private user-owned directory"), "unexpected error: {}", uid_err.0.as_str());
 
         // 4. When only shared/world-writable or whitespace paths are offered, refuses loudly.
-        let err = (with alloc = alloc { super::create_private_cfg_dir_in(&[("/tmp", false), (shared_s, false), ("/has space", false)], "blaze-test-cfg", my_uid) }).err()
+        let err = ({ super::create_private_cfg_dir_in(&[("/tmp", false), (shared_s, false), ("/has space", false)], "blaze-test-cfg", my_uid, alloc) }).err()
             .required("must refuse when no private whitespace-free parent exists");
         assert!(err.0.as_str().contains("no whitespace-free private user-owned directory"), "unexpected error: {}", err.0.as_str());
         let _ = std::fs::remove_dir_all(&root);

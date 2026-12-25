@@ -65,7 +65,6 @@
 //! tests are words, and stay scalar.
 
 #![no_std]
-#![feature(allocator_ext)]
 // blaze's lints (`blaze::sans_io` on the modules) name their tool; inert under rustc.
 #![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
@@ -97,8 +96,7 @@ use blaze_own::{Alloc, AllocFailure, Arena, LinearGuard, cap::CompactVec, replac
 // A later call may supply another live arena. Never grow the old block through
 // that arena's allocator. Copy only on overflow, retaining geometric growth.
 #[inline]
-fn reserve<T: Copy>(column: &mut CompactVec<T>, additional: usize) -> Result<(), AllocFailure>
-using alloc: Alloc<'_>
+fn reserve<T: Copy>(column: &mut CompactVec<T>, additional: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure>
 {
     let capacity = column.capacity();
     let len = column.len();
@@ -106,31 +104,30 @@ using alloc: Alloc<'_>
         return Ok(());
     }
     if capacity == 0 {
-        return column.try_reserve(additional);
+        return column.try_reserve(additional, alloc);
     }
     let required = len.checked_add(additional).ok_or(AllocFailure::CapacityOverflow {
         what: "condition column", len, additional,
     })?;
     let doubled = capacity.saturating_mul(2).min(blaze_int::idx(u32::MAX));
     let mut next = LinearGuard::new(
-        CompactVec::<T>::try_with_capacity(required.max(doubled))?,
+        CompactVec::<T>::try_with_capacity(required.max(doubled), alloc)?,
         |v: CompactVec<T>| v.drop_in_bump(),
     );
-    next.try_extend_from_slice(column.as_slice())?;
+    next.try_extend_from_slice(column.as_slice(), alloc)?;
     replace_linear(column, LinearGuard::dismiss(next)).drop_in_bump();
     Ok(())
 }
 
 #[inline]
-fn append<T: Copy>(column: &mut CompactVec<T>, values: &[T]) -> Result<(), AllocFailure>
-using alloc: Alloc<'_>
+fn append<T: Copy>(column: &mut CompactVec<T>, values: &[T], alloc: Alloc<'_>) -> Result<(), AllocFailure>
 {
-    reserve(column, values.len())?;
-    column.try_extend_from_slice(values)
+    reserve(column, values.len(), alloc)?;
+    column.try_extend_from_slice(values, alloc)
 }
 
 #[inline]
 fn spush<T: Copy>(arena: Arena<'_>, column: &mut CompactVec<T>, value: T) -> Result<(), CondError> {
-    with alloc = arena.alloc() { append(column, &[value])? };
+    { let alloc = arena.alloc(); append(column, &[value], alloc)? };
     Ok(())
 }

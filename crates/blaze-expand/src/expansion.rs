@@ -242,11 +242,9 @@ pub struct Reads<'a> {
 impl Clone for Reads<'_> {
     fn clone(&self) -> Self {
         let alloc = self.list.1;
-        with alloc = alloc {
-            Reads {
-                list: guard(CapVec::from_slice(self.list()), alloc),
-                text: guard(CapVec::from_slice(&self.text.0), alloc),
-            }
+        Reads {
+            list: guard(CapVec::from_slice(self.list(), alloc), alloc),
+            text: guard(CapVec::from_slice(&self.text.0, alloc), alloc),
         }
     }
 }
@@ -271,11 +269,11 @@ impl<'a> Reads<'a> {
         check_table::<Read>(self.list.0.len(), 1, Table::Reads)?;
         check_table::<u8>(self.text.0.len(), subject.len(), Table::Reads)?;
         let range = text_range(self.text.0.len(), subject.len(), Table::Reads)?;
-        with alloc = self.list.1 {
+        { let alloc = self.list.1;
             let too_large = |_| StreamError::TooLarge { table: Table::Reads };
-            self.list.0.try_reserve(1).map_err(too_large)?;
-            self.text.0.try_extend_from_slice(subject.as_bytes()).map_err(too_large)?;
-            self.list.0.push(Read { kind, subject: range, answer });
+            self.list.0.try_reserve(1, alloc).map_err(too_large)?;
+            self.text.0.try_extend_from_slice(subject.as_bytes(), alloc).map_err(too_large)?;
+            self.list.0.push(Read { kind, subject: range, answer }, alloc);
         }
         Ok(())
     }
@@ -285,10 +283,10 @@ impl<'a> Reads<'a> {
         // Validate and reserve both columns before publishing any rows.
         check_table::<Read>(self.list.0.len(), other.list.0.len(), Table::Reads)?;
         check_table::<u8>(self.text.0.len(), other.text.0.len(), Table::Reads)?;
-        with alloc = self.list.1 {
+        { let alloc = self.list.1;
             let too_large = |_| StreamError::TooLarge { table: Table::Reads };
-            self.list.0.try_reserve(other.list.0.len()).map_err(too_large)?;
-            self.text.0.try_reserve(other.text.0.len()).map_err(too_large)?;
+            self.list.0.try_reserve(other.list.0.len(), alloc).map_err(too_large)?;
+            self.text.0.try_reserve(other.text.0.len(), alloc).map_err(too_large)?;
         }
         for read in other.list() {
             self.push(read.kind, other.subject(read), read.answer)?;
@@ -546,17 +544,15 @@ pub struct Expansion<'a> {
 
 impl<'a> Expansion<'a> {
     pub(crate) fn new_in(alloc: Alloc<'a>) -> Expansion<'a> {
-        with alloc = alloc {
-            Expansion {
-                tokens: TokenStream::new_in(alloc),
-                origins: GuardedVec::empty(),
-                nested: GuardedVec::empty(),
-                holes: GuardedVec::empty(),
-                reads: Reads::new_in(alloc),
-                diagnostics: GuardedVec::empty(),
-                notes: GuardedVec::empty(),
-                arm: None,
-            }
+        Expansion {
+            tokens: TokenStream::new_in(alloc),
+            origins: GuardedVec::empty(alloc),
+            nested: GuardedVec::empty(alloc),
+            holes: GuardedVec::empty(alloc),
+            reads: Reads::new_in(alloc),
+            diagnostics: GuardedVec::empty(alloc),
+            notes: GuardedVec::empty(alloc),
+            arm: None,
         }
     }
 

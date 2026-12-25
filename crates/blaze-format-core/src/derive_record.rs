@@ -314,8 +314,9 @@ pub fn read_le_i128(bytes: &[u8], offset: usize) -> Option<i128> {
 fn extend_checked(
     out: &mut ByteVec<u8>,
     bytes: &[u8],
-) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
-    out.try_extend_from_slice(bytes).map_err(DeriveRecordError::AllocFailed)
+    alloc: Alloc<'_>,
+) -> Result<(), DeriveRecordError> {
+    out.try_extend_from_slice(bytes, alloc).map_err(DeriveRecordError::AllocFailed)
 }
 
 #[inline]
@@ -325,7 +326,8 @@ fn pad_zeros_to(
     target_rel_offset: usize,
     payload_len: usize,
     field: &'static str,
-) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), DeriveRecordError> {
     let current_rel = out
         .len()
         .checked_sub(record_start)
@@ -340,7 +342,7 @@ fn pad_zeros_to(
     let additional = pad.checked_add(payload_len)
         .ok_or(DeriveRecordError::LengthOverflow { field })?;
     // Reserve both parts before publishing any padding.
-    out.try_reserve(additional).map_err(DeriveRecordError::AllocFailed)?;
+    out.try_reserve(additional, alloc).map_err(DeriveRecordError::AllocFailed)?;
     if pad == 0 {
         return Ok(());
     }
@@ -349,7 +351,7 @@ fn pad_zeros_to(
     while rem > 0 {
         let chunk = rem.min(ZEROS.len());
         if let Some(slice) = ZEROS.get(..chunk) {
-            extend_checked(out, slice)?;
+            extend_checked(out, slice, alloc)?;
         }
         rem -= chunk;
     }
@@ -388,13 +390,14 @@ pub fn write_preamble(
     flags: u32,
     total_len: u64,
     schema_hash: SchemaHash,
-) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
-    out.try_reserve(PREAMBLE_LEN).map_err(DeriveRecordError::AllocFailed)?;
-    extend_checked(out, &magic)?;
-    extend_checked(out, &version.to_le_bytes())?;
-    extend_checked(out, &flags.to_le_bytes())?;
-    extend_checked(out, &total_len.to_le_bytes())?;
-    extend_checked(out, &schema_hash.0.0)?;
+    alloc: Alloc<'_>,
+) -> Result<(), DeriveRecordError> {
+    out.try_reserve(PREAMBLE_LEN, alloc).map_err(DeriveRecordError::AllocFailed)?;
+    extend_checked(out, &magic, alloc)?;
+    extend_checked(out, &version.to_le_bytes(), alloc)?;
+    extend_checked(out, &flags.to_le_bytes(), alloc)?;
+    extend_checked(out, &total_len.to_le_bytes(), alloc)?;
+    extend_checked(out, &schema_hash.0.0, alloc)?;
     Ok(())
 }
 
@@ -403,7 +406,8 @@ pub fn append_digest(
     out: &mut ByteVec<u8>,
     start: usize,
     body_len: usize,
-) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), DeriveRecordError> {
     let end = start
         .checked_add(body_len)
         .ok_or(DeriveRecordError::LengthOverflow { field: "digest" })?;
@@ -412,7 +416,7 @@ pub fn append_digest(
         .get(start..end)
         .ok_or(DeriveRecordError::Truncated { needed: end, actual: out.len() })?;
     let digest = ContentId::of(DIGEST_DOMAIN, body);
-    extend_checked(out, &digest.0)
+    extend_checked(out, &digest.0, alloc)
 }
 
 /// Verifies the fixed 56-byte record preamble in O(1) without touching payload bytes.
@@ -600,7 +604,8 @@ pub trait PodRow: Copy + Sized + 'static {
     fn encode_row(
         &self,
         out: &mut ByteVec<u8>,
-    ) -> Result<(), DeriveRecordError> using alloc: Alloc<'_>;
+        alloc: Alloc<'_>,
+    ) -> Result<(), DeriveRecordError>;
 
     /// Deterministically decodes one row from `bytes` (which has length `Self::WIRE_SIZE`).
     fn decode_row(bytes: &[u8]) -> Option<Self>;
@@ -949,7 +954,8 @@ pub trait FieldSpec {
         input: &Self::Input<'_>,
         plan: EncodePlan,
         out: &mut ByteVec<u8>,
-    ) -> Result<(), DeriveRecordError> using alloc: Alloc<'_>;
+        alloc: Alloc<'_>,
+    ) -> Result<(), DeriveRecordError>;
 
     /// Writes any trailing payload bytes (with canonical zero alignment padding).
     fn write_payload(
@@ -958,7 +964,8 @@ pub trait FieldSpec {
         plan: EncodePlan,
         record_start: usize,
         out: &mut ByteVec<u8>,
-    ) -> Result<(), DeriveRecordError> using alloc: Alloc<'_>;
+        alloc: Alloc<'_>,
+    ) -> Result<(), DeriveRecordError>;
 
     /// Checks the field and advances the header and payload cursors.
     fn open_full<'b>(
@@ -996,8 +1003,8 @@ pub trait RecordScalar: Copy + Sized + 'static {
     fn decode_le(bytes: &[u8], offset: usize) -> Self;
 
     #[inline]
-    fn encode_le(&self, out: &mut ByteVec<u8>) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
-        extend_checked(out, self.le_bytes().as_ref())
+    fn encode_le(&self, out: &mut ByteVec<u8>, alloc: Alloc<'_>) -> Result<(), DeriveRecordError> {
+        extend_checked(out, self.le_bytes().as_ref(), alloc)
     }
 }
 
@@ -1024,8 +1031,9 @@ impl<T: RecordScalar> FieldSpec for T {
         input: &Self::Input<'_>,
         _plan: EncodePlan,
         out: &mut ByteVec<u8>,
-    ) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
-        input.encode_le(out)
+        alloc: Alloc<'_>,
+    ) -> Result<(), DeriveRecordError> {
+        input.encode_le(out, alloc)
     }
 
     #[inline]
@@ -1035,7 +1043,8 @@ impl<T: RecordScalar> FieldSpec for T {
         _plan: EncodePlan,
         _record_start: usize,
         _out: &mut ByteVec<u8>,
-    ) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
+        _alloc: Alloc<'_>,
+    ) -> Result<(), DeriveRecordError> {
         Ok(())
     }
 
@@ -1186,8 +1195,8 @@ impl<const N: usize> RecordScalar for [u8; N] {
     fn le_bytes(self) -> Self::Bytes { self }
 
     #[inline]
-    fn encode_le(&self, out: &mut ByteVec<u8>) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
-        extend_checked(out, self)
+    fn encode_le(&self, out: &mut ByteVec<u8>, alloc: Alloc<'_>) -> Result<(), DeriveRecordError> {
+        extend_checked(out, self, alloc)
     }
 
     #[inline]
@@ -1223,8 +1232,8 @@ impl<T: ScalarRow> PodRow for T {
     const SCHEMA: SchemaHash = <T as RecordScalar>::SCHEMA;
 
     #[inline]
-    fn encode_row(&self, out: &mut ByteVec<u8>) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
-        self.encode_le(out)
+    fn encode_row(&self, out: &mut ByteVec<u8>, alloc: Alloc<'_>) -> Result<(), DeriveRecordError> {
+        self.encode_le(out, alloc)
     }
 
     #[inline]
@@ -1246,11 +1255,11 @@ impl<T: ScalarRow> SortedPodRow for T {
 }
 
 #[inline]
-fn write_descriptor(plan: EncodePlan, out: &mut ByteVec<u8>) -> Result<(), DeriveRecordError>
-using alloc: Alloc<'_> {
-    out.try_reserve(DESCRIPTOR_LEN).map_err(DeriveRecordError::AllocFailed)?;
-    extend_checked(out, &usize_to_u64(plan.offset).to_le_bytes())?;
-    extend_checked(out, &usize_to_u64(plan.count).to_le_bytes())
+fn write_descriptor(plan: EncodePlan, out: &mut ByteVec<u8>, alloc: Alloc<'_>) -> Result<(), DeriveRecordError>
+{
+    out.try_reserve(DESCRIPTOR_LEN, alloc).map_err(DeriveRecordError::AllocFailed)?;
+    extend_checked(out, &usize_to_u64(plan.offset).to_le_bytes(), alloc)?;
+    extend_checked(out, &usize_to_u64(plan.count).to_le_bytes(), alloc)
 }
 
 #[inline]
@@ -1411,8 +1420,9 @@ impl FieldSpec for Bytes {
         _input: &Self::Input<'_>,
         plan: EncodePlan,
         out: &mut ByteVec<u8>,
-    ) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
-        write_descriptor(plan, out)
+        alloc: Alloc<'_>,
+    ) -> Result<(), DeriveRecordError> {
+        write_descriptor(plan, out, alloc)
     }
 
     fn write_payload(
@@ -1421,9 +1431,10 @@ impl FieldSpec for Bytes {
         plan: EncodePlan,
         record_start: usize,
         out: &mut ByteVec<u8>,
-    ) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
-        pad_zeros_to(out, record_start, plan.offset, input.len(), field)?;
-        extend_checked(out, input)
+        alloc: Alloc<'_>,
+    ) -> Result<(), DeriveRecordError> {
+        pad_zeros_to(out, record_start, plan.offset, input.len(), field, alloc)?;
+        extend_checked(out, input, alloc)
     }
 
     fn open_full<'b>(
@@ -1485,8 +1496,9 @@ impl FieldSpec for Str {
         _input: &Self::Input<'_>,
         plan: EncodePlan,
         out: &mut ByteVec<u8>,
-    ) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
-        write_descriptor(plan, out)
+        alloc: Alloc<'_>,
+    ) -> Result<(), DeriveRecordError> {
+        write_descriptor(plan, out, alloc)
     }
 
     fn write_payload(
@@ -1495,9 +1507,10 @@ impl FieldSpec for Str {
         plan: EncodePlan,
         record_start: usize,
         out: &mut ByteVec<u8>,
-    ) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
-        pad_zeros_to(out, record_start, plan.offset, input.len(), field)?;
-        extend_checked(out, input.as_bytes())
+        alloc: Alloc<'_>,
+    ) -> Result<(), DeriveRecordError> {
+        pad_zeros_to(out, record_start, plan.offset, input.len(), field, alloc)?;
+        extend_checked(out, input.as_bytes(), alloc)
     }
 
     fn open_full<'b>(
@@ -1560,15 +1573,16 @@ fn write_rows_payload<R: PodRow>(
     plan: EncodePlan,
     record_start: usize,
     out: &mut ByteVec<u8>,
-) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), DeriveRecordError> {
     check_row_layout(field, R::WIRE_SIZE, R::ALIGN)?;
     let payload_len = rows.len().checked_mul(R::WIRE_SIZE)
         .ok_or(DeriveRecordError::LengthOverflow { field })?;
     let start = out.len();
-    pad_zeros_to(out, record_start, plan.offset, payload_len, field)?;
+    pad_zeros_to(out, record_start, plan.offset, payload_len, field, alloc)?;
     for row in rows {
         let before = out.len();
-        if let Err(error) = row.encode_row(out) {
+        if let Err(error) = row.encode_row(out, alloc) {
             out.truncate(start);
             return Err(error);
         }
@@ -1616,8 +1630,9 @@ impl<R: PodRow> FieldSpec for Rows<R> {
         _input: &Self::Input<'_>,
         plan: EncodePlan,
         out: &mut ByteVec<u8>,
-    ) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
-        write_descriptor(plan, out)
+        alloc: Alloc<'_>,
+    ) -> Result<(), DeriveRecordError> {
+        write_descriptor(plan, out, alloc)
     }
 
     fn write_payload(
@@ -1626,8 +1641,9 @@ impl<R: PodRow> FieldSpec for Rows<R> {
         plan: EncodePlan,
         record_start: usize,
         out: &mut ByteVec<u8>,
-    ) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
-        write_rows_payload::<R>(field, input, plan, record_start, out)
+        alloc: Alloc<'_>,
+    ) -> Result<(), DeriveRecordError> {
+        write_rows_payload::<R>(field, input, plan, record_start, out, alloc)
     }
 
     fn open_full<'b>(
@@ -1709,8 +1725,9 @@ impl<R: SortedPodRow> FieldSpec for SortedRows<R> {
         _input: &Self::Input<'_>,
         plan: EncodePlan,
         out: &mut ByteVec<u8>,
-    ) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
-        write_descriptor(plan, out)
+        alloc: Alloc<'_>,
+    ) -> Result<(), DeriveRecordError> {
+        write_descriptor(plan, out, alloc)
     }
 
     fn write_payload(
@@ -1719,8 +1736,9 @@ impl<R: SortedPodRow> FieldSpec for SortedRows<R> {
         plan: EncodePlan,
         record_start: usize,
         out: &mut ByteVec<u8>,
-    ) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
-        write_rows_payload::<R>(field, input, plan, record_start, out)
+        alloc: Alloc<'_>,
+    ) -> Result<(), DeriveRecordError> {
+        write_rows_payload::<R>(field, input, plan, record_start, out, alloc)
     }
 
     fn open_full<'b>(
@@ -1793,8 +1811,9 @@ mod tests {
         fn encode_row(
             &self,
             out: &mut ByteVec<u8>,
-        ) -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
-            out.try_extend_from_slice(&self.key.to_le_bytes())
+            alloc: Alloc<'_>,
+        ) -> Result<(), DeriveRecordError> {
+            out.try_extend_from_slice(&self.key.to_le_bytes(), alloc)
                 .map_err(DeriveRecordError::AllocFailed)?;
             // Inject both explicit failure and a short write after the key.
             if self.flags == u32::MAX {
@@ -1803,9 +1822,9 @@ mod tests {
             if self.flags == u32::MAX - 1 {
                 return Ok(());
             }
-            out.try_extend_from_slice(&self.offset.to_le_bytes())
+            out.try_extend_from_slice(&self.offset.to_le_bytes(), alloc)
                 .map_err(DeriveRecordError::AllocFailed)?;
-            out.try_extend_from_slice(&self.flags.to_le_bytes())
+            out.try_extend_from_slice(&self.flags.to_le_bytes(), alloc)
                 .map_err(DeriveRecordError::AllocFailed)?;
             Ok(())
         }
@@ -1863,28 +1882,28 @@ mod tests {
         const SCHEMA_HASH: SchemaHash =
             super::compute_schema_hash(Self::NAME, Self::MAGIC, Self::VERSION, Self::FIELDS);
 
-        fn append(&self, out: &mut ByteVec<u8>, digest: bool, start: usize)
-            -> Result<(), DeriveRecordError> using alloc: Alloc<'_>;
+        fn append(&self, out: &mut ByteVec<u8>, digest: bool, start: usize, alloc: Alloc<'_>)
+            -> Result<(), DeriveRecordError>;
 
-        fn encode(&self, out: &mut ByteVec<u8>, digest: bool)
-            -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
+        fn encode(&self, out: &mut ByteVec<u8>, digest: bool, alloc: Alloc<'_>)
+            -> Result<(), DeriveRecordError> {
             let start = out.len();
-            let result = self.append(out, digest, start);
+            let result = self.append(out, digest, start, alloc);
             if result.is_err() {
                 out.truncate(start);
             }
             result
         }
 
-        fn begin(out: &mut ByteVec<u8>, body: usize, digest: bool)
-            -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
+        fn begin(out: &mut ByteVec<u8>, body: usize, digest: bool, alloc: Alloc<'_>)
+            -> Result<(), DeriveRecordError> {
             let total = body.checked_add(if digest { DIGEST_LEN } else { 0 })
                 .ok_or(DeriveRecordError::LengthOverflow { field: Self::NAME })?;
-            out.try_reserve(total)
-                .or_else(|_| out.try_reserve_exact(total))
+            out.try_reserve(total, alloc)
+                .or_else(|_| out.try_reserve_exact(total, alloc))
                 .map_err(DeriveRecordError::AllocFailed)?;
             let flags = if digest { FLAG_HAS_DIGEST } else { 0 };
-            super::write_preamble(out, Self::MAGIC, Self::VERSION, flags, super::usize_to_u64(total), Self::SCHEMA_HASH)
+            super::write_preamble(out, Self::MAGIC, Self::VERSION, flags, super::usize_to_u64(total), Self::SCHEMA_HASH, alloc)
         }
     }
 
@@ -1964,8 +1983,8 @@ mod tests {
             meta::<SortedRows<SymRow>>("sorted_index"),
         ];
 
-        fn append(&self, out: &mut ByteVec<u8>, digest: bool, start: usize)
-            -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
+        fn append(&self, out: &mut ByteVec<u8>, digest: bool, start: usize, alloc: Alloc<'_>)
+            -> Result<(), DeriveRecordError> {
             let mut body = Self::HEADER_LEN;
             let tag = u8::plan_encode("tag", &self.tag, &mut body)?;
             let kind = u16::plan_encode("kind", &self.kind, &mut body)?;
@@ -1977,23 +1996,23 @@ mod tests {
             let raw_blob = Bytes::plan_encode("raw_blob", &self.raw_blob, &mut body)?;
             let entries = Rows::<SymRow>::plan_encode("entries", &self.entries, &mut body)?;
             let sorted_index = SortedRows::<SymRow>::plan_encode("sorted_index", &self.sorted_index, &mut body)?;
-            Self::begin(out, body, digest)?;
-            u8::write_header_slot("tag", &self.tag, tag, out)?;
-            u16::write_header_slot("kind", &self.kind, kind, out)?;
-            u32::write_header_slot("flags", &self.flags, flags, out)?;
-            u64::write_header_slot("crate_id", &self.crate_id, crate_id, out)?;
-            u128::write_header_slot("fingerprint", &self.fingerprint, fingerprint, out)?;
-            <[u8; 16]>::write_header_slot("digest_hint", &self.digest_hint, digest_hint, out)?;
-            Str::write_header_slot("module_name", &self.module_name, module_name, out)?;
-            Bytes::write_header_slot("raw_blob", &self.raw_blob, raw_blob, out)?;
-            Rows::<SymRow>::write_header_slot("entries", &self.entries, entries, out)?;
-            SortedRows::<SymRow>::write_header_slot("sorted_index", &self.sorted_index, sorted_index, out)?;
-            Str::write_payload("module_name", &self.module_name, module_name, start, out)?;
-            Bytes::write_payload("raw_blob", &self.raw_blob, raw_blob, start, out)?;
-            Rows::<SymRow>::write_payload("entries", &self.entries, entries, start, out)?;
-            SortedRows::<SymRow>::write_payload("sorted_index", &self.sorted_index, sorted_index, start, out)?;
+            Self::begin(out, body, digest, alloc)?;
+            u8::write_header_slot("tag", &self.tag, tag, out, alloc)?;
+            u16::write_header_slot("kind", &self.kind, kind, out, alloc)?;
+            u32::write_header_slot("flags", &self.flags, flags, out, alloc)?;
+            u64::write_header_slot("crate_id", &self.crate_id, crate_id, out, alloc)?;
+            u128::write_header_slot("fingerprint", &self.fingerprint, fingerprint, out, alloc)?;
+            <[u8; 16]>::write_header_slot("digest_hint", &self.digest_hint, digest_hint, out, alloc)?;
+            Str::write_header_slot("module_name", &self.module_name, module_name, out, alloc)?;
+            Bytes::write_header_slot("raw_blob", &self.raw_blob, raw_blob, out, alloc)?;
+            Rows::<SymRow>::write_header_slot("entries", &self.entries, entries, out, alloc)?;
+            SortedRows::<SymRow>::write_header_slot("sorted_index", &self.sorted_index, sorted_index, out, alloc)?;
+            Str::write_payload("module_name", &self.module_name, module_name, start, out, alloc)?;
+            Bytes::write_payload("raw_blob", &self.raw_blob, raw_blob, start, out, alloc)?;
+            Rows::<SymRow>::write_payload("entries", &self.entries, entries, start, out, alloc)?;
+            SortedRows::<SymRow>::write_payload("sorted_index", &self.sorted_index, sorted_index, start, out, alloc)?;
             if digest {
-                super::append_digest(out, start, body)?;
+                super::append_digest(out, start, body, alloc)?;
             }
             Ok(())
         }
@@ -2053,20 +2072,20 @@ mod tests {
             meta::<SortedRows<u64>>("keys"),
         ];
 
-        fn append(&self, out: &mut ByteVec<u8>, digest: bool, start: usize)
-            -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
+        fn append(&self, out: &mut ByteVec<u8>, digest: bool, start: usize, alloc: Alloc<'_>)
+            -> Result<(), DeriveRecordError> {
             let mut body = Self::HEADER_LEN;
             let id = u64::plan_encode("id", &self.id, &mut body)?;
             let nums = Rows::<u32>::plan_encode("nums", &self.nums, &mut body)?;
             let keys = SortedRows::<u64>::plan_encode("keys", &self.keys, &mut body)?;
-            Self::begin(out, body, digest)?;
-            u64::write_header_slot("id", &self.id, id, out)?;
-            Rows::<u32>::write_header_slot("nums", &self.nums, nums, out)?;
-            SortedRows::<u64>::write_header_slot("keys", &self.keys, keys, out)?;
-            Rows::<u32>::write_payload("nums", &self.nums, nums, start, out)?;
-            SortedRows::<u64>::write_payload("keys", &self.keys, keys, start, out)?;
+            Self::begin(out, body, digest, alloc)?;
+            u64::write_header_slot("id", &self.id, id, out, alloc)?;
+            Rows::<u32>::write_header_slot("nums", &self.nums, nums, out, alloc)?;
+            SortedRows::<u64>::write_header_slot("keys", &self.keys, keys, out, alloc)?;
+            Rows::<u32>::write_payload("nums", &self.nums, nums, start, out, alloc)?;
+            SortedRows::<u64>::write_payload("keys", &self.keys, keys, start, out, alloc)?;
             if digest {
-                super::append_digest(out, start, body)?;
+                super::append_digest(out, start, body, alloc)?;
             }
             Ok(())
         }
@@ -2110,17 +2129,17 @@ mod tests {
             meta::<Str>("label"),
         ];
 
-        fn append(&self, out: &mut ByteVec<u8>, digest: bool, start: usize)
-            -> Result<(), DeriveRecordError> using alloc: Alloc<'_> {
+        fn append(&self, out: &mut ByteVec<u8>, digest: bool, start: usize, alloc: Alloc<'_>)
+            -> Result<(), DeriveRecordError> {
             let mut body = Self::HEADER_LEN;
             let id = u64::plan_encode("id", &self.id, &mut body)?;
             let label = Str::plan_encode("label", &self.label, &mut body)?;
-            Self::begin(out, body, digest)?;
-            u64::write_header_slot("id", &self.id, id, out)?;
-            Str::write_header_slot("label", &self.label, label, out)?;
-            Str::write_payload("label", &self.label, label, start, out)?;
+            Self::begin(out, body, digest, alloc)?;
+            u64::write_header_slot("id", &self.id, id, out, alloc)?;
+            Str::write_header_slot("label", &self.label, label, out, alloc)?;
+            Str::write_payload("label", &self.label, label, start, out, alloc)?;
             if digest {
-                super::append_digest(out, start, body)?;
+                super::append_digest(out, start, body, alloc)?;
             }
             Ok(())
         }
@@ -2167,7 +2186,8 @@ mod tests {
         entries: &[SymRow],
         sorted: &[SymRow],
         with_digest: bool,
-    ) -> ByteVec<u8> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> ByteVec<u8> {
         let rec = FullRecord {
             tag: 0xAB,
             kind: 0x1234,
@@ -2181,7 +2201,7 @@ mod tests {
             sorted_index: sorted,
         };
         let mut buf = ByteVec::new();
-        assert_eq!(rec.encode(&mut buf, with_digest), Ok(()));
+        assert_eq!(rec.encode(&mut buf, with_digest, alloc), Ok(()));
         buf
     }
 
@@ -2192,9 +2212,9 @@ mod tests {
         let inline = Inline::<4096>::new();
         let inline = Erased::new(&inline);
 
-        with alloc = inline.handle() {
+        { let alloc = inline.handle();
             for with_digest in [false, true] {
-                let buf = encode_sample(&entries, &sorted, with_digest);
+                let buf = encode_sample(&entries, &sorted, with_digest, alloc);
                 let view = match FullRecord::open(buf.as_slice(), Check::Full) {
                     Ok(v) => v,
                     Err(err) => panic!("open failed (with_digest={with_digest}): {err}"),
@@ -2327,10 +2347,10 @@ mod tests {
     fn digest_reader_rejects_truncated_records_and_overlapping_trailers() {
         let inline = Inline::<1024>::new();
         let inline = Erased::new(&inline);
-        with alloc = inline.handle() {
+        { let alloc = inline.handle();
             let mut out = ByteVec::<u8>::new();
             let record = Versioned::<1> { id: 7, nums: &[], keys: &[] };
-            assert_eq!(record.encode(&mut out, true), Ok(()));
+            assert_eq!(record.encode(&mut out, true, alloc), Ok(()));
             assert!(super::read_content_digest(out.as_slice()).is_some());
             assert_eq!(super::read_content_digest(&out[..out.len() - 1]), None);
             out[16..24].copy_from_slice(&super::usize_to_u64(PREAMBLE_LEN).to_le_bytes());
@@ -2343,15 +2363,15 @@ mod tests {
         let inline = Inline::<4096>::new();
         let inline = Erased::new(&inline);
 
-        with alloc = inline.handle() {
+        { let alloc = inline.handle();
             // Exercise primitive rows under both schema versions.
             let nums = [10u32, 20, 30];
             let keys = [1u64, 50, 999];
             let v1 = Versioned::<1> { id: 77, nums: &nums, keys: &keys };
             let mut buf_v1 = ByteVec::<u8>::new();
-            assert_eq!(v1.encode(&mut buf_v1, false), Ok(()));
+            assert_eq!(v1.encode(&mut buf_v1, false, alloc), Ok(()));
             let mut buf_v1_dig = ByteVec::<u8>::new();
-            assert_eq!(v1.encode(&mut buf_v1_dig, true), Ok(()));
+            assert_eq!(v1.encode(&mut buf_v1_dig, true, alloc), Ok(()));
 
             let view_v1 = match Versioned::<1>::open(buf_v1.as_slice(), Check::Full) {
                 Ok(v) => v,
@@ -2377,9 +2397,9 @@ mod tests {
 
             let v2 = Versioned::<2> { id: 88, nums: &nums, keys: &keys };
             let mut buf_v2 = ByteVec::<u8>::new();
-            assert_eq!(v2.encode(&mut buf_v2, false), Ok(()));
+            assert_eq!(v2.encode(&mut buf_v2, false, alloc), Ok(()));
             let mut buf_v2_dig = ByteVec::<u8>::new();
-            assert_eq!(v2.encode(&mut buf_v2_dig, true), Ok(()));
+            assert_eq!(v2.encode(&mut buf_v2_dig, true, alloc), Ok(()));
             let view_v2 = match Versioned::<2>::open(buf_v2.as_slice(), Check::Full) {
                 Ok(v) => v,
                 Err(err) => panic!("VersionV2 open failed: {err}"),
@@ -2396,9 +2416,9 @@ mod tests {
 
             let single = SingleRecord { id: 1234, label: "single-view" };
             let mut single_buf = ByteVec::<u8>::new();
-            assert_eq!(single.encode(&mut single_buf, false), Ok(()));
+            assert_eq!(single.encode(&mut single_buf, false, alloc), Ok(()));
             let mut single_dig = ByteVec::<u8>::new();
-            assert_eq!(single.encode(&mut single_dig, true), Ok(()));
+            assert_eq!(single.encode(&mut single_dig, true, alloc), Ok(()));
             let single_view: SingleRecordView<'_> =
                 match SingleRecord::open(single_buf.as_slice(), Check::Full) {
                     Ok(v) => v,
@@ -2425,10 +2445,10 @@ mod tests {
         let inline_a = Erased::new(&inline_a);
         let heap = blaze_own::testing::heap().alloc();
 
-        with alloc = inline_a.handle() {
-            let bytes_inline = encode_sample(&entries, &sorted, true);
-            with alloc = heap {
-                let bytes_heap = encode_sample(&entries, &sorted, true);
+        { let alloc = inline_a.handle();
+            let bytes_inline = encode_sample(&entries, &sorted, true, alloc);
+            { let alloc = heap;
+                let bytes_heap = encode_sample(&entries, &sorted, true, alloc);
                 assert_eq!(bytes_inline.as_slice(), bytes_heap.as_slice());
             }
         }
@@ -2440,8 +2460,8 @@ mod tests {
         let sorted = sample_sorted();
         let inline = Inline::<4096>::new();
         let inline = Erased::new(&inline);
-        with alloc = inline.handle() {
-            let mut buf = encode_sample(&entries, &sorted, true);
+        { let alloc = inline.handle();
+            let mut buf = encode_sample(&entries, &sorted, true, alloc);
 
             // A full check rejects a corrupt digest. Segment mode checks only header and descriptor bounds.
             let last = buf.len() - 1;
@@ -2471,8 +2491,8 @@ mod tests {
         let sorted = sample_sorted();
         let inline = Inline::<4096>::new();
         let inline = Erased::new(&inline);
-        with alloc = inline.handle() {
-            let valid = encode_sample(&entries, &sorted, true);
+        { let alloc = inline.handle();
+            let valid = encode_sample(&entries, &sorted, true, alloc);
 
             // 1. Truncated header
             assert!(matches!(
@@ -2488,7 +2508,7 @@ mod tests {
 
             // 3. Bad magic
             let mut bad_magic = ByteVec::<u8>::new();
-            assert_eq!(bad_magic.try_extend_from_slice(valid.as_slice()), Ok(()));
+            assert_eq!(bad_magic.try_extend_from_slice(valid.as_slice(), alloc), Ok(()));
             bad_magic[0] = b'X';
             assert!(matches!(
                 FullRecord::open(bad_magic.as_slice(), Check::Full),
@@ -2497,7 +2517,7 @@ mod tests {
 
             // 4. Bad version
             let mut bad_ver = ByteVec::<u8>::new();
-            assert_eq!(bad_ver.try_extend_from_slice(valid.as_slice()), Ok(()));
+            assert_eq!(bad_ver.try_extend_from_slice(valid.as_slice(), alloc), Ok(()));
             bad_ver[8..12].copy_from_slice(&99u32.to_le_bytes());
             assert_eq!(
                 FullRecord::open(bad_ver.as_slice(), Check::Full),
@@ -2506,7 +2526,7 @@ mod tests {
 
             // 5. Unknown header flags
             let mut bad_flags = ByteVec::<u8>::new();
-            assert_eq!(bad_flags.try_extend_from_slice(valid.as_slice()), Ok(()));
+            assert_eq!(bad_flags.try_extend_from_slice(valid.as_slice(), alloc), Ok(()));
             bad_flags[12..16].copy_from_slice(&(FLAG_HAS_DIGEST | 0x80).to_le_bytes());
             assert_eq!(
                 FullRecord::open(bad_flags.as_slice(), Check::Full),
@@ -2515,7 +2535,7 @@ mod tests {
 
             // 6. Schema mismatch
             let mut bad_schema = ByteVec::<u8>::new();
-            assert_eq!(bad_schema.try_extend_from_slice(valid.as_slice()), Ok(()));
+            assert_eq!(bad_schema.try_extend_from_slice(valid.as_slice(), alloc), Ok(()));
             bad_schema[24] ^= 0x01;
             assert!(matches!(
                 FullRecord::open(bad_schema.as_slice(), Check::Full),
@@ -2531,7 +2551,7 @@ mod tests {
         let inline = Inline::<8192>::new();
         let inline = Erased::new(&inline);
 
-        with alloc = inline.handle() {
+        { let alloc = inline.handle();
             // 1. Encoding unsorted SortedRows is rejected immediately.
             let unsorted = [
                 SymRow { key: 50, offset: 0, flags: 0 },
@@ -2551,14 +2571,14 @@ mod tests {
             };
             let mut tmp = ByteVec::<u8>::new();
             assert_eq!(
-                bad_rec.encode(&mut tmp, false),
+                bad_rec.encode(&mut tmp, false, alloc),
                 Err(DeriveRecordError::UnsortedRows { field: "sorted_index", index: 1 })
             );
 
             // 2. Corrupting payload bytes of `Str` to invalid UTF-8 is rejected on `open()`.
-            let valid = encode_sample(&entries, &sorted, false);
+            let valid = encode_sample(&entries, &sorted, false, alloc);
             let mut bad_utf8 = ByteVec::<u8>::new();
-            assert_eq!(bad_utf8.try_extend_from_slice(valid.as_slice()), Ok(()));
+            assert_eq!(bad_utf8.try_extend_from_slice(valid.as_slice(), alloc), Ok(()));
             // `module_name` starts immediately at `HEADER_LEN`.
             bad_utf8[FullRecord::HEADER_LEN] = 0xFF;
             assert_eq!(
@@ -2568,7 +2588,7 @@ mod tests {
 
             // 3. Corrupting a `SortedRows` key on disk to break ascending order is rejected on `open()`.
             let mut bad_sort = ByteVec::<u8>::new();
-            assert_eq!(bad_sort.try_extend_from_slice(valid.as_slice()), Ok(()));
+            assert_eq!(bad_sort.try_extend_from_slice(valid.as_slice(), alloc), Ok(()));
             let sorted_offset = match read_le_u64(bad_sort.as_slice(), FullRecord::HEADER_LEN - 16) {
                 Some(off) => match usize::try_from(off) {
                     Ok(v) => v,
@@ -2594,7 +2614,7 @@ mod tests {
             let blob_end = FullRecord::HEADER_LEN + "blaze::core::format".len() + b"\x00\xffhello-blob".len();
             assert!(entries_offset > blob_end, "expected alignment padding before 8-byte aligned entries");
             let mut bad_pad = ByteVec::<u8>::new();
-            assert_eq!(bad_pad.try_extend_from_slice(valid.as_slice()), Ok(()));
+            assert_eq!(bad_pad.try_extend_from_slice(valid.as_slice(), alloc), Ok(()));
             bad_pad[blob_end] = 0x42;
             assert_eq!(
                 FullRecord::open(bad_pad.as_slice(), Check::Full),
@@ -2603,7 +2623,7 @@ mod tests {
 
             // 5. Corrupting `entries` descriptor offset to a misaligned address is rejected as MisalignedSlice.
             let mut bad_align = ByteVec::<u8>::new();
-            assert_eq!(bad_align.try_extend_from_slice(valid.as_slice()), Ok(()));
+            assert_eq!(bad_align.try_extend_from_slice(valid.as_slice(), alloc), Ok(()));
             let bad_off_u64 = match u64::try_from(entries_offset + 1) {
                 Ok(v) => v,
                 Err(_) => panic!("offset overflow"),
@@ -2620,9 +2640,9 @@ mod tests {
             );
 
             // 6. Digest corruption on a digested record is caught by `open()`.
-            let digested = encode_sample(&entries, &sorted, true);
+            let digested = encode_sample(&entries, &sorted, true, alloc);
             let mut bad_body = ByteVec::<u8>::new();
-            assert_eq!(bad_body.try_extend_from_slice(digested.as_slice()), Ok(()));
+            assert_eq!(bad_body.try_extend_from_slice(digested.as_slice(), alloc), Ok(()));
             let body_byte = digested.len() - DIGEST_LEN - 1;
             bad_body[body_byte] ^= 0x01;
             assert!(matches!(
@@ -2636,14 +2656,14 @@ mod tests {
     fn appended_records_grow_geometrically_and_each_digest_covers_one_record() {
         let inline = Inline::<8192>::new();
         let inline = Erased::new(&inline);
-        with alloc = inline.handle() {
+        { let alloc = inline.handle();
             let mut out = ByteVec::<u8>::new();
             let record = Versioned::<1> { id: 77, nums: &[], keys: &[] };
             let mut growths = 0;
             for _ in 0..16 {
                 let start = out.len();
                 let capacity = out.capacity();
-                assert_eq!(record.encode(&mut out, true), Ok(()));
+                assert_eq!(record.encode(&mut out, true, alloc), Ok(()));
                 if capacity != out.capacity() {
                     growths += 1;
                 }
@@ -2652,10 +2672,10 @@ mod tests {
             assert!(growths <= 5);
             let tight = Inline::<{ 3 * (Versioned::<1>::HEADER_LEN + DIGEST_LEN) }>::new();
             let tight = Erased::new(&tight);
-            with alloc = tight.handle() {
+            { let alloc = tight.handle();
                 let mut limited = ByteVec::<u8>::new();
                 for _ in 0..3 {
-                    assert_eq!(record.encode(&mut limited, true), Ok(()));
+                    assert_eq!(record.encode(&mut limited, true, alloc), Ok(()));
                 }
                 assert_eq!(limited.as_slice(), &out[..limited.len()]);
             }
@@ -2671,9 +2691,9 @@ mod tests {
     fn failed_row_append_preserves_the_previous_bytes_in_both_digest_modes() {
         let inline = Inline::<1024>::new();
         let inline = Erased::new(&inline);
-        with alloc = inline.handle() {
+        { let alloc = inline.handle();
             let mut out = ByteVec::<u8>::new();
-            assert_eq!(out.try_extend_from_slice(b"prefix"), Ok(()));
+            assert_eq!(out.try_extend_from_slice(b"prefix", alloc), Ok(()));
             for (flags, error) in [
                 (u32::MAX, DeriveRecordError::LengthOverflow { field: "offset" }),
                 (u32::MAX - 1, DeriveRecordError::RowEncodeLengthMismatch {
@@ -2685,9 +2705,9 @@ mod tests {
                     tag: 1, kind: 2, flags: 0, crate_id: 0, fingerprint: 0, digest_hint: [0; 16],
                     module_name: "", raw_blob: &[], entries: &entries, sorted_index: &[],
                 };
-                assert_eq!(record.encode(&mut out, false), Err(error));
+                assert_eq!(record.encode(&mut out, false, alloc), Err(error));
                 assert_eq!(out.as_slice(), b"prefix");
-                assert_eq!(record.encode(&mut out, true), Err(error));
+                assert_eq!(record.encode(&mut out, true, alloc), Err(error));
                 assert_eq!(out.as_slice(), b"prefix");
             }
         }
@@ -2711,10 +2731,10 @@ mod tests {
             entries: &entries,
             sorted_index: &sorted,
         };
-        with alloc = tiny.handle() {
+        { let alloc = tiny.handle();
             let mut buf = ByteVec::<u8>::new();
             assert!(matches!(
-                rec.encode(&mut buf, false),
+                rec.encode(&mut buf, false, alloc),
                 Err(DeriveRecordError::AllocFailed(AllocFailure::Refused { .. }))
             ));
             assert!(buf.is_empty());

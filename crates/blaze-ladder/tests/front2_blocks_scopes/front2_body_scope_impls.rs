@@ -125,9 +125,7 @@ fn the_impl_table_is_the_same_under_both_strategies() {
                 let again = body_scope(c_bod, &deps, &crates[0], 0, *held, texts, prepares, bump).unwrap_or_else(|e| panic!("body_scope again: {e}"));
                 let (one, two) = (scope.write(alloc).unwrap_or_else(|e| panic!("write: {e:?}")), again.write(alloc).unwrap_or_else(|e| panic!("write again: {e:?}")));
                 deterministic &= one.as_slice() == two.as_slice() && scope.key == again.key;
-                with alloc = alloc {
-                    scopes.push(scope);
-                }
+                scopes.push(scope, alloc);
             }
             Err(e) => refused.push(format!("{e}")),
         }
@@ -208,7 +206,7 @@ fn the_impl_table_is_the_same_under_both_strategies() {
     // `{ let left = ..; }` block `check_eq!` wrote) does not bind it, so the same path written
     // there is not found.
     let ty = blaze_surface::Namespace::Types;
-    let binds = |s: &BodyScope<'_>, m: blaze_id::ItemKey| s.blocks.iter().find(|b| b.module == m).map(|b| b.scope.get(ty, "alloc").is_some());
+    let binds = |s: &BodyScope<'_>, m: blaze_id::ItemKey| s.blocks.iter().find(|b| b.module == m).map(|b| b.scope.as_ref().get(ty, "alloc").is_some());
     let mut extern_blocks = 0usize;
     let mut twin_found = 0usize;
     for s in scopes.iter() {
@@ -323,9 +321,7 @@ fn a_body_s_globs_reach_modules_an_expansion_wrote_enums_and_its_own_modules() {
         match body_scope(c_bod, &deps, &crates[0], 0, *held, texts, prepares, bump) {
             Ok(scope) => {
                 solved_marks.extend(marks.iter().copied().filter(|m| held.src.text.contains(m)));
-                with alloc = alloc {
-                    scopes.push(scope);
-                }
+                scopes.push(scope, alloc);
             }
             Err(e) => refused.push(format!("{e}")),
         }
@@ -381,7 +377,7 @@ fn a_body_s_globs_reach_modules_an_expansion_wrote_enums_and_its_own_modules() {
 
     // The enum glob is the block's own edge, its source the enum; the twin: a block with no
     // `use Kind::*;` (`root_glob`'s) has no edge of an enum.
-    let enum_edges = |s: &BodyScope<'_>| s.blocks.iter().flat_map(|b| b.scope.globs.iter()).filter(|g| matches!(g.source.kind, blaze_scope::DefKind::Enum)).count();
+    let enum_edges = |s: &BodyScope<'_>| s.blocks.iter().flat_map(|b| b.scope.as_ref().globs.iter()).filter(|g| matches!(g.source.kind, blaze_scope::DefKind::Enum)).count();
     let with_kind = scopes.iter().find(|s| s.locals.iter().any(|l| l.name == "K")).map(enum_edges);
     let without = scopes.iter().find(|s| s.locals.iter().any(|l| l.name == "R")).map(enum_edges);
     println!("globs enum: block edges of an enum in `enum_glob` {with_kind:?}, in `root_glob` {without:?}");

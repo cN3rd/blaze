@@ -88,13 +88,11 @@ impl Tables {
         // does not know), sorted so each principal's entries are together.
         let alloc = Alloc::global();
         let mut made = guard(CapVec::new(), alloc);
-        with alloc = alloc {
-            for c in coerced {
-                made.0.extend_from_iter(c.tables.iter().map(|&(p, s)| (p, Some(s))));
-                made.0.extend_from_iter(c.open.iter().map(|&p| (p, None)));
-                if open_all {
-                    made.0.extend_from_iter(c.named.keys().map(|&p| (p, None)));
-                }
+        for c in coerced {
+            made.0.extend_from_iter(c.tables.iter().map(|&(p, s)| (p, Some(s))), alloc);
+            made.0.extend_from_iter(c.open.iter().map(|&p| (p, None)), alloc);
+            if open_all {
+                made.0.extend_from_iter(c.named.keys().map(|&p| (p, None)), alloc);
             }
         }
         made.0.sort_unstable();
@@ -103,29 +101,25 @@ impl Tables {
         for &(p, at) in made.0.iter() {
             if !self.slots.contains_key(&p) {
                 let list = slots_of(r, p, alloc);
-                with alloc = alloc {
-                    self.slots.insert(p, list);
-                }
+                self.slots.insert(p, list, alloc);
             }
             let Some(list) = (*self.slots).get(&p) else { continue };
             let first_of_p = last != Some(p);
             last = Some(p);
             for slot in list.iter() {
                 if first_of_p {
-                    with alloc = alloc {
-                        let name = Covariant::new(String::from_str(slot.name.as_str()), alloc);
+                    {
+                        let name = Covariant::new(String::from_str(slot.name.as_str(), alloc), alloc);
                         fns.push(Met { trait_: slot.trait_, f: slot.f, name, how: IN_TABLE });
                     }
                 }
                 if let Some(s) = at {
-                    with alloc = alloc {
-                        match (*self.shapes).get_mut(&slot.f) {
-                            Some(v) => v.push(s),
-                            None => {
-                                let mut v = Covariant::new(CapVec::new(), alloc);
-                                v.push(s);
-                                self.shapes.insert(slot.f, v);
-                            }
+                    match (*self.shapes).get_mut(&slot.f) {
+                        Some(v) => v.push(s, alloc),
+                        None => {
+                            let mut v = Covariant::new(CapVec::new(), alloc);
+                            v.push(s, alloc);
+                            self.shapes.insert(slot.f, v, alloc);
                         }
                     }
                 }
@@ -166,7 +160,7 @@ fn slots_of(r: &mut Records<'_, '_>, principal: ItemKey, alloc: Alloc<'static>) 
     // A closure that is not whole stopped at a trait whose head was not made (or past the
     // bound): that trait's table is refused by name where it is made (the module's doc); the
     // traits read before it still give their slots.
-    let _whole = with alloc = alloc { supertrait_closure(r, &[principal], &mut traits.0) };
+    let _whole = { supertrait_closure(r, &[principal], &mut traits.0, alloc) };
     for &t in traits.0.iter() {
         // Each `continue` below is a trait or member the table's maker refuses by name
         // (program.rs `object_tables`): "no library key", "its head", "its members", "made, but
@@ -188,9 +182,9 @@ fn slots_of(r: &mut Records<'_, '_>, principal: ItemKey, alloc: Alloc<'static>) 
             // The fn's key was filed as the trait's member when its head was made (keys.rs
             // `member`): its origin holds the name each impl's fn is filed under.
             let Some(Origin::Member { name, .. }) = r.keys.origin(f) else { continue };
-            with alloc = alloc {
-                let name = Covariant::new(String::from_str(name), alloc);
-                out.push(Slot { trait_: t, f, name });
+            {
+                let name = Covariant::new(String::from_str(name, alloc), alloc);
+                out.push(Slot { trait_: t, f, name }, alloc);
             }
         }
     }

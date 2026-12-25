@@ -182,9 +182,9 @@ pub fn declare(e: &mut Emitted<'_>, by: &dyn Declares) -> Result<(), FormError> 
             return Err(FormError::DeclaredSpace { symbol: target.symbol, space: target.space, kind: d.kind });
         }
         let (at, len) = text_range(e.text.len(), d.name.len())?;
-        with alloc = e.alloc {
-            e.text.extend_from_slice(d.name);
-            e.declared.push(DeclaredRow { symbol: target.symbol, kind: d.kind, item: d.item, at, len });
+        { let alloc = e.alloc;
+            e.text.extend_from_slice(d.name, alloc);
+            e.declared.push(DeclaredRow { symbol: target.symbol, kind: d.kind, item: d.item, at, len }, alloc);
         }
     }
     Ok(())
@@ -193,7 +193,7 @@ pub fn declare(e: &mut Emitted<'_>, by: &dyn Declares) -> Result<(), FormError> 
 /// The seal's part: the rows sorted by symbol, equal rows merged, two different rows of one
 /// symbol refused; each name copied from `old` (the text before the seal rebuilt it) to the end
 /// of `e.text` (which holds the C names already), in row order. Compact the rows in place.
-pub(super) fn seal_rows(e: &mut Emitted<'_>, old: &[u8]) -> Result<(), FormError> using alloc: Alloc<'_> {
+pub(super) fn seal_rows(e: &mut Emitted<'_>, old: &[u8], alloc: Alloc<'_>) -> Result<(), FormError> {
     let rows = &mut e.declared;
     // Only the symbol orders the output. Compare variable-length names once per duplicate.
     rows.sort_unstable_by_key(|r| r.symbol);
@@ -211,7 +211,7 @@ pub(super) fn seal_rows(e: &mut Emitted<'_>, old: &[u8]) -> Result<(), FormError
             }
         }
         let (at, _) = text_range(e.text.len(), bytes.len())?;
-        e.text.extend_from_slice(bytes);
+        e.text.extend_from_slice(bytes, alloc);
         r.at = at;
         last = Some((*r, bytes));
     }

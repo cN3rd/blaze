@@ -18,7 +18,7 @@ use blaze_own::{Alloc, DropWith, LinearGuard};
 
 /// One global symbol of a built object.
 #[derive(Clone, Copy)]
-pub enum Sym<'s> {
+pub(crate) enum Sym<'s> {
     Def(&'s str),
     WeakDef(&'s str),
     Undef(&'s str),
@@ -32,19 +32,19 @@ const N_WEAK_REF: u16 = 0x0040;
 const N_WEAK_DEF: u16 = 0x0080;
 const RET: u32 = 0xd65f_03c0;
 
-fn u16le(out: &mut Vec<u8>, v: u16) using alloc: Alloc<'_> {
-    out.extend_from_slice(&v.to_le_bytes());
+fn u16le(out: &mut Vec<u8>, v: u16, alloc: Alloc<'_>) {
+    out.extend_from_slice(&v.to_le_bytes(), alloc);
 }
-fn u32le(out: &mut Vec<u8>, v: u32) using alloc: Alloc<'_> {
-    out.extend_from_slice(&v.to_le_bytes());
+fn u32le(out: &mut Vec<u8>, v: u32, alloc: Alloc<'_>) {
+    out.extend_from_slice(&v.to_le_bytes(), alloc);
 }
-fn u64le(out: &mut Vec<u8>, v: u64) using alloc: Alloc<'_> {
-    out.extend_from_slice(&v.to_le_bytes());
+fn u64le(out: &mut Vec<u8>, v: u64, alloc: Alloc<'_>) {
+    out.extend_from_slice(&v.to_le_bytes(), alloc);
 }
-fn name16(out: &mut Vec<u8>, name: &str) using alloc: Alloc<'_> {
+fn name16(out: &mut Vec<u8>, name: &str, alloc: Alloc<'_>) {
     let mut field = [0u8; 16];
     field[..name.len()].copy_from_slice(name.as_bytes());
-    out.extend_from_slice(&field);
+    out.extend_from_slice(&field, alloc);
 }
 fn align8(n: u32) -> u32 {
     (n + 7) & !7
@@ -64,13 +64,13 @@ fn bytes() -> Bytes {
 
 /// A Mach-O arm64 `MH_OBJECT` whose symbols are `symbols` (names given mangled, `_f`); each
 /// definition is a `ret` of its own in `__TEXT,__text`.
-pub fn macho(symbols: &[Sym<'_>]) -> Bytes {
+pub(crate) fn macho(symbols: &[Sym<'_>]) -> Bytes {
     let mut out = bytes();
-    with alloc = Alloc::global() { write_macho(&mut out, symbols) }
+    { let alloc = Alloc::global(); write_macho(&mut out, symbols, alloc) }
     out
 }
 
-fn write_macho(out: &mut Vec<u8>, symbols: &[Sym<'_>]) using alloc: Alloc<'_> {
+fn write_macho(out: &mut Vec<u8>, symbols: &[Sym<'_>], alloc: Alloc<'_>) {
     let defs = symbols.iter().filter(|s| matches!(s, Sym::Def(_) | Sym::WeakDef(_))).count() as u32;
     let text_size = 4 * defs.max(1);
     let text_off = 32 + 152 + 24;
@@ -79,64 +79,64 @@ fn write_macho(out: &mut Vec<u8>, symbols: &[Sym<'_>]) using alloc: Alloc<'_> {
     let str_off = sym_off + 16 * nsyms;
 
     let mut strings = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
-    strings.push(0u8);
-    let mut strx = LinearGuard::new(Vec::with_capacity(symbols.len()), |v| v.drop_with(alloc));
+    strings.push(0u8, alloc);
+    let mut strx = LinearGuard::new(Vec::with_capacity(symbols.len(), alloc), |v| v.drop_with(alloc));
     for &sym in symbols {
-        strx.push(strings.len() as u32);
-        strings.extend_from_slice(sym_name(sym).as_bytes());
-        strings.push(0u8);
+        strx.push(strings.len() as u32, alloc);
+        strings.extend_from_slice(sym_name(sym).as_bytes(), alloc);
+        strings.push(0u8, alloc);
     }
     while strings.len() % 8 != 0 {
-        strings.push(0u8);
+        strings.push(0u8, alloc);
     }
 
     // mach_header_64
-    u32le(out, 0xfeed_facf);
-    u32le(out, 0x0100_000c);
-    u32le(out, 0);
-    u32le(out, 1);
-    u32le(out, 2);
-    u32le(out, 152 + 24);
-    u32le(out, 0);
-    u32le(out, 0);
+    u32le(out, 0xfeed_facf, alloc);
+    u32le(out, 0x0100_000c, alloc);
+    u32le(out, 0, alloc);
+    u32le(out, 1, alloc);
+    u32le(out, 2, alloc);
+    u32le(out, 152 + 24, alloc);
+    u32le(out, 0, alloc);
+    u32le(out, 0, alloc);
     // LC_SEGMENT_64 with one section
-    u32le(out, 0x19);
-    u32le(out, 152);
-    name16(out, "");
-    u64le(out, 0);
-    u64le(out, u64::from(text_size));
-    u64le(out, u64::from(text_off));
-    u64le(out, u64::from(text_size));
-    u32le(out, 7);
-    u32le(out, 7);
-    u32le(out, 1);
-    u32le(out, 0);
+    u32le(out, 0x19, alloc);
+    u32le(out, 152, alloc);
+    name16(out, "", alloc);
+    u64le(out, 0, alloc);
+    u64le(out, u64::from(text_size), alloc);
+    u64le(out, u64::from(text_off), alloc);
+    u64le(out, u64::from(text_size), alloc);
+    u32le(out, 7, alloc);
+    u32le(out, 7, alloc);
+    u32le(out, 1, alloc);
+    u32le(out, 0, alloc);
     // section_64 __TEXT,__text
-    name16(out, "__text");
-    name16(out, "__TEXT");
-    u64le(out, 0);
-    u64le(out, u64::from(text_size));
-    u32le(out, text_off);
-    u32le(out, 2);
-    u32le(out, 0);
-    u32le(out, 0);
-    u32le(out, 0x8000_0400);
-    u32le(out, 0);
-    u32le(out, 0);
-    u32le(out, 0);
+    name16(out, "__text", alloc);
+    name16(out, "__TEXT", alloc);
+    u64le(out, 0, alloc);
+    u64le(out, u64::from(text_size), alloc);
+    u32le(out, text_off, alloc);
+    u32le(out, 2, alloc);
+    u32le(out, 0, alloc);
+    u32le(out, 0, alloc);
+    u32le(out, 0x8000_0400, alloc);
+    u32le(out, 0, alloc);
+    u32le(out, 0, alloc);
+    u32le(out, 0, alloc);
     // LC_SYMTAB
-    u32le(out, 2);
-    u32le(out, 24);
-    u32le(out, sym_off);
-    u32le(out, nsyms);
-    u32le(out, str_off);
-    u32le(out, strings.len() as u32);
+    u32le(out, 2, alloc);
+    u32le(out, 24, alloc);
+    u32le(out, sym_off, alloc);
+    u32le(out, nsyms, alloc);
+    u32le(out, str_off, alloc);
+    u32le(out, strings.len() as u32, alloc);
     // __text
     for _ in 0..text_size / 4 {
-        u32le(out, RET);
+        u32le(out, RET, alloc);
     }
     while (out.len() as u32) < sym_off {
-        out.push(0);
+        out.push(0, alloc);
     }
     // nlist_64
     let mut next_def = 0u64;
@@ -152,24 +152,24 @@ fn write_macho(out: &mut Vec<u8>, symbols: &[Sym<'_>]) using alloc: Alloc<'_> {
             Sym::WeakUndef(_) => (N_EXT, 0, N_WEAK_REF, 0),
             Sym::Common(_, size, align_log2) => (N_EXT, 0, (u16::from(align_log2) & 0x0f) << 8, size),
         };
-        u32le(out, strx[i]);
-        out.push(n_type);
-        out.push(n_sect);
-        u16le(out, n_desc);
-        u64le(out, n_value);
+        u32le(out, strx[i], alloc);
+        out.push(n_type, alloc);
+        out.push(n_sect, alloc);
+        u16le(out, n_desc, alloc);
+        u64le(out, n_value, alloc);
     }
-    out.extend_from_slice(&strings);
+    out.extend_from_slice(&strings, alloc);
 }
 
 /// A GNU `ar` archive (`!<arch>\n`, 60-byte headers, short names ending in `/`) of `members`.
-pub fn archive(members: &[(&str, &[u8])]) -> Bytes {
+pub(crate) fn archive(members: &[(&str, &[u8])]) -> Bytes {
     let mut out = bytes();
-    with alloc = Alloc::global() { write_archive(&mut out, members) }
+    { let alloc = Alloc::global(); write_archive(&mut out, members, alloc) }
     out
 }
 
-fn write_archive(out: &mut Vec<u8>, members: &[(&str, &[u8])]) using alloc: Alloc<'_> {
-    out.extend_from_slice(b"!<arch>\n");
+fn write_archive(out: &mut Vec<u8>, members: &[(&str, &[u8])], alloc: Alloc<'_>) {
+    out.extend_from_slice(b"!<arch>\n", alloc);
     for &(name, bytes) in members {
         let mut header = [b' '; 60];
         header[..name.len()].copy_from_slice(name.as_bytes());
@@ -194,10 +194,10 @@ fn write_archive(out: &mut Vec<u8>, members: &[(&str, &[u8])]) using alloc: Allo
         }
         header[58] = b'`';
         header[59] = b'\n';
-        out.extend_from_slice(&header);
-        out.extend_from_slice(bytes);
+        out.extend_from_slice(&header, alloc);
+        out.extend_from_slice(bytes, alloc);
         if bytes.len() % 2 == 1 {
-            out.push(b'\n');
+            out.push(b'\n', alloc);
         }
     }
 }

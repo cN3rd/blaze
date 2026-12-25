@@ -284,7 +284,7 @@ fn parse_one_work_item(
     }
     // Atomically reserve against the actual parsed-byte ceiling (Rule 18).
     let reserved = parsed_bytes
-        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |cur| {
+        .try_update(Ordering::AcqRel, Ordering::Acquire, |cur| {
             let next = cur.checked_add(text_len)?;
             (next <= MAX_PREPARSE_SOURCE_BYTES).then_some(next)
         })

@@ -2,7 +2,7 @@
 
 #![no_std]
 #![forbid(unsafe_code)]
-#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
@@ -49,7 +49,7 @@ impl<'a, T> ScratchVecGuard<'a, T> {
 
 impl<T> Drop for ScratchVecGuard<'_, T> {
     fn drop(&mut self) {
-        with alloc = self.1 { self.0.clear_and_free(); }
+        { let alloc = self.1; self.0.clear_and_free(alloc); }
     }
 }
 
@@ -63,8 +63,9 @@ pub fn guard_scratch<'a, T>(
 /// Keeps capability-owned scratch alive until its last use, including error paths.
 pub fn scratch_vec<'a, T>(
     #[blaze::consumes] vec: blaze_own::cap::Vec<T>,
+    alloc: blaze_own::Alloc<'a>,
 ) -> ScratchVecGuard<'a, T>
-using alloc: blaze_own::Alloc<'a> {
+{
     guard_scratch(vec, alloc)
 }
 

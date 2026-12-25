@@ -504,9 +504,10 @@ pub fn cross_sysroot_pin<'t>(text: &'t str, target: &'t str) -> Result<CrossSysr
 
 /// Computes the canonical environment variable name `BLAZE_SYSROOT_<TRIPLE>` for `target`
 /// (ASCII upper-cased with `-` mapped to `_`). Sans-IO.
-pub fn pinned_sysroot_env_var<'a>(target: &str) -> GuardedString<'a> using alloc: Alloc<'a> {
+pub fn pinned_sysroot_env_var<'a>(target: &str, alloc: Alloc<'a>) -> GuardedString<'a> {
     let mut out = GuardedString::with_capacity(
         PINNED_SYSROOT_ENV_PREFIX.len().saturating_add(target.len()),
+        alloc,
     );
     out.extend(pinned_sysroot_env_chars(target));
     out
@@ -601,8 +602,8 @@ pub enum PinnedSysrootError<'a> {
 impl PinnedSysrootError<'_> {
     /// Formats an exact, actionable error message naming the missing/mismatched sysroot,
     /// `BLAZE_SYSROOT_<TRIPLE>`, and `~/.blaze/sysroots/<triple>` without `core::fmt` (Rule 3, Rule 19).
-    pub fn format_message<'a>(&self) -> GuardedString<'a> using alloc: Alloc<'a> {
-        let mut out = GuardedString::new();
+    pub fn format_message<'a>(&self, alloc: Alloc<'a>) -> GuardedString<'a> {
+        let mut out = GuardedString::new(alloc);
         match *self {
             PinnedSysrootError::NoLocation { target } => {
                 out.push_str("missing pinned sysroot for `");
@@ -736,15 +737,16 @@ pub fn format_pinned_cross_clang_cfg<'a>(
     shelf: Shelf<'_>,
     alloc: Alloc<'a>,
 ) -> GuardedString<'a> {
-    with alloc = alloc { pinned_cross_clang_cfg(verified, shown, shelf) }
+    pinned_cross_clang_cfg(verified, shown, shelf, alloc)
 }
 
 fn pinned_cross_clang_cfg<'a>(
     verified: &VerifiedPinnedSysroot<'_>,
     shown: &[(&str, &str)],
     shelf: Shelf<'_>,
-) -> GuardedString<'a> using alloc: Alloc<'a> {
-    let mut cfg = GuardedString::new();
+    alloc: Alloc<'a>,
+) -> GuardedString<'a> {
+    let mut cfg = GuardedString::new(alloc);
 
     push_cfg_quoted(&mut cfg, &["--target=", verified.target()]);
 
@@ -793,13 +795,13 @@ pub struct Shelf<'s> {
 impl<'s> Shelf<'s> {
     /// The programs a native script may start: `clang` (also as `clang++`) and `llvm-ar`.
     pub fn programs<'a>(&self, alloc: Alloc<'a>) -> [GuardedString<'a>; 3] {
-        ["bin/clang", "bin/clang++", "bin/llvm-ar"].map(|program| with alloc = alloc { join_output(&[self.dir, "/", program]) })
+        ["bin/clang", "bin/clang++", "bin/llvm-ar"].map(|program| { join_output(&[self.dir, "/", program], alloc) })
     }
     /// clang's resource dir (builtin headers such as `stdarg.h`): `<dir>/lib/clang/<major>`,
     /// what the shelf's `clang -print-resource-dir` prints. The shelf's clang binary finds it
     /// itself; libclang loaded in a script's process (bindgen) does not, so it is named.
     pub fn resource_dir<'a>(&self, alloc: Alloc<'a>) -> GuardedString<'a> {
-        with alloc = alloc { join_output(&[self.dir, "/lib/clang/", self.clang_major]) }
+        join_output(&[self.dir, "/lib/clang/", self.clang_major], alloc)
     }
 }
 
@@ -905,7 +907,7 @@ pub fn format_linux_clang_cfg<'a>(
     shelf: Shelf<'_>,
     alloc: Alloc<'a>,
 ) -> GuardedString<'a> {
-    with alloc = alloc { linux_clang_cfg(sdk, link, shown, shelf) }
+    linux_clang_cfg(sdk, link, shown, shelf, alloc)
 }
 
 fn linux_clang_cfg<'a>(
@@ -913,8 +915,9 @@ fn linux_clang_cfg<'a>(
     link: LinuxClangLink<'_>,
     shown: &[(&str, &str)],
     shelf: Shelf<'_>,
-) -> GuardedString<'a> using alloc: Alloc<'a> {
-    let mut cfg = GuardedString::new();
+    alloc: Alloc<'a>,
+) -> GuardedString<'a> {
+    let mut cfg = GuardedString::new(alloc);
 
     cfg.push_str("-resource-dir\n");
     push_cfg_quoted(&mut cfg, &[shelf.dir, "/lib/clang/", shelf.clang_major]);
@@ -1027,7 +1030,7 @@ pub const DETERMINISTIC_SCRIPT_ENV: [(&str, &str); 5] = [
 /// package are mapped, the debug folder is `.`; `-MD` leaves each object's header list beside
 /// it ([`depfile_reads`]), which the runner reads into the read list and removes. Sorted by name.
 pub fn c_env<'a>(c: &CInputs<'_>, alloc: Alloc<'a>) -> GuardedVec<'a, (GuardedString<'a>, GuardedString<'a>)> {
-    let text = |parts: &[&str]| with alloc = alloc { join_output(parts) };
+    let text = |parts: &[&str]| { join_output(parts, alloc) };
     // bindgen reads shlex words. cc reads them only with CC_SHELL_ESCAPED_FLAGS.
     // Leave ordinary paths verbatim, including for consumers of the raw env.
     let word = |path: &str| {
@@ -1115,9 +1118,9 @@ pub fn c_env<'a>(c: &CInputs<'_>, alloc: Alloc<'a>) -> GuardedVec<'a, (GuardedSt
 }
 
 // Assemble strings directly in the representation the public toolchain APIs return.
-fn join_output<'a>(parts: &[&str]) -> GuardedString<'a> using alloc: Alloc<'a> {
+fn join_output<'a>(parts: &[&str], alloc: Alloc<'a>) -> GuardedString<'a> {
     let capacity = parts.iter().fold(0usize, |size, part| size.saturating_add(part.len()));
-    let mut out = GuardedString::with_capacity(capacity);
+    let mut out = GuardedString::with_capacity(capacity, alloc);
     for part in parts {
         out.push_str(part);
     }
@@ -1135,7 +1138,7 @@ pub fn depfile_reads<'a>(text: &str, out: &mut GuardedVec<'a, GuardedString<'a>>
         text.get(at + 1..).filter(|rest| rest.as_bytes().first().is_some_and(u8::is_ascii_whitespace))
     }) else { return };
     let mut word = GuardedString::new_in(alloc);
-    with alloc = alloc {
+    {
         let mut chars = deps.chars().peekable();
         while let Some(c) = chars.next() {
             match c {
@@ -1148,7 +1151,7 @@ pub fn depfile_reads<'a>(text: &str, out: &mut GuardedVec<'a, GuardedString<'a>>
                             if crate::instr::valid_guest_path(word.as_str()) {
                                 out.push(word);
                             }
-                            word = GuardedString::new();
+                            word = GuardedString::new(alloc);
                         }
                     }
                     Some(other @ (' ' | '\t' | '#' | ':')) => {
@@ -1162,7 +1165,7 @@ pub fn depfile_reads<'a>(text: &str, out: &mut GuardedVec<'a, GuardedString<'a>>
                         if crate::instr::valid_guest_path(word.as_str()) {
                             out.push(word);
                         }
-                        word = GuardedString::new();
+                        word = GuardedString::new(alloc);
                     }
                 }
                 other => word.push(other),

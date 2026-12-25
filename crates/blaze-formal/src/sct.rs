@@ -213,15 +213,17 @@ impl Show for SctFailure {
 #[inline]
 pub fn verify_termination(
     program: &SctProgram<'_>,
-) -> Result<TerminatingLoopProof, SctFailure> using alloc: Alloc<'_> {
-    verify_termination_planted(program, NoPlant)
+    alloc: Alloc<'_>,
+) -> Result<TerminatingLoopProof, SctFailure> {
+    verify_termination_planted(program, NoPlant, alloc)
 }
 
 /// Size-Change Termination verifier with planted-bug seam for `blaze-sim` controls.
 pub fn verify_termination_planted(
     program: &SctProgram<'_>,
     plant: impl Planted<FormalPlant>,
-) -> Result<TerminatingLoopProof, SctFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<TerminatingLoopProof, SctFailure> {
     let func_count = u16::try_from(program.arities.len()).map_err(|_| SctFailure::SizeOverflow)?;
     if func_count == 0 {
         return Err(SctFailure::InvalidFunc { func: FuncId(0) });
@@ -266,7 +268,7 @@ pub fn verify_termination_planted(
         charge(&mut work, total)?;
         charge(&mut work, spec.arcs.len())?;
         scratch.clear();
-        scratch.try_resize(total, EdgeCell::None).map_err(|_| SctFailure::AllocFailure)?;
+        scratch.try_resize(total, EdgeCell::None, alloc).map_err(|_| SctFailure::AllocFailure)?;
         let cols = usize::from(to_arity);
         for arc in spec.arcs {
             if arc.src_param.0 >= from_arity {
@@ -299,6 +301,7 @@ pub fn verify_termination_planted(
                 offset, from: spec.from, to: spec.to, from_arity, to_arity,
             },
             max_graphs, &mut work,
+            alloc,
         )?;
     }
 
@@ -325,6 +328,7 @@ pub fn verify_termination_planted(
                     rhs.to_arity,
                     &mut scratch,
                     &mut work,
+                    alloc,
                 )?;
                 let hdr = GraphHeader {
                     offset: u32::try_from(cells.len()).map_err(|_| SctFailure::SizeOverflow)?,
@@ -334,6 +338,7 @@ pub fn verify_termination_planted(
                 insert_graph(
                     &mut headers, &mut cells, &mut order, scratch.as_slice(),
                     hdr, max_graphs, &mut work,
+                    alloc,
                 )?;
             }
         }
@@ -354,6 +359,7 @@ pub fn verify_termination_planted(
                 hdr.to_arity,
                 &mut scratch,
                 &mut work,
+                alloc,
             )?;
             if scratch.as_slice() == g_slice {
                 idempotent_cycles_checked += 1; // At most max_graphs distinct cycles.
@@ -400,7 +406,8 @@ fn insert_graph(
     hdr: GraphHeader,
     limit: u32,
     work: &mut usize,
-) -> Result<(), SctFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), SctFailure> {
     let mut lo = 0usize;
     let mut hi = order.len();
     while lo < hi {
@@ -426,9 +433,9 @@ fn insert_graph(
         return Err(SctFailure::ClosureLimitExceeded { limit });
     }
     charge(work, index.checked_sub(lo).ok_or(SctFailure::SizeOverflow)?)?;
-    cells.try_extend_from_slice(candidate).map_err(|_| SctFailure::AllocFailure)?;
-    headers.try_push(hdr).map_err(|_| SctFailure::AllocFailure)?;
-    order.try_push(graph_id).map_err(|_| SctFailure::AllocFailure)?;
+    cells.try_extend_from_slice(candidate, alloc).map_err(|_| SctFailure::AllocFailure)?;
+    headers.try_push(hdr, alloc).map_err(|_| SctFailure::AllocFailure)?;
+    order.try_push(graph_id, alloc).map_err(|_| SctFailure::AllocFailure)?;
     order.as_mut_slice().get_mut(lo..).ok_or(SctFailure::SizeOverflow)?.rotate_right(1);
     Ok(())
 }
@@ -441,7 +448,8 @@ fn compose_into(
     cols: u16,
     out: &mut CompactVec<EdgeCell>,
     work: &mut usize,
-) -> Result<(), SctFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), SctFailure> {
     let r_len = usize::from(rows);
     let m_len = usize::from(mid);
     let c_len = usize::from(cols);
@@ -452,7 +460,7 @@ fn compose_into(
     if total == 0 {
         return Ok(());
     }
-    out.try_reserve(total).map_err(|_| SctFailure::AllocFailure)?;
+    out.try_reserve(total, alloc).map_err(|_| SctFailure::AllocFailure)?;
     let mut r = 0usize;
     while r < r_len {
         let mut c = 0usize;
@@ -468,7 +476,7 @@ fn compose_into(
                 }
                 m += 1;
             }
-            out.try_push(acc).map_err(|_| SctFailure::AllocFailure)?;
+            out.try_push(acc, alloc).map_err(|_| SctFailure::AllocFailure)?;
             c += 1;
         }
         r += 1;

@@ -136,10 +136,10 @@ fn canonical_prelude() -> Result<(), crate::fmt::FmtError> {
         Err(error) => panic!("simulation context failed: {error:?}"),
     };
     let Some(out) = io.out() else { panic!("simulation requires output") };
-    with out = &out {
-        with cx = &cx {
-            assert_eq!(print("a", ()), Ok(()));
-            assert_eq!(println("b", ()), Ok(()));
+    { let out = &out;
+        { let cx = &cx;
+            assert_eq!(print("a", (), out, cx), Ok(()));
+            assert_eq!(println("b", (), out, cx), Ok(()));
         }
     }
     assert_eq!(io.script(|host| host.out.as_slice() == b"ab\n"), Some(true));
@@ -147,11 +147,11 @@ fn canonical_prelude() -> Result<(), crate::fmt::FmtError> {
     let scratch = blaze_own::Inline::<256>::new();
     let erased = crate::cap::Erased::new(&scratch);
     let handle: Alloc<'_> = erased.provide();
-    with alloc = handle {
+    {
         const SPEC: FmtSpec<1> = FmtSpec::new("{}");
         assert_eq!(<(u8,)>::ARITY, 1);
-        let mut text: String = format(SPEC, (7u8,))?;
-        let appended = format_into(&mut text, "!", ());
+        let mut text: String = format(SPEC, (7u8,), handle)?;
+        let appended = format_into(&mut text, "!", (), handle);
         let matches = text.as_str() == "7!";
         text.drop_with(handle);
         appended?;

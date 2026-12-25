@@ -179,9 +179,16 @@ pub const CLANG_VERSION: &str = embedded(try_json_str(CLANG_PATH, CLANG_JSON, 2,
 
 /// The answers' top-level `version` and `verbose` (raw JSON string bodies, escapes kept): they
 /// are the two last keys. The remainder is scanned for shadowing keys.
+// Bounded: one linear scan of the embedded answers file each. Slow under const eval, not
+// divergent, which is the case this lint exists to catch.
+#[allow(long_running_const_eval)]
 const ANSWERED_VERSION: &str = embedded(try_json_str(ANSWERS_PATH, ANSWERS_JSON, 1, "version", true));
+#[allow(long_running_const_eval)]
 const ANSWERED_VERBOSE: &str = embedded(try_json_str(ANSWERS_PATH, ANSWERS_JSON, 1, "verbose", true));
-const RUSTC_LLVM_BYTES: Small = embedded(llvm_bytes());
+// A `static`, not a `const`: a const is evaluated again in each crate that reads it, and this
+// scan of the answers file is too slow for const evaluation's default budget there.
+#[allow(long_running_const_eval)]
+static RUSTC_LLVM_BYTES: Small = embedded(llvm_bytes());
 
 const fn llvm_bytes() -> Result<Small, PinError> {
     let version = match try_verbose_field(ANSWERED_VERBOSE, "LLVM version: ") {
@@ -192,7 +199,7 @@ const fn llvm_bytes() -> Result<Small, PinError> {
 }
 
 /// `LLVM version:` of `rustc -vV` of the pinned nightly, as the recorded answers hold it.
-pub const RUSTC_LLVM: &str = embedded(Small::as_str(&RUSTC_LLVM_BYTES));
+pub static RUSTC_LLVM: &str = embedded(Small::as_str(&RUSTC_LLVM_BYTES));
 
 // The facts two files state agree, or the build stops naming both.
 const _: () = embedded(check_facts());

@@ -13,6 +13,9 @@
 //! crates are resolved one after another); the unresolved by cause with a count and one place
 //! each; the time of each stage; the lines read; the peak footprint.
 
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
+
 #[cfg(not(all(target_pointer_width = "64", any(target_os = "macos", target_os = "linux"))))]
 fn main() -> Result<(), &'static str> {
     Err("names requires 64-bit macOS or Linux for proc macros and footprint measurements")
@@ -1531,8 +1534,8 @@ fn count(names: &blaze_scope::resolve::Names<'static>, inners: Option<&[blaze_sc
     let Some(c) = names.try_krate(here) else { panic!("missing names for `{pkg}` at {here}") };
     let mut n = Counts { modules: c.tree.modules.len() + c.made.len(), ..Counts::default() };
     for (_, d) in c.decls.values() {
-        n.imports += d.uses.len();
-        n.macro_paths += d.calls.len();
+        n.imports += d.as_ref().uses.len();
+        n.macro_paths += d.as_ref().calls.len();
     }
     for e in c.expansions.values() {
         if let Some(d) = e.decls() {
@@ -1541,17 +1544,17 @@ fn count(names: &blaze_scope::resolve::Names<'static>, inners: Option<&[blaze_sc
         }
     }
     for m in c.made.values() {
-        n.imports += m.decls.uses.len();
-        n.macro_paths += m.decls.calls.len();
+        n.imports += m.decls.as_ref().uses.len();
+        n.macro_paths += m.decls.as_ref().calls.len();
     }
     let use_loc = |fragment, index: u32| c.tables.use_locs.get(&fragment).and_then(|locs| locs.get(idx(index)).copied());
     for r in c.done.values() {
-        let mpath = c.path_of(r.scope.module).unwrap_or_default().to_string();
-        for error in r.scope.errors.iter() {
+        let mpath = c.path_of(r.scope.as_ref().module).unwrap_or_default().to_string();
+        for error in r.scope.as_ref().errors.iter() {
             match error {
                 ScopeError::Import { site, path, segment, why } => {
                     n.unresolved += 1;
-                    let fragment = site.expansion.unwrap_or(r.scope.module);
+                    let fragment = site.expansion.unwrap_or(r.scope.as_ref().module);
                     let place = use_loc(fragment, site.index).map_or_else(|| mpath.clone(), |loc| at(c, loc));
                     let segment_index = idx(*segment);
                     let seg = path.segments.get(segment_index).copied().unwrap_or("");
@@ -1562,7 +1565,7 @@ fn count(names: &blaze_scope::resolve::Names<'static>, inners: Option<&[blaze_sc
                     let before = &path.segments[..segment_index.min(path.segments.len())];
                     let at_owner = match before.is_empty() {
                         true => None,
-                        false => match names.item_at(r.scope.module, blaze_surface::Namespace::Types, blaze_scope::names::Written { kind: path.kind, segments: before }, g()) {
+                        false => match names.item_at(r.scope.as_ref().module, blaze_surface::Namespace::Types, blaze_scope::names::Written { kind: path.kind, segments: before }, g()) {
                             Ok(item) => Some(item),
                             Err(e) => {
                                 eprintln!("{place}: cannot identify the owner of {}: {e}", show_path(path));
@@ -1672,7 +1675,7 @@ fn subset(graph: &UnitGraph<'static>, roots: &[String]) -> &'static UnitGraph<'s
         todo.extend(units[u].build_script.map(UnitId::index));
     }
     let mut at = vec![None; units.len()];
-    let mut kept = with alloc = g() { Scratch::from_iter([]) };
+    let mut kept = { let alloc = g(); Scratch::from_iter([], alloc) };
     for (i, u) in units.iter().enumerate().filter(|(i, _)| keep[*i]) {
         at[i] = Some(UnitId(must_ok(u32::try_from(kept.len()), "too many retained units")));
         kept.push(u.clone());
@@ -1685,9 +1688,9 @@ fn subset(graph: &UnitGraph<'static>, roots: &[String]) -> &'static UnitGraph<'s
         u.build_script = u.build_script.map(remap);
     }
     let packages: std::collections::HashSet<LockId> = kept.iter().map(|unit| unit.package).collect();
-    with alloc = g() {
-        let meta = Scratch::from_iter(graph.meta.iter().filter(|(id, _)| packages.contains(id)).cloned());
-        Box::leak(Box::new(UnitGraph { units: kept, resolver: graph.resolver, meta, left_out: Scratch::from_iter([]) }))
+    { let alloc = g();
+        let meta = Scratch::from_iter(graph.meta.iter().filter(|(id, _)| packages.contains(id)).cloned(), alloc);
+        Box::leak(Box::new(UnitGraph { units: kept, resolver: graph.resolver, meta, left_out: Scratch::from_iter([], alloc) }))
     }
 }
 
@@ -1746,7 +1749,7 @@ fn run_names(cx: &blaze_proc_macro::bstd::cx::Cx, io: blaze_proc_macro::bstd::io
     let ws = layout(&root);
     let written = ws.resolver.as_ref().map(|(r, _)| r.as_str());
     let resolver = Resolver::of(written, ws.root_edition).unwrap_or_else(|_| panic!("unknown resolver {written:?}"));
-    let mut roots_ids = with alloc = g() { Scratch::from_iter([]) };
+    let mut roots_ids = { let alloc = g(); Scratch::from_iter([], alloc) };
     let mut members = Vec::new();
     let mut paths: Vec<blaze_world::CheckoutPath<'static>> = Vec::new();
     for m in ws.members.iter() {
@@ -1758,8 +1761,8 @@ fn run_names(cx: &blaze_proc_macro::bstd::cx::Cx, io: blaze_proc_macro::bstd::io
         members.push((id, Package::from_member(m, g())));
         paths.push(blaze_world::CheckoutPath { id, dir: Box::leak(m.dir.as_str().to_string().into_boxed_str()), kind: blaze_world::PathKind::Member });
     }
-    let ask: &'static Ask<'static> = with alloc = g() {
-        Box::leak(Box::new(Ask { roots: roots_ids, features: Scratch::from_iter([]), all_features: false, no_default_features: false, tests: args.iter().any(|a| a == "--tests") }))
+    let ask: &'static Ask<'static> = { let alloc = g();
+        Box::leak(Box::new(Ask { roots: roots_ids, features: Scratch::from_iter([], alloc), all_features: false, no_default_features: false, tests: args.iter().any(|a| a == "--tests") }))
     };
     let target: &'static TargetDesc<'static> = Box::leak(Box::new(mac()));
     let mut res = Resolution::new(lock, target, target, ask, resolver, g());

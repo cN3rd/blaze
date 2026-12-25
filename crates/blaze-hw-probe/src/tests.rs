@@ -479,8 +479,8 @@ fn synthesize_schedule_adapts_across_profiles_and_goals() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc: Alloc<'_> = erased.handle();
-    with alloc = alloc {
-        let top_k = synthesize_top_k_schedules(energy_problem, &discrete_gpu, 4)
+    {
+        let top_k = synthesize_top_k_schedules(energy_problem, &discrete_gpu, 4, alloc)
             .expect("top-k energy schedules");
         let top_k = LinearGuard::new(top_k, |v| v.drop_with(alloc));
         assert!(!top_k.is_empty());
@@ -562,10 +562,10 @@ fn standard_cpu_probe_calibrates_and_synthesizes_schedule() {
     let erased = Erased::new(&counting);
     let alloc: Alloc<'_> = erased.handle();
 
-    with alloc = alloc {
+    {
         const L1_BYTES: u64 = 128 * KIB;
         let mut measurements = LinearGuard::new(
-            blaze_own::cap::Vec::with_capacity(plan.len()),
+            blaze_own::cap::Vec::with_capacity(plan.len(), alloc),
             |v| v.drop_with(alloc),
         );
         for kind in plan {
@@ -583,7 +583,7 @@ fn standard_cpu_probe_calibrates_and_synthesizes_schedule() {
                 ProbeKind::ComputeRoofline { flops_per_elem } => compute_probe(flops_per_elem, 1_500),
                 ProbeKind::LaunchOverhead => launch_probe(250),
             };
-            measurements.push(sample);
+            measurements.push(sample, alloc);
         }
         assert_eq!(measurements.len(), plan.len());
 

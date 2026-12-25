@@ -12,7 +12,7 @@ use blaze_proc_macro::{
 };
 
 /// The expansion records under the folder `store`, reusing the entry's `fs_root` capability.
-pub fn expansion_records(fs_root: &bstd::fs::Dir<bstd::fs::ReadWrite>, store: &Path) -> io::Result<DirStore> {
+pub(crate) fn expansion_records(fs_root: &bstd::fs::Dir<bstd::fs::ReadWrite>, store: &Path) -> io::Result<DirStore> {
     let absolute = std::path::absolute(store)?;
     let path = absolute.to_str().ok_or_else(|| io::Error::other("non-UTF-8 expansion store"))?;
     DirStore::expansions_under(fs_root, path).map_err(|e| io::Error::other(e.to_string()))
@@ -20,10 +20,10 @@ pub fn expansion_records(fs_root: &bstd::fs::Dir<bstd::fs::ReadWrite>, store: &P
 
 /// Typed error returned from example entry points so failures exit non-zero cleanly without
 /// ambient `eprintln!` or `process::exit`.
-pub struct RunError(pub GuardedString<'static>);
+pub(crate) struct RunError(pub GuardedString<'static>);
 
 impl RunError {
-    pub fn new(alloc: blaze_own::Alloc<'static>, args: core::fmt::Arguments<'_>) -> Self {
+    pub(crate) fn new(alloc: blaze_own::Alloc<'static>, args: core::fmt::Arguments<'_>) -> Self {
         let mut out = GuardedString::new_in(alloc);
         blaze_own::text::format_into(&mut out, args);
         Self(out)
@@ -38,7 +38,7 @@ impl core::fmt::Debug for RunError {
 
 /// The modules in the store, read through their identities: a key the crate computes
 /// differently from the builder's reads as missing.
-pub fn modules(
+pub(crate) fn modules(
     store: &Path,
     checkout: &Path,
     locked: &LockedPackages<'_, '_>,
@@ -92,7 +92,7 @@ pub fn modules(
 
 /// The folder of the package named `name` in the checkout: the one whose `Cargo.toml` says
 /// `name = "<name>"` in its `[package]`.
-pub fn package_dir(checkout: &Path, name: &str) -> io::Result<PathBuf> {
+pub(crate) fn package_dir(checkout: &Path, name: &str) -> io::Result<PathBuf> {
     let wanted = format!("name = {name:?}");
     let mut visited = std::collections::HashSet::new();
     let mut stack = vec![checkout.to_owned()];
@@ -126,7 +126,7 @@ pub fn package_dir(checkout: &Path, name: &str) -> io::Result<PathBuf> {
 }
 
 /// Every `.rs` file under `root`, sorted, excluding `target` and `.git`.
-pub fn sources(root: &Path) -> io::Result<Vec<PathBuf>> {
+pub(crate) fn sources(root: &Path) -> io::Result<Vec<PathBuf>> {
     let mut out = Vec::new();
     // Keep sibling aliases as distinct source paths, pruning only links back to ancestors.
     let mut ancestors = Vec::new();
@@ -158,7 +158,7 @@ pub fn sources(root: &Path) -> io::Result<Vec<PathBuf>> {
 
 /// The package of `file`: its nearest manifest's folder, from the checkout's root, and the
 /// variables cargo gives its crate.
-pub fn package_of(root: &Path, file: &Path) -> io::Result<Package> {
+pub(crate) fn package_of(root: &Path, file: &Path) -> io::Result<Package> {
     let mut dir = file.parent();
     while let Some(at) = dir {
         if at.join("Cargo.toml").try_exists()? || at == root {

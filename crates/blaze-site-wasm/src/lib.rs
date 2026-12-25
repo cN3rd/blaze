@@ -24,7 +24,7 @@
 //! only to live input buffers between calls. Free invalidates every associated span.
 
 #![no_std]
-#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![blaze::sans_io]
 #![deny(blaze::std_use)]
@@ -375,8 +375,8 @@ impl Handle {
         let Self { client, output, inputs, erased, .. } = self;
         drop(client);
         drop(output);
-        with alloc = erased.handle() {
-            inputs.free();
+        { let alloc = erased.handle();
+            inputs.free(alloc);
         }
         drop(erased);
     }
@@ -525,8 +525,8 @@ pub unsafe extern "C" fn site_wasm_alloc(handle: u32, len: u32) -> u32 {
     let Ok(block) = h.wasm_alloc.allocate_zeroed(layout) else { return 0 };
     let input = HostBuffer { data: block.cast::<u8>(), layout, alloc: h.wasm_alloc };
     let Ok(addr) = u32::try_from(input.data.as_ptr().expose_provenance()) else { return 0 };
-    with alloc = h.erased.handle() {
-        if h.inputs.try_push(input).is_err() {
+    { let alloc = h.erased.handle();
+        if h.inputs.try_push(input, alloc).is_err() {
             return 0;
         }
     }

@@ -103,13 +103,12 @@ impl<'a> DropWith<Alloc<'a>> for ThresholdPolicy {
 
 impl ThresholdPolicy {
     /// Constructs a validated M-of-N threshold policy from `authorized_keys`.
-    pub fn new(threshold: u8, authorized_keys: &[[u8; 32]]) -> Result<Self, ThresholdError>
-    using alloc: Alloc<'_>
+    pub fn new(threshold: u8, authorized_keys: &[[u8; 32]], alloc: Alloc<'_>) -> Result<Self, ThresholdError>
     {
         validate_policy_parts(threshold, authorized_keys)?;
         let cap = alloc;
         let mut keys = LinearGuard::new(Vec::<[u8; 32]>::new(), |v| v.drop_with(cap));
-        keys.extend_from_slice(authorized_keys);
+        keys.extend_from_slice(authorized_keys, alloc);
         Ok(Self { threshold, authorized_keys: LinearGuard::dismiss(keys) })
     }
 }
@@ -587,8 +586,8 @@ pub fn compute_merkle_root(leaf_hashes: &[[u8; 32]]) -> [u8; 32] {
 pub fn build_inclusion_proof(
     leaf_hashes: &[[u8; 32]],
     leaf_idx: usize,
+    alloc: Alloc<'_>,
 ) -> Result<InclusionProof, TlogError>
-using alloc: Alloc<'_>
 {
     let n = leaf_hashes.len();
     if n == 0 || leaf_idx >= n {
@@ -609,10 +608,10 @@ using alloc: Alloc<'_>
         }
         let (left, right) = subtree.split_at(k);
         if index < k {
-            hashes.push(compute_merkle_root(right));
+            hashes.push(compute_merkle_root(right), alloc);
             subtree = left;
         } else {
-            hashes.push(compute_merkle_root(left));
+            hashes.push(compute_merkle_root(left), alloc);
             subtree = right;
             index -= k;
         }
@@ -627,8 +626,8 @@ using alloc: Alloc<'_>
 pub fn build_consistency_proof(
     leaf_hashes: &[[u8; 32]],
     old_size: usize,
+    alloc: Alloc<'_>,
 ) -> Result<ConsistencyProof, TlogError>
-using alloc: Alloc<'_>
 {
     let new_size = leaf_hashes.len();
     if old_size > new_size {
@@ -654,10 +653,10 @@ using alloc: Alloc<'_>
         }
         let (left, right) = subtree.split_at(k);
         if m <= k {
-            hashes.push(compute_merkle_root(right));
+            hashes.push(compute_merkle_root(right), alloc);
             subtree = left;
         } else {
-            hashes.push(compute_merkle_root(left));
+            hashes.push(compute_merkle_root(left), alloc);
             subtree = right;
             m -= k;
             start_from_old_root = false;
@@ -665,7 +664,7 @@ using alloc: Alloc<'_>
     }
 
     if !start_from_old_root {
-        hashes.push(compute_merkle_root(subtree));
+        hashes.push(compute_merkle_root(subtree), alloc);
     }
 
     hashes.as_mut_slice().reverse();
@@ -818,8 +817,8 @@ pub fn sign_tree_head(
     tree_size: u64,
     root_hash: [u8; 32],
     signing_keys: &[&Ed25519SigningKey],
+    alloc: Alloc<'_>,
 ) -> SignedTreeHead
-using alloc: Alloc<'_>
 {
     let cap = alloc;
     let size_bytes = tree_size.to_le_bytes();
@@ -828,7 +827,8 @@ using alloc: Alloc<'_>
         signatures.push(SignerSignature {
             signer_pubkey: *key.public_key(),
             signature: key.sign_parts(&[TLOG_STH_SIGN_DOMAIN, &size_bytes, &root_hash]),
-        });
+        },
+        alloc);
     }
     SignedTreeHead { tree_size, root_hash, signatures: LinearGuard::dismiss(signatures) }
 }

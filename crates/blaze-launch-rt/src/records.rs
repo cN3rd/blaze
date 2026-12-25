@@ -183,7 +183,8 @@ impl Loaded {
         place: Place,
         statics: &BTreeMap<u32, Static>,
         externs: &mut BTreeMap<Box<str>, Option<u64>>,
-    ) -> Result<Guarded<'a, cap::Vec<Bound>>, String> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Guarded<'a, cap::Vec<Bound>>, String> {
         if refs.len() != record.numbered() {
             // alloc: an error
             return Err(format!(
@@ -195,7 +196,7 @@ impl Loaded {
         }
         let mut refs = refs.iter();
         // alloc: one function's places, for the length of its placement
-        let mut bounds = guard(cap::Vec::try_with_capacity(record.places.len())
+        let mut bounds = guard(cap::Vec::try_with_capacity(record.places.len(), alloc)
             .map_err(|why| format!("places of `{}`: {why}", record.name))?, alloc);
         for named in record.places.iter() {
             // The count was checked above: each numbered place has its number.
@@ -253,7 +254,8 @@ impl Loaded {
                     }
                 },
                 Named::Weak(name) => Bound::At(Loaded::outside(externs, name).unwrap_or(0)),
-            });
+            },
+            alloc);
         }
         Ok(bounds)
     }
@@ -265,14 +267,15 @@ impl Loaded {
         data: &mut Data,
         placed: &mut BTreeMap<[u8; 32], u64>,
         scratch: &mut crate::table::SharedBuffer<u8>,
-    ) -> Result<Guarded<'a, cap::Vec<u64>>, String> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Guarded<'a, cap::Vec<u64>>, String> {
         // alloc: one record's data addresses, for the length of its placement
-        let mut addresses = guard(cap::Vec::try_with_capacity(record.data.len())
+        let mut addresses = guard(cap::Vec::try_with_capacity(record.data.len(), alloc)
             .map_err(|why| format!("data addresses of `{}`: {why}", record.name))?, alloc);
         let scratch_alloc = scratch.alloc();
         for datum in record.data.iter() {
             if let Some(address) = placed.get(&datum.id) {
-                addresses.get_mut().0.push(*address);
+                addresses.get_mut().0.push(*address, alloc);
                 continue;
             }
             place::place_datum(&datum, bounds, addresses.as_slice(), &mut (scratch.get_mut(), scratch_alloc))
@@ -282,7 +285,7 @@ impl Loaded {
                 .and_then(|address| data.fill(address, scratch.as_slice()).map(|()| address))
                 .map_err(|why| format!("a datum of `{}`: {why}", record.name))?;
             placed.insert(datum.id, wide(address));
-            addresses.get_mut().0.push(wide(address));
+            addresses.get_mut().0.push(wide(address), alloc);
         }
         Ok(addresses)
     }
@@ -479,9 +482,9 @@ impl Records for Loaded {
         for def in defs {
             let record = Loaded::held(held, &def.record)?;
             let alloc = scratch.alloc();
-            let bounds = with alloc = alloc { Loaded::bounds(&record, def.refs, place, statics, externs)? };
+            let bounds = { Loaded::bounds(&record, def.refs, place, statics, externs, alloc)? };
             let bounds = bounds.as_slice();
-            let addresses = with alloc = alloc { Loaded::data_of(&record, bounds, data, placed, scratch)? };
+            let addresses = { Loaded::data_of(&record, bounds, data, placed, scratch, alloc)? };
             // The decoder bounds fixups by the supplied bytes. An all-zero
             // static has none and its mapping or TLS copy is already zeroed.
             if !record.bytes.is_empty() {
@@ -551,9 +554,9 @@ impl Records for Loaded {
             ));
         }
         let alloc = scratch.alloc();
-        let bounds = with alloc = alloc { Loaded::bounds(&record, bind.refs, at, statics, externs)? };
+        let bounds = { Loaded::bounds(&record, bind.refs, at, statics, externs, alloc)? };
         let bounds = bounds.as_slice();
-        let addresses = with alloc = alloc { Loaded::data_of(&record, bounds, data, placed, scratch)? };
+        let addresses = { Loaded::data_of(&record, bounds, data, placed, scratch, alloc)? };
         let addresses = addresses.as_slice();
         place::place(&record, &pool, at.at, bounds, addresses, into)
             .map_err(|why| format!("`{}`: {why}", record.name))?;
@@ -647,8 +650,8 @@ impl Records for Loaded {
             return Err(format!("the image's data was given {base:#x}, which is not the mapping's first byte"));
         }
         // alloc (each list below): once a process, for the length of this call
-        let mut outside = with alloc = alloc {
-            guard(cap::Vec::try_with_capacity(image.outside.len())
+        let mut outside = {
+            guard(cap::Vec::try_with_capacity(image.outside.len(), alloc)
                 .map_err(|why| format!("image outside symbols: {why}"))?, alloc)
         };
         for (name, weak) in &image.outside {
@@ -662,16 +665,16 @@ impl Records for Loaded {
                     ));
                 }
             };
-            with alloc = alloc { outside.get_mut().0.push(address); }
+            outside.get_mut().0.push(address, alloc);
         }
         #[cfg(not(target_arch = "aarch64"))]
         if !image.tls.is_empty() {
             return Err("the image has thread-local statics, and the launcher has none on this instruction set yet".to_owned()); // alloc: an error
         }
-        let (mut vars, mut args) = with alloc = alloc {
-            let vars = guard(cap::Vec::<*const tls::Var>::try_with_capacity(image.tls.len())
+        let (mut vars, mut args) = {
+            let vars = guard(cap::Vec::<*const tls::Var>::try_with_capacity(image.tls.len(), alloc)
                 .map_err(|why| format!("image TLS descriptors: {why}"))?, alloc);
-            let args = guard(cap::Vec::try_with_capacity(image.tls.len())
+            let args = guard(cap::Vec::try_with_capacity(image.tls.len(), alloc)
                 .map_err(|why| format!("image TLS arguments: {why}"))?, alloc);
             (vars, args)
         };
@@ -694,10 +697,8 @@ impl Records for Loaded {
             // as the process runs.
             let var = Box::into_raw(Box::new(tls::Var { index: *thread_locals, size, align, init, init_len }));
             *thread_locals += 1;
-            with alloc = alloc {
-                vars.get_mut().0.push(var.cast_const());
-                args.get_mut().0.push(wide(var.expose_provenance()));
-            }
+            vars.get_mut().0.push(var.cast_const(), alloc);
+            args.get_mut().0.push(wide(var.expose_provenance()), alloc);
         }
         let vars = vars.as_slice();
         #[cfg(target_arch = "aarch64")]

@@ -5,7 +5,7 @@ use std::io;
 use std::path::Path;
 
 #[cfg(not(mblaze))]
-pub fn write_executable(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(crate) fn write_executable(path: &Path, bytes: &[u8]) -> io::Result<()> {
     use core::sync::atomic::{AtomicUsize, Ordering};
     use std::io::Write as _;
 

@@ -212,12 +212,12 @@ fn header(tag: u32, arity: u32) -> u32 {
     tag | (arity << 8)
 }
 
-fn push_wide<#[blaze::linear] W: WorkBuffer<u32>>(out: &mut W, value: u128) using alloc: Alloc<'_> {
+fn push_wide<#[blaze::linear] W: WorkBuffer<u32>>(out: &mut W, value: u128, alloc: Alloc<'_>) {
     let [a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p] = value.to_le_bytes();
-    out.push(u32::from_le_bytes([a, b, c, d]));
-    out.push(u32::from_le_bytes([e, f, g, h]));
-    out.push(u32::from_le_bytes([i, j, k, l]));
-    out.push(u32::from_le_bytes([m, n, o, p]));
+    out.push(u32::from_le_bytes([a, b, c, d]), alloc);
+    out.push(u32::from_le_bytes([e, f, g, h]), alloc);
+    out.push(u32::from_le_bytes([i, j, k, l]), alloc);
+    out.push(u32::from_le_bytes([m, n, o, p]), alloc);
 }
 
 fn read_wide(w: &[u32], at: usize) -> Result<u128, SolveError> {
@@ -311,14 +311,15 @@ impl<'a> Canon<'a> {
 
     /// Writes `root` (resolved) to `out`.
     pub fn term<T: Tys>(&mut self, tys: &T, out: &mut Vec<u32, Alloc<'_>>, root: Ty) -> Result<(), SolveError> {
-        with alloc = *out.allocator() { self.term_into(tys, out, root) }
+        { let alloc = *out.allocator(); self.term_into(tys, out, root, alloc) }
     }
 
     pub(crate) fn term_into<T: Tys, #[blaze::linear] W: WorkBuffer<u32>>(
         &mut self, tys: &T, out: &mut W, root: Ty,
-    ) -> Result<(), SolveError> using alloc: Alloc<'_> {
-        with alloc = self.work.1 {
-            self.work.0.try_push((root, false)).map_err(|e| SolveError::Allocation(e.why))?;
+        alloc: Alloc<'_>,
+    ) -> Result<(), SolveError> {
+        { let alloc = self.work.1;
+            self.work.0.try_push((root, false), alloc).map_err(|e| SolveError::Allocation(e.why))?;
         }
         while let Some((t, after)) = self.work.0.pop() {
             // Each pending entry must still emit at least one word, including
@@ -328,7 +329,7 @@ impl<'a> Canon<'a> {
                 return Err(SolveError::Limit(Limit::CanonicalSize));
             }
             if after {
-                if let Err(e) = emit(tys, out, t) {
+                if let Err(e) = emit(tys, out, t, alloc) {
                     self.work.0.clear();
                     return Err(e);
                 }
@@ -337,20 +338,20 @@ impl<'a> Canon<'a> {
             let t = tys.shallow_resolve(t);
             let k = tys.kind(t);
             if let TyKind::Infer(v) = k {
-                if let Err(err) = out.try_reserve(3) {
+                if let Err(err) = out.try_reserve(3, alloc) {
                     self.work.0.clear();
                     return Err(SolveError::Allocation(err));
                 }
                 if v.kind == VarKind::Region && !T::REGIONS_BIND {
-                    out.push(header(T_RE_ERASED, 0));
+                    out.push(header(T_RE_ERASED, 0), alloc);
                 } else {
                     let c = self.var(v, t).map_err(|err| {
                         self.work.0.clear();
                         err
                     })?;
-                    out.push(header(T_CANON, 0));
-                    out.push(c);
-                    out.push(var_kind_word(v.kind));
+                    out.push(header(T_CANON, 0), alloc);
+                    out.push(c, alloc);
+                    out.push(var_kind_word(v.kind), alloc);
                 }
             } else {
                 if let TyKind::Placeholder(u, _) | TyKind::RePlaceholder(u, _) = k {
@@ -372,15 +373,15 @@ impl<'a> Canon<'a> {
                     self.work.0.clear();
                     return Err(SolveError::Limit(Limit::CanonicalSize));
                 }
-                with alloc = self.work.1 {
-                    if let Err(err) = self.work.0.try_reserve(batch) {
+                { let alloc = self.work.1;
+                    if let Err(err) = self.work.0.try_reserve(batch, alloc) {
                         self.work.0.clear();
                         return Err(SolveError::Allocation(err));
                     }
-                    self.work.0.push((t, true));
+                    self.work.0.push((t, true), alloc);
                     for i in (0..width).rev() {
                         let child = crate::fold::child(c, i, |l, j| tys.list_get(l, j));
-                        self.work.0.push((child, false));
+                        self.work.0.push((child, false), alloc);
                     }
                 }
             }
@@ -394,67 +395,71 @@ impl<'a> Canon<'a> {
     /// Writes the list `l` as its terms then a `T_LIST` header.
     fn list<T: Tys, #[blaze::linear] W: WorkBuffer<u32>>(
         &mut self, tys: &T, out: &mut W, l: List,
-    ) -> Result<(), SolveError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), SolveError> {
         for i in 0..l.len {
-            self.term_into(tys, out, tys.list_get(l, i))?;
+            self.term_into(tys, out, tys.list_get(l, i), alloc)?;
         }
         if out.len() >= MAX_WORDS {
             return Err(SolveError::Limit(Limit::CanonicalSize));
         }
-        out.try_reserve(1).map_err(SolveError::Allocation)?;
-        out.push(header(T_LIST, l.len));
+        out.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
+        out.push(header(T_LIST, l.len), alloc);
         Ok(())
     }
 
     /// Writes the predicate `p`.
     pub fn pred<T: Tys>(&mut self, tys: &T, out: &mut Vec<u32, Alloc<'_>>, p: Pred) -> Result<(), SolveError> {
-        with alloc = *out.allocator() { self.pred_into(tys, out, p) }
+        { let alloc = *out.allocator(); self.pred_into(tys, out, p, alloc) }
     }
 
     pub(crate) fn pred_into<T: Tys, #[blaze::linear] W: WorkBuffer<u32>>(
         &mut self, tys: &T, out: &mut W, p: Pred,
-    ) -> Result<(), SolveError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), SolveError> {
         let two = |c: &mut Canon<'a>, out: &mut W, a: Ty, b: Ty, tag: u32| -> Result<(), SolveError> {
-            c.term_into(tys, out, a)?;
-            c.term_into(tys, out, b)?;
-            out.try_reserve(1).map_err(SolveError::Allocation)?;
-            out.push(header(tag, 2));
+            c.term_into(tys, out, a, alloc)?;
+            c.term_into(tys, out, b, alloc)?;
+            out.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
+            out.push(header(tag, 2), alloc);
             Ok(())
         };
         match p {
             Pred::Trait { trait_, args, polarity } => {
-                self.list(tys, out, args)?;
-                out.try_reserve(6).map_err(SolveError::Allocation)?;
-                out.push(header(P_TRAIT, 1));
-                push_wide(out, trait_.0);
+                self.list(tys, out, args, alloc)?;
+                out.try_reserve(6, alloc).map_err(SolveError::Allocation)?;
+                out.push(header(P_TRAIT, 1), alloc);
+                push_wide(out, trait_.0, alloc);
                 out.push(match polarity {
                     Polarity::Positive => 0,
                     Polarity::Negative => 1,
-                });
+                },
+                alloc);
             }
             Pred::HostEffect { trait_, args, constness } => {
-                self.list(tys, out, args)?;
-                out.try_reserve(6).map_err(SolveError::Allocation)?;
-                out.push(header(P_HOST, 1));
-                push_wide(out, trait_.0);
+                self.list(tys, out, args, alloc)?;
+                out.try_reserve(6, alloc).map_err(SolveError::Allocation)?;
+                out.push(header(P_HOST, 1), alloc);
+                push_wide(out, trait_.0, alloc);
                 out.push(match constness {
                     Constness::Const => 0,
                     Constness::Maybe => 1,
-                });
+                },
+                alloc);
             }
             Pred::ConstHolds { cond, args } => {
-                self.list(tys, out, args)?;
-                out.try_reserve(6).map_err(SolveError::Allocation)?;
-                out.push(header(P_HOLDS, 1));
-                push_wide(out, cond.0);
-                out.push(0);
+                self.list(tys, out, args, alloc)?;
+                out.try_reserve(6, alloc).map_err(SolveError::Allocation)?;
+                out.push(header(P_HOLDS, 1), alloc);
+                push_wide(out, cond.0, alloc);
+                out.push(0, alloc);
             }
             Pred::ForFields { container, trait_, args_after_self } => {
-                self.term_into(tys, out, container)?;
-                self.list(tys, out, args_after_self)?;
-                out.try_reserve(5).map_err(SolveError::Allocation)?;
-                out.push(header(P_FOR_FIELDS, 2));
-                push_wide(out, trait_.0);
+                self.term_into(tys, out, container, alloc)?;
+                self.list(tys, out, args_after_self, alloc)?;
+                out.try_reserve(5, alloc).map_err(SolveError::Allocation)?;
+                out.push(header(P_FOR_FIELDS, 2), alloc);
+                push_wide(out, trait_.0, alloc);
             }
             Pred::Projection { alias, term } => two(self, out, alias, term, P_PROJ)?,
             Pred::NormalizesTo { alias, term } => two(self, out, alias, term, P_NORM)?,
@@ -465,19 +470,19 @@ impl<'a> Canon<'a> {
             Pred::ConstArgHasType { ct, ty } => two(self, out, ct, ty, P_CAHT)?,
             Pred::Eq { a, b } => two(self, out, a, b, P_EQ)?,
             Pred::WellFormed(t) => {
-                self.term_into(tys, out, t)?;
-                out.try_reserve(1).map_err(SolveError::Allocation)?;
-                out.push(header(P_WF, 1));
+                self.term_into(tys, out, t, alloc)?;
+                out.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
+                out.push(header(P_WF, 1), alloc);
             }
             Pred::ConstEvaluatable(t) => {
-                self.term_into(tys, out, t)?;
-                out.try_reserve(1).map_err(SolveError::Allocation)?;
-                out.push(header(P_CE, 1));
+                self.term_into(tys, out, t, alloc)?;
+                out.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
+                out.push(header(P_CE, 1), alloc);
             }
             Pred::DynCompatible(d) => {
-                out.try_reserve(5).map_err(SolveError::Allocation)?;
-                out.push(header(P_DYNC, 0));
-                push_wide(out, d.0);
+                out.try_reserve(5, alloc).map_err(SolveError::Allocation)?;
+                out.push(header(P_DYNC, 0), alloc);
+                push_wide(out, d.0, alloc);
             }
         }
         if out.len() > MAX_WORDS {
@@ -490,12 +495,13 @@ impl<'a> Canon<'a> {
 /// Writes one level `k` (its children already written).
 fn emit<T: Tys, #[blaze::linear] W: WorkBuffer<u32>>(
     tys: &T, out: &mut W, t: Ty,
-) -> Result<(), SolveError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), SolveError> {
     // The largest record is an enum constant: header, type code, def and value.
-    out.try_reserve(2 + 4 + 4).map_err(SolveError::Allocation)?;
+    out.try_reserve(2 + 4 + 4, alloc).map_err(SolveError::Allocation)?;
     match tys.kind(t) {
-        TyKind::Bool => out.push(header(T_BOOL, 0)),
-        TyKind::Char => out.push(header(T_CHAR, 0)),
+        TyKind::Bool => out.push(header(T_BOOL, 0), alloc),
+        TyKind::Char => out.push(header(T_CHAR, 0), alloc),
         // Bits is public. Reject widths the decoder cannot read, including
         // oversized signed constants that would decode as unsigned.
         TyKind::Int(IntTy::Bits(w))
@@ -505,148 +511,149 @@ fn emit<T: Tys, #[blaze::linear] W: WorkBuffer<u32>>(
             return Err(bad_word(out.len()));
         }
         TyKind::Int(i) => {
-            out.push(header(T_INT, 0));
-            out.push(i.code());
+            out.push(header(T_INT, 0), alloc);
+            out.push(i.code(), alloc);
         }
         TyKind::Uint(u) => {
-            out.push(header(T_UINT, 0));
-            out.push(u.code());
+            out.push(header(T_UINT, 0), alloc);
+            out.push(u.code(), alloc);
         }
         TyKind::Float(f) => {
-            out.push(header(T_FLOAT, 0));
-            out.push(f.code());
+            out.push(header(T_FLOAT, 0), alloc);
+            out.push(f.code(), alloc);
         }
-        TyKind::Str => out.push(header(T_STR, 0)),
-        TyKind::Never => out.push(header(T_NEVER, 0)),
-        TyKind::Tuple(l) => out.push(header(T_TUPLE, l.len)),
+        TyKind::Str => out.push(header(T_STR, 0), alloc),
+        TyKind::Never => out.push(header(T_NEVER, 0), alloc),
+        TyKind::Tuple(l) => out.push(header(T_TUPLE, l.len), alloc),
         TyKind::Record(s, d, l) => {
-            out.push(header(T_RECORD, l.len));
+            out.push(header(T_RECORD, l.len), alloc);
             let [b0, b1, b2, b3, b4, b5, b6, b7] = s.to_le_bytes();
-            out.push(u32::from_le_bytes([b0, b1, b2, b3]));
-            out.push(u32::from_le_bytes([b4, b5, b6, b7]));
+            out.push(u32::from_le_bytes([b0, b1, b2, b3]), alloc);
+            out.push(u32::from_le_bytes([b4, b5, b6, b7]), alloc);
             let [d0, d1, d2, d3, d4, d5, d6, d7] = d.to_le_bytes();
-            out.push(u32::from_le_bytes([d0, d1, d2, d3]));
-            out.push(u32::from_le_bytes([d4, d5, d6, d7]));
+            out.push(u32::from_le_bytes([d0, d1, d2, d3]), alloc);
+            out.push(u32::from_le_bytes([d4, d5, d6, d7]), alloc);
         }
-        TyKind::Union(l) => out.push(header(T_UNION, l.len)),
+        TyKind::Union(l) => out.push(header(T_UNION, l.len), alloc),
         TyKind::Ref(_, _, m) => {
-            out.push(header(T_REF, 2));
-            out.push(mutbl_word(m));
+            out.push(header(T_REF, 2), alloc);
+            out.push(mutbl_word(m), alloc);
         }
-        TyKind::OutRef(..) => out.push(header(T_OUT_REF, 2)),
+        TyKind::OutRef(..) => out.push(header(T_OUT_REF, 2), alloc),
         TyKind::RawPtr(_, m) => {
-            out.push(header(T_PTR, 1));
-            out.push(mutbl_word(m));
+            out.push(header(T_PTR, 1), alloc);
+            out.push(mutbl_word(m), alloc);
         }
-        TyKind::Array(..) => out.push(header(T_ARRAY, 2)),
-        TyKind::Slice(_) => out.push(header(T_SLICE, 1)),
+        TyKind::Array(..) => out.push(header(T_ARRAY, 2), alloc),
+        TyKind::Slice(_) => out.push(header(T_SLICE, 1), alloc),
         // Children as `children` gives them: the ranges' bounds, then the base.
-        TyKind::Pat(_, l) => out.push(header(T_PAT, l.len + 1)),
+        TyKind::Pat(_, l) => out.push(header(T_PAT, l.len + 1), alloc),
         TyKind::Adt(d, l) => {
-            out.push(header(T_ADT, l.len));
-            push_wide(out, d.0);
+            out.push(header(T_ADT, l.len), alloc);
+            push_wide(out, d.0, alloc);
         }
         TyKind::Foreign(d) => {
-            out.push(header(T_FOREIGN, 0));
-            push_wide(out, d.0);
+            out.push(header(T_FOREIGN, 0), alloc);
+            push_wide(out, d.0, alloc);
         }
         TyKind::FnDef(d, l) => {
-            out.push(header(T_FNDEF, l.len));
-            push_wide(out, d.0);
+            out.push(header(T_FNDEF, l.len), alloc);
+            push_wide(out, d.0, alloc);
         }
         TyKind::FnPtr(l, h) => {
             let binder = tys.fn_binder(t);
             if binder.bound_vars > 0x7ff || binder.effects.is_some_and(|bits| bits > 0x3ff) {
                 return Err(bad_word(out.len()));
             }
-            out.push(header(T_FNPTR, l.len));
-            out.push(fn_word(h, binder));
+            out.push(header(T_FNPTR, l.len), alloc);
+            out.push(fn_word(h, binder), alloc);
         }
         TyKind::Closure(d, l) => {
-            out.push(header(T_CLOSURE, l.len));
-            push_wide(out, d.0);
+            out.push(header(T_CLOSURE, l.len), alloc);
+            push_wide(out, d.0, alloc);
         }
         TyKind::Coroutine(d, l) => {
-            out.push(header(T_COROUTINE, l.len));
-            push_wide(out, d.0);
+            out.push(header(T_COROUTINE, l.len), alloc);
+            push_wide(out, d.0, alloc);
         }
-        TyKind::Dynamic(l, _) => out.push(header(T_DYN, l.len + 1)),
+        TyKind::Dynamic(l, _) => out.push(header(T_DYN, l.len + 1), alloc),
         TyKind::Alias(r, a, d, l) => {
-            out.push(header(T_ALIAS, l.len));
+            out.push(header(T_ALIAS, l.len), alloc);
             out.push(match r {
                 Rigid::No => 0,
                 Rigid::Yes => 1,
-            } | (a.code() << 1));
-            push_wide(out, d.0);
+            } | (a.code() << 1),
+            alloc);
+            push_wide(out, d.0, alloc);
         }
         TyKind::Param(i) => {
-            out.push(header(T_PARAM, 0));
-            out.push(i);
+            out.push(header(T_PARAM, 0), alloc);
+            out.push(i, alloc);
         }
         kind @ (TyKind::Placeholder(level, slot) | TyKind::Bound(level, slot)) => {
             let bound = matches!(kind, TyKind::Bound(..));
             let index = tys.slot_index(t, slot);
             let sort = slot & crate::term::CONST_SLOT;
             if index < crate::term::CONST_SLOT {
-                out.push(header(if bound { T_BOUND } else { T_PLACEHOLDER }, 0));
-                out.push(level);
-                out.push(index | sort);
+                out.push(header(if bound { T_BOUND } else { T_PLACEHOLDER }, 0), alloc);
+                out.push(level, alloc);
+                out.push(index | sort, alloc);
             } else {
-                out.push(header(if bound { T_WIDE_BOUND } else { T_WIDE_PLACEHOLDER }, 0));
-                out.push(level);
-                out.push(index);
-                out.push(u32::from(sort != 0));
+                out.push(header(if bound { T_WIDE_BOUND } else { T_WIDE_PLACEHOLDER }, 0), alloc);
+                out.push(level, alloc);
+                out.push(index, alloc);
+                out.push(u32::from(sort != 0), alloc);
             }
         }
         TyKind::Canonical(_) | TyKind::Infer(_) => {
             return Err(bad_word(out.len()));
         }
-        TyKind::Error => out.push(header(T_ERROR, 0)),
-        TyKind::ReStatic => out.push(header(T_RE_STATIC, 0)),
+        TyKind::Error => out.push(header(T_ERROR, 0), alloc),
+        TyKind::ReStatic => out.push(header(T_RE_STATIC, 0), alloc),
         TyKind::ReParam(i) => {
             let (scope, index) = tys.region_param(t, i);
             if let Some(d) = scope {
-                out.push(header(T_RE_LATE, 0));
-                push_wide(out, d.0);
+                out.push(header(T_RE_LATE, 0), alloc);
+                push_wide(out, d.0, alloc);
             } else {
-                out.push(header(T_RE_PARAM, 0));
+                out.push(header(T_RE_PARAM, 0), alloc);
             }
-            out.push(index);
+            out.push(index, alloc);
         }
-        TyKind::ReErased => out.push(header(T_RE_ERASED, 0)),
+        TyKind::ReErased => out.push(header(T_RE_ERASED, 0), alloc),
         TyKind::ReBound(d, i) => {
-            out.push(header(T_RE_BOUND, 0));
-            out.push(d);
-            out.push(i);
+            out.push(header(T_RE_BOUND, 0), alloc);
+            out.push(d, alloc);
+            out.push(i, alloc);
         }
         TyKind::RePlaceholder(u, i) => {
-            out.push(header(T_RE_PLACEHOLDER, 0));
-            out.push(u);
-            out.push(i);
+            out.push(header(T_RE_PLACEHOLDER, 0), alloc);
+            out.push(u, alloc);
+            out.push(i, alloc);
         }
         TyKind::ConstValue(t, v) => {
-            out.push(header(T_CONST, 0));
-            out.push(t.code());
+            out.push(header(T_CONST, 0), alloc);
+            out.push(t.code(), alloc);
             if let ValTy::Enum(d) = t {
-                push_wide(out, d.0);
+                push_wide(out, d.0, alloc);
             }
-            push_wide(out, v);
+            push_wide(out, v, alloc);
         }
         TyKind::ConstParam(i) => {
-            out.push(header(T_CONST_PARAM, 0));
-            out.push(i);
+            out.push(header(T_CONST_PARAM, 0), alloc);
+            out.push(i, alloc);
         }
         TyKind::ExTrait(d, l) => {
-            out.push(header(T_EX_TRAIT, l.len));
-            push_wide(out, d.0);
+            out.push(header(T_EX_TRAIT, l.len), alloc);
+            push_wide(out, d.0, alloc);
         }
         TyKind::ExProj(d, l, _) => {
-            out.push(header(T_EX_PROJ, l.len + 1));
-            push_wide(out, d.0);
+            out.push(header(T_EX_PROJ, l.len + 1), alloc);
+            push_wide(out, d.0, alloc);
         }
         TyKind::ExAuto(d) => {
-            out.push(header(T_EX_AUTO, 0));
-            push_wide(out, d.0);
+            out.push(header(T_EX_AUTO, 0), alloc);
+            push_wide(out, d.0, alloc);
         }
     }
     Ok(())
@@ -667,14 +674,15 @@ pub(crate) fn goal_input<T: Tys>(
     out: &mut cap::Vec<u32>,
     mode: TypingMode,
     goal: Goal,
-) -> Result<(), SolveError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), SolveError> {
     c.clear();
     out.clear();
-    out.try_reserve(3).map_err(SolveError::Allocation)?;
-    out.push(mode_word(mode));
-    out.push(goal.env.0);
-    out.push(goal.bound);
-    c.pred_into(tys, out, goal.pred)
+    out.try_reserve(3, alloc).map_err(SolveError::Allocation)?;
+    out.push(mode_word(mode), alloc);
+    out.push(goal.env.0, alloc);
+    out.push(goal.bound, alloc);
+    c.pred_into(tys, out, goal.pred, alloc)
 }
 
 struct DecodeStacks<'a> {
@@ -731,8 +739,8 @@ impl<'a> Decode<'a> {
             return Err(SolveError::Malformed(Malformed::Canonical { at: i }));
         }
         if self.stacks.slots.len() == crate::index(i) {
-            with alloc = self.stacks.alloc {
-                self.stacks.slots.try_push(Ty::NONE).map_err(|e| SolveError::Allocation(e.why))?;
+            { let alloc = self.stacks.alloc;
+                self.stacks.slots.try_push(Ty::NONE, alloc).map_err(|e| SolveError::Allocation(e.why))?;
             }
         }
         let slot = self.stacks.slots.get_mut(crate::index(i)).ok_or(SolveError::Malformed(Malformed::Canonical { at: i }))?;
@@ -758,8 +766,8 @@ impl<'a> Decode<'a> {
         }
         let start = self.stacks.tys.len() - crate::index(n);
         self.stacks.kids.clear();
-        with alloc = self.stacks.alloc {
-            self.stacks.kids.try_extend_from_slice(self.stacks.tys.get(start..).ok_or_else(|| bad_word(at))?)
+        { let alloc = self.stacks.alloc;
+            self.stacks.kids.try_extend_from_slice(self.stacks.tys.get(start..).ok_or_else(|| bad_word(at))?, alloc)
                 .map_err(SolveError::Allocation)?;
         }
         self.stacks.tys.truncate(start);
@@ -849,7 +857,7 @@ impl<'a> Decode<'a> {
                     let (h, binder) = fn_parts(word(1)?).ok_or_else(|| bad_word(at))?;
                     self.pop_kids(n, at)?;
                     let io = tys.mk_list(&self.stacks.kids)?;
-                    with alloc = self.stacks.alloc { self.stacks.tys.try_push(tys.mk_fn_ptr(io, h, binder)?).map_err(|e| SolveError::Allocation(e.why))?; }
+                    { let alloc = self.stacks.alloc; self.stacks.tys.try_push(tys.mk_fn_ptr(io, h, binder)?, alloc).map_err(|e| SolveError::Allocation(e.why))?; }
                     continue;
                 }
                 T_PAT => {
@@ -887,19 +895,19 @@ impl<'a> Decode<'a> {
                     } else {
                         (slot & !crate::term::CONST_SLOT, slot & crate::term::CONST_SLOT != 0)
                     };
-                    with alloc = self.stacks.alloc { self.stacks.tys.try_push(tys.mk_slot(bound, level, index, konst)?).map_err(|e| SolveError::Allocation(e.why))?; }
+                    { let alloc = self.stacks.alloc; self.stacks.tys.try_push(tys.mk_slot(bound, level, index, konst)?, alloc).map_err(|e| SolveError::Allocation(e.why))?; }
                     continue;
                 }
                 T_CANON => {
                     let v = self.slot(tys, word(1)?, word_var_kind(word(2)?))?;
-                    with alloc = self.stacks.alloc { self.stacks.tys.try_push(v).map_err(|e| SolveError::Allocation(e.why))?; }
+                    { let alloc = self.stacks.alloc; self.stacks.tys.try_push(v, alloc).map_err(|e| SolveError::Allocation(e.why))?; }
                     continue;
                 }
                 T_ERROR => TyKind::Error,
                 T_RE_STATIC => TyKind::ReStatic,
                 T_RE_PARAM | T_RE_LATE => {
                     let scope = if tag == T_RE_LATE { Some(Def(read_wide(w, at + 1)?)) } else { None };
-                    with alloc = self.stacks.alloc { self.stacks.tys.try_push(tys.mk_region_param(scope, word(spec.payload_len)?)?).map_err(|e| SolveError::Allocation(e.why))?; }
+                    { let alloc = self.stacks.alloc; self.stacks.tys.try_push(tys.mk_region_param(scope, word(spec.payload_len)?)?, alloc).map_err(|e| SolveError::Allocation(e.why))?; }
                     continue;
                 }
                 T_RE_ERASED => TyKind::ReErased,
@@ -918,7 +926,7 @@ impl<'a> Decode<'a> {
                 T_LIST => {
                     self.pop_kids(n, at)?;
                     let l = tys.mk_list(&self.stacks.kids)?;
-                    with alloc = self.stacks.alloc { self.stacks.lists.try_push(l).map_err(|e| SolveError::Allocation(e.why))?; }
+                    { let alloc = self.stacks.alloc; self.stacks.lists.try_push(l, alloc).map_err(|e| SolveError::Allocation(e.why))?; }
                     continue;
                 }
                 _ => {
@@ -935,7 +943,7 @@ impl<'a> Decode<'a> {
                 }
                 self.max_universe = self.max_universe.max(u);
             }
-            with alloc = self.stacks.alloc { self.stacks.tys.try_push(tys.mk(k)?).map_err(|e| SolveError::Allocation(e.why))?; }
+            { let alloc = self.stacks.alloc; self.stacks.tys.try_push(tys.mk(k)?, alloc).map_err(|e| SolveError::Allocation(e.why))?; }
         }
         Ok(None)
     }
@@ -1237,10 +1245,10 @@ impl<'a> Responses<'a> {
         let start = crate::error::row(pool.words.len())?;
         let len = crate::error::row(words.len())?;
         crate::error::row(pool.words.len().saturating_add(words.len()))?;
-        with alloc = pool.alloc {
-            pool.rows.try_reserve(1).map_err(SolveError::Allocation)?;
-            pool.words.try_extend_from_slice(words).map_err(SolveError::Allocation)?;
-            pool.rows.push(Row { start, len, certainty, via, identity, vars_identity: identity });
+        { let alloc = pool.alloc;
+            pool.rows.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
+            pool.words.try_extend_from_slice(words, alloc).map_err(SolveError::Allocation)?;
+            pool.rows.push(Row { start, len, certainty, via, identity, vars_identity: identity }, alloc);
         }
         Ok(RespId(if cached { id | RespId::CACHED } else { id }))
     }
@@ -1260,19 +1268,19 @@ impl<'a> Responses<'a> {
         let start = crate::error::row(self.scratch.words.len())?;
         let (s, e) = (crate::index(row.start), crate::index(row.start + row.len));
         crate::error::row(self.scratch.words.len().saturating_add(crate::index(row.len)))?;
-        with alloc = self.scratch.alloc {
-            self.scratch.rows.try_reserve(1).map_err(SolveError::Allocation)?;
-            self.scratch.words.try_reserve(crate::index(row.len)).map_err(SolveError::Allocation)?;
+        { let alloc = self.scratch.alloc;
+            self.scratch.rows.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
+            self.scratch.words.try_reserve(crate::index(row.len), alloc).map_err(SolveError::Allocation)?;
         }
         if r.is_cached() {
-            with alloc = self.scratch.alloc { self.scratch.words.extend_from_slice(self.cached.words.get(s..e).ok_or_else(|| bad_word(s))?); }
+            { let alloc = self.scratch.alloc; self.scratch.words.extend_from_slice(self.cached.words.get(s..e).ok_or_else(|| bad_word(s))?, alloc); }
         } else {
             for k in s..e {
                 let w = *self.scratch.words.get(k).ok_or_else(|| bad_word(k))?;
-                with alloc = self.scratch.alloc { self.scratch.words.push(w); }
+                { let alloc = self.scratch.alloc; self.scratch.words.push(w, alloc); }
             }
         }
-        with alloc = self.scratch.alloc { self.scratch.rows.push(Row { start, via, ..row }); }
+        { let alloc = self.scratch.alloc; self.scratch.rows.push(Row { start, via, ..row }, alloc); }
         Ok(RespId(id))
     }
 
@@ -1286,11 +1294,11 @@ impl<'a> Responses<'a> {
         let id = crate::error::row(self.cached.rows.len())?;
         let (s, e) = (crate::index(row.start), crate::index(row.start + row.len));
         crate::error::row(self.cached.words.len().saturating_add(crate::index(row.len)))?;
-        with alloc = self.cached.alloc {
-            self.cached.rows.try_reserve(1).map_err(SolveError::Allocation)?;
-            self.cached.words.try_extend_from_slice(self.scratch.words.get(s..e).ok_or_else(|| bad_word(s))?)
+        { let alloc = self.cached.alloc;
+            self.cached.rows.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
+            self.cached.words.try_extend_from_slice(self.scratch.words.get(s..e).ok_or_else(|| bad_word(s))?, alloc)
                 .map_err(SolveError::Allocation)?;
-            self.cached.rows.push(Row { start, ..row });
+            self.cached.rows.push(Row { start, ..row }, alloc);
         }
         Ok(RespId(id | RespId::CACHED))
     }
@@ -1307,28 +1315,29 @@ impl<'a> Responses<'a> {
         certainty: Certainty,
         via: Via,
         input_universe: u32,
-    ) -> Result<RespId, SolveError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<RespId, SolveError> {
         c.clear();
         tmp.clear();
         let values = crate::error::row(vals.len())?;
-        tmp.try_push(values).map_err(|e| SolveError::Allocation(e.why))?;
+        tmp.try_push(values, alloc).map_err(|e| SolveError::Allocation(e.why))?;
         let mut vars_identity = true;
         for (i, &v) in vals.iter().enumerate() {
             let at = tmp.len();
-            tmp.try_push(0).map_err(|e| SolveError::Allocation(e.why))?;
-            c.term_into(tys, tmp, v)?;
+            tmp.try_push(0, alloc).map_err(|e| SolveError::Allocation(e.why))?;
+            c.term_into(tys, tmp, v, alloc)?;
             let body = finish_binding(tmp, at)?;
             vars_identity &= matches!(body, [T_CANON, index, kind]
                 if crate::index(*index) == i && matches!(tys.kind(v), TyKind::Infer(var) if var_kind_word(var.kind) == *kind));
         }
-        tmp.try_push(crate::error::row(goals.len())?).map_err(|e| SolveError::Allocation(e.why))?;
+        tmp.try_push(crate::error::row(goals.len())?, alloc).map_err(|e| SolveError::Allocation(e.why))?;
         for g in goals {
-            tmp.try_reserve(3).map_err(SolveError::Allocation)?;
-            tmp.push(source_word(g.source));
-            tmp.push(g.bound);
+            tmp.try_reserve(3, alloc).map_err(SolveError::Allocation)?;
+            tmp.push(source_word(g.source), alloc);
+            tmp.push(g.bound, alloc);
             let at = tmp.len();
-            tmp.push(0);
-            c.pred_into(tys, tmp, g.pred)?;
+            tmp.push(0, alloc);
+            c.pred_into(tys, tmp, g.pred, alloc)?;
             finish_binding(tmp, at)?;
         }
         // Neither bindings nor residual goals may export a binder's local placeholders.
@@ -1357,14 +1366,15 @@ impl<'a> Responses<'a> {
         r: RespId,
         orig: &[Ty],
         goals: &mut cap::Vec<RespGoal>,
-    ) -> Result<bool, SolveError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<bool, SolveError> {
         if self.row(r)?.identity {
             return Ok(true);
         }
         let snapshot = tys.snapshot();
         let old_goals = goals.len();
         let old_deferred = deferred.len();
-        let result = self.apply_values(tys, d, deferred, r, orig, goals);
+        let result = self.apply_values(tys, d, deferred, r, orig, goals, alloc);
         if matches!(result, Ok(true)) {
             tys.commit(snapshot);
         } else {
@@ -1384,7 +1394,8 @@ impl<'a> Responses<'a> {
         r: RespId,
         orig: &[Ty],
         goals: &mut cap::Vec<RespGoal>,
-    ) -> Result<bool, SolveError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<bool, SolveError> {
         let w = self.words_of(r);
         d.reset();
         let n = crate::index(*w.first().ok_or(bad_word(0))?);
@@ -1408,8 +1419,8 @@ impl<'a> Responses<'a> {
                     return Err(bad_word(at));
                 }
                 if d.stacks.slots.len() <= j {
-                    with alloc = d.stacks.alloc {
-                        d.stacks.slots.try_resize(j + 1, Ty::NONE).map_err(SolveError::Allocation)?;
+                    { let alloc = d.stacks.alloc;
+                        d.stacks.slots.try_resize(j + 1, Ty::NONE, alloc).map_err(SolveError::Allocation)?;
                     }
                 }
                 let slot = d.stacks.slots.get_mut(j).ok_or_else(|| bad_word(at))?;
@@ -1460,7 +1471,7 @@ impl<'a> Responses<'a> {
                 return Err(bad_word(at));
             }
             at += len;
-            goals.try_push(RespGoal { source, bound, pred }).map_err(|e| SolveError::Allocation(e.why))?;
+            goals.try_push(RespGoal { source, bound, pred }, alloc).map_err(|e| SolveError::Allocation(e.why))?;
         }
         if at != w.len() || crate::index(d.next_slot) != d.stacks.slots.len() {
             return Err(bad_word(at));
@@ -1497,7 +1508,7 @@ mod tests {
         let mut deferred = Vec::new_in(alloc);
         assert!(!tys.unify(plain, ptr, crate::tys::Relate::Structural, &mut deferred)?);
         let mut words = guard(cap::Vec::new(), alloc);
-        with alloc = alloc { Canon::new_in(alloc).term_into(&tys, &mut words.0, ptr)?; }
+        Canon::new_in(alloc).term_into(&tys, &mut words.0, ptr, alloc)?;
         let mut decoder = Decode::new_in(alloc);
         assert!(decoder.run(&mut tys, &words.0)?.is_none());
         assert_eq!(decoder.take_ty(), Some(ptr));
@@ -1526,7 +1537,7 @@ mod tests {
         let mut c = Canon::new_in(alloc);
         let mut words = guard(cap::Vec::new(), alloc);
         for t in [a, b, a, param, late, other] {
-            with alloc = alloc { c.term_into(&tys, &mut words.0, t)?; }
+            c.term_into(&tys, &mut words.0, t, alloc)?;
         }
         assert_eq!(c.orig.as_slice(), &[a, b]);
         let mut d = Decode::new_in(alloc);
@@ -1543,7 +1554,7 @@ mod tests {
         assert!(d.run(&mut tys, &[T_CANON, MAX_VARS, 0]).is_err());
         assert!(d.stacks.slots.is_empty());
         assert!(d.run(&mut tys, &[T_RE_PLACEHOLDER, u32::MAX, 0]).is_err());
-        with alloc = alloc { d.stacks.slots.extend_from_slice(&[a, b]); }
+        d.stacks.slots.extend_from_slice(&[a, b], alloc);
         assert!(d.run(&mut tys, &[T_CANON, 1, var_kind_word(VarKind::Region)]).is_err());
         Ok(())
     }
@@ -1559,13 +1570,13 @@ mod tests {
         let mut responses = Responses::new_in(alloc);
         let mut c = Canon::new_in(alloc);
         let mut tmp = guard(cap::Vec::new(), alloc);
-        let r = with alloc = alloc { responses.make_for_input(&tys, &mut c, &mut tmp.0, &[x], &[], Certainty::Yes, Via::None, 0)? };
+        let r = { responses.make_for_input(&tys, &mut c, &mut tmp.0, &[x], &[], Certainty::Yes, Via::None, 0, alloc)? };
         assert!(!responses.is_identity(r));
         assert!(!responses.vars_identity(r));
         let y = tys.fresh(VarKind::Ty)?;
         let mut d = Decode::new_in(alloc);
         let mut goals = guard(cap::Vec::new(), alloc);
-        let result = with alloc = alloc { responses.apply(&mut tys, &mut d, &mut deferred, r, &[y], &mut goals.0) };
+        let result = { responses.apply(&mut tys, &mut d, &mut deferred, r, &[y], &mut goals.0, alloc) };
         assert!(result?);
         assert!(matches!(tys.kind(tys.shallow_resolve(y)), TyKind::Infer(v) if v.kind == VarKind::Int));
         Ok(())
@@ -1581,13 +1592,13 @@ mod tests {
         let mut c = Canon::new_in(alloc);
         let mut tmp = guard(cap::Vec::new(), alloc);
         let g = RespGoal { source: GoalSource::Misc, bound: 0, pred: Pred::TypeOutlives { ty: p, region: r } };
-        let escaped = with alloc = alloc { responses.make_for_input(&tys, &mut c, &mut tmp.0, &[p], &[], Certainty::Yes, Via::None, 1)? };
-        let residual = with alloc = alloc { responses.make_for_input(&tys, &mut c, &mut tmp.0, &[], &[g], Certainty::Yes, Via::None, 2)? };
+        let escaped = { responses.make_for_input(&tys, &mut c, &mut tmp.0, &[p], &[], Certainty::Yes, Via::None, 1, alloc)? };
+        let residual = { responses.make_for_input(&tys, &mut c, &mut tmp.0, &[], &[g], Certainty::Yes, Via::None, 2, alloc)? };
         for id in [escaped, residual] {
             assert!(responses.is_identity(id));
             assert_eq!(responses.certainty(id), Certainty::Ambiguous);
         }
-        let allowed = with alloc = alloc { responses.make_for_input(&tys, &mut c, &mut tmp.0, &[], &[g], Certainty::Yes, Via::None, 3)? };
+        let allowed = { responses.make_for_input(&tys, &mut c, &mut tmp.0, &[], &[g], Certainty::Yes, Via::None, 3, alloc)? };
         assert_eq!(responses.certainty(allowed), Certainty::Yes);
         Ok(())
     }
@@ -1603,14 +1614,14 @@ mod tests {
         let mut deferred = Vec::new_in(alloc);
         let mut goals = guard(cap::Vec::new(), alloc);
         let mismatch = responses.push_cached(&[2, 1, T_BOOL, 1, T_BOOL, 0], Certainty::Yes, Via::None)?;
-        let result = with alloc = alloc { responses.apply(&mut tys, &mut d, &mut deferred, mismatch, &[x, y], &mut goals.0) };
+        let result = { responses.apply(&mut tys, &mut d, &mut deferred, mismatch, &[x, y], &mut goals.0, alloc) };
         assert!(!result?);
         assert_eq!(tys.shallow_resolve(x), x);
         let bad = responses.push_cached(
             &[1, 1, T_BOOL, 2, 0, 0, 2, T_BOOL, header(P_WF, 1), 99, 0, 0],
             Certainty::Yes, Via::None,
         )?;
-        let result = with alloc = alloc { responses.apply(&mut tys, &mut d, &mut deferred, bad, &[x], &mut goals.0) };
+        let result = { responses.apply(&mut tys, &mut d, &mut deferred, bad, &[x], &mut goals.0, alloc) };
         assert!(result.is_err());
         assert_eq!(tys.shallow_resolve(x), x);
         assert!(goals.0.is_empty());

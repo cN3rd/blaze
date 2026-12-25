@@ -183,8 +183,8 @@ impl<'a> ItemAttrs<'a> {
             match meta_name(&self.item, &meta) {
                 "cfg_attr" => {
                     let attr = attr_copy(&self.item, at, close, meta)?;
-                    let metas = with alloc = alloc {
-                        cfg_attr_ranges(&attr, self.cfg_version, atom)
+                    let metas = {
+                        cfg_attr_ranges(&attr, self.cfg_version, atom, alloc)
                             .map_err(|error| ItemAttrsError::CfgAttr { token: index(at), error })?
                     };
                     self.item = splice(&self.item, at..close + 1, &attr, &metas.0)?;
@@ -235,8 +235,8 @@ impl<'a> ItemAttrs<'a> {
                 }
                 _ => {
                     let attr = attr_copy(&self.item, at, close, meta)?;
-                    let is_derive = with alloc = alloc {
-                        derive_meta(&attr, 2..index(attr.len() - 1)).is_some()
+                    let is_derive = {
+                        derive_meta(&attr, 2..index(attr.len() - 1), alloc).is_some()
                     };
                     if is_derive {
                         self.at = close + 1;
@@ -305,7 +305,7 @@ impl<'a> ItemAttrs<'a> {
                 out.push_from(&self.item, t)?;
             }
             let attr = attr_copy(&self.item, at, close, meta)?;
-            let ranges = with alloc = alloc { cfg_attr_ranges(&attr, self.cfg_version, atom) };
+            let ranges = { cfg_attr_ranges(&attr, self.cfg_version, atom, alloc) };
             let metas = match ranges {
                 Ok(metas) => metas,
                 Err(error) => {
@@ -373,8 +373,8 @@ impl<'a> ItemAttrs<'a> {
                 return Err(StreamError::MalformedAttribute { token: attr.start });
             };
             let written = attr_copy(&self.item, at, close, meta_at(&self.item, at + 1, close))?;
-            let derive = with alloc = alloc {
-                derive_meta(&written, 2..index(written.len() - 1))
+            let derive = {
+                derive_meta(&written, 2..index(written.len() - 1), alloc)
             };
             match derive {
                 Some((_, paths)) => derives_taken += paths.len(),
@@ -431,12 +431,12 @@ impl<'a> ItemAttrs<'a> {
             }
         }
         let alloc = self.item.allocator();
-        let mut uses = with alloc = alloc { GuardedVec::empty() };
+        let mut uses = { GuardedVec::empty(alloc) };
         let mut at = 0;
         while let Some(close) = outer_attr(&self.item, at)? {
             let attr = attr_copy(&self.item, at, close, meta_at(&self.item, at + 1, close))?;
-            let derive = with alloc = alloc {
-                derive_meta(&attr, 2..index(attr.len() - 1))
+            let derive = {
+                derive_meta(&attr, 2..index(attr.len() - 1), alloc)
             };
             if let Some((constness, paths)) = derive {
                 for p in paths.iter() {
@@ -451,8 +451,8 @@ impl<'a> ItemAttrs<'a> {
             true => AlsoCopy::Yes,
             false => AlsoCopy::No,
         };
-        let input = with alloc = alloc {
-            derive_input(&self.item, self.cfg_version, atom)
+        let input = {
+            derive_input(&self.item, self.cfg_version, atom, alloc)
         };
         let Some(mut input) = input? else { return Ok(None) };
         // The stripped item need not contain the paths' marks. Assign their context
@@ -640,7 +640,8 @@ fn derive_input<'a, E>(
     item: &TokenStream<'a>,
     cfg_version: bool,
     atom: &mut dyn FnMut(&str, Option<&str>) -> Result<bool, E>,
-) -> Result<Option<TokenStream<'a>>, ItemAttrsError<E>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Option<TokenStream<'a>>, ItemAttrsError<E>> {
     let tree = crate::extent::item(item, alloc).map_err(ItemAttrsError::Syntax)?;
     let list = item.tokens();
     let mut edit_storage = guard(CapVec::<Edit<'a>>::new(), alloc);
@@ -672,23 +673,23 @@ fn derive_input<'a, E>(
         }
         // Each attribute contributes at most one edit, including owner removal.
         crate::limit::check_table::<Edit<'a>>(edits.len(), 1, Table::Tokens)?;
-        edits.try_reserve(1).map_err(|_| StreamError::TooLarge { table: Table::Tokens })?;
+        edits.try_reserve(1, alloc).map_err(|_| StreamError::TooLarge { table: Table::Tokens })?;
         // A derive by any path (libc writes `::core::prelude::v1::derive(..)`) goes.
-        if derive_meta(item, index(meta.start)..index(meta.end)).is_some() {
-            edits.push(Edit { cut: attr, with: None });
+        if derive_meta(item, index(meta.start)..index(meta.end), alloc).is_some() {
+            edits.push(Edit { cut: attr, with: None }, alloc);
             continue;
         }
         let owner_goes = match meta_name(item, &meta) {
             "cfg" => {
                 let holds = cfg_holds(item, at, meta, cfg_version, alloc, atom)?;
                 if holds {
-                    edits.push(Edit { cut: attr, with: None });
+                    edits.push(Edit { cut: attr, with: None }, alloc);
                 }
                 !holds
             }
             "cfg_attr" => {
                 let copy = attr_copy(item, at, close, meta)?;
-                let mut metas = cfg_attr_ranges(&copy, cfg_version, atom)
+                let mut metas = cfg_attr_ranges(&copy, cfg_version, atom, alloc)
                     .map_err(|error| ItemAttrsError::CfgAttr { token: index(at), error })?;
                 // What it leaves, with any derive it leaves gone and a `cfg` it leaves applied.
                 let mut kept = 0;
@@ -698,7 +699,7 @@ fn derive_input<'a, E>(
                     // Read a forwarded `$m:meta` inside its wrappers. Keep the
                     // original range, including wrappers, for inert attributes.
                     let inner = copy.peel_invisible(wide(meta.start)..wide(meta.end));
-                    if derive_meta(&copy, index(inner.start)..index(inner.end)).is_some() {
+                    if derive_meta(&copy, index(inner.start)..index(inner.end), alloc).is_some() {
                         continue;
                     }
                     if meta_name(&copy, &inner) == "cfg" {
@@ -713,7 +714,7 @@ fn derive_input<'a, E>(
                 }
                 if !removed {
                     metas.0.truncate(kept);
-                    edits.push(Edit { cut: attr, with: Some((copy, metas)) });
+                    edits.push(Edit { cut: attr, with: Some((copy, metas)) }, alloc);
                 }
                 removed
             }
@@ -731,7 +732,7 @@ fn derive_input<'a, E>(
             while matches!(edits.last(), Some(e) if e.cut.start >= cut.start) {
                 let _ = edits.pop();
             }
-            edits.push(Edit { cut, with: None });
+            edits.push(Edit { cut, with: None }, alloc);
             node = node.max(tree.past(owner));
         }
     }

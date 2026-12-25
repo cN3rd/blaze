@@ -9,14 +9,14 @@ const MAX_MANGLED_BYTES: usize = 4096;
 const MAX_PATH_DEPTH: usize = 64;
 
 pub(super) fn demangle<'a>(name: &str, alloc: Alloc<'a>) -> Guarded<'a, String> {
-    with alloc = alloc {
+    {
         let mut out = guard(String::new(), alloc);
-        decode(name, &mut out.0);
+        decode(name, &mut out.0, alloc);
         out
     }
 }
 
-fn decode(name: &str, out: &mut String) using alloc: Alloc<'_> {
+fn decode(name: &str, out: &mut String, alloc: Alloc<'_>) {
     if name.len() <= MAX_MANGLED_BYTES {
         let spelling = if name.starts_with("__ZN") || name.starts_with("__R") {
             name.strip_prefix('_').unwrap_or(name)
@@ -27,9 +27,9 @@ fn decode(name: &str, out: &mut String) using alloc: Alloc<'_> {
             !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_hexdigit() || byte == b'@')
         }).map_or(spelling, |(symbol, _)| symbol);
         let decoded = if let Some(path) = spelling.strip_prefix("_ZN").and_then(|s| s.strip_suffix('E')) {
-            legacy(path, out)
+            legacy(path, out, alloc)
         } else if let Some(path) = spelling.strip_prefix("_R") {
-            v0(path, out)
+            v0(path, out, alloc)
         } else {
             None
         };
@@ -38,7 +38,7 @@ fn decode(name: &str, out: &mut String) using alloc: Alloc<'_> {
         }
     }
     out.truncate(0);
-    out.push_str(name);
+    out.push_str(name, alloc);
 }
 
 fn decimal(input: &mut &str) -> Option<usize> {
@@ -61,7 +61,7 @@ fn take<'s>(input: &mut &'s str, bytes: usize) -> Option<&'s str> {
     Some(left)
 }
 
-fn legacy(mut input: &str, out: &mut String) -> Option<()> using alloc: Alloc<'_> {
+fn legacy(mut input: &str, out: &mut String, alloc: Alloc<'_>) -> Option<()> {
     let mut rust = false;
     while !input.is_empty() {
         let len = decimal(&mut input)?;
@@ -76,21 +76,21 @@ fn legacy(mut input: &str, out: &mut String) -> Option<()> using alloc: Alloc<'_
             break;
         }
         if !out.is_empty() {
-            out.push_str("::");
+            out.push_str("::", alloc);
         }
-        rust |= legacy_part(part, out)?;
+        rust |= legacy_part(part, out, alloc)?;
     }
     // Rust and Itanium C++ share the length-prefixed path syntax. A Rust
     // escape or the rustc hash distinguishes ordinary Rust legacy names.
     (rust && !out.is_empty()).then_some(())
 }
 
-fn legacy_part(part: &str, out: &mut String) -> Option<bool> using alloc: Alloc<'_> {
+fn legacy_part(part: &str, out: &mut String, alloc: Alloc<'_>) -> Option<bool> {
     let mut rest = part.strip_prefix('_').filter(|rest| rest.starts_with('$')).unwrap_or(part);
     let mut escaped = false;
     while let Some(first) = rest.chars().next() {
         if let Some(tail) = rest.strip_prefix("..") {
-            out.push_str("::");
+            out.push_str("::", alloc);
             rest = tail;
             escaped = true;
         } else if let Some(escape) = rest.strip_prefix('$') {
@@ -117,34 +117,34 @@ fn legacy_part(part: &str, out: &mut String) -> Option<bool> using alloc: Alloc<
                     c
                 }
             };
-            out.push(value);
+            out.push(value, alloc);
             rest = tail;
             escaped = true;
         } else {
             if !(first.is_ascii_alphanumeric() || matches!(first, '_' | '.')) {
                 return None;
             }
-            out.push(first);
+            out.push(first, alloc);
             rest = rest.get(first.len_utf8()..)?;
         }
     }
     Some(escaped)
 }
 
-fn v0(full: &str, out: &mut String) -> Option<()> using alloc: Alloc<'_> {
+fn v0(full: &str, out: &mut String, alloc: Alloc<'_>) -> Option<()> {
     let mut input = full;
-    v0_path(full, &mut input, out, MAX_PATH_DEPTH)?;
+    v0_path(full, &mut input, out, MAX_PATH_DEPTH, alloc)?;
     if !input.is_empty() {
         // The optional instantiating crate follows the path without a
         // separator. Validate it without including it in the displayed name.
         let end = out.len();
-        v0_path(full, &mut input, out, MAX_PATH_DEPTH)?;
+        v0_path(full, &mut input, out, MAX_PATH_DEPTH, alloc)?;
         out.truncate(end);
     }
     input.is_empty().then_some(())
 }
 
-fn v0_path(full: &str, input: &mut &str, out: &mut String, depth: usize) -> Option<()> using alloc: Alloc<'_> {
+fn v0_path(full: &str, input: &mut &str, out: &mut String, depth: usize, alloc: Alloc<'_>) -> Option<()> {
     if depth == 0 {
         return None;
     }
@@ -156,34 +156,34 @@ fn v0_path(full: &str, input: &mut &str, out: &mut String, depth: usize) -> Opti
             if name.is_empty() {
                 return None;
             }
-            push_identifier(out, name, unicode)
+            push_identifier(out, name, unicode, alloc)
         }
         "N" => {
             let namespace = take(input, 1)?.bytes().next()?;
             if !namespace.is_ascii_alphabetic() {
                 return None;
             }
-            v0_path(full, input, out, depth - 1)?;
+            v0_path(full, input, out, depth - 1, alloc)?;
             let index = disambiguator(input)?;
             let (name, unicode) = identifier(input)?;
-            out.push_str("::");
+            out.push_str("::", alloc);
             if namespace.is_ascii_lowercase() {
                 if name.is_empty() {
                     return None;
                 }
-                return push_identifier(out, name, unicode);
+                return push_identifier(out, name, unicode, alloc);
             }
-            out.push('{');
+            out.push('{', alloc);
             match namespace {
-                b'C' => out.push_str("closure"),
-                b'S' => out.push_str("shim"),
-                _ => out.push(char::from(namespace)),
+                b'C' => out.push_str("closure", alloc),
+                b'S' => out.push_str("shim", alloc),
+                _ => out.push(char::from(namespace), alloc),
             }
             if !name.is_empty() {
-                out.push(':');
-                push_identifier(out, name, unicode)?;
+                out.push(':', alloc);
+                push_identifier(out, name, unicode, alloc)?;
             }
-            format_into(out, format_args!("#{index}}}"));
+            format_into(out, format_args!("#{index}}}"), alloc);
             Some(())
         }
         "B" => {
@@ -192,7 +192,7 @@ fn v0_path(full: &str, input: &mut &str, out: &mut String, depth: usize) -> Opti
             // even through a nested path that points back to an ancestor.
             let prefix = full.get(..start)?;
             let mut reference = prefix.get(offset..)?;
-            v0_path(prefix, &mut reference, out, depth - 1)
+            v0_path(prefix, &mut reference, out, depth - 1, alloc)
         }
         _ => None,
     }
@@ -235,18 +235,18 @@ fn identifier<'s>(input: &mut &'s str) -> Option<(&'s str, bool)> {
     name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_').then_some((name, unicode))
 }
 
-fn push_identifier(out: &mut String, name: &str, unicode: bool) -> Option<()> using alloc: Alloc<'_> {
+fn push_identifier(out: &mut String, name: &str, unicode: bool, alloc: Alloc<'_>) -> Option<()> {
     if unicode {
-        punycode(name, out)?;
+        punycode(name, out, alloc)?;
     } else {
-        out.push_str(name);
+        out.push_str(name, alloc);
     }
     Some(())
 }
 
 /// RFC 3492 Bootstring with Rust v0's underscore delimiter. The fixed buffer
 /// bounds both the width of the scratch space and the insertion work.
-fn punycode(name: &str, out: &mut String) -> Option<()> using alloc: Alloc<'_> {
+fn punycode(name: &str, out: &mut String, alloc: Alloc<'_>) -> Option<()> {
     let (basic, extended) = name.rsplit_once('_').unwrap_or(("", name));
     if extended.is_empty() {
         return None;
@@ -295,7 +295,7 @@ fn punycode(name: &str, out: &mut String) -> Option<()> using alloc: Alloc<'_> {
         index += 1;
     }
     for &c in chars.get(..len)? {
-        out.push(c);
+        out.push(c, alloc);
     }
     Some(())
 }

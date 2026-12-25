@@ -78,7 +78,7 @@ impl<'a> DropWith<Alloc<'a>> for EvalOutputs {
 
 impl EvalOutputs {
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 
@@ -104,9 +104,10 @@ impl EvalOutputs {
 pub fn eval_f32(
     graph: &ComputeGraph,
     inputs: &[&[f32]],
-) -> Result<EvalOutputs, EvalError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<EvalOutputs, EvalError> {
     graph.verify().map_err(EvalError::InvalidGraph)?;
-    eval_graph(graph, inputs)
+    eval_graph(graph, inputs, alloc)
 }
 
 /// Evaluates an already-verified [`ComputeGraph`] deterministically in `f32` (`verify-once`,
@@ -115,11 +116,12 @@ pub fn eval_f32_verified(
     graph: &ComputeGraph,
     proof: &VerifiedGraph,
     inputs: &[&[f32]],
-) -> Result<EvalOutputs, EvalError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<EvalOutputs, EvalError> {
     if proof.digest() != graph.content_id() {
         return Err(EvalError::ProofGraphMismatch);
     }
-    eval_graph(graph, inputs)
+    eval_graph(graph, inputs, alloc)
 }
 
 /// Check the full allocation, even for generated tensors with empty inputs.
@@ -139,10 +141,11 @@ pub(crate) fn tensor_len(shape: Shape) -> Option<usize> {
 fn eval_graph(
     graph: &ComputeGraph,
     inputs: &[&[f32]],
-) -> Result<EvalOutputs, EvalError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<EvalOutputs, EvalError> {
     let nodes = graph.nodes();
     let mut values = LinearGuard::new(
-        Vec::try_with_capacity(nodes.len()).map_err(EvalError::Allocation)?,
+        Vec::try_with_capacity(nodes.len(), alloc).map_err(EvalError::Allocation)?,
         move |v: Vec<Vec<f32>>| v.drop_with_alloc_elems(alloc),
     );
 
@@ -150,7 +153,7 @@ fn eval_graph(
         let Ok(raw) = u32::try_from(idx) else { return Err(EvalError::ProofGraphMismatch) };
         let id = ComputeNodeId(raw);
         if graph.is_dead(id) {
-            values.push(Vec::new());
+            values.push(Vec::new(), alloc);
             continue;
         }
 
@@ -172,13 +175,13 @@ fn eval_graph(
                         actual: slice.len(),
                     });
                 }
-                Vec::try_from_slice(slice).map_err(EvalError::Allocation)?
+                Vec::try_from_slice(slice, alloc).map_err(EvalError::Allocation)?
             }
             ComputeOp::Map { inputs: [a_id, b_id], arity, kind, .. } => {
                 let a = operand(a_id)?;
                 let b = if arity == 2 { operand(b_id)? } else { a };
                 let [_, cols, ..] = node.shape.dims;
-                eval_map(a, b, kind, u32_to_usize(cols), node.ty)?
+                eval_map(a, b, kind, u32_to_usize(cols), node.ty, alloc)?
             }
             ComputeOp::MatMul { lhs, rhs, n, k, transpose_rhs, .. } => eval_matmul(
                 operand(lhs)?,
@@ -187,16 +190,18 @@ fn eval_graph(
                 u32_to_usize(n),
                 u32_to_usize(k),
                 transpose_rhs,
+                alloc,
             )?,
             ComputeOp::Softmax { input, axis, cols, .. } => eval_softmax(
                 operand(input)?,
                 node.shape.rank,
                 axis,
                 u32_to_usize(cols),
+                alloc,
             )?,
             ComputeOp::Reduce { input, op, axis } => {
                 let in_shape = graph.node(input).ok_or(EvalError::ProofGraphMismatch)?.shape;
-                eval_reduce(operand(input)?, in_shape, op, axis, None)?
+                eval_reduce(operand(input)?, in_shape, op, axis, None, alloc)?
             }
             ComputeOp::FusedMapReduce { input, map_op, reduce_op, axis } => {
                 let in_shape = graph.node(input).ok_or(EvalError::ProofGraphMismatch)?.shape;
@@ -206,6 +211,7 @@ fn eval_graph(
                     reduce_op,
                     axis,
                     Some((map_op, node.ty)),
+                    alloc,
                 )?
             }
             ComputeOp::FusedFlashAttention {
@@ -228,9 +234,10 @@ fn eval_graph(
                     tile_k: u32_to_usize(tile_k.min(seq_len)),
                     scale: f32::from_bits(scale_bits),
                 },
+                alloc,
             )?,
             ComputeOp::Worklist { initial, .. } => {
-                Vec::try_from_slice(operand(initial)?).map_err(EvalError::Allocation)?
+                Vec::try_from_slice(operand(initial)?, alloc).map_err(EvalError::Allocation)?
             }
             ComputeOp::Fft2d { input, width, height, inverse } => eval_fft2d(
                 operand(input)?,
@@ -238,6 +245,7 @@ fn eval_graph(
                 u32_to_usize(width),
                 u32_to_usize(height),
                 inverse,
+                alloc,
             )?,
             ComputeOp::Stencil2d { input, width, height, radius, boundary } => eval_stencil2d(
                 operand(input)?,
@@ -246,6 +254,7 @@ fn eval_graph(
                 radius,
                 boundary,
                 None,
+                alloc,
             )?,
             ComputeOp::FusedMapStencil { input, map_op, width, height, radius, boundary } => {
                 eval_stencil2d(
@@ -255,20 +264,21 @@ fn eval_graph(
                     radius,
                     boundary,
                     Some((map_op, node.ty)),
+                    alloc,
                 )?
             }
         };
 
-        values.push(buf);
+        values.push(buf, alloc);
     }
 
     let mut buffers = LinearGuard::new(
-        Vec::try_with_capacity(graph.outputs().len()).map_err(EvalError::Allocation)?,
+        Vec::try_with_capacity(graph.outputs().len(), alloc).map_err(EvalError::Allocation)?,
         move |v: Vec<Vec<f32>>| v.drop_with_alloc_elems(alloc),
     );
     for &out_id in graph.outputs() {
         let value = values.get(out_id.index()).ok_or(EvalError::ProofGraphMismatch)?;
-        buffers.push(Vec::try_from_slice(value.as_slice()).map_err(EvalError::Allocation)?);
+        buffers.push(Vec::try_from_slice(value.as_slice(), alloc).map_err(EvalError::Allocation)?, alloc);
     }
 
     Ok(EvalOutputs { buffers: LinearGuard::dismiss(buffers) })
@@ -280,33 +290,34 @@ fn eval_map(
     kind: ElemOp,
     cols_2d: usize,
     target_ty: ScalarTy,
-) -> Result<Vec<f32>, EvalError> using alloc: Alloc<'_> {
-    let mut out = Vec::try_with_capacity(a.len()).map_err(EvalError::Allocation)?;
+    alloc: Alloc<'_>,
+) -> Result<Vec<f32>, EvalError> {
+    let mut out = Vec::try_with_capacity(a.len(), alloc).map_err(EvalError::Allocation)?;
     match kind {
         ElemOp::Add => {
             for (&x, &y) in a.iter().zip(b.iter()) {
-                out.push(x + y);
+                out.push(x + y, alloc);
             }
         }
         ElemOp::Sub => {
             for (&x, &y) in a.iter().zip(b.iter()) {
-                out.push(x - y);
+                out.push(x - y, alloc);
             }
         }
         ElemOp::Mul => {
             for (&x, &y) in a.iter().zip(b.iter()) {
-                out.push(x * y);
+                out.push(x * y, alloc);
             }
         }
         ElemOp::Scale(bits) => {
             let s = f32::from_bits(bits);
             for &x in a {
-                out.push(x * s);
+                out.push(x * s, alloc);
             }
         }
         ElemOp::Exp => {
             for &x in a {
-                out.push(exp_f32(x));
+                out.push(exp_f32(x), alloc);
             }
         }
         ElemOp::NegInfMask => {
@@ -314,12 +325,12 @@ fn eval_map(
             for (idx, &x) in a.iter().enumerate() {
                 let row = idx / cols;
                 let col = idx % cols;
-                out.push(if col > row { f32::NEG_INFINITY } else { x });
+                out.push(if col > row { f32::NEG_INFINITY } else { x }, alloc);
             }
         }
         ElemOp::Cast => {
             for &x in a {
-                out.push(cast_f32(x, target_ty));
+                out.push(cast_f32(x, target_ty), alloc);
             }
         }
     }
@@ -333,8 +344,9 @@ fn eval_matmul(
     n: usize,
     k: usize,
     transpose_rhs: bool,
-) -> Result<Vec<f32>, EvalError> using alloc: Alloc<'_> {
-    let mut out = Vec::try_from_elem(0.0_f32, output_len).map_err(EvalError::Allocation)?;
+    alloc: Alloc<'_>,
+) -> Result<Vec<f32>, EvalError> {
+    let mut out = Vec::try_from_elem(0.0_f32, output_len, alloc).map_err(EvalError::Allocation)?;
     if out.is_empty() || k == 0 {
         return Ok(out);
     }
@@ -361,8 +373,9 @@ fn eval_softmax(
     rank: u8,
     axis: u8,
     cols: usize,
-) -> Result<Vec<f32>, EvalError> using alloc: Alloc<'_> {
-    let mut out = Vec::try_from_elem(0.0_f32, input.len()).map_err(EvalError::Allocation)?;
+    alloc: Alloc<'_>,
+) -> Result<Vec<f32>, EvalError> {
+    let mut out = Vec::try_from_elem(0.0_f32, input.len(), alloc).map_err(EvalError::Allocation)?;
     if input.is_empty() {
         return Ok(out);
     }
@@ -447,13 +460,14 @@ fn eval_reduce(
     op: MonoidOp,
     axis: u8,
     fused_map: Option<(ElemOp, ScalarTy)>,
-) -> Result<Vec<f32>, EvalError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<f32>, EvalError> {
     let (outer, axis_len, inner) = reduce_strides(in_shape, axis)?;
     let count = outer.checked_mul(inner).ok_or(EvalError::ProofGraphMismatch)?;
     if count.checked_mul(axis_len) != Some(input.len()) {
         return Err(EvalError::ProofGraphMismatch);
     }
-    let mut out = Vec::try_from_elem(op.identity_f32(), count).map_err(EvalError::Allocation)?;
+    let mut out = Vec::try_from_elem(op.identity_f32(), count, alloc).map_err(EvalError::Allocation)?;
     if input.is_empty() {
         return Ok(out);
     }
@@ -490,16 +504,16 @@ struct FlashEval<'b> {
 
 /// Tiled FlashAttention-2 online-softmax evaluator using only `O(tile_k)` scratch memory (never
 /// materializing the `O(seq_len^2)` attention matrix).
-fn eval_flash_attention(p: FlashEval<'_>) -> Result<Vec<f32>, EvalError> using alloc: Alloc<'_> {
+fn eval_flash_attention(p: FlashEval<'_>, alloc: Alloc<'_>) -> Result<Vec<f32>, EvalError> {
     let FlashEval { q, k, v, seq_len, head_dim, causal, tile_k, scale } = p;
-    let mut out = Vec::try_from_elem(0.0_f32, q.len()).map_err(EvalError::Allocation)?;
+    let mut out = Vec::try_from_elem(0.0_f32, q.len(), alloc).map_err(EvalError::Allocation)?;
     if out.is_empty() {
         return Ok(out);
     }
-    let mut scores = match Vec::try_from_elem(0.0_f32, tile_k) {
+    let mut scores = match Vec::try_from_elem(0.0_f32, tile_k, alloc) {
         Ok(scores) => scores,
         Err(err) => {
-            out.free();
+            out.free(alloc);
             return Err(EvalError::Allocation(err));
         }
     };
@@ -577,7 +591,7 @@ fn eval_flash_attention(p: FlashEval<'_>) -> Result<Vec<f32>, EvalError> using a
         }
     }
 
-    scores.free();
+    scores.free(alloc);
     Ok(out)
 }
 
@@ -773,7 +787,8 @@ fn eval_fft2d(
     width: usize,
     height: usize,
     inverse: bool,
-) -> Result<Vec<f32>, EvalError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<f32>, EvalError> {
     let is_complex = shape.rank == 3 && shape.dim(2) == Some(2);
     let total = width.checked_mul(height).ok_or(EvalError::AuxSizeOverflow { shape })?;
     if !width.is_power_of_two() || !height.is_power_of_two()
@@ -782,11 +797,11 @@ fn eval_fft2d(
         return Err(EvalError::ProofGraphMismatch);
     }
     let mut re = LinearGuard::new(
-        Vec::try_from_elem(0.0_f64, total).map_err(EvalError::Allocation)?,
+        Vec::try_from_elem(0.0_f64, total, alloc).map_err(EvalError::Allocation)?,
         move |v: Vec<f64>| v.drop_with(alloc),
     );
     let mut im = LinearGuard::new(
-        Vec::try_from_elem(0.0_f64, total).map_err(EvalError::Allocation)?,
+        Vec::try_from_elem(0.0_f64, total, alloc).map_err(EvalError::Allocation)?,
         move |v: Vec<f64>| v.drop_with(alloc),
     );
 
@@ -809,11 +824,11 @@ fn eval_fft2d(
 
     // Column pass.
     let mut col_re = LinearGuard::new(
-        Vec::try_from_elem(0.0_f64, height).map_err(EvalError::Allocation)?,
+        Vec::try_from_elem(0.0_f64, height, alloc).map_err(EvalError::Allocation)?,
         move |v: Vec<f64>| v.drop_with(alloc),
     );
     let mut col_im = LinearGuard::new(
-        Vec::try_from_elem(0.0_f64, height).map_err(EvalError::Allocation)?,
+        Vec::try_from_elem(0.0_f64, height, alloc).map_err(EvalError::Allocation)?,
         move |v: Vec<f64>| v.drop_with(alloc),
     );
     for x in 0..width {
@@ -830,11 +845,11 @@ fn eval_fft2d(
         }
     }
 
-    let mut out = Vec::try_with_capacity(input.len()).map_err(EvalError::Allocation)?;
+    let mut out = Vec::try_with_capacity(input.len(), alloc).map_err(EvalError::Allocation)?;
     for (&r, &i) in re.iter().zip(im.iter()) {
-        out.push(f64_to_f32(r));
+        out.push(f64_to_f32(r), alloc);
         if is_complex {
-            out.push(f64_to_f32(i));
+            out.push(f64_to_f32(i), alloc);
         }
     }
     Ok(out)
@@ -874,13 +889,14 @@ fn eval_stencil2d(
     radius: u8,
     boundary: BoundaryMode,
     fused_map: Option<(ElemOp, ScalarTy)>,
-) -> Result<Vec<f32>, EvalError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<f32>, EvalError> {
     let stride = u32_to_usize(width);
     if stride.checked_mul(u32_to_usize(height)) != Some(input.len()) {
         return Err(EvalError::ProofGraphMismatch);
     }
     let mut out = LinearGuard::new(
-        Vec::try_with_capacity(input.len()).map_err(EvalError::Allocation)?,
+        Vec::try_with_capacity(input.len(), alloc).map_err(EvalError::Allocation)?,
         move |v: Vec<f32>| v.drop_with(alloc),
     );
     let r = i64::from(radius);
@@ -908,7 +924,7 @@ fn eval_stencil2d(
                 }
                 dy += 1;
             }
-            out.push(acc * inv_area);
+            out.push(acc * inv_area, alloc);
         }
     }
     Ok(LinearGuard::dismiss(out))

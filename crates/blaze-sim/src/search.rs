@@ -679,8 +679,8 @@ impl Search {
     #[blaze::nonblocking(trusted = "The usize RawParts trace is cleared and copied in memory using the test root")]
     fn expect_trace(&mut self, record: &Record) {
         self.expected.clear();
-        with alloc = crate::root_alloc() {
-            self.expected.extend_from_slice(&record.choices);
+        { let alloc = crate::root_alloc();
+            self.expected.extend_from_slice(&record.choices, alloc);
         }
     }
 
@@ -711,8 +711,8 @@ impl Search {
 
     #[blaze::nonblocking(trusted = "Appending a static path uses usize RawParts and the test root for growth")]
     fn push_reached(&mut self, point: &'static str) {
-        with alloc = crate::root_alloc() {
-            self.reached.push(point);
+        { let alloc = crate::root_alloc();
+            self.reached.push(point, alloc);
         }
     }
 

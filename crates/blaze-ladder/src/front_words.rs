@@ -526,12 +526,13 @@ mod tests {
         use blaze_zir::{ZirFile, repr_flags};
 
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let file = crate::must_ok(ZirFile::parse("
                 #[repr(wire)] struct A;
                 #[repr(wire(v1))] struct B;
                 #[repr(align(1073741824))] struct C;
-            "), "parse repr attributes");
+            ",
+            alloc), "parse repr attributes");
             assert_eq!(file.item_metadata(0).repr.flags, repr_flags::WIRE);
             assert_eq!(file.item_metadata(1).repr.flags, repr_flags::OTHER);
             // ZIR records syntax even when the value exceeds the layout limit.

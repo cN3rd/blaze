@@ -59,13 +59,13 @@ impl<'a> IgnoreStack<'a> {
 
     pub fn set_info_exclude(&mut self, bytes: &[u8], plant: impl Planted<GitStatusPlant>) {
         let alloc = self.folders.1;
-        let rules = with alloc = alloc { self.parse_rules(bytes, plant) };
+        let rules = { self.parse_rules(bytes, plant, alloc) };
         self.exclude = Some(rules);
     }
 
     pub fn set_global_exclude(&mut self, bytes: &[u8], plant: impl Planted<GitStatusPlant>) {
         let alloc = self.folders.1;
-        let rules = with alloc = alloc { self.parse_rules(bytes, plant) };
+        let rules = { self.parse_rules(bytes, plant, alloc) };
         self.global_exclude = Some(rules);
     }
 
@@ -80,8 +80,8 @@ impl<'a> IgnoreStack<'a> {
             return;
         }
         let alloc = self.folders.1;
-        with alloc = alloc {
-            let rules = self.parse_rules(bytes, plant);
+        {
+            let rules = self.parse_rules(bytes, plant, alloc);
             match self.folders.0.binary_search_by(|f| f.base_dir.0.as_bytes().cmp(base_dir.as_bytes())) {
                 Ok(at) => match self.folders.0.get_mut(at) {
                     Some(folder) => folder.rules = rules,
@@ -99,9 +99,10 @@ impl<'a> IgnoreStack<'a> {
                     self.folders.0.insert_shift(
                         at,
                         IgnoreFile {
-                            base_dir: guard(String::from_str(base_dir), alloc),
+                            base_dir: guard(String::from_str(base_dir, alloc), alloc),
                             rules,
                         },
+                        alloc,
                     );
                 }
             }
@@ -112,21 +113,22 @@ impl<'a> IgnoreStack<'a> {
         &mut self,
         bytes: &[u8],
         plant: impl Planted<GitStatusPlant>,
-    ) -> Scratch<'a, IgnoreRule<'a>> using alloc: Alloc<'a> {
-        let mut out = Scratch::new();
+        alloc: Alloc<'a>,
+    ) -> Scratch<'a, IgnoreRule<'a>> {
+        let mut out = Scratch::new(alloc);
         for line in crate::metadata_lines(bytes) {
             if line.len() > self.remaining_bytes {
                 self.rules_capped = true;
                 break;
             }
             self.remaining_bytes -= line.len();
-            if let Some(rule) = parse_rule_line(line, plant) {
+            if let Some(rule) = parse_rule_line(line, plant, alloc) {
                 if self.total_rules >= self.max_rules {
                     self.rules_capped = true;
                     break;
                 }
                 self.total_rules += 1;
-                out.push(rule);
+                out.push(rule, alloc);
             }
         }
         out
@@ -180,7 +182,8 @@ fn eval_rules(rules: &[IgnoreRule<'_>], base: &str, path: &str, is_dir: bool) ->
 fn parse_rule_line<'a>(
     raw: &[u8],
     plant: impl Planted<GitStatusPlant>,
-) -> Option<IgnoreRule<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Option<IgnoreRule<'a>> {
     // Strip UTF-8 BOM on line 1 if present.
     let raw = raw.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(raw);
     if *raw.first()? == b'#' {
@@ -223,8 +226,8 @@ fn parse_rule_line<'a>(
     }
 
     let literal = !stripped.iter().any(|&b| matches!(b, b'*' | b'?' | b'[' | b'\\'));
-    let mut pattern = Scratch::with_capacity(stripped.len());
-    pattern.extend_from_slice(stripped);
+    let mut pattern = Scratch::with_capacity(stripped.len(), alloc);
+    pattern.extend_from_slice(stripped, alloc);
     Some(IgnoreRule {
         negated,
         only_dir,

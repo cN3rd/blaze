@@ -176,7 +176,8 @@ const MAX_TOKENS: usize = 4 << 20;
 fn significant<'a>(
     text: &str,
     cpu: Cpu,
-) -> Result<Option<LinearGuard<CapVec<Sig>, impl FnOnce(CapVec<Sig>) + 'a>>, AllocFailure> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Option<LinearGuard<CapVec<Sig>, impl FnOnce(CapVec<Sig>) + 'a>>, AllocFailure> {
     if text.is_empty() || text.len() > MAX_SOURCE_BYTES {
         return Ok(None);
     }
@@ -188,11 +189,11 @@ fn significant<'a>(
         let Some(end) = at.checked_add(token.len) else { return Ok(None) };
         at = end;
         if token.kind == TokenKind::OpenParen {
-            expected.try_push(TokenKind::CloseParen).map_err(|error| error.why)?;
+            expected.try_push(TokenKind::CloseParen, alloc).map_err(|error| error.why)?;
         } else if token.kind == TokenKind::OpenBracket {
-            expected.try_push(TokenKind::CloseBracket).map_err(|error| error.why)?;
+            expected.try_push(TokenKind::CloseBracket, alloc).map_err(|error| error.why)?;
         } else if token.kind == TokenKind::OpenBrace {
-            expected.try_push(TokenKind::CloseBrace).map_err(|error| error.why)?;
+            expected.try_push(TokenKind::CloseBrace, alloc).map_err(|error| error.why)?;
         } else if matches!(token.kind, TokenKind::CloseParen | TokenKind::CloseBracket | TokenKind::CloseBrace) {
             if expected.pop() != Some(token.kind) {
                 return Ok(None);
@@ -202,7 +203,7 @@ fn significant<'a>(
             if out.len() == MAX_TOKENS {
                 return Ok(None);
             }
-            out.try_push(Sig { kind: token.kind, start, end: at }).map_err(|error| error.why)?;
+            out.try_push(Sig { kind: token.kind, start, end: at }, alloc).map_err(|error| error.why)?;
         }
     }
     Ok((expected.is_empty() && !out.is_empty()).then_some(out))
@@ -300,11 +301,11 @@ impl<A: Allocator + Clone> Row<A> {
             }
         }
         let scratch = Erased::new(self.files.allocator());
-        with alloc = scratch.handle() {
-            if significant(&self.find, cpu).map_err(|why| Refused::Alloc { name, decision, why })?.is_none() {
+        { let alloc = scratch.handle();
+            if significant(&self.find, cpu, alloc).map_err(|why| Refused::Alloc { name, decision, why })?.is_none() {
                 return Err(Refused::Pattern { name, decision, which: "find" });
             }
-            if significant(&self.replace, cpu).map_err(|why| Refused::Alloc { name, decision, why })?.is_none() {
+            if significant(&self.replace, cpu, alloc).map_err(|why| Refused::Alloc { name, decision, why })?.is_none() {
                 return Err(Refused::Pattern { name, decision, which: "replace" });
             }
         }
@@ -316,10 +317,10 @@ impl<A: Allocator + Clone> Row<A> {
     pub fn correct_text<'t, B: Allocator + Clone>(&self, text: &'t str, cpu: Cpu, alloc: B) -> Result<Corrected<'t, B>, AllocFailure> {
         let mut replaced: Vec<Range<u32>, B> = Vec::new_in(alloc.clone());
         let scratch = Erased::new(alloc.clone());
-        let Some(pattern) = (with alloc = scratch.handle() { significant(&self.find, cpu) })? else {
+        let Some(pattern) = ({ let alloc = scratch.handle(); significant(&self.find, cpu, alloc) })? else {
             return Ok(Corrected { text: Text::Same(text), replaced });
         };
-        let Some(tokens) = (with alloc = scratch.handle() { significant(text, cpu) })? else {
+        let Some(tokens) = ({ let alloc = scratch.handle(); significant(text, cpu, alloc) })? else {
             return Ok(Corrected { text: Text::Same(text), replaced });
         };
         let matched_range = |start: usize, end: usize| {
@@ -353,7 +354,7 @@ impl<A: Allocator + Clone> Row<A> {
                         }
                     }
                 }
-                with alloc = scratch.handle() { groups.try_push((args, i + 1)) }.map_err(|error| error.why)?;
+                ({ let alloc = scratch.handle(); groups.try_push((args, i + 1), alloc) }).map_err(|error| error.why)?;
             } else if matches!(token.kind, TokenKind::Comma | TokenKind::CloseParen | TokenKind::CloseBracket | TokenKind::CloseBrace) {
                 if let Some((args, start)) = groups.last_mut() {
                     if matches!(args, Arguments::Predicates | Arguments::Condition) {

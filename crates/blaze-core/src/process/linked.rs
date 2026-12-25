@@ -166,7 +166,7 @@ impl LinkedChild {
 
     /// As [`LinkedChild::wait_until`], `deadline` on `clock` (a driver's own, so a task's
     /// deadline and this wait agree).
-    pub fn wait_until_on(mut self, deadline: Deadline, clock: &impl Clock) -> Result<Waited<LinkedChild>, LinkError> {
+    pub fn wait_until_on(self, deadline: Deadline, clock: &impl Clock) -> Result<Waited<LinkedChild>, LinkError> {
         match self.exited_by(deadline, clock)? {
             true => {
                 if self.own_group {
@@ -196,7 +196,7 @@ impl LinkedChild {
         self.kill_with(LinkPlant::None)
     }
 
-    pub(crate) fn kill_with(mut self, plant: LinkPlant) -> Result<Exit, LinkError> {
+    pub(crate) fn kill_with(self, plant: LinkPlant) -> Result<Exit, LinkError> {
         if !self.own_group {
             return Err(self.error(LinkOp::NotOwnGroup, 0));
         }

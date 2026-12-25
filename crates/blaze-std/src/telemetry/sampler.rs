@@ -214,13 +214,13 @@ impl<'a> RingView<'a> {
 /// The slots of `workers` workers, reserved with `alloc` before the pool starts: none at a level
 /// that does not sample (`period` of `None`). 160 KiB a worker (the ring is inline). The Linux
 /// driver needs them for the rest of the process (`&'static`: a leaked vector).
-pub fn slots_in(workers: u32, period: Option<Period>) -> Result<cap::Vec<Slot>, SamplerError> using alloc: Alloc<'_> {
+pub fn slots_in(workers: u32, period: Option<Period>, alloc: Alloc<'_>) -> Result<cap::Vec<Slot>, SamplerError> {
     let n = if period.is_some() { idx(workers) } else { 0 };
-    let mut slots = cap::Vec::<Slot>::try_with_capacity(n).map_err(|error| SamplerError::Reserve {
+    let mut slots = cap::Vec::<Slot>::try_with_capacity(n, alloc).map_err(|error| SamplerError::Reserve {
         bytes: crate::mem::allocation_bytes::<Slot>(error),
     })?;
     for _ in 0..n {
-        slots.push(Slot::new());
+        slots.push(Slot::new(), alloc);
     }
     Ok(slots)
 }
@@ -517,8 +517,8 @@ fn top<const N: usize>(rows: &mut [(u32, u64)], symbols: &impl Symbolize) -> ([O
     (out, other)
 }
 
-fn reserve<T>(rows: &mut cap::Vec<T>, more: usize) -> Result<(), TelemetryError> using alloc: Alloc<'_> {
-    rows.try_reserve(more).map_err(|cause| TelemetryError::reservation::<T>("the sampler's fold", cause))
+fn reserve<T>(rows: &mut cap::Vec<T>, more: usize, alloc: Alloc<'_>) -> Result<(), TelemetryError> {
+    rows.try_reserve(more, alloc).map_err(|cause| TelemetryError::reservation::<T>("the sampler's fold", cause))
 }
 
 /// The rings folded into the report's profile: `symbols` names the functions (a caller's
@@ -532,7 +532,7 @@ pub fn fold<'r, A: Allocator + Copy>(
     scratch: A,
 ) -> Result<Profile, TelemetryError> {
     let arena = Erased::new(scratch);
-    with alloc = arena.handle() { fold_rings(rings, symbols, spans, sampler) }
+    { let alloc = arena.handle(); fold_rings(rings, symbols, spans, sampler, alloc) }
 }
 
 fn fold_rings<'r>(
@@ -540,7 +540,8 @@ fn fold_rings<'r>(
     symbols: &impl Symbolize,
     spans: &[SpanRow],
     sampler: SamplerRow,
-) -> Result<Profile, TelemetryError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Profile, TelemetryError> {
     let mut entries = LinearGuard::new(cap::Vec::<Entry>::new(), move |v| v.drop_with(alloc));
     let mut on_cpu = 0u64;
     let mut parked = 0u64;
@@ -551,13 +552,13 @@ fn fold_rings<'r>(
         for (at, n) in ring.stops.iter().enumerate() {
             stops[at] = stops[at].saturating_add(*n);
         }
-        reserve(&mut entries, ring.samples.len())?;
+        reserve(&mut entries, ring.samples.len(), alloc)?;
         for sample in ring.samples {
             let caller = match sample.frames().first() {
                 Some(ret) => key_of(symbols, ret.wrapping_sub(1)),
                 None => NO_CALLER,
             };
-            entries.push(Entry { leaf: key_of(symbols, sample.pc), caller, span: sample.span, weight: ring.stride });
+            entries.push(Entry { leaf: key_of(symbols, sample.pc), caller, span: sample.span, weight: ring.stride }, alloc);
         }
     }
     let kept = Cast::<usize, u64>::widen(entries.len());
@@ -566,11 +567,11 @@ fn fold_rings<'r>(
     // By leaf, and by (leaf, caller) inside each leaf's run.
     entries.sort_unstable_by(|a, b| a.leaf.cmp(&b.leaf).then(a.caller.cmp(&b.caller)));
     let mut leaves = LinearGuard::new(cap::Vec::<(u32, u64)>::new(), move |v| v.drop_with(alloc));
-    reserve(&mut leaves, entries.len())?;
+    reserve(&mut leaves, entries.len(), alloc)?;
     let mut at = 0;
     while at < entries.len() {
         let (end, weight) = run(&entries, at, |a, b| a.leaf == b.leaf);
-        leaves.push((entries[at].leaf, weight));
+        leaves.push((entries[at].leaf, weight), alloc);
         at = end;
     }
     let (funcs, other_funcs) = top::<TOP_FUNCS>(&mut leaves, symbols);
@@ -581,11 +582,11 @@ fn fold_rings<'r>(
         let start = entries.partition_point(|e| e.leaf < func.key);
         let end = entries.partition_point(|e| e.leaf <= func.key);
         rows.clear();
-        reserve(&mut rows, end - start)?;
+        reserve(&mut rows, end - start, alloc)?;
         let mut at = start;
         while at < end {
             let (next, weight) = run(&entries[..end], at, |a, b| a.caller == b.caller);
-            rows.push((entries[at].caller, weight));
+            rows.push((entries[at].caller, weight), alloc);
             at = next;
         }
         let (named, other) = top::<CALLERS>(&mut rows, symbols);
@@ -595,11 +596,11 @@ fn fold_rings<'r>(
     // By top-level span, then leaf.
     entries.sort_unstable_by(|a, b| a.span.cmp(&b.span).then(a.leaf.cmp(&b.leaf)));
     let mut groups = LinearGuard::new(cap::Vec::<(u64, u64, usize, usize)>::new(), move |v| v.drop_with(alloc));
-    reserve(&mut groups, entries.len())?;
+    reserve(&mut groups, entries.len(), alloc)?;
     let mut at = 0;
     while at < entries.len() {
         let (end, weight) = run(&entries, at, |a, b| a.span == b.span);
-        groups.push((entries[at].span, weight, at, end));
+        groups.push((entries[at].span, weight, at, end), alloc);
         at = end;
     }
     groups.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
@@ -611,11 +612,11 @@ fn fold_rings<'r>(
             continue;
         }
         rows.clear();
-        reserve(&mut rows, end - start)?;
+        reserve(&mut rows, end - start, alloc)?;
         let mut at = start;
         while at < end {
             let (next, weight) = run(&entries[..end], at, |a, b| a.leaf == b.leaf);
-            rows.push((entries[at].leaf, weight));
+            rows.push((entries[at].leaf, weight), alloc);
             at = next;
         }
         let (named, other) = top::<SPAN_FUNCS>(&mut rows, symbols);

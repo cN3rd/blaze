@@ -35,7 +35,9 @@ impl fmt::Display for HeapBroken {
 }
 
 // blaze-own's tests link a second blaze-own through blaze-sim, whose `Plant` extends that copy's
-// `Plants`: the enum takes both, and `plants!` writes `Plant` over the shipped enum.
+// `Plants`: the enum takes both, and `plants!` writes `Plant` over the shipped enum. Cargo
+// links one `blaze-fixed`, whose `Plants` the shipped impl already is.
+#[cfg(blaze)]
 impl blaze_sim::Plants for Heap4Plant {}
 
 blaze_sim::plants! {

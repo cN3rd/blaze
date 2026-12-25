@@ -16,6 +16,9 @@
 //! every 250 bodies so a killed run leaves its prefix). It needs the installed toolchain under
 //! `$HOME/.blaze/toolchain`, as tests/front2_main.rs does.
 
+#![feature(register_tool)]
+#![register_tool(blaze)]
+
 #[path = "support/assertions.rs"]
 pub mod assertions;
 use assertions::{must_ok, must_some};
@@ -211,6 +214,7 @@ fn refusal_reason(why: &str) -> String {
 
 fn gap_class(g: &Gap, names: &Names<'_>) -> String {
     match g {
+        Gap::Key(_) => "gap Key".to_string(),
         Gap::Lang(_, s) => format!("gap Lang: {s}"),
         Gap::BuiltinTypePath(s) => format!("gap BuiltinTypePath: {s}"),
         Gap::UnreadImpl(_, s) => format!("gap UnreadImpl: {}", short(s, 50)),

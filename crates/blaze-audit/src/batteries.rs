@@ -138,7 +138,8 @@ fn reachable_from(
     skip_root_targets: Option<&[bool]>,
     visited: &mut [bool],
     queue: &mut VecDeque<usize>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     visited.fill(false);
 
     for &root in roots {
@@ -148,7 +149,7 @@ fn reachable_from(
         if let Some(slot) = visited.get_mut(root) {
             if !*slot {
                 *slot = true;
-                queue.push_back(root);
+                queue.push_back(root, alloc);
             }
         }
     }
@@ -170,7 +171,7 @@ fn reachable_from(
             if let Some(slot) = visited.get_mut(dep) {
                 if !*slot {
                     *slot = true;
-                    queue.push_back(dep);
+                    queue.push_back(dep, alloc);
                 }
             }
         }
@@ -182,11 +183,11 @@ fn reachable_from(
 ///
 /// `members` names the workspace root packages to audit from; when empty, every
 /// [`LockSource::Path`] package in `lock` is treated as a root (matching [`crate::audit`]).
-pub fn audit_batteries(lock: &Lock<'_>, members: &[&str]) -> BatteryAuditReport using alloc: Alloc<'_> {
+pub fn audit_batteries(lock: &Lock<'_>, members: &[&str], alloc: Alloc<'_>) -> BatteryAuditReport {
     let pkg_count = lock.packages.len();
 
     let mut is_root_mask = crate::scratch(alloc);
-    is_root_mask.resize(pkg_count, false);
+    is_root_mask.resize(pkg_count, false, alloc);
     let mut roots = crate::scratch(alloc);
 
     for ((idx, pkg), root_slot) in lock.packages.iter().enumerate().zip(is_root_mask.iter_mut()) {
@@ -194,7 +195,7 @@ pub fn audit_batteries(lock: &Lock<'_>, members: &[&str]) -> BatteryAuditReport 
             && (members.is_empty() || members.iter().any(|&member| member == pkg.name.as_str()));
         if is_root {
             *root_slot = true;
-            roots.push(idx);
+            roots.push(idx, alloc);
         }
     }
 
@@ -202,19 +203,19 @@ pub fn audit_batteries(lock: &Lock<'_>, members: &[&str]) -> BatteryAuditReport 
     // across every candidate, including when the caller supplies a bump allocator.
     let mut queue = LinearGuard::new(VecDeque::new(), |q: VecDeque<usize>| q.drop_with(alloc));
     let mut reachable_all = crate::scratch(alloc);
-    reachable_all.resize(pkg_count, false);
-    reachable_from(lock, &roots, &is_root_mask, None, None, &mut reachable_all, &mut queue);
+    reachable_all.resize(pkg_count, false, alloc);
+    reachable_from(lock, &roots, &is_root_mask, None, None, &mut reachable_all, &mut queue, alloc);
     let mut remaining = crate::scratch(alloc);
-    remaining.resize(pkg_count, false);
+    remaining.resize(pkg_count, false, alloc);
 
     // Direct dependency mask (edges out of any workspace root) and reverse-dependent adjacency.
     let mut is_direct_mask = crate::scratch(alloc);
-    is_direct_mask.resize(pkg_count, false);
-    let mut reverse_deps = LinearGuard::new(CapVec::with_capacity(pkg_count), |rows: CapVec<CapVec<usize>>| {
+    is_direct_mask.resize(pkg_count, false, alloc);
+    let mut reverse_deps = LinearGuard::new(CapVec::with_capacity(pkg_count, alloc), |rows: CapVec<CapVec<usize>>| {
         rows.drop_with_alloc_elems(alloc);
     });
     for _ in 0..pkg_count {
-        reverse_deps.push(CapVec::new());
+        reverse_deps.push(CapVec::new(), alloc);
     }
 
     for ((idx, pkg), (&is_reachable, &is_root)) in
@@ -231,7 +232,7 @@ pub fn audit_batteries(lock: &Lock<'_>, members: &[&str]) -> BatteryAuditReport 
                 }
             }
             if let Some(rev) = reverse_deps.get_mut(dep) {
-                rev.push(idx);
+                rev.push(idx, alloc);
             }
         }
     }
@@ -244,7 +245,7 @@ pub fn audit_batteries(lock: &Lock<'_>, members: &[&str]) -> BatteryAuditReport 
         .count();
 
     let mut matched_direct_mask = crate::scratch(alloc);
-    matched_direct_mask.resize(pkg_count, false);
+    matched_direct_mask.resize(pkg_count, false, alloc);
     let mut findings = LinearGuard::new(CapVec::new(), |v: CapVec<BatteryFinding>| {
         v.drop_with_alloc_elems(alloc);
     });
@@ -275,7 +276,7 @@ pub fn audit_batteries(lock: &Lock<'_>, members: &[&str]) -> BatteryAuditReport 
 
         // Exact exclusive transitive count: third-party packages `v != idx` reachable in the
         // full graph that become unreachable when `idx` is removed.
-        reachable_from(lock, &roots, &is_root_mask, Some(idx), None, &mut remaining, &mut queue);
+        reachable_from(lock, &roots, &is_root_mask, Some(idx), None, &mut remaining, &mut queue, alloc);
         let exclusive_transitive_count = lock
             .packages
             .iter()
@@ -293,13 +294,14 @@ pub fn audit_batteries(lock: &Lock<'_>, members: &[&str]) -> BatteryAuditReport 
                     .iter()
                     .filter_map(|&parent_idx| lock.packages.get(parent_idx))
                     .map(named),
+                    alloc,
             );
             required_by.sort_unstable();
             required_by.dedup_with(drop);
         }
 
         // Grow before transferring ownership of the dependent names.
-        findings.reserve(1);
+        findings.reserve(1, alloc);
         findings.push(BatteryFinding {
             package_name: pkg.name.as_str().to_owned(),
             version: pkg.version.to_string(),
@@ -311,11 +313,12 @@ pub fn audit_batteries(lock: &Lock<'_>, members: &[&str]) -> BatteryAuditReport 
             note: replacement.note,
             exclusive_transitive_count,
             required_by: LinearGuard::dismiss(required_by),
-        });
+        },
+        alloc);
     }
 
     // Exact aggregate reduction when swapping all matched direct workspace dependencies.
-    reachable_from(lock, &roots, &is_root_mask, None, Some(&matched_direct_mask), &mut remaining, &mut queue);
+    reachable_from(lock, &roots, &is_root_mask, None, Some(&matched_direct_mask), &mut remaining, &mut queue, alloc);
     let (eliminable_total_crates, eliminable_transitive_crates) = lock
         .packages
         .iter()
@@ -501,7 +504,7 @@ mod tests {
     use super::*;
 
     fn report_for(lock: &Lock<'_>, members: &[&str]) -> LinearGuard<BatteryAuditReport, fn(BatteryAuditReport)> {
-        let report = with alloc = blaze_own::testing::heap().alloc() { audit_batteries(lock, members) };
+        let report = { let alloc = blaze_own::testing::heap().alloc(); audit_batteries(lock, members, alloc) };
         LinearGuard::new(report, |it: BatteryAuditReport| it.drop_with(blaze_own::testing::heap().alloc()))
     }
 

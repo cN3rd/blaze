@@ -18,7 +18,7 @@
 //! Zero `core::fmt`, zero `as` casts, zero `stored_alloc_adts`, zero `unsafe`.
 
 #![no_std]
-#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 #![deny(blaze::std_use)]
 #![forbid(unsafe_code)]
@@ -473,12 +473,13 @@ fn format_github_attestation_url(
 fn push_len16_str(
     out: &mut CapVec<u8>,
     s: &str,
-) -> Result<(), StreamDriverError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), StreamDriverError> {
     let bytes = s.as_bytes();
     let len = u16::try_from(bytes.len()).map_err(|_| StreamDriverError::InvalidPrebuiltEnvelope)?;
-    out.try_extend_from_slice(&len.to_le_bytes())
+    out.try_extend_from_slice(&len.to_le_bytes(), alloc)
         .map_err(|_| StreamDriverError::AllocFailure)?;
-    out.try_extend_from_slice(bytes)
+    out.try_extend_from_slice(bytes, alloc)
         .map_err(|_| StreamDriverError::AllocFailure)
 }
 
@@ -519,7 +520,8 @@ pub fn copy_fixed_url(raw: &str) -> Result<FixedString<MAX_URL_BYTES>, StreamDri
 pub fn encode_prebuilt_envelope<'a>(
     hdr: &PrebuiltEnvelopeHeader,
     payload: &[u8],
-) -> Result<Guarded<'a, CapVec<u8>>, StreamDriverError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Guarded<'a, CapVec<u8>>, StreamDriverError> {
     let entries = hdr.manifest.entries();
     let entry_count =
         u16::try_from(entries.len()).map_err(|_| StreamDriverError::InvalidPrebuiltEnvelope)?;
@@ -527,35 +529,35 @@ pub fn encode_prebuilt_envelope<'a>(
         u32::try_from(payload.len()).map_err(|_| StreamDriverError::InvalidPrebuiltEnvelope)?;
 
     let mut out = guard(
-        CapVec::try_with_capacity(1024usize.saturating_add(payload.len()))
+        CapVec::try_with_capacity(1024usize.saturating_add(payload.len()), alloc)
             .map_err(|_| StreamDriverError::AllocFailure)?,
         alloc,
     );
-    out.0.try_extend_from_slice(&PREBUILT_ENVELOPE_MAGIC)
+    out.0.try_extend_from_slice(&PREBUILT_ENVELOPE_MAGIC, alloc)
         .map_err(|_| StreamDriverError::AllocFailure)?;
-    out.0.try_extend_from_slice(&PREBUILT_ENVELOPE_VERSION.to_le_bytes())
+    out.0.try_extend_from_slice(&PREBUILT_ENVELOPE_VERSION.to_le_bytes(), alloc)
         .map_err(|_| StreamDriverError::AllocFailure)?;
-    out.0.try_push(hdr.stream_mode.to_u8())
+    out.0.try_push(hdr.stream_mode.to_u8(), alloc)
         .map_err(|_| StreamDriverError::AllocFailure)?;
     let kind_byte: u8 = match hdr.manifest.artifact_kind {
         ArtifactKind::StandaloneAot => 0,
         ArtifactKind::SignedJitRecords => 1,
     };
-    out.0.try_push(kind_byte).map_err(|_| StreamDriverError::AllocFailure)?;
+    out.0.try_push(kind_byte, alloc).map_err(|_| StreamDriverError::AllocFailure)?;
 
     // AttestedBuildManifest fields.
-    push_len16_str(&mut out.0, hdr.manifest.repo.as_str())?;
-    push_len16_str(&mut out.0, hdr.manifest.commit_sha.as_str())?;
-    push_len16_str(&mut out.0, hdr.manifest.workflow_ref.as_str())?;
-    push_len16_str(&mut out.0, hdr.manifest.target_triple.as_str())?;
-    push_len16_str(&mut out.0, hdr.manifest.blaze_version.as_str())?;
-    push_len16_str(&mut out.0, hdr.manifest.package.as_str())?;
-    push_len16_str(&mut out.0, hdr.manifest.bin.as_str())?;
-    out.0.try_extend_from_slice(&hdr.manifest.bundle_blake3.0)
+    push_len16_str(&mut out.0, hdr.manifest.repo.as_str(), alloc)?;
+    push_len16_str(&mut out.0, hdr.manifest.commit_sha.as_str(), alloc)?;
+    push_len16_str(&mut out.0, hdr.manifest.workflow_ref.as_str(), alloc)?;
+    push_len16_str(&mut out.0, hdr.manifest.target_triple.as_str(), alloc)?;
+    push_len16_str(&mut out.0, hdr.manifest.blaze_version.as_str(), alloc)?;
+    push_len16_str(&mut out.0, hdr.manifest.package.as_str(), alloc)?;
+    push_len16_str(&mut out.0, hdr.manifest.bin.as_str(), alloc)?;
+    out.0.try_extend_from_slice(&hdr.manifest.bundle_blake3.0, alloc)
         .map_err(|_| StreamDriverError::AllocFailure)?;
-    out.0.try_extend_from_slice(&hdr.manifest.slsa_predicate_digest)
+    out.0.try_extend_from_slice(&hdr.manifest.slsa_predicate_digest, alloc)
         .map_err(|_| StreamDriverError::AllocFailure)?;
-    out.0.try_extend_from_slice(&entry_count.to_le_bytes())
+    out.0.try_extend_from_slice(&entry_count.to_le_bytes(), alloc)
         .map_err(|_| StreamDriverError::AllocFailure)?;
     for entry in entries {
         let ek: u8 = match entry.kind {
@@ -563,36 +565,36 @@ pub fn encode_prebuilt_envelope<'a>(
             EntryKind::Executable => 1,
             EntryKind::Symlink => 2,
         };
-        out.0.try_push(ek).map_err(|_| StreamDriverError::AllocFailure)?;
-        push_len16_str(&mut out.0, entry.path.as_str())?;
-        out.0.try_extend_from_slice(&entry.size_bytes.to_le_bytes())
+        out.0.try_push(ek, alloc).map_err(|_| StreamDriverError::AllocFailure)?;
+        push_len16_str(&mut out.0, entry.path.as_str(), alloc)?;
+        out.0.try_extend_from_slice(&entry.size_bytes.to_le_bytes(), alloc)
             .map_err(|_| StreamDriverError::AllocFailure)?;
-        out.0.try_extend_from_slice(&entry.blake3.0)
+        out.0.try_extend_from_slice(&entry.blake3.0, alloc)
             .map_err(|_| StreamDriverError::AllocFailure)?;
     }
 
     // OidcSlsaAttestation fields.
-    push_len16_str(&mut out.0, hdr.attestation.oidc_issuer.as_str())?;
-    push_len16_str(&mut out.0, hdr.attestation.predicate_type.as_str())?;
-    push_len16_str(&mut out.0, hdr.attestation.repo.as_str())?;
-    push_len16_str(&mut out.0, hdr.attestation.commit_sha.as_str())?;
-    push_len16_str(&mut out.0, hdr.attestation.workflow_ref.as_str())?;
-    push_len16_str(&mut out.0, hdr.attestation.target_triple.as_str())?;
-    out.0.try_extend_from_slice(&hdr.attestation.subject_sha256)
+    push_len16_str(&mut out.0, hdr.attestation.oidc_issuer.as_str(), alloc)?;
+    push_len16_str(&mut out.0, hdr.attestation.predicate_type.as_str(), alloc)?;
+    push_len16_str(&mut out.0, hdr.attestation.repo.as_str(), alloc)?;
+    push_len16_str(&mut out.0, hdr.attestation.commit_sha.as_str(), alloc)?;
+    push_len16_str(&mut out.0, hdr.attestation.workflow_ref.as_str(), alloc)?;
+    push_len16_str(&mut out.0, hdr.attestation.target_triple.as_str(), alloc)?;
+    out.0.try_extend_from_slice(&hdr.attestation.subject_sha256, alloc)
         .map_err(|_| StreamDriverError::AllocFailure)?;
-    out.0.try_extend_from_slice(&hdr.attestation.subject_blake3.0)
+    out.0.try_extend_from_slice(&hdr.attestation.subject_blake3.0, alloc)
         .map_err(|_| StreamDriverError::AllocFailure)?;
-    out.0.try_extend_from_slice(&hdr.attestation.slsa_predicate_digest)
+    out.0.try_extend_from_slice(&hdr.attestation.slsa_predicate_digest, alloc)
         .map_err(|_| StreamDriverError::AllocFailure)?;
 
     // Optional stream URLs + attested payload bytes.
-    push_len16_str(&mut out.0, hdr.boot_stream_url.as_str())?;
-    push_len16_str(&mut out.0, hdr.header_url.as_str())?;
-    push_len16_str(&mut out.0, hdr.payload_url.as_str())?;
-    push_len16_str(&mut out.0, hdr.monorepo_index_url.as_str())?;
-    out.0.try_extend_from_slice(&payload_len.to_le_bytes())
+    push_len16_str(&mut out.0, hdr.boot_stream_url.as_str(), alloc)?;
+    push_len16_str(&mut out.0, hdr.header_url.as_str(), alloc)?;
+    push_len16_str(&mut out.0, hdr.payload_url.as_str(), alloc)?;
+    push_len16_str(&mut out.0, hdr.monorepo_index_url.as_str(), alloc)?;
+    out.0.try_extend_from_slice(&payload_len.to_le_bytes(), alloc)
         .map_err(|_| StreamDriverError::AllocFailure)?;
-    out.0.try_extend_from_slice(payload)
+    out.0.try_extend_from_slice(payload, alloc)
         .map_err(|_| StreamDriverError::AllocFailure)?;
     Ok(out)
 }
@@ -804,7 +806,7 @@ fn resolve_spec_live<D: Driver, T: StreamTransport>(
     for _ in 0..MAX_RESOLVE_STEPS {
         match resolver.step() {
             PrebuiltStep::NeedProbe(source) => {
-                let mut wire = with alloc = alloc { Scratch::new() };
+                let mut wire = { Scratch::new(alloc) };
                 let mut decoded_for_hit: Option<PrebuiltEnvelopeHeader> = None;
                 let step_after = match source {
                     PrebuiltSource::LocalCas => {
@@ -1118,11 +1120,12 @@ pub fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
 /// Encodes a [`MonorepoIndex`] into canonical, BLAKE3-authenticated `BZMI01` wire bytes.
 fn encode_monorepo_index<'a>(
     index: &MonorepoIndex<'_>,
-) -> Result<Guarded<'a, CapVec<u8>>, StreamDriverError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Guarded<'a, CapVec<u8>>, StreamDriverError> {
     let entries = index.entries();
     let count = u32::try_from(entries.len()).map_err(|_| StreamDriverError::InvalidMonorepoIndex)?;
     let mut out = guard(
-        CapVec::try_with_capacity(BZMI_HEADER_BYTES + BZMI_TRAILER_BYTES)
+        CapVec::try_with_capacity(BZMI_HEADER_BYTES + BZMI_TRAILER_BYTES, alloc)
             .map_err(|_| StreamDriverError::AllocFailure)?,
         alloc,
     );
@@ -1134,9 +1137,7 @@ fn encode_monorepo_index<'a>(
                   bytes: &[u8]|
      -> Result<(), StreamDriverError> {
         h.update(bytes);
-        with alloc = alloc {
-            dst.try_extend_from_slice(bytes).map_err(|_| StreamDriverError::AllocFailure)
-        }
+        dst.try_extend_from_slice(bytes, alloc).map_err(|_| StreamDriverError::AllocFailure)
     };
 
     push_h(&mut out.0, &mut hasher, &MONOREPO_INDEX_MAGIC)?;
@@ -1169,7 +1170,7 @@ fn encode_monorepo_index<'a>(
     }
 
     let trailer = hasher.finalize();
-    out.0.try_extend_from_slice(&trailer)
+    out.0.try_extend_from_slice(&trailer, alloc)
         .map_err(|_| StreamDriverError::AllocFailure)?;
     Ok(out)
 }
@@ -1291,8 +1292,9 @@ fn is_lan_peer_url(url: &str) -> bool {
 pub fn collect_configured_peers<'a>(
     cli_peers: &[&str],
     env_peers: Option<&str>,
-) -> Result<Scratch<'a, ConfiguredSwarmPeer>, StreamDriverError> using alloc: Alloc<'a> {
-    let mut out = Scratch::new();
+    alloc: Alloc<'a>,
+) -> Result<Scratch<'a, ConfiguredSwarmPeer>, StreamDriverError> {
+    let mut out = Scratch::new(alloc);
     let mut next_id = 1u32;
 
     let mut push_one = |raw: &str| -> Result<(), StreamDriverError> {
@@ -1326,7 +1328,7 @@ pub fn collect_configured_peers<'a>(
         };
         let id = PeerId(next_id);
         next_id = next_id.saturating_add(1);
-        with alloc = alloc { out.try_push(ConfiguredSwarmPeer { id, is_lan, endpoint, initial_stats }) }
+        ({ out.try_push(ConfiguredSwarmPeer { id, is_lan, endpoint, initial_stats }, alloc) })
             .map_err(|_| StreamDriverError::AllocFailure)
     };
 
@@ -1600,7 +1602,7 @@ impl StreamTransport for HttpStreamTransport<'_> {
             match mailbox::answer("BZST01 stream header GET", &rx, wait) {
                 Ok(Some((got_key, fetched))) if got_key == key => match fetched {
                     Fetched::Answered { status: 200, body, .. } => {
-                        with alloc = alloc { out_buf.try_extend_from_slice(body.as_slice()) }
+                        ({ out_buf.try_extend_from_slice(body.as_slice(), alloc) })
                             .map_err(|_| StreamDriverError::AllocFailure)?;
                         Ok(())
                     }
@@ -1677,7 +1679,7 @@ impl StreamTransport for HttpStreamTransport<'_> {
             match mailbox::answer("BZST01 stream chunk Range-GET", &rx, wait) {
                 Ok(Some((got_key, fetched))) if got_key == key => match fetched {
                     Fetched::Answered { status, body, .. } if status == expected_status => {
-                        with alloc = alloc { out_buf.try_extend_from_slice(body.as_slice()) }
+                        ({ out_buf.try_extend_from_slice(body.as_slice(), alloc) })
                             .map_err(|_| StreamDriverError::AllocFailure)?;
                         let elapsed_us = u64::try_from(
                             self.clock.now().since(t0).unwrap_or_default().as_micros(),
@@ -1791,7 +1793,7 @@ impl<D: Driver> StreamChunkStore for LocalCasChunkStore<'_, D> {
         match self.lent.get(&key) {
             Ok(Some(held)) => {
                 let start = out_buf.len();
-                with alloc = alloc { out_buf.try_extend_from_slice(held.bytes) }
+                ({ out_buf.try_extend_from_slice(held.bytes, alloc) })
                     .map_err(|_| StreamDriverError::AllocFailure)?;
                 if !ct_eq_32(&blaze_ids::b3::hash(&out_buf.as_slice()[start..]), digest) {
                     return Err(StreamDriverError::ChunkStoreFailed);
@@ -1851,7 +1853,7 @@ struct PendingFetches<'a> {
 }
 
 impl<'a> PendingFetches<'a> {
-    fn new(launching: bool) -> Self using alloc: Alloc<'a> {
+    fn new(launching: bool, alloc: Alloc<'a>) -> Self {
         Self {
             queues: core::array::from_fn(|_| guard(blaze_hash::cap::OrderMap::new(), alloc)),
             launching,
@@ -1877,8 +1879,8 @@ impl<'a> PendingFetches<'a> {
         let tier = self.tier(source);
         let queue = &mut self.queues[tier];
         let owner = queue.1;
-        with alloc = owner {
-            let _ = queue.0.try_insert((source, chunk), range)
+        { let alloc = owner;
+            let _ = queue.0.try_insert((source, chunk), range, alloc)
                 .map_err(|_| StreamDriverError::AllocFailure)?;
         }
         Ok(())
@@ -1940,7 +1942,7 @@ impl<'id> StreamExecDriver<'id> {
             .ok_or(StreamDriverError::Stream(StreamExecError::MonorepoBinaryNotFound))?;
 
         let erased = blaze_own::Erased::new(alloc.alloc());
-        let mut header_bytes = with alloc = erased.handle() { Scratch::new() };
+        let mut header_bytes = { let alloc = erased.handle(); Scratch::new(alloc) };
         Descriptor::HEADER.fetch(
             &target_entry.binary.header_digest,
             target_entry.binary.header_url.as_str(),
@@ -2057,7 +2059,7 @@ impl<'id> StreamExecDriver<'id> {
 
         let erased = blaze_own::Erased::new(alloc.alloc());
         let scratch = erased.handle();
-        let mut pending = with alloc = scratch { PendingFetches::new(true) };
+        let mut pending = { let alloc = scratch; PendingFetches::new(true, alloc) };
 
         for _step in 0..MAX_LAUNCH_PUMP_STEPS {
             if self.swarm.scheduler.machine().is_launched() {
@@ -2179,7 +2181,7 @@ impl<'id> StreamExecDriver<'id> {
 
         let erased = blaze_own::Erased::new(alloc.alloc());
         let scratch = erased.handle();
-        let mut pending = with alloc = scratch { PendingFetches::new(false) };
+        let mut pending = { let alloc = scratch; PendingFetches::new(false, alloc) };
         pending.schedule(
             chosen_source,
             desc.chunk_id,
@@ -2249,7 +2251,7 @@ impl<'id> StreamExecDriver<'id> {
             }))?;
         let erased = blaze_own::Erased::new(alloc.alloc());
         let scratch = erased.handle();
-        let mut pending = with alloc = scratch { PendingFetches::new(false) };
+        let mut pending = { let alloc = scratch; PendingFetches::new(false, alloc) };
         // Prefer the fastest registered active peer or OriginCdn.
         self.swarm.actions.clear();
         let _ = self
@@ -2395,7 +2397,7 @@ impl<'id> StreamExecDriver<'id> {
             }
         };
 
-        let mut chunk_buf = with alloc = scratch { Scratch::new() };
+        let mut chunk_buf = { let alloc = scratch; Scratch::new(alloc) };
         let fetch_res = transport.fetch_chunk_timed(
             source,
             target_url.as_str(),
@@ -2822,35 +2824,32 @@ pub fn emit_stream_bundle_to_dir(
         let chunk_sz = usize::try_from(STREAM_CHUNK_SIZE).map_err(|_| StreamDriverError::BundleIoFailed)?;
         let chunks = artifact_bytes.chunks(chunk_sz);
         let slot_count = chunks.len();
-        let mut slots = with alloc = alloc { Scratch::new() };
-        let mut profiles = with alloc = alloc { Scratch::new() };
-        let mut weights = with alloc = alloc { Scratch::new() };
-        with alloc = alloc {
-            slots.try_reserve_exact(slot_count).map_err(|_| StreamDriverError::AllocFailure)?;
-            if !pgo_weights_hint.is_empty() {
-                weights.try_resize(slot_count, 0u64).map_err(|_| StreamDriverError::AllocFailure)?;
-                for hint in pgo_weights_hint {
-                    let index = usize::try_from(hint.slot_id).map_err(|_| StreamDriverError::BundleIoFailed)?;
-                    if let Some(weight) = weights.as_mut_slice().get_mut(index) {
-                        *weight = (*weight).max(hint.weight);
-                    }
+        let mut slots = { Scratch::new(alloc) };
+        let mut profiles = { Scratch::new(alloc) };
+        let mut weights = { Scratch::new(alloc) };
+        slots.try_reserve_exact(slot_count, alloc).map_err(|_| StreamDriverError::AllocFailure)?;
+        if !pgo_weights_hint.is_empty() {
+            weights.try_resize(slot_count, 0u64, alloc).map_err(|_| StreamDriverError::AllocFailure)?;
+            for hint in pgo_weights_hint {
+                let index = usize::try_from(hint.slot_id).map_err(|_| StreamDriverError::BundleIoFailed)?;
+                if let Some(weight) = weights.as_mut_slice().get_mut(index) {
+                    *weight = (*weight).max(hint.weight);
                 }
             }
         }
         for (idx, slice) in chunks.enumerate() {
             let sid = u32::try_from(idx).map_err(|_| StreamDriverError::BundleIoFailed)?;
             let hot_entry_count = weights.as_slice().get(idx).copied().unwrap_or(0);
-            with alloc = alloc {
-                if idx < 2 || hot_entry_count != 0 {
-                    profiles.try_push(PgoStartupProfile {
-                        slot_id: sid,
-                        startup_rank: (idx < 2).then_some(sid),
-                        hot_entry_count,
-                    }).map_err(|_| StreamDriverError::AllocFailure)?;
-                }
-                slots.try_push(SlotPayload { slot_id: sid, bytes: slice, shared_dep: false })
-                    .map_err(|_| StreamDriverError::AllocFailure)?;
+            if idx < 2 || hot_entry_count != 0 {
+                profiles.try_push(PgoStartupProfile {
+                    slot_id: sid,
+                    startup_rank: (idx < 2).then_some(sid),
+                    hot_entry_count,
+                },
+                alloc).map_err(|_| StreamDriverError::AllocFailure)?;
             }
+            slots.try_push(SlotPayload { slot_id: sid, bytes: slice, shared_dep: false }, alloc)
+                .map_err(|_| StreamDriverError::AllocFailure)?;
         }
 
         let bundle = LinearGuard::new(
@@ -2906,7 +2905,7 @@ pub fn emit_stream_bundle_to_dir(
 
         // Also emit single-flight `BZBT01` framed boot stream for 0-RTT HTTP/3.
         let boot_wire = LinearGuard::new(
-            with alloc = alloc { encode_boot_stream(&bundle, &[]) }.map_err(StreamDriverError::Stream)?,
+            { encode_boot_stream(&bundle, &[], alloc) }.map_err(StreamDriverError::Stream)?,
             |v| v.drop_with(alloc),
         );
         out_dir
@@ -2964,7 +2963,7 @@ pub fn emit_stream_bundle_to_dir(
             }
         }
         index.register(package, bin, target, bin_ref, ba).map_err(StreamDriverError::Stream)?;
-        let encoded_index = with alloc = alloc { encode_monorepo_index(&index)? };
+        let encoded_index = { encode_monorepo_index(&index, alloc)? };
         out_dir
             .publish(cx, &idx_path, Content::bytes(encoded_index.0.as_slice()), Durable::No)
             .map_err(|_: FsError| StreamDriverError::BundleIoFailed)?;
@@ -3022,7 +3021,7 @@ impl Descriptor {
                 digest
             } else {
                 self.check_format(payload)?;
-                return with alloc = alloc { out.try_extend_from_slice(payload) }
+                return { out.try_extend_from_slice(payload, alloc) }
                     .map_err(StreamDriverError::DescriptorAllocation);
             }
         } else {
@@ -3110,7 +3109,7 @@ pub fn stream_and_verify_prebuilt_payload<'bytes, 'id, D: Driver, T: StreamTrans
 
     match plan.stream_mode {
         PrebuiltStreamMode::BootStreamBzbt01 => {
-            let mut boot_wire = with alloc = scratch { Scratch::new() };
+            let mut boot_wire = { let alloc = scratch; Scratch::new(alloc) };
             Descriptor::BOOT.load(
                 artifact, plan, plan.boot_stream_url.as_str(), transport,
                 chunk_store, &mut boot_wire, scratch,
@@ -3183,7 +3182,7 @@ pub fn stream_and_verify_prebuilt_payload<'bytes, 'id, D: Driver, T: StreamTrans
                 return Err(StreamDriverError::InvalidPrebuiltEnvelope);
             }
             let raw_driver = if !plan.monorepo_index_url.is_empty() {
-                let mut bzmi_bytes = with alloc = scratch { Scratch::new() };
+                let mut bzmi_bytes = { let alloc = scratch; Scratch::new(alloc) };
                 Descriptor::INDEX.load(
                     artifact, plan, plan.monorepo_index_url.as_str(), transport,
                     chunk_store, &mut bzmi_bytes, scratch,
@@ -3205,7 +3204,7 @@ pub fn stream_and_verify_prebuilt_payload<'bytes, 'id, D: Driver, T: StreamTrans
                     alloc,
                 )?
             } else {
-                let mut hdr_bytes = with alloc = scratch { Scratch::new() };
+                let mut hdr_bytes = { let alloc = scratch; Scratch::new(alloc) };
                 Descriptor::HEADER.load(
                     artifact, plan, plan.header_url.as_str(), transport,
                     chunk_store, &mut hdr_bytes, scratch,

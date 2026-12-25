@@ -94,32 +94,32 @@ fn offset_count(rows: usize) -> Result<usize, EncError> {
 }
 
 /// Each string's end, from a 0 before the first, and the total bytes for sizing.
-fn ends<'a>(strs: &[&[u8]]) -> Result<(LinearGuard<Vec<u64>, impl FnOnce(Vec<u64>)>, usize), EncError>
-using alloc: Alloc<'a> {
-    let mut ends = super::scratch(offset_count(strs.len())?)?;
+fn ends<'a>(strs: &[&[u8]], alloc: Alloc<'a>) -> Result<(LinearGuard<Vec<u64>, impl FnOnce(Vec<u64>)>, usize), EncError>
+{
+    let mut ends = super::scratch(offset_count(strs.len())?, alloc)?;
     let mut at = 0u64;
-    ends.push(0);
+    ends.push(0, alloc);
     for s in strs {
         at = at.checked_add(s.len().widen_to::<u64>()).ok_or(EncError::TooLong {
             what: "a string column's bytes",
             len: usize::MAX,
         })?;
-        ends.push(at);
+        ends.push(at, alloc);
     }
     Ok((ends, usize::try_from(at).unwrap_or(usize::MAX)))
 }
 
 /// Bytes the plain column of `strs` takes.
-fn plain_size(strs: &[&[u8]]) -> Result<usize, EncError> using alloc: Alloc<'_> {
-    let (ends, total) = ends(strs)?;
+fn plain_size(strs: &[&[u8]], alloc: Alloc<'_>) -> Result<usize, EncError> {
+    let (ends, total) = ends(strs, alloc)?;
     Ok(total.saturating_add(9).saturating_add(ints_size(&ends, IntPolicy::CONSTANT, alloc)?))
 }
 
 /// FSST's table for `strs` from its sample, and the bytes its column is estimated to take.
-fn fsst_estimate(strs: &[&[u8]]) -> Result<(Table, usize), EncError> using alloc: Alloc<'_> {
-    let (ends, total) = ends(strs)?;
+fn fsst_estimate(strs: &[&[u8]], alloc: Alloc<'_>) -> Result<(Table, usize), EncError> {
+    let (ends, total) = ends(strs, alloc)?;
     let stride = (total / fsst::SAMPLE).max(1);
-    let mut sample = super::scratch::<&[u8]>(0)?;
+    let mut sample = super::scratch::<&[u8]>(0, alloc)?;
     let mut raw = 0usize;
     for s in strs.iter().step_by(stride) {
         if raw >= fsst::SAMPLE {
@@ -131,14 +131,14 @@ fn fsst_estimate(strs: &[&[u8]]) -> Result<(Table, usize), EncError> using alloc
         if s.is_empty() {
             continue;
         }
-        sample.try_reserve(1)?;
-        sample.push(s);
+        sample.try_reserve(1, alloc)?;
+        sample.push(s, alloc);
         raw += s.len();
     }
-    let table = Table::build(&sample)?;
-    let mut codes = super::scratch(0)?;
+    let table = Table::build(&sample, alloc)?;
+    let mut codes = super::scratch(0, alloc)?;
     for s in sample.iter() {
-        table.encode(s, &mut codes)?;
+        table.encode(s, &mut codes, alloc)?;
     }
     // Repeated references can make the product overflow even when the
     // estimated size after division fits. Preserve the chooser's exact ratio.
@@ -157,16 +157,17 @@ fn fsst_estimate(strs: &[&[u8]]) -> Result<(Table, usize), EncError> using alloc
 fn write_plain(
     strs: &[&[u8]],
     #[blaze::consumes] out: &mut Vec<u8>,
-) -> Result<(), EncError> using alloc: Alloc<'_> {
-    let (ends, _) = ends(strs)?;
-    out.put(&[KIND_PLAIN])?;
-    out.put(&len32(strs.len(), "a string column")?.to_le_bytes())?;
+    alloc: Alloc<'_>,
+) -> Result<(), EncError> {
+    let (ends, _) = ends(strs, alloc)?;
+    out.put(&[KIND_PLAIN], alloc)?;
+    out.put(&len32(strs.len(), "a string column")?.to_le_bytes(), alloc)?;
     let size_at = out.len();
-    out.put(&[0; 4])?;
-    let offsets = encode_ints(&ends, IntPolicy::CONSTANT, out)?;
+    out.put(&[0; 4], alloc)?;
+    let offsets = encode_ints(&ends, IntPolicy::CONSTANT, out, alloc)?;
     patch32(out, size_at, len32(offsets.bytes, "a string column's offsets")?)?;
     for s in strs {
-        out.put(s)?;
+        out.put(s, alloc)?;
     }
     Ok(())
 }
@@ -175,23 +176,24 @@ fn write_fsst(
     strs: &[&[u8]],
     table: &Table,
     #[blaze::consumes] out: &mut Vec<u8>,
-) -> Result<(), EncError> using alloc: Alloc<'_> {
-    let mut ends = super::scratch(offset_count(strs.len())?)?;
-    let mut codes = super::scratch(0)?;
-    ends.push(0u64);
+    alloc: Alloc<'_>,
+) -> Result<(), EncError> {
+    let mut ends = super::scratch(offset_count(strs.len())?, alloc)?;
+    let mut codes = super::scratch(0, alloc)?;
+    ends.push(0u64, alloc);
     for s in strs {
-        table.encode(s, &mut codes)?;
-        ends.push(codes.len().widen_to::<u64>());
+        table.encode(s, &mut codes, alloc)?;
+        ends.push(codes.len().widen_to::<u64>(), alloc);
     }
-    out.put(&[KIND_FSST])?;
-    out.put(&len32(strs.len(), "a string column")?.to_le_bytes())?;
-    out.put(&len32(table.size(), "a symbol table")?.to_le_bytes())?;
+    out.put(&[KIND_FSST], alloc)?;
+    out.put(&len32(strs.len(), "a string column")?.to_le_bytes(), alloc)?;
+    out.put(&len32(table.size(), "a symbol table")?.to_le_bytes(), alloc)?;
     let size_at = out.len();
-    out.put(&[0; 4])?;
-    table.write(out.zeros(table.size())?);
-    let offsets = encode_ints(&ends, IntPolicy::CONSTANT, out)?;
+    out.put(&[0; 4], alloc)?;
+    table.write(out.zeros(table.size(), alloc)?);
+    let offsets = encode_ints(&ends, IntPolicy::CONSTANT, out, alloc)?;
     patch32(out, size_at, len32(offsets.bytes, "a string column's offsets")?)?;
-    out.put(&codes)
+    out.put(&codes, alloc)
 }
 
 /// Appends `strs` as a column under `policy`. Supply the allocator of `out` for both
@@ -200,8 +202,9 @@ pub fn encode_strs(
     strs: &[&[u8]],
     policy: StrPolicy,
     #[blaze::consumes] out: &mut Vec<u8>,
+    alloc: Alloc<'_>,
 ) -> Result<StrChoice, EncError>
-using alloc: Alloc<'_> {
+{
     let count = len32(strs.len(), "a string column")?;
     let start = out.len();
     let codes_policy = IntPolicy { max_get: policy.max_get, dict: DictUse::Never, only: None };
@@ -217,19 +220,19 @@ using alloc: Alloc<'_> {
     let scheme = match policy.only {
         Some(only) => only,
         None => {
-            let mut codes = super::scratch(strs.len())?;
+            let mut codes = super::scratch(strs.len(), alloc)?;
             for &c in dict.codes() {
-                codes.push(u64::from(c));
+                codes.push(u64::from(c), alloc);
             }
             let codes_size = ints_size(&codes, codes_policy, alloc)?.saturating_add(9);
-            let (table, fsst_size) = fsst_estimate(strs)?;
+            let (table, fsst_size) = fsst_estimate(strs, alloc)?;
             all_table = Some(table);
-            let (table, dict_fsst_size) = fsst_estimate(dict.values())?;
+            let (table, dict_fsst_size) = fsst_estimate(dict.values(), alloc)?;
             dict_table = Some(table);
             let sizes = [
-                plain_size(strs)?,
+                plain_size(strs, alloc)?,
                 fsst_size,
-                codes_size.saturating_add(plain_size(dict.values())?),
+                codes_size.saturating_add(plain_size(dict.values(), alloc)?),
                 codes_size.saturating_add(dict_fsst_size),
             ];
             StrScheme::ALL.into_iter().zip(sizes)
@@ -240,38 +243,38 @@ using alloc: Alloc<'_> {
     };
     let mut symbols = 0;
     match scheme {
-        StrScheme::Plain => write_plain(strs, out)?,
+        StrScheme::Plain => write_plain(strs, out, alloc)?,
         StrScheme::Fsst => {
             let table = match all_table {
                 Some(table) => table,
-                None => fsst_estimate(strs)?.0,
+                None => fsst_estimate(strs, alloc)?.0,
             };
             symbols = table.len();
-            write_fsst(strs, &table, out)?;
+            write_fsst(strs, &table, out, alloc)?;
         }
         StrScheme::DictPlain | StrScheme::DictFsst => {
-            out.put(&[KIND_DICT])?;
-            out.put(&count.to_le_bytes())?;
+            out.put(&[KIND_DICT], alloc)?;
+            out.put(&count.to_le_bytes(), alloc)?;
             let size_at = out.len();
-            out.put(&[0; 4])?;
+            out.put(&[0; 4], alloc)?;
             let inner_at = out.len();
             if scheme == StrScheme::DictFsst {
                 let table = match dict_table {
                     Some(table) => table,
-                    None => fsst_estimate(dict.values())?.0,
+                    None => fsst_estimate(dict.values(), alloc)?.0,
                 };
                 symbols = table.len();
-                write_fsst(dict.values(), &table, out)?;
+                write_fsst(dict.values(), &table, out, alloc)?;
             } else {
-                write_plain(dict.values(), out)?;
+                write_plain(dict.values(), out, alloc)?;
             }
             let size = len32(out.len() - inner_at, "a dictionary's strings")?;
             patch32(out, size_at, size)?;
-            let mut codes = super::scratch(strs.len())?;
+            let mut codes = super::scratch(strs.len(), alloc)?;
             for &c in dict.codes() {
-                codes.push(u64::from(c));
+                codes.push(u64::from(c), alloc);
             }
-            let _ = encode_ints(&codes, codes_policy, out)?;
+            let _ = encode_ints(&codes, codes_policy, out, alloc)?;
         }
     }
     Ok(StrChoice { scheme, bytes: out.len() - start, symbols })
@@ -452,11 +455,11 @@ mod tests {
         // A stride of two visits only the empty first row.
         let bytes = alloc::vec![b'x'; 2 * fsst::SAMPLE];
         let rows: [&[u8]; 2] = [b"", &bytes];
-        let (table, estimate) = with alloc = global() { fsst_estimate(&rows) }.unwrap();
+        let (table, estimate) = { let alloc = global(); fsst_estimate(&rows, alloc) }.unwrap();
         assert!(table.is_empty());
         assert!(estimate >= 2 * bytes.len());
         let mut out = buffer();
-        let choice = with alloc = global() { super::encode_strs(&rows, super::StrPolicy::RECORD, &mut *out) }.unwrap();
+        let choice = { let alloc = global(); super::encode_strs(&rows, super::StrPolicy::RECORD, &mut *out, alloc) }.unwrap();
         assert_eq!(choice.scheme, super::StrScheme::Plain);
     }
 
@@ -464,7 +467,7 @@ mod tests {
     fn a_single_large_string_cannot_extend_the_sample() {
         let mut bytes = alloc::vec![b'a'; 2 * fsst::SAMPLE];
         let estimate = |s: &[u8]| {
-            with alloc = global() { fsst_estimate(&[s]) }.expect("a bounded sample").1
+            ({ let alloc = global(); fsst_estimate(&[s], alloc) }).expect("a bounded sample").1
         };
         let size = estimate(&bytes);
         bytes[fsst::SAMPLE..].fill(b'z');
@@ -475,9 +478,9 @@ mod tests {
     fn a_dictionary_with_no_strings_refuses_its_codes() {
         let mut data = buffer();
         let mut rows = buffer();
-        with alloc = global() {
-            write_fsst(&[], &fsst::Table::empty(), &mut *data).expect("empty strings");
-            encode_ints(&[0], IntPolicy::CONSTANT, &mut *rows).expect("one code");
+        { let alloc = global();
+            write_fsst(&[], &fsst::Table::empty(), &mut *data, alloc).expect("empty strings");
+            encode_ints(&[0], IntPolicy::CONSTANT, &mut *rows, alloc).expect("one code");
         };
         let (strings, _) = Flat::open(&data, 0).expect("empty strings");
         let codes = IntView::open(&rows).expect("one code");

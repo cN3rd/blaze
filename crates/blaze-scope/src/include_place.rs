@@ -112,8 +112,8 @@ pub fn include_place<'a>(package: &str, seen: Option<SeenRoot<'_>>, calling: &st
                         up = up.checked_add(1)?;
                     }
                 }
-                name => with alloc = alloc {
-                    segments.0.push(name);
+                name => {
+                    segments.0.push(name, alloc);
                 },
             }
         }

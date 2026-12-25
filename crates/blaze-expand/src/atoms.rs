@@ -349,11 +349,11 @@ pub struct Built<'b> {
 impl Built<'_> {
     /// Appends to `out` the rows of a stream whose tokens were interned as `interned` (the
     /// ids [`AtomsBuilder::intern`] gave, in the stream's order).
-    pub fn rows(&self, interned: &[u32], out: &mut CapVec<u8>) using alloc: Alloc<'_> {
+    pub fn rows(&self, interned: &[u32], out: &mut CapVec<u8>, alloc: Alloc<'_>) {
         // An unknown id must produce a row that every table rejects.
         for &id in interned {
             let mapped = self.ids.get(wide(id)).copied().unwrap_or(u32::MAX);
-            out.extend_from_slice(&mapped.to_le_bytes());
+            out.extend_from_slice(&mapped.to_le_bytes(), alloc);
         }
     }
 }
@@ -433,14 +433,14 @@ impl<'b> AtomsBuilder<'b> {
     }
 
     /// Twice the slots (16 at first), every atom placed again.
-    fn grow(&mut self) -> Result<(), AtomsError> using alloc: Alloc<'_> {
+    fn grow(&mut self, alloc: Alloc<'_>) -> Result<(), AtomsError> {
         let current = self.made.0.len().max(self.slots.0.len());
         let slots = current.checked_mul(2).and_then(usize::checked_next_power_of_two)
             .ok_or(AtomsError::TooLarge)?.max(16);
         let additional = slots - self.slots.0.len();
-        self.slots.0.try_reserve(additional)?;
+        self.slots.0.try_reserve(additional, alloc)?;
         self.slots.0.clear();
-        self.slots.0.resize(slots, 0);
+        self.slots.0.resize(slots, 0, alloc);
         for (index, &made) in self.made.0.iter().enumerate() {
             let text = self.text_of(made).ok_or(AtomsError::TextEnd { atom: index })?;
             let at = self.slot(made.word, made.suffix_len, text).ok_or(AtomsError::TooLarge)?;
@@ -460,19 +460,19 @@ impl<'b> AtomsBuilder<'b> {
     /// [`AtomsBuilder::intern`] of text given as bytes that are a whole `str` (a stream's own
     /// [`TokenStream::bytes_at`]).
     fn intern_bytes(&mut self, kind: TokenKind, text: &[u8]) -> Result<u32, AtomsError> {
-        with alloc = self.made.1 {
-            self.intern_bytes_in(kind, text)
+        { let alloc = self.made.1;
+            self.intern_bytes_in(kind, text, alloc)
         }
     }
 
-    fn intern_bytes_in(&mut self, kind: TokenKind, text: &[u8]) -> Result<u32, AtomsError> using alloc: Alloc<'_> {
+    fn intern_bytes_in(&mut self, kind: TokenKind, text: &[u8], alloc: Alloc<'_>) -> Result<u32, AtomsError> {
         let (word, suffix_len) = word_of(kind);
         let word = match self.plant {
             AtomPlant::None => word,
             AtomPlant::SpacingDropped => word & !SPACING_BITS,
         };
         if self.made.0.len() >= self.slots.0.len() / 2 {
-            self.grow()?;
+            self.grow(alloc)?;
         }
         let at = self.slot(word, suffix_len, text).ok_or(AtomsError::TooLarge)?;
         let slot = self.slots.0.get_mut(at).ok_or(AtomsError::TooLarge)?;
@@ -483,17 +483,17 @@ impl<'b> AtomsBuilder<'b> {
         let id = u32::try_from(self.made.0.len()).ok().filter(|id| *id < u32::MAX).ok_or(AtomsError::TooLarge)?;
         let start = u32::try_from(self.text.0.len()).map_err(|_| AtomsError::TooLarge)?;
         let end = u32::try_from(text.len()).ok().and_then(|len| start.checked_add(len)).ok_or(AtomsError::TooLarge)?;
-        self.made.0.try_reserve(1)?;
-        self.text.0.try_reserve(text.len())?;
-        self.text.0.extend_from_slice(text);
-        self.made.0.push(Made { word, suffix_len, start, end });
+        self.made.0.try_reserve(1, alloc)?;
+        self.text.0.try_reserve(text.len(), alloc)?;
+        self.text.0.extend_from_slice(text, alloc);
+        self.made.0.push(Made { word, suffix_len, start, end }, alloc);
         *slot = id + 1;
         Ok(id)
     }
 
     /// Interns every token of `stream`, appending each one's id to `interned` in order.
-    pub fn intern_stream(&mut self, stream: &TokenStream<'_>, interned: &mut CapVec<u32>) -> Result<(), AtomsError> using alloc: Alloc<'_> {
-        interned.try_reserve(stream.len())?;
+    pub fn intern_stream(&mut self, stream: &TokenStream<'_>, interned: &mut CapVec<u32>, alloc: Alloc<'_>) -> Result<(), AtomsError> {
+        interned.try_reserve(stream.len(), alloc)?;
         let old_ids = interned.len();
         let old_atoms = self.len();
         let old_text = self.text.0.len();
@@ -517,7 +517,7 @@ impl<'b> AtomsBuilder<'b> {
         });
         for (at, token) in stream.tokens().iter().enumerate() {
             let id = pending.0.intern_bytes(token.kind, stream.bytes_at(at))?;
-            pending.1.push(id);
+            pending.1.push(id, alloc);
         }
         let _ = LinearGuard::dismiss(pending);
         Ok(())
@@ -539,13 +539,13 @@ impl<'b> AtomsBuilder<'b> {
 
     fn first_use_order(&self) -> Guarded<'b, CapVec<u32>> {
         let alloc = self.made.1;
-        with alloc = alloc {
+        {
             // One u32 per Made already allocated by intern, never a decoded count.
             let capacity = self.len().min(crate::limit::OUTPUT_BYTES / core::mem::size_of::<u32>());
-            let mut order = guard(CapVec::<u32>::with_capacity(capacity), alloc);
+            let mut order = guard(CapVec::<u32>::with_capacity(capacity, alloc), alloc);
             // Each successful intern stored the index plus one as a u32.
             for index in (0..u32::MAX).take(self.len()) {
-                order.0.push(index);
+                order.0.push(index, alloc);
             }
             order
         }
@@ -560,13 +560,13 @@ impl<'b> AtomsBuilder<'b> {
     /// The table with atom `order[i]` (an interning id) at place `i`.
     fn built(&self, order: &[u32]) -> Built<'b> {
         let alloc = self.made.1;
-        with alloc = alloc {
+        {
             // The permutation has one entry per live Made (16 bytes vs ATOM's 12).
             let atom_bytes = order.len().min(crate::limit::OUTPUT_BYTES / ATOM) * ATOM;
             let text_bytes = self.text.0.len().min(crate::limit::OUTPUT_BYTES);
-            let mut atoms = GuardedVec::new(guard(CapVec::<u8>::with_capacity(atom_bytes), alloc));
-            let mut text = GuardedVec::new(guard(CapVec::<u8>::with_capacity(text_bytes), alloc));
-            let mut ids = GuardedVec::new(guard(CapVec::<u32>::from_elem(u32::MAX, order.len()), alloc));
+            let mut atoms = GuardedVec::new(guard(CapVec::<u8>::with_capacity(atom_bytes, alloc), alloc));
+            let mut text = GuardedVec::new(guard(CapVec::<u8>::with_capacity(text_bytes, alloc), alloc));
+            let mut ids = GuardedVec::new(guard(CapVec::<u32>::from_elem(u32::MAX, order.len(), alloc), alloc));
             for (place, &index) in (0..u32::MAX).zip(order) {
                 let index = wide(index);
                 let row = self.made.0.get(index).and_then(|&made| Some((made, self.text_of(made)?)));
@@ -639,8 +639,8 @@ mod tests {
     ) -> Result<(Built<'static>, Guarded<'static, CapVec<u8>>), Broke> {
         let alloc = blaze_own::testing::heap().alloc();
         let mut builder = AtomsBuilder::planted(alloc, seed, plant);
-        let mut interned = with alloc = alloc {
-            guard(CapVec::from_elem(0, tokens.len()), alloc)
+        let mut interned = {
+            guard(CapVec::from_elem(0, tokens.len(), alloc), alloc)
         };
         for step in 0..tokens.len() {
             let at = if backward { tokens.len() - 1 - step } else { step };
@@ -649,9 +649,7 @@ mod tests {
         }
         let built = builder.finish();
         let mut rows = guard(CapVec::<u8>::new(), alloc);
-        with alloc = alloc {
-            built.rows(&interned.0, &mut rows.0);
-        }
+        built.rows(&interned.0, &mut rows.0, alloc);
         Ok((built, rows))
     }
 
@@ -661,16 +659,14 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let ctx = Ctx::root(Edition::E2021);
         let count = usize::try_from(tape.below(40, "tokens")).map_err(|_| harness("a count past the machine's word"))?;
-        let mut tokens = with alloc = alloc {
-            guard(CapVec::with_capacity(count), alloc)
+        let mut tokens = {
+            guard(CapVec::with_capacity(count, alloc), alloc)
         };
         let mut stream = TokenStream::new_in(alloc);
         for _ in 0..count {
             let (kind, text) = token(tape)?;
             stream.push(kind, text, ctx).map_err(|_| harness("a token was not pushed"))?;
-            with alloc = alloc {
-                tokens.0.push((kind, text));
-            }
+            tokens.0.push((kind, text), alloc);
         }
         let (one, one_rows) = written(&tokens.0, false, 1, plant)?;
         let (two, two_rows) = written(&tokens.0, true, tape.below(u64::MAX, "seed"), plant)?;
@@ -738,9 +734,7 @@ mod tests {
         assert_eq!(builder.intern(TokenKind::Ident { raw: Raw::No, spacing: Spacing::Alone }, "caf\u{e9}"), Ok(a));
         let built = builder.finish();
         let mut rows = guard(CapVec::<u8>::new(), alloc);
-        with alloc = alloc {
-            built.rows(&[a, b, a], &mut rows.0);
-        }
+        built.rows(&[a, b, a], &mut rows.0, alloc);
         let atoms = crate::ok(Atoms::of(&built.atoms, &built.text));
         assert_eq!(atoms.len(), 2);
         assert_eq!(atoms.atom(built.ids[0]), Some((TokenKind::Ident { raw: Raw::No, spacing: Spacing::Alone }, "caf\u{e9}")));
@@ -748,11 +742,9 @@ mod tests {
         assert_eq!(Atoms::of(&built.atoms[..built.atoms.len() - 1], &built.text).err(), Some(AtomsError::CutAtom { len: 23 }));
         let cut = &built.text[..built.text.len() - 1];
         assert!(matches!(Atoms::of(&built.atoms, cut), Err(AtomsError::TextNotUtf8(error)) if error.error_len().is_none()));
-        let copy = |bytes: &[u8]| with alloc = alloc { guard(CapVec::from_slice(bytes), alloc) };
+        let copy = |bytes: &[u8]| { guard(CapVec::from_slice(bytes, alloc), alloc) };
         let mut longer = copy(&built.text);
-        with alloc = alloc {
-            longer.0.push(b'x');
-        }
+        longer.0.push(b'x', alloc);
         assert_eq!(Atoms::of(&built.atoms, &longer.0).err(), Some(AtomsError::TextLeft { end: 5, len: 6 }));
         let ident = crate::ok(usize::try_from(built.ids[0])) * super::ATOM;
         let mut word = copy(&built.atoms);

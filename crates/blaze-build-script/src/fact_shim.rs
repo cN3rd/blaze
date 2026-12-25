@@ -160,7 +160,7 @@ pub fn encode_probes(host: &str, table: &Table<'_>, out: &mut GuardedVec<'_, u8>
 }
 
 /// Decodes a `probes` file written by [`encode_probes`].
-pub fn decode_probes<'b, 'a>(bytes: &'b [u8]) -> Result<(&'b str, GuardedVec<'a, Row>), ShimError> using alloc: Alloc<'a> {
+pub fn decode_probes<'b, 'a>(bytes: &'b [u8], alloc: Alloc<'a>) -> Result<(&'b str, GuardedVec<'a, Row>), ShimError> {
     let rest = bytes.strip_prefix(PROBES_HEAD).ok_or(ShimError::Probes)?;
     let nl = rest.iter().position(|&b| b == b'\n').ok_or(ShimError::Probes)?;
     let host_bytes = rest.get(..nl).ok_or(ShimError::Probes)?;
@@ -172,7 +172,7 @@ pub fn decode_probes<'b, 'a>(bytes: &'b [u8]) -> Result<(&'b str, GuardedVec<'a,
     if body.len() != expected || !probe_host(host, count) {
         return Err(ShimError::Probes);
     }
-    let mut rows: GuardedVec<'a, Row> = GuardedVec::with_capacity(count);
+    let mut rows: GuardedVec<'a, Row> = GuardedVec::with_capacity(count, alloc);
     for mut chunk in body.chunks_exact(33) {
         let key = read_array(&mut chunk, ShimError::Probes)?;
         let accepted = match chunk.first().copied() {
@@ -282,15 +282,15 @@ pub fn ask_rustc_probe<'a>(
             refuse_rustc_probe(args, &["argument ", at.as_str(), ": ", refused.why.words()], alloc)
         }
         Ok(Ask::Version { verbose }) => {
-            let subject = with alloc = alloc { facts::subject(&facts::Fact::RustcVersion { verbose }) };
+            let subject = { facts::subject(&facts::Fact::RustcVersion { verbose }, alloc) };
             let stdout = probe::version(verbose, host, alloc);
             Reply { code: 0, stdout, stderr: GuardedString::new_in(alloc), answered: true, subject }
         }
         Ok(Ask::Print { what: "target-features", target }) => {
             let eff = target.unwrap_or(host);
-            match (with alloc = alloc { probe::target_features(eff) }) {
+            match { probe::target_features(eff, alloc) } {
                 Some(stdout) => {
-                    let subject = with alloc = alloc { facts::subject(&facts::Fact::RustcPrintTargetFeatures { target }) };
+                    let subject = { facts::subject(&facts::Fact::RustcPrintTargetFeatures { target }, alloc) };
                     Reply { code: 0, stdout, stderr: GuardedString::new_in(alloc), answered: true, subject }
                 }
                 None => refuse_rustc_probe(args, &["`--print target-features` for `", eff, "` is not in the pinned feature table"], alloc),
@@ -431,7 +431,7 @@ pub fn ask<'a>(argv0: &str, args: &[&str], pins: Option<&Pins<'_>>, alloc: Alloc
     let name = program_name(argv0);
     let question = if PROGRAMS.contains(&name) { facts::question(name, args) } else { None };
     let subject = match &question {
-        Some(fact) => with alloc = alloc { facts::subject(fact) },
+        Some(fact) => { facts::subject(fact, alloc) },
         None => {
             let mut s = GuardedString::from_str_in(name, alloc);
             for arg in args {
@@ -932,8 +932,8 @@ mod tests {
         const HOST: &str = "aarch64-unknown-linux-gnu";
         let alloc = blaze_own::testing::heap().alloc();
 
-        let mut rows = with alloc = alloc { crate::probe::pinned_rows(HOST, crate::pinned::TEMPO) };
-        let ships = with alloc = alloc { crate::probe_ask::ships_rows(HOST, ["core", "std"]) };
+        let mut rows = { crate::probe::pinned_rows(HOST, crate::pinned::TEMPO, alloc) };
+        let ships = { crate::probe_ask::ships_rows(HOST, ["core", "std"], alloc) };
         rows.extend_from_slice(ships.as_slice());
         rows.sort_unstable_by_key(|row| row.key);
         let table = crate::probe::Table { rows: rows.as_slice() };
@@ -941,10 +941,10 @@ mod tests {
         // Round-trip probe table encoding/decoding (and reject truncated/corrupt payloads).
         let mut encoded = GuardedVec::new_in(alloc);
         super::encode_probes(HOST, &table, &mut encoded);
-        let (decoded_host, decoded_rows) = (with alloc = alloc { super::decode_probes(encoded.as_slice()) }).required("decode probes");
+        let (decoded_host, decoded_rows) = ({ super::decode_probes(encoded.as_slice(), alloc) }).required("decode probes");
         assert_eq!(decoded_host, HOST);
         assert_eq!(decoded_rows.len(), table.rows.len());
-        assert_eq!((with alloc = alloc { super::decode_probes(&encoded.as_slice()[..encoded.len() - 1]) }).err(), Some(ShimError::Probes));
+        assert_eq!(({ super::decode_probes(&encoded.as_slice()[..encoded.len() - 1], alloc) }).err(), Some(ShimError::Probes));
 
         let decoded_table = crate::probe::Table { rows: decoded_rows.as_slice() };
 

@@ -259,27 +259,27 @@ mod dag {
             self.notes.drop_with(alloc);
         }
 
-        pub(super) fn clone_in(&self) -> Task using alloc: Alloc<'_> {
+        pub(super) fn clone_in(&self, alloc: Alloc<'_>) -> Task {
             let mut deps = Vec::new();
             for dep in self.deps.iter() {
-                deps.push(String::from_str(dep.as_str()));
+                deps.push(String::from_str(dep.as_str(), alloc), alloc);
             }
             let mut touches = Vec::new();
             for path in self.touches.iter() {
-                touches.push(String::from_str(path.as_str()));
+                touches.push(String::from_str(path.as_str(), alloc), alloc);
             }
             Task {
-                id: String::from_str(self.id.as_str()),
-                title: String::from_str(self.title.as_str()),
+                id: String::from_str(self.id.as_str(), alloc),
+                title: String::from_str(self.title.as_str(), alloc),
                 status: self.status,
                 priority: self.priority,
                 deps,
                 touches,
-                owner: self.owner.as_ref().map(|s| String::from_str(s.as_str())),
-                branch: self.branch.as_ref().map(|s| String::from_str(s.as_str())),
-                commit: self.commit.as_ref().map(|s| String::from_str(s.as_str())),
+                owner: self.owner.as_ref().map(|s| String::from_str(s.as_str(), alloc)),
+                branch: self.branch.as_ref().map(|s| String::from_str(s.as_str(), alloc)),
+                commit: self.commit.as_ref().map(|s| String::from_str(s.as_str(), alloc)),
                 pr: self.pr,
-                notes: self.notes.as_ref().map(|s| String::from_str(s.as_str())),
+                notes: self.notes.as_ref().map(|s| String::from_str(s.as_str(), alloc)),
             }
         }
     }
@@ -370,37 +370,41 @@ mod dag {
         write: impl for<'o, 's, 'a> FnOnce(
             &'o mut blaze_text::put::TextSink<'s, 'a>,
         ) -> &'o mut blaze_text::put::TextSink<'s, 'a>,
-    ) -> DagError using alloc: Alloc<'_> {
-        DagError::of(frame_text_in(write))
+        alloc: Alloc<'_>,
+    ) -> DagError {
+        DagError::of(frame_text_in(write, alloc))
     }
 
     /// Strictly parses and validates a JSON document into a [`TaskFile`].
     pub(super) fn parse_task_file(
         raw_json: &str,
         file_label: &str,
-    ) -> Result<TaskFile, DagError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<TaskFile, DagError> {
         let root = json::parse(raw_json).map_err(|err| {
             err_text(|out| {
                 out.str("invalid JSON in ")
                     .str(file_label)
                     .str(": ")
                     .put_display(&err)
-            })
+            },
+            alloc)
         })?;
-        parse_task_value(&root)
+        parse_task_value(&root, alloc)
     }
 
-    fn parse_task_value(root: &Value) -> Result<TaskFile, DagError> using alloc: Alloc<'_> {
+    fn parse_task_value(root: &Value, alloc: Alloc<'_>) -> Result<TaskFile, DagError> {
         let Value::Map(top) = root else {
             return Err(err_text(|out| {
                 out.str("top-level JSON value must be an object")
-            }));
+            },
+            alloc));
         };
 
         let mut unknown_top = LinearGuard::new(Vec::<String>::new(), |v| v.drop_with_alloc_elems(alloc));
         for (key, _) in top.iter() {
             if key != "version" && key != "tasks" {
-                unknown_top.push(String::from_str(key));
+                unknown_top.push(String::from_str(key, alloc), alloc);
             }
         }
         if !unknown_top.is_empty() {
@@ -409,7 +413,8 @@ mod dag {
                 out.str("unknown top-level field(s): ");
                 join_strings(out, unknown_top.as_slice(), ", ");
                 out
-            }));
+            },
+            alloc));
         }
 
         let version = match top.get("version").and_then(Value::as_u64) {
@@ -417,43 +422,46 @@ mod dag {
             None | Some(_) => {
                 return Err(err_text(|out| {
                     out.str("unsupported or missing version (expected 1)")
-                }));
+                },
+                alloc));
             }
         };
 
         let Some(Value::List(raw_tasks)) = top.get("tasks") else {
-            return Err(err_text(|out| out.str("'tasks' must be a list")));
+            return Err(err_text(|out| out.str("'tasks' must be a list"), alloc));
         };
 
         let mut file = LinearGuard::new(TaskFile { version, tasks: Vec::new() }, |file| file.drop_with(alloc));
         for (idx, raw_task) in raw_tasks.iter().enumerate() {
-            file.tasks.push(parse_one_task(raw_task, idx)?);
+            file.tasks.push(parse_one_task(raw_task, idx, alloc)?, alloc);
         }
         // Validation already indexes and rejects duplicate IDs.
-        validate_dag(&file)?.drop_with_alloc_elems(alloc);
+        validate_dag(&file, alloc)?.drop_with_alloc_elems(alloc);
         Ok(LinearGuard::dismiss(file))
     }
 
     fn parse_one_task(
         raw: &Value,
         idx: usize,
-    ) -> Result<Task, DagError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Task, DagError> {
         let Value::Map(obj) = raw else {
             return Err(err_text(|out| {
                 out.str("tasks[").int(idx).str("] must be an object")
-            }));
+            },
+            alloc));
         };
 
         let tid_hint = LinearGuard::new(if let Some(Value::Text(s)) = obj.get("id") {
-            String::from_str(s.as_str())
+            String::from_str(s.as_str(), alloc)
         } else {
-            frame_text_in(|out| out.str("index ").int(idx))
+            frame_text_in(|out| out.str("index ").int(idx), alloc)
         }, |s| s.drop_with(alloc));
 
         let mut unknown = LinearGuard::new(Vec::<String>::new(), |v| v.drop_with_alloc_elems(alloc));
         for (key, _) in obj.iter() {
             if !ALLOWED_FIELDS.contains(&key) {
-                unknown.push(String::from_str(key));
+                unknown.push(String::from_str(key, alloc), alloc);
             }
         }
         if !unknown.is_empty() {
@@ -464,13 +472,14 @@ mod dag {
                     .str("' has unknown field(s): ");
                 join_strings(out, unknown.as_slice(), ", ");
                 out
-            }));
+            },
+            alloc));
         }
 
         let mut missing = LinearGuard::new(Vec::<&str>::new(), |v| v.drop_with(alloc));
         for &req in REQUIRED_FIELDS.iter() {
             if !obj.contains_key(req) {
-                missing.push(req);
+                missing.push(req, alloc);
             }
         }
         if !missing.is_empty() {
@@ -485,7 +494,8 @@ mod dag {
                     out.str(field);
                 }
                 out
-            }));
+            },
+            alloc));
         }
 
         let id = match obj.get("id").and_then(Value::as_str) {
@@ -495,7 +505,8 @@ mod dag {
                     out.str("tasks[")
                         .int(idx)
                         .str("].id must be non-empty kebab-case")
-                }));
+                },
+                alloc));
             }
         };
 
@@ -506,7 +517,8 @@ mod dag {
                     out.str("task '")
                         .str(id)
                         .str("': 'title' must be a non-empty string")
-                }));
+                },
+                alloc));
             }
         };
 
@@ -520,7 +532,8 @@ mod dag {
                             .str("': invalid status '")
                             .str(s)
                             .str("' (expected one of pending, in_progress, staged, done, blocked)")
-                    }));
+                    },
+                    alloc));
                 }
             },
             None => {
@@ -528,7 +541,8 @@ mod dag {
                     out.str("task '")
                         .str(id)
                         .str("': 'status' must be a valid status string")
-                }));
+                },
+                alloc));
             }
         };
 
@@ -539,7 +553,8 @@ mod dag {
                     out.str("task '")
                         .str(id)
                         .str("': 'priority' must be a non-negative integer")
-                }));
+                },
+                alloc));
             }
         };
 
@@ -552,7 +567,8 @@ mod dag {
                         out.str("task '")
                             .str(id)
                             .str("': 'pr' must be a non-negative integer")
-                    }));
+                    },
+                    alloc));
                 }
             },
             Some(
@@ -567,14 +583,15 @@ mod dag {
                     out.str("task '")
                         .str(id)
                         .str("': 'pr' must be a non-negative integer")
-                }));
+                },
+                alloc));
             }
         };
 
-        let deps = parse_deps_list(obj.get("deps"), id)?;
+        let deps = parse_deps_list(obj.get("deps"), id, alloc)?;
         let mut task = LinearGuard::new(Task {
-            id: String::from_str(id),
-            title: String::from_str(title),
+            id: String::from_str(id, alloc),
+            title: String::from_str(title, alloc),
             status,
             priority,
             deps,
@@ -585,24 +602,26 @@ mod dag {
             pr,
             notes: None,
         }, |task| task.drop_with_alloc(alloc));
-        task.touches = parse_touches_list(obj.get("touches"), id)?;
-        task.owner = parse_opt_str(obj.get("owner"), id, "owner", false)?;
-        task.branch = parse_opt_str(obj.get("branch"), id, "branch", false)?;
-        task.commit = parse_opt_str(obj.get("commit"), id, "commit", false)?;
-        task.notes = parse_opt_str(obj.get("notes"), id, "notes", true)?;
+        task.touches = parse_touches_list(obj.get("touches"), id, alloc)?;
+        task.owner = parse_opt_str(obj.get("owner"), id, "owner", false, alloc)?;
+        task.branch = parse_opt_str(obj.get("branch"), id, "branch", false, alloc)?;
+        task.commit = parse_opt_str(obj.get("commit"), id, "commit", false, alloc)?;
+        task.notes = parse_opt_str(obj.get("notes"), id, "notes", true, alloc)?;
         Ok(LinearGuard::dismiss(task))
     }
 
     fn parse_deps_list(
         val: Option<&Value>,
         tid: &str,
-    ) -> Result<Vec<String>, DagError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Vec<String>, DagError> {
         let Some(Value::List(items)) = val else {
             return Err(err_text(|out| {
                 out.str("task '")
                     .str(tid)
                     .str("': 'deps' must be a list of non-empty strings")
-            }));
+            },
+            alloc));
         };
         let mut out = LinearGuard::new(Vec::<String>::new(), |v| v.drop_with_alloc_elems(alloc));
         for item in items.iter() {
@@ -611,16 +630,18 @@ mod dag {
                     out.str("task '")
                         .str(tid)
                         .str("': 'deps' must be a list of non-empty strings")
-                }));
+                },
+                alloc));
             };
             if s.as_str().is_empty() {
                 return Err(err_text(|out| {
                     out.str("task '")
                         .str(tid)
                         .str("': 'deps' must be a list of non-empty strings")
-                }));
+                },
+                alloc));
             }
-            out.push(String::from_str(s.as_str()));
+            out.push(String::from_str(s.as_str(), alloc), alloc);
         }
         Ok(LinearGuard::dismiss(out))
     }
@@ -628,13 +649,15 @@ mod dag {
     fn parse_touches_list(
         val: Option<&Value>,
         tid: &str,
-    ) -> Result<Vec<String>, DagError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Vec<String>, DagError> {
         let Some(Value::List(items)) = val else {
             return Err(err_text(|out| {
                 out.str("task '")
                     .str(tid)
                     .str("': 'touches' must be a list of non-empty path strings")
-            }));
+            },
+            alloc));
         };
         let mut out = LinearGuard::new(Vec::<String>::new(), |v| v.drop_with_alloc_elems(alloc));
         for item in items.iter() {
@@ -643,9 +666,10 @@ mod dag {
                     out.str("task '")
                         .str(tid)
                         .str("': 'touches' must be a list of non-empty path strings")
-                }));
+                },
+                alloc));
             };
-            out.push(String::from_str(s.as_str()));
+            out.push(String::from_str(s.as_str(), alloc), alloc);
         }
         Ok(LinearGuard::dismiss(out))
     }
@@ -655,7 +679,8 @@ mod dag {
         tid: &str,
         field: &str,
         allow_empty: bool,
-    ) -> Result<Option<String>, DagError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Option<String>, DagError> {
         match val {
             None | Some(Value::Null) => Ok(None),
             Some(Value::Text(s)) => {
@@ -666,9 +691,10 @@ mod dag {
                             .str("': '")
                             .str(field)
                             .str("' must not be empty")
-                    }));
+                    },
+                    alloc));
                 }
-                Ok(Some(String::from_str(s.as_str())))
+                Ok(Some(String::from_str(s.as_str(), alloc)))
             }
             Some(
                 Value::Bool(_)
@@ -683,7 +709,8 @@ mod dag {
                     .str("': '")
                     .str(field)
                     .str("' must be a string")
-            })),
+            },
+            alloc)),
         }
     }
 
@@ -692,13 +719,15 @@ mod dag {
     /// or a [`DagError`] naming the exact cycle or dangling dependency.
     pub(super) fn validate_dag(
         file: &TaskFile,
-    ) -> Result<Vec<String>, DagError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Vec<String>, DagError> {
         if file.version != 1 {
             return Err(err_text(|out| {
                 out.str("unsupported version ")
                     .int(file.version)
                     .str(" (expected 1)")
-            }));
+            },
+            alloc));
         }
 
         let n = file.tasks.len();
@@ -710,14 +739,16 @@ mod dag {
                     out.str("task id must be non-empty kebab-case, got '")
                         .str(task.id.as_str())
                         .byte(b'\'')
-                }));
+                },
+                alloc));
             }
             if task.title.as_str().trim().is_empty() {
                 return Err(err_text(|out| {
                     out.str("task '")
                         .str(task.id.as_str())
                         .str("': 'title' must be a non-empty string")
-                }));
+                },
+                alloc));
             }
             // Both parsed and newly submitted tasks must still be readable after canonicalization.
             for path in task.touches.iter() {
@@ -726,39 +757,43 @@ mod dag {
                         out.str("task '")
                             .str(task.id.as_str())
                             .str("': 'touches' must not contain empty paths")
-                    }));
+                    },
+                    alloc));
                 }
             }
             for (field, value) in [("owner", &task.owner), ("branch", &task.branch), ("commit", &task.commit)] {
                 if value.as_ref().is_some_and(|s| !s.is_empty() && s.as_str().trim().is_empty()) {
                     return Err(err_text(|out| {
                         out.str("task '").str(task.id.as_str()).str("': '").str(field).str("' must not be blank")
-                    }));
+                    },
+                    alloc));
                 }
             }
             if id_to_idx.contains_key(task.id.as_str()) {
                 return Err(err_text(|out| {
                     out.str("duplicate task id: '").str(task.id.as_str()).byte(b'\'')
-                }));
+                },
+                alloc));
             }
-            id_to_idx.insert(task.id.as_str(), idx);
+            id_to_idx.insert(task.id.as_str(), idx, alloc);
         }
 
         let mut in_degree = LinearGuard::new(Vec::<usize>::new(), |v| v.drop_with(alloc));
         let mut dependents = LinearGuard::new(Vec::<Vec<usize>>::new(), |v| v.drop_with_alloc_elems(alloc));
         for _ in 0..n {
-            dependents.push(Vec::new());
+            dependents.push(Vec::new(), alloc);
         }
 
         for (idx, task) in file.tasks.iter().enumerate() {
             let mut seen_deps = LinearGuard::new(FlatSet::<&str>::new(), |v| v.drop_with(alloc));
             for dep in task.deps.iter() {
-                if !seen_deps.insert(dep.as_str()) {
+                if !seen_deps.insert(dep.as_str(), alloc) {
                     return Err(err_text(|out| {
                         out.str("task '")
                             .str(task.id.as_str())
                             .str("': 'deps' contains duplicate entries")
-                    }));
+                    },
+                    alloc));
                 }
                 if dep.as_str() == task.id.as_str() {
                     return Err(err_text(|out| {
@@ -766,7 +801,8 @@ mod dag {
                             .str(task.id.as_str())
                             .str(" -> ")
                             .str(task.id.as_str())
-                    }));
+                    },
+                    alloc));
                 }
                 let Some(&dep_i) = id_to_idx.get(dep.as_str()) else {
                     return Err(err_text(|out| {
@@ -775,56 +811,58 @@ mod dag {
                             .str("' has dangling dependency '")
                             .str(dep.as_str())
                             .byte(b'\'')
-                    }));
+                    },
+                    alloc));
                 };
                 let incoming = dependents.as_mut_slice().get_mut(dep_i).ok_or_else(|| {
-                    err_text(|out| out.str("missing dependency bucket for ").str(dep.as_str()))
+                    err_text(|out| out.str("missing dependency bucket for ").str(dep.as_str()), alloc)
                 })?;
-                incoming.push(idx);
+                incoming.push(idx, alloc);
             }
-            in_degree.push(task.deps.len());
+            in_degree.push(task.deps.len(), alloc);
         }
 
         // Kahn topological sort with deterministic lexicographical tie-breaking by task id.
         let mut ready = LinearGuard::new(BTreeSet::<(&str, usize)>::new(), |v| v.drop_with(alloc));
         for (idx, task) in file.tasks.iter().enumerate() {
             if task.deps.is_empty() {
-                ready.insert((task.id.as_str(), idx));
+                ready.insert((task.id.as_str(), idx), alloc);
             }
         }
 
         let mut topo = LinearGuard::new(Vec::<String>::new(), |v| v.drop_with_alloc_elems(alloc));
-        while let Some((id, node)) = ready.pop_first() {
-            topo.push(String::from_str(id));
+        while let Some((id, node)) = ready.pop_first(alloc) {
+            topo.push(String::from_str(id, alloc), alloc);
             let incoming = dependents.as_slice().get(node).ok_or_else(|| {
-                err_text(|out| out.str("missing dependency bucket for ").str(id))
+                err_text(|out| out.str("missing dependency bucket for ").str(id), alloc)
             })?;
             for &nxt in incoming.iter() {
                 let task = file.tasks.as_slice().get(nxt).ok_or_else(|| {
-                    err_text(|out| out.str("missing dependent of ").str(id))
+                    err_text(|out| out.str("missing dependent of ").str(id), alloc)
                 })?;
                 let name = task.id.as_str();
                 let degree = in_degree.as_mut_slice().get_mut(nxt).ok_or_else(|| {
-                    err_text(|out| out.str("missing dependency count for ").str(name))
+                    err_text(|out| out.str("missing dependency count for ").str(name), alloc)
                 })?;
                 *degree = degree.checked_sub(1).ok_or_else(|| {
-                    err_text(|out| out.str("inconsistent dependency count for ").str(name))
+                    err_text(|out| out.str("inconsistent dependency count for ").str(name), alloc)
                 })?;
                 if *degree == 0 {
-                    ready.insert((name, nxt));
+                    ready.insert((name, nxt), alloc);
                 }
             }
         }
 
         if topo.len() != n {
-            let cycle = LinearGuard::new(find_cycle(file, in_degree.as_slice(), &id_to_idx)?, |ids| {
+            let cycle = LinearGuard::new(find_cycle(file, in_degree.as_slice(), &id_to_idx, alloc)?, |ids| {
                 ids.drop_with_alloc_elems(alloc);
             });
             return Err(err_text(|out| {
                 out.str("cycle detected in task DAG: ");
                 join_strings(out, cycle.as_slice(), " -> ");
                 out
-            }));
+            },
+            alloc));
         }
 
         Ok(LinearGuard::dismiss(topo))
@@ -836,62 +874,64 @@ mod dag {
         file: &TaskFile,
         in_degree: &[usize],
         id_to_idx: &FlatMap<&str, usize>,
-    ) -> Result<Vec<String>, DagError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Vec<String>, DagError> {
         let mut current = file.tasks.iter().zip(in_degree.iter()).enumerate()
             .filter_map(|(idx, (task, &degree))| (degree > 0).then_some((task.id.as_str(), idx)))
             .min()
-            .ok_or_else(|| err_text(|out| out.str("incomplete DAG traversal without remaining nodes")))?;
+            .ok_or_else(|| err_text(|out| out.str("incomplete DAG traversal without remaining nodes"), alloc))?;
         let mut positions = LinearGuard::new(Vec::<Option<usize>>::new(), |v| v.drop_with(alloc));
         for _ in in_degree {
-            positions.push(None);
+            positions.push(None, alloc);
         }
         let mut path = LinearGuard::new(Vec::<&str>::new(), |v| v.drop_with(alloc));
         loop {
             let (id, idx) = current;
             let position = positions.as_mut_slice().get_mut(idx).ok_or_else(|| {
-                err_text(|out| out.str("missing cycle position for ").str(id))
+                err_text(|out| out.str("missing cycle position for ").str(id), alloc)
             })?;
             if let Some(cut) = *position {
                 let mut cycle = Vec::new();
                 for &name in path.iter().skip(cut) {
-                    cycle.push(String::from_str(name));
+                    cycle.push(String::from_str(name, alloc), alloc);
                 }
-                cycle.push(String::from_str(id));
+                cycle.push(String::from_str(id, alloc), alloc);
                 return Ok(cycle);
             }
             *position = Some(path.len());
-            path.push(id);
+            path.push(id, alloc);
             let task = file.tasks.as_slice().get(idx).ok_or_else(|| {
-                err_text(|out| out.str("missing dependencies for ").str(id))
+                err_text(|out| out.str("missing dependencies for ").str(id), alloc)
             })?;
             let mut next: Option<(&str, usize)> = None;
             for dependency in task.deps.iter() {
                 let name = dependency.as_str();
                 let &dep = id_to_idx.get(name).ok_or_else(|| {
-                    err_text(|out| out.str("missing dependency index for ").str(name))
+                    err_text(|out| out.str("missing dependency index for ").str(name), alloc)
                 })?;
                 let degree = in_degree.get(dep).ok_or_else(|| {
-                    err_text(|out| out.str("missing dependency count for ").str(name))
+                    err_text(|out| out.str("missing dependency count for ").str(name), alloc)
                 })?;
                 if *degree > 0 && next.map_or(true, |(best, _)| name < best) {
                     next = Some((name, dep));
                 }
             }
             current = next.ok_or_else(|| {
-                err_text(|out| out.str("no remaining dependency for ").str(id))
+                err_text(|out| out.str("no remaining dependency for ").str(id), alloc)
             })?;
         }
     }
 
     /// Sorts tasks by `id`, sorts/dedups `deps` and normalized `touches`, and strips empty optional strings.
-    pub(super) fn canonicalize(file: &mut TaskFile) using alloc: Alloc<'_> {
-        canonicalize_matching(file, |_| true);
+    pub(super) fn canonicalize(file: &mut TaskFile, alloc: Alloc<'_>) {
+        canonicalize_matching(file, |_| true, alloc);
     }
 
     pub(super) fn canonicalize_matching(
         file: &mut TaskFile,
         include: impl Fn(Status) -> bool,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         file.version = 1;
         for task in file.tasks.as_mut_slice().iter_mut() {
             if !include(task.status) { continue; }
@@ -901,7 +941,7 @@ mod dag {
             for path in task.touches.as_mut_slice() {
                 let normalized = norm_path_slice(path.as_str());
                 if normalized != path.as_str() {
-                    let replacement = String::from_str(normalized);
+                    let replacement = String::from_str(normalized, alloc);
                     replace_linear(path, replacement).drop_with(alloc);
                 }
             }
@@ -921,10 +961,11 @@ mod dag {
     pub(super) fn compute_ready(
         tasks: &[Task],
         include_staged_deps: bool,
-    ) -> ReadyReport using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> ReadyReport {
         let mut status_by_id: FlatMap<&str, Status> = FlatMap::new();
         for task in tasks {
-            status_by_id.insert(task.id.as_str(), task.status);
+            status_by_id.insert(task.id.as_str(), task.status, alloc);
         }
 
         let mut in_progress: Vec<Task> = Vec::new();
@@ -932,7 +973,7 @@ mod dag {
 
         for task in tasks {
             if task.status == Status::InProgress {
-                in_progress.push(task.clone_in());
+                in_progress.push(task.clone_in(alloc), alloc);
             } else if task.status == Status::Pending {
                 let all_satisfied = task.deps.iter().all(|dep| {
                     match status_by_id.get(dep.as_str()) {
@@ -942,7 +983,7 @@ mod dag {
                     }
                 });
                 if all_satisfied {
-                    ready.push(task.clone_in());
+                    ready.push(task.clone_in(alloc), alloc);
                 }
             }
         }
@@ -957,18 +998,18 @@ mod dag {
             let mut conflicts: Vec<String> = Vec::new();
             for active in in_progress.iter() {
                 if tasks_conflict(cand, active) {
-                    conflicts.push(String::from_str(active.id.as_str()));
+                    conflicts.push(String::from_str(active.id.as_str(), alloc), alloc);
                 }
             }
             for chosen in parallel_wave.iter() {
                 if tasks_conflict(cand, chosen) {
-                    conflicts.push(String::from_str(chosen.id.as_str()));
+                    conflicts.push(String::from_str(chosen.id.as_str(), alloc), alloc);
                 }
             }
             if conflicts.is_empty() {
-                parallel_wave.push(cand.clone_in());
+                parallel_wave.push(cand.clone_in(alloc), alloc);
             } else {
-                deferred_by_conflict.push(DeferredTask { task: cand.clone_in(), conflicts_with: conflicts });
+                deferred_by_conflict.push(DeferredTask { task: cand.clone_in(alloc), conflicts_with: conflicts }, alloc);
             }
         }
 
@@ -1049,7 +1090,7 @@ mod dag {
     }
 
     /// Serializes a canonicalized [`TaskFile`] into exact 2-space pretty JSON with trailing `\n`.
-    pub(super) fn task_file_to_json(file: &TaskFile) -> String using alloc: Alloc<'_> {
+    pub(super) fn task_file_to_json(file: &TaskFile, alloc: Alloc<'_>) -> String {
         let mut root = json::map();
         root.put("version", Value::Int(Int::from_u64(file.version)));
         root.put(
@@ -1057,12 +1098,12 @@ mod dag {
             json::list(file.tasks.iter().map(task_to_value)),
         );
         let rendered = json::to_string_pretty(&Value::Map(root));
-        frame_text_in(|out| out.str(rendered.as_str()).byte(b'\n'))
+        frame_text_in(|out| out.str(rendered.as_str()).byte(b'\n'), alloc)
     }
 
-    fn pretty_json_line(value: &Value) -> String using alloc: Alloc<'_> {
+    fn pretty_json_line(value: &Value, alloc: Alloc<'_>) -> String {
         let rendered = json::to_string_pretty(value);
-        frame_text_in(|out| out.str(rendered.as_str()).byte(b'\n'))
+        frame_text_in(|out| out.str(rendered.as_str()).byte(b'\n'), alloc)
     }
 
     fn usize_to_u64(n: usize) -> u64 {
@@ -1154,8 +1195,9 @@ mod dag {
         file: &TaskFile,
         file_label: &str,
         format: OutputFormat,
-    ) -> Result<CommandOutput, DagError> using alloc: Alloc<'_> {
-        let topo = validate_dag(file)?;
+        alloc: Alloc<'_>,
+    ) -> Result<CommandOutput, DagError> {
+        let topo = validate_dag(file, alloc)?;
         let count_for = |st: Status| file.tasks.iter().filter(|task| task.status == st).count();
 
         let stdout = match format {
@@ -1173,7 +1215,7 @@ mod dag {
                     "topological_order",
                     json::list(topo.iter().map(|s| json::text(s.as_str()))),
                 );
-                pretty_json_line(&Value::Map(res))
+                pretty_json_line(&Value::Map(res), alloc)
             }
             OutputFormat::Text => frame_text_in(|out| {
                 out.str("OK: ")
@@ -1191,7 +1233,8 @@ mod dag {
                     }
                 }
                 out.str(")\n")
-            }),
+            },
+            alloc),
         };
 
         Ok(CommandOutput { updated_file: None, stdout })
@@ -1201,8 +1244,9 @@ mod dag {
         file: &TaskFile,
         include_staged_deps: bool,
         format: OutputFormat,
-    ) -> CommandOutput using alloc: Alloc<'_> {
-        let info = compute_ready(file.tasks.as_slice(), include_staged_deps);
+        alloc: Alloc<'_>,
+    ) -> CommandOutput {
+        let info = compute_ready(file.tasks.as_slice(), include_staged_deps, alloc);
         let stdout = match format {
             OutputFormat::Json => {
                 let mut res = json::map();
@@ -1219,7 +1263,7 @@ mod dag {
                     "deferred_by_conflict",
                     json::list(info.deferred_by_conflict.iter().map(deferred_to_value)),
                 );
-                pretty_json_line(&Value::Map(res))
+                pretty_json_line(&Value::Map(res), alloc)
             }
             OutputFormat::Text => frame_text_in(|out| {
                 let mode = if info.include_staged_deps {
@@ -1247,7 +1291,8 @@ mod dag {
                                 join_strings(e, task.touches.as_slice(), ", ");
                                 e
                             }
-                        });
+                        },
+                        alloc);
                         write_task_line(out, task, Some(extra.as_str()));
                     }
                 }
@@ -1258,12 +1303,14 @@ mod dag {
                             e.str("conflicts with: ");
                             join_strings(e, item.conflicts_with.as_slice(), ", ");
                             e
-                        });
+                        },
+                        alloc);
                         write_task_line(out, &item.task, Some(extra.as_str()));
                     }
                 }
                 out
-            }),
+            },
+            alloc),
         };
 
         CommandOutput { updated_file: None, stdout }
@@ -1276,8 +1323,9 @@ mod dag {
         branch: Option<&str>,
         include_staged_deps: bool,
         format: OutputFormat,
-    ) -> Result<CommandOutput, DagError> using alloc: Alloc<'_> {
-        let info = compute_ready(file.tasks.as_slice(), include_staged_deps);
+        alloc: Alloc<'_>,
+    ) -> Result<CommandOutput, DagError> {
+        let info = compute_ready(file.tasks.as_slice(), include_staged_deps, alloc);
         let limit = match max {
             Some(m) => usize::try_from(m).unwrap_or(usize::MAX),
             None => info.parallel_wave.len(),
@@ -1286,7 +1334,7 @@ mod dag {
 
         let mut popped_ids: Vec<String> = Vec::new();
         for item in info.parallel_wave.as_slice().iter().take(take_n) {
-            popped_ids.push(String::from_str(item.id.as_str()));
+            popped_ids.push(String::from_str(item.id.as_str(), alloc), alloc);
         }
 
         for popped_id in popped_ids.iter() {
@@ -1298,17 +1346,17 @@ mod dag {
             {
                 task.status = Status::InProgress;
                 if let Some(o) = owner.filter(|s| !s.is_empty()) {
-                    replace_linear(&mut task.owner, Some(String::from_str(o))).drop_with(alloc);
+                    replace_linear(&mut task.owner, Some(String::from_str(o, alloc))).drop_with(alloc);
                 }
                 if let Some(b) = branch.filter(|s| !s.is_empty()) {
-                    replace_linear(&mut task.branch, Some(String::from_str(b))).drop_with(alloc);
+                    replace_linear(&mut task.branch, Some(String::from_str(b, alloc))).drop_with(alloc);
                 }
             }
         }
 
-        canonicalize(file);
-        let _topo = validate_dag(file)?;
-        let updated_file = task_file_to_json(file);
+        canonicalize(file, alloc);
+        let _topo = validate_dag(file, alloc)?;
+        let updated_file = task_file_to_json(file, alloc);
 
         let mut popped_canon: Vec<Task> = Vec::new();
         for popped_id in popped_ids.iter() {
@@ -1317,7 +1365,7 @@ mod dag {
                 .iter()
                 .find(|t| t.id.as_str() == popped_id.as_str())
             {
-                popped_canon.push(task.clone_in());
+                popped_canon.push(task.clone_in(alloc), alloc);
             }
         }
 
@@ -1332,7 +1380,7 @@ mod dag {
                     "count",
                     Value::Int(Int::from_u64(usize_to_u64(popped_canon.len()))),
                 );
-                pretty_json_line(&Value::Map(res))
+                pretty_json_line(&Value::Map(res), alloc)
             }
             OutputFormat::Text => frame_text_in(|out| {
                 if popped_canon.is_empty() {
@@ -1346,7 +1394,8 @@ mod dag {
                     }
                     out
                 }
-            }),
+            },
+            alloc),
         };
 
         Ok(CommandOutput { updated_file: Some(updated_file), stdout })
@@ -1356,21 +1405,23 @@ mod dag {
         file: &mut TaskFile,
         new_task: Task,
         format: OutputFormat,
-    ) -> Result<CommandOutput, DagError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<CommandOutput, DagError> {
         for dep in new_task.deps.iter() {
             if dep.as_str().is_empty() {
                 return Err(err_text(|out| {
                     out.str("task '")
                         .str(new_task.id.as_str())
                         .str("': 'deps' must not contain empty strings")
-                }));
+                },
+                alloc));
             }
         }
-        let added_id = String::from_str(new_task.id.as_str());
-        file.tasks.push(new_task);
-        let _topo = validate_dag(file)?;
-        canonicalize(file);
-        let updated_file = task_file_to_json(file);
+        let added_id = String::from_str(new_task.id.as_str(), alloc);
+        file.tasks.push(new_task, alloc);
+        let _topo = validate_dag(file, alloc)?;
+        canonicalize(file, alloc);
+        let updated_file = task_file_to_json(file, alloc);
 
         let Some(added) = file
             .tasks
@@ -1379,20 +1430,22 @@ mod dag {
         else {
             return Err(err_text(|out| {
                 out.str("internal error: added task missing after canonicalize")
-            }));
+            },
+            alloc));
         };
 
         let stdout = match format {
             OutputFormat::Json => {
                 let mut res = json::map();
                 res.put("added", task_to_value(added));
-                pretty_json_line(&Value::Map(res))
+                pretty_json_line(&Value::Map(res), alloc)
             }
             OutputFormat::Text => frame_text_in(|out| {
                 out.str("Added task:\n");
                 write_task_line(out, added, None);
                 out
-            }),
+            },
+            alloc),
         };
 
         Ok(CommandOutput { updated_file: Some(updated_file), stdout })
@@ -1405,22 +1458,25 @@ mod dag {
         commit: &str,
         notes: Option<&str>,
         format: OutputFormat,
-    ) -> Result<CommandOutput, DagError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<CommandOutput, DagError> {
         if branch.trim().is_empty() {
             return Err(err_text(|out| {
                 out.str("'branch' must not be empty for stage")
-            }));
+            },
+            alloc));
         }
         if commit.trim().is_empty() {
             return Err(err_text(|out| {
                 out.str("'commit' must not be empty for stage")
-            }));
+            },
+            alloc));
         }
 
-        let before_report = compute_ready(file.tasks.as_slice(), true);
+        let before_report = compute_ready(file.tasks.as_slice(), true, alloc);
         let mut before_ready: FlatSet<&str> = FlatSet::new();
         for task in before_report.ready.iter() {
-            before_ready.insert(task.id.as_str());
+            before_ready.insert(task.id.as_str(), alloc);
         }
 
         let Some(task) = file
@@ -1431,32 +1487,34 @@ mod dag {
         else {
             return Err(err_text(|out| {
                 out.str("unknown task id: '").str(id).byte(b'\'')
-            }));
+            },
+            alloc));
         };
 
         task.status = Status::Staged;
-        replace_linear(&mut task.branch, Some(String::from_str(branch))).drop_with(alloc);
-        replace_linear(&mut task.commit, Some(String::from_str(commit))).drop_with(alloc);
+        replace_linear(&mut task.branch, Some(String::from_str(branch, alloc))).drop_with(alloc);
+        replace_linear(&mut task.commit, Some(String::from_str(commit, alloc))).drop_with(alloc);
         if let Some(n) = notes {
-            replace_linear(&mut task.notes, Some(String::from_str(n))).drop_with(alloc);
+            replace_linear(&mut task.notes, Some(String::from_str(n, alloc))).drop_with(alloc);
         }
 
-        canonicalize(file);
-        let _topo = validate_dag(file)?;
-        let updated_file = task_file_to_json(file);
+        canonicalize(file, alloc);
+        let _topo = validate_dag(file, alloc)?;
+        let updated_file = task_file_to_json(file, alloc);
 
-        let after_info = compute_ready(file.tasks.as_slice(), true);
+        let after_info = compute_ready(file.tasks.as_slice(), true, alloc);
         let mut newly_unlocked: Vec<Task> = Vec::new();
         for item in after_info.ready.iter() {
             if !before_ready.contains(item.id.as_str()) {
-                newly_unlocked.push(item.clone_in());
+                newly_unlocked.push(item.clone_in(alloc), alloc);
             }
         }
 
         let Some(staged_task) = file.tasks.iter().find(|t| t.id.as_str() == id) else {
             return Err(err_text(|out| {
                 out.str("unknown task id: '").str(id).byte(b'\'')
-            }));
+            },
+            alloc));
         };
 
         let stdout = match format {
@@ -1471,7 +1529,7 @@ mod dag {
                     "parallel_wave_with_staged_deps",
                     json::list(after_info.parallel_wave.iter().map(task_to_value)),
                 );
-                pretty_json_line(&Value::Map(res))
+                pretty_json_line(&Value::Map(res), alloc)
             }
             OutputFormat::Text => frame_text_in(|out| {
                 out.str("Staged task:\n");
@@ -1485,7 +1543,8 @@ mod dag {
                     }
                 }
                 out
-            }),
+            },
+            alloc),
         };
 
         Ok(CommandOutput { updated_file: Some(updated_file), stdout })
@@ -1498,11 +1557,12 @@ mod dag {
         commit: Option<&str>,
         notes: Option<&str>,
         format: OutputFormat,
-    ) -> Result<CommandOutput, DagError> using alloc: Alloc<'_> {
-        let before_report = compute_ready(file.tasks.as_slice(), false);
+        alloc: Alloc<'_>,
+    ) -> Result<CommandOutput, DagError> {
+        let before_report = compute_ready(file.tasks.as_slice(), false, alloc);
         let mut before_ready: FlatSet<&str> = FlatSet::new();
         for task in before_report.ready.iter() {
-            before_ready.insert(task.id.as_str());
+            before_ready.insert(task.id.as_str(), alloc);
         }
 
         let Some(task) = file
@@ -1513,7 +1573,8 @@ mod dag {
         else {
             return Err(err_text(|out| {
                 out.str("unknown task id: '").str(id).byte(b'\'')
-            }));
+            },
+            alloc));
         };
 
         task.status = Status::Done;
@@ -1521,28 +1582,29 @@ mod dag {
             task.pr = Some(pr_num);
         }
         if let Some(c) = commit.filter(|s| !s.trim().is_empty()) {
-            replace_linear(&mut task.commit, Some(String::from_str(c))).drop_with(alloc);
+            replace_linear(&mut task.commit, Some(String::from_str(c, alloc))).drop_with(alloc);
         }
         if let Some(n) = notes {
-            replace_linear(&mut task.notes, Some(String::from_str(n))).drop_with(alloc);
+            replace_linear(&mut task.notes, Some(String::from_str(n, alloc))).drop_with(alloc);
         }
 
-        canonicalize(file);
-        let _topo = validate_dag(file)?;
-        let updated_file = task_file_to_json(file);
+        canonicalize(file, alloc);
+        let _topo = validate_dag(file, alloc)?;
+        let updated_file = task_file_to_json(file, alloc);
 
-        let after_info = compute_ready(file.tasks.as_slice(), false);
+        let after_info = compute_ready(file.tasks.as_slice(), false, alloc);
         let mut newly_unlocked: Vec<Task> = Vec::new();
         for item in after_info.ready.iter() {
             if !before_ready.contains(item.id.as_str()) {
-                newly_unlocked.push(item.clone_in());
+                newly_unlocked.push(item.clone_in(alloc), alloc);
             }
         }
 
         let Some(done_task) = file.tasks.iter().find(|t| t.id.as_str() == id) else {
             return Err(err_text(|out| {
                 out.str("unknown task id: '").str(id).byte(b'\'')
-            }));
+            },
+            alloc));
         };
 
         let stdout = match format {
@@ -1557,7 +1619,7 @@ mod dag {
                     "parallel_wave",
                     json::list(after_info.parallel_wave.iter().map(task_to_value)),
                 );
-                pretty_json_line(&Value::Map(res))
+                pretty_json_line(&Value::Map(res), alloc)
             }
             OutputFormat::Text => frame_text_in(|out| {
                 out.str("Completed task:\n");
@@ -1571,7 +1633,8 @@ mod dag {
                     }
                 }
                 out
-            }),
+            },
+            alloc),
         };
 
         Ok(CommandOutput { updated_file: Some(updated_file), stdout })
@@ -1581,24 +1644,25 @@ mod dag {
         file: &TaskFile,
         file_label: &str,
         format: OutputFormat,
-    ) -> CommandOutput using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> CommandOutput {
         let mut status_by_id: FlatMap<&str, Status> = FlatMap::new();
         for task in file.tasks.iter() {
-            status_by_id.insert(task.id.as_str(), task.status);
+            status_by_id.insert(task.id.as_str(), task.status, alloc);
         }
 
         let mut grouped = Vec::new();
         for st in STATUS_ORDER {
             let mut bucket = Vec::new();
             for task in file.tasks.iter().filter(|task| task.status == st) {
-                bucket.push(task.clone_in());
+                bucket.push(task.clone_in(alloc), alloc);
             }
             sort_tasks_by_priority_id(bucket.as_mut_slice());
-            grouped.push((st, bucket));
+            grouped.push((st, bucket), alloc);
         }
 
-        let ready_strict = compute_ready(file.tasks.as_slice(), false);
-        let ready_staged = compute_ready(file.tasks.as_slice(), true);
+        let ready_strict = compute_ready(file.tasks.as_slice(), false, alloc);
+        let ready_staged = compute_ready(file.tasks.as_slice(), true, alloc);
 
         let stdout = match format {
             OutputFormat::Json => {
@@ -1635,7 +1699,7 @@ mod dag {
                     "parallel_wave_with_staged_deps",
                     json::list(ready_staged.parallel_wave.iter().map(task_to_value)),
                 );
-                pretty_json_line(&Value::Map(res))
+                pretty_json_line(&Value::Map(res), alloc)
             }
             OutputFormat::Text => frame_text_in(|out| {
                 out.str("DAG Task Queue (")
@@ -1665,7 +1729,7 @@ mod dag {
                             let mut unmet: Vec<String> = Vec::new();
                             for dep in task.deps.iter() {
                                 if status_by_id.get(dep.as_str()) != Some(&Status::Done) {
-                                    unmet.push(String::from_str(dep.as_str()));
+                                    unmet.push(String::from_str(dep.as_str(), alloc), alloc);
                                 }
                             }
                             if unmet.is_empty() {
@@ -1675,7 +1739,8 @@ mod dag {
                                     e.str("waiting on: ");
                                     join_strings(e, unmet.as_slice(), ", ");
                                     e
-                                });
+                                },
+                                alloc);
                                 write_task_line(out, task, Some(extra.as_str()));
                                 extra.drop_with(alloc);
                             }
@@ -1701,7 +1766,8 @@ mod dag {
                     }
                 }
                 out
-            }),
+            },
+            alloc),
         };
 
         ready_staged.drop_with_alloc(alloc);
@@ -1717,16 +1783,17 @@ mod dag {
     pub(super) fn render_error(
         message: &str,
         format: OutputFormat,
-    ) -> String using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> String {
         match format {
             OutputFormat::Json => {
                 let mut res = json::map();
                 res.put("ok", Value::Bool(false));
                 res.put("error", json::text(message));
-                pretty_json_line(&Value::Map(res))
+                pretty_json_line(&Value::Map(res), alloc)
             }
             OutputFormat::Text => {
-                frame_text_in(|out| out.str("tasks: ").str(message).byte(b'\n'))
+                frame_text_in(|out| out.str("tasks: ").str(message).byte(b'\n'), alloc)
             }
         }
     }
@@ -1734,7 +1801,8 @@ mod dag {
     /// Validates and builds the RPC URL `<endpoint>/v1/tasks/rpc` for remote coordinator mode.
     pub(super) fn remote_rpc_url(
         endpoint: &str,
-    ) -> Result<String, DagError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<String, DagError> {
         let trimmed = endpoint.trim();
         let valid_scheme = trimmed.starts_with("https://") || trimmed.starts_with("http://");
         if !valid_scheme {
@@ -1742,7 +1810,8 @@ mod dag {
                 out.str("invalid endpoint '")
                     .str(trimmed)
                     .str("': expected http:// or https:// URL")
-            }));
+            },
+            alloc));
         }
         let base = trimmed.trim_end_matches('/');
         if base == "https:" || base == "http:" || base == "https:/" || base == "http:/" {
@@ -1750,9 +1819,10 @@ mod dag {
                 out.str("invalid endpoint '")
                     .str(trimmed)
                     .str("': missing host")
-            }));
+            },
+            alloc));
         }
-        Ok(frame_text_in(|out| out.str(base).str("/v1/tasks/rpc")))
+        Ok(frame_text_in(|out| out.str(base).str("/v1/tasks/rpc"), alloc))
     }
 }
 
@@ -1788,24 +1858,25 @@ mod converge {
         file: &mut TaskFile,
         batch: &Batch,
         priority: u64,
-    ) -> Result<usize, DagError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<usize, DagError> {
         let base = batch.batch_id.as_str();
-        let mut title = String::from_str(TITLE);
+        let mut title = String::from_str(TITLE, alloc);
         for (index, name) in batch.crates.iter().enumerate() {
             if index != 0 {
-                title.push_str(", ");
+                title.push_str(", ", alloc);
             }
-            title.push_str(name);
+            title.push_str(name, alloc);
         }
         let metadata = || {
             let mut touches = Vec::new();
             for path in &batch.ownership_paths {
-                touches.push(String::from_str(path));
+                touches.push(String::from_str(path, alloc), alloc);
             }
-            let mut details = String::from_str(&batch.verify_cmd);
+            let mut details = String::from_str(&batch.verify_cmd, alloc);
             for path in &batch.affected_files {
-                details.push_str("\nAffected: ");
-                details.push_str(path);
+                details.push_str("\nAffected: ", alloc);
+                details.push_str(path, alloc);
             }
             (touches, Some(details))
         };
@@ -1819,7 +1890,8 @@ mod converge {
                 title.drop_with(alloc);
                 return Err(DagError::of(frame_text_in(|out| {
                     out.str("converge task id already used by another task: ").str(task.id.as_str())
-                })));
+                },
+                alloc)));
             }
             if task.status == Status::Pending {
                 title.drop_with(alloc);
@@ -1835,11 +1907,11 @@ mod converge {
             }
             let Some(next) = n.checked_add(1) else {
                 title.drop_with(alloc);
-                return Err(DagError::of(frame_text_in(|out| out.str("generation overflow for ").str(base))));
+                return Err(DagError::of(frame_text_in(|out| out.str("generation overflow for ").str(base), alloc)));
             };
-            frame_text_in(|out| out.str(base).str("-g").int(next))
+            frame_text_in(|out| out.str(base).str("-g").int(next), alloc)
         } else {
-            String::from_str(base)
+            String::from_str(base, alloc)
         };
         let (touches, notes) = metadata();
         let index = file.tasks.len();
@@ -1855,7 +1927,8 @@ mod converge {
             branch: None,
             commit: None,
             pr: None,
-        });
+        },
+        alloc);
         Ok(index)
     }
 
@@ -1863,14 +1936,16 @@ mod converge {
         file: &mut TaskFile,
         green_crates: impl IntoIterator<Item = &'a str>,
         batches: &[Batch],
-    ) -> Result<(), DagError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), DagError> {
         let mut current = FlatMap::<usize, &Batch>::new();
         for (index, batch) in batches.iter().enumerate() {
             let slot = match u64::try_from(index)
                 .map_err(|err| DagError::of(frame_text_in(|out| {
                     out.str("batch priority overflow: ").put_display(&err)
-                })))
-                .and_then(|priority| record(file, batch, priority))
+                },
+                alloc)))
+                .and_then(|priority| record(file, batch, priority, alloc))
             {
                 Ok(slot) => slot,
                 Err(err) => {
@@ -1878,18 +1953,18 @@ mod converge {
                     return Err(err);
                 }
             };
-            current.insert(slot, batch);
+            current.insert(slot, batch, alloc);
         }
         let mut green = BTreeSet::<&str>::new();
         for name in green_crates {
-            green.insert(name);
+            green.insert(name, alloc);
         }
         // Borrow the actual generation IDs only after record has finished growing the file.
         let mut failing = FlatMap::<&str, (usize, &str)>::new();
         for (index, task) in file.tasks.iter().enumerate() {
             if let Some(batch) = current.get(&index) {
                 for name in &batch.crates {
-                    failing.insert(name.as_str(), (index, task.id.as_str()));
+                    failing.insert(name.as_str(), (index, task.id.as_str()), alloc);
                 }
             }
         }
@@ -1902,9 +1977,9 @@ mod converge {
                 continue;
             }
             if names.split(", ").any(|name| failing.contains_key(name)) {
-                redirects.insert(task.id.as_str(), names);
+                redirects.insert(task.id.as_str(), names, alloc);
             } else {
-                done.insert(index);
+                done.insert(index, alloc);
             }
         }
         current.drop_with(alloc);
@@ -1918,9 +1993,9 @@ mod converge {
             for (index, task) in file.tasks.iter().enumerate() {
                 let superseded = redirects.get(task.id.as_str());
                 if superseded.is_some() {
-                    removed.insert(index);
+                    removed.insert(index, alloc);
                 } else if task.deps.iter().any(|dep| redirects.contains_key(dep.as_str())) {
-                    rewritten.insert(index);
+                    rewritten.insert(index, alloc);
                 } else {
                     continue;
                 }
@@ -1929,11 +2004,11 @@ mod converge {
                         if let Some(names) = redirects.get(dep.as_str()) {
                             for &(_, next) in names.split(", ").filter_map(|name| failing.get(name)) {
                                 if superseded.is_none() || target != next {
-                                    edges.push((slot, String::from_str(next)));
+                                    edges.push((slot, String::from_str(next, alloc)), alloc);
                                 }
                             }
                         } else if superseded.is_none() || target != dep.as_str() {
-                            edges.push((slot, String::from_str(dep.as_str())));
+                            edges.push((slot, String::from_str(dep.as_str(), alloc)), alloc);
                         }
                     }
                 };
@@ -1959,14 +2034,15 @@ mod converge {
             done.drop_with(alloc);
             return Err(DagError::of(frame_text_in(|out| {
                 out.str("cannot modify dependencies of InProgress task ").str(task.id.as_str())
-            })));
+            },
+            alloc)));
         }
         for (index, task) in file.tasks.as_mut_slice().iter_mut().enumerate() {
             if done.contains(&index) {
                 task.status = Status::Done;
                 let notes = task.notes.get_or_insert_with(String::new);
-                if !notes.is_empty() { notes.push_str("\n"); }
-                notes.push_str("All crates passed convergence checks.");
+                if !notes.is_empty() { notes.push_str("\n", alloc); }
+                notes.push_str("All crates passed convergence checks.", alloc);
             }
         }
         done.drop_with(alloc);
@@ -1985,10 +2061,10 @@ mod converge {
                 }
                 while edges.as_slice().last().is_some_and(|(slot, _)| *slot == index) {
                     if let Some((_, dep)) = edges.pop() {
-                        task.deps.push(dep);
+                        task.deps.push(dep, alloc);
                     }
                 }
-                file.tasks.push(task);
+                file.tasks.push(task, alloc);
             }
             old_tasks.drop_with(alloc);
         }
@@ -2003,24 +2079,24 @@ mod converge {
     fn reconciliation_releases_owned_fields_and_scratch() {
         use blaze_own::{Erased, testing::{Counting, heap}};
 
-        fn exercise() using alloc: Alloc<'_> {
+        fn exercise(alloc: Alloc<'_>) {
             let mut file = TaskFile { version: 1, tasks: Vec::new() };
-            let mut old = super::make_test_task("converge-l1-a", Status::Pending, 1, &["setup"], &["a/"]);
-            old.owner = Some(String::from_str("owner"));
-            old.branch = Some(String::from_str("branch"));
-            old.commit = Some(String::from_str("commit"));
-            old.notes = Some(String::from_str("notes"));
-            file.tasks.push(old);
-            file.tasks.push(super::make_test_task("setup", Status::Pending, 1, &[], &[]));
+            let mut old = super::make_test_task("converge-l1-a", Status::Pending, 1, &["setup"], &["a/"], alloc);
+            old.owner = Some(String::from_str("owner", alloc));
+            old.branch = Some(String::from_str("branch", alloc));
+            old.commit = Some(String::from_str("commit", alloc));
+            old.notes = Some(String::from_str("notes", alloc));
+            file.tasks.push(old, alloc);
+            file.tasks.push(super::make_test_task("setup", Status::Pending, 1, &[], &[], alloc), alloc);
             let mut batch = Batch::default();
             batch.batch_id = "converge-l1-1-a".to_owned();
             batch.crates.push("a".to_owned());
             batch.ownership_paths.push("a/".to_owned());
             batch.verify_cmd = "check a".to_owned();
             for _ in 0..2 {
-                let json = materialize(&mut file, [], std::slice::from_ref(&batch))
+                let json = materialize(&mut file, [], std::slice::from_ref(&batch), alloc)
                     .unwrap_or_else(|err| blaze_script::fail(super::SCRIPT, err.message.as_str()));
-                let parsed = dag::parse_task_file(json.as_str(), "sync")
+                let parsed = dag::parse_task_file(json.as_str(), "sync", alloc)
                     .unwrap_or_else(|err| blaze_script::fail(super::SCRIPT, err.message.as_str()));
                 json.drop_with(alloc);
                 parsed.drop_with(alloc);
@@ -2029,17 +2105,18 @@ mod converge {
             let mut collision = Batch::default();
             collision.batch_id = "setup".to_owned();
             super::check_rejection(
-                materialize(&mut file, [], &[batch, collision]),
+                materialize(&mut file, [], &[batch, collision], alloc),
                 None,
                 "expected task ID collision",
+                alloc,
             );
             file.drop_with(alloc);
         }
 
         let counting = Counting::new(heap().alloc());
         let erased = Erased::new(&counting);
-        with alloc = Alloc::of(&erased) {
-            exercise();
+        { let alloc = Alloc::of(&erased);
+            exercise(alloc);
         }
         counting.assert_empty();
     }
@@ -2048,11 +2125,12 @@ mod converge {
         file: &mut TaskFile,
         green_crates: impl IntoIterator<Item = &'a str>,
         batches: &[Batch],
-    ) -> Result<String, DagError> using alloc: Alloc<'_> {
-        reconcile(file, green_crates, batches)?;
-        dag::canonicalize_matching(file, |status| status != Status::InProgress);
-        dag::validate_dag(file)?.drop_with_alloc_elems(alloc);
-        Ok(dag::task_file_to_json(file))
+        alloc: Alloc<'_>,
+    ) -> Result<String, DagError> {
+        reconcile(file, green_crates, batches, alloc)?;
+        dag::canonicalize_matching(file, |status| status != Status::InProgress, alloc);
+        dag::validate_dag(file, alloc)?.drop_with_alloc_elems(alloc);
+        Ok(dag::task_file_to_json(file, alloc))
     }
 }
 
@@ -2204,12 +2282,14 @@ fn resolve_tasks_path(root: &str, file: Option<&str>) -> PathBuf {
 fn save_atomic(
     path: &Path,
     payload: &str,
-) -> Result<(), dag::DagError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), dag::DagError> {
     // The caller holds the directory lock and has read this exact file.
     atomic::write(path, payload.as_bytes()).map_err(|err| {
         dag::DagError::of(frame_text_in(|out| {
             out.str("cannot write ").str(&path.to_string_lossy()).str(": ").put_display(&err)
-        }))
+        },
+        alloc))
     })
 }
 
@@ -2273,8 +2353,9 @@ fn build_remote_payload(args: &RequestArgs) -> String {
 fn run_remote(
     endpoint: &str,
     args: &RequestArgs,
-) -> Result<cap::String, dag::DagError> using alloc: Alloc<'_> {
-    let url = dag::remote_rpc_url(endpoint)?;
+    alloc: Alloc<'_>,
+) -> Result<cap::String, dag::DagError> {
+    let url = dag::remote_rpc_url(endpoint, alloc)?;
     let body = build_remote_payload(args);
     let argv = [
         "curl",
@@ -2301,7 +2382,8 @@ fn run_remote(
                     .str(url.as_str())
                     .str(" failed to start: ")
                     .str(&err)
-            }))
+            },
+            alloc))
         })?;
     let Some(ran) = ran_opt else {
         return Err(dag::DagError::of(frame_text_in(|out| {
@@ -2310,7 +2392,8 @@ fn run_remote(
                 .str(" timed out after ")
                 .int(REMOTE_TIMEOUT_SECS)
                 .str("s")
-        })));
+        },
+        alloc)));
     };
     let stdout_text = ran.out();
     let stderr_text = ran.err();
@@ -2327,7 +2410,8 @@ fn run_remote(
                 stdout_text.trim()
             };
             out.str(detail)
-        })));
+        },
+        alloc)));
     }
     Ok(frame_text_in(|out| {
         out.str(stdout_text.as_str());
@@ -2335,14 +2419,16 @@ fn run_remote(
             out.byte(b'\n');
         }
         out
-    }))
+    },
+    alloc))
 }
 
 fn require_arg<'s>(
     val: Option<&'s str>,
     field: &str,
     command: &str,
-) -> Result<&'s str, dag::DagError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<&'s str, dag::DagError> {
     match val {
         Some(s) if !s.trim().is_empty() => Ok(s),
         None | Some(_) => Err(dag::DagError::of(frame_text_in(|out| {
@@ -2351,15 +2437,17 @@ fn require_arg<'s>(
                 .str("' is required for command '")
                 .str(command)
                 .byte(b'\'')
-        }))),
+        },
+        alloc))),
     }
 }
 
-fn lock_tasks(path: &Path) -> Result<std::fs::File, dag::DagError> using alloc: Alloc<'_> {
+fn lock_tasks(path: &Path, alloc: Alloc<'_>) -> Result<std::fs::File, dag::DagError> {
     lock::directory(path.parent().unwrap_or_else(|| Path::new("."))).map_err(|err| {
         dag::DagError::of(frame_text_in(|out| {
             out.str("cannot lock directory for ").str(&path.to_string_lossy()).str(": ").put_display(&err)
-        }))
+        },
+        alloc))
     })
 }
 
@@ -2380,7 +2468,7 @@ fn read_regular_string(path: &Path) -> std::io::Result<String> {
     Ok(raw)
 }
 
-fn read_tasks(path: &Path) -> Result<dag::TaskFile, dag::DagError> using alloc: Alloc<'_> {
+fn read_tasks(path: &Path, alloc: Alloc<'_>) -> Result<dag::TaskFile, dag::DagError> {
     let path_label = path.to_string_lossy();
     let raw = read_regular_string(path).map_err(|err| {
         dag::DagError::of(frame_text_in(|out| {
@@ -2392,30 +2480,33 @@ fn read_tasks(path: &Path) -> Result<dag::TaskFile, dag::DagError> using alloc: 
                     .str(": ")
                     .put_display(&err)
             }
-        }))
+        },
+        alloc))
     })?;
-    dag::parse_task_file(&raw, &path_label)
+    dag::parse_task_file(&raw, &path_label, alloc)
 }
 
 fn sync_batches<'a>(
     path: &Path,
     green_crates: impl IntoIterator<Item = &'a str>,
     batches: &[changed::converge::Batch],
-) -> Result<(), dag::DagError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), dag::DagError> {
     if !path.try_exists().map_err(|err| {
         dag::DagError::of(frame_text_in(|out| {
             out.str("cannot inspect ").str(&path.to_string_lossy()).str(": ").put_display(&err)
-        }))
+        },
+        alloc))
     })? {
         return Ok(());
     }
     // Take the same lock as pop/add/stage/done only after the check processes finish.
-    let _guard = lock_tasks(path)?;
-    let mut file = read_tasks(path)?;
-    let result = converge::materialize(&mut file, green_crates, batches);
+    let _guard = lock_tasks(path, alloc)?;
+    let mut file = read_tasks(path, alloc)?;
+    let result = converge::materialize(&mut file, green_crates, batches, alloc);
     file.drop_with(alloc);
     let payload = result?;
-    let saved = save_atomic(path, payload.as_str());
+    let saved = save_atomic(path, payload.as_str(), alloc);
     payload.drop_with(alloc);
     saved
 }
@@ -2429,8 +2520,8 @@ fn execute_and_sync(
         let path = resolve_tasks_path(&args.root, args.file.as_deref());
         let frame = Frame::new(Tag::Other)
             .unwrap_or_else(|err| blaze_script::fail(SCRIPT, &format!("frame allocation failed: {err}")));
-        with alloc = Alloc::of(&frame) {
-            sync_batches(&path, report.green_crates(), &report.batches)
+        { let alloc = Alloc::of(&frame);
+            sync_batches(&path, report.green_crates(), &report.batches, alloc)
                 .unwrap_or_else(|err| blaze_script::fail(SCRIPT, err.message.as_str()));
         }
     }
@@ -2453,18 +2544,19 @@ fn run_converge(parsed: Result<Options, InputError>) {
 fn run_local(
     path: &Path,
     args: &RequestArgs,
-) -> Result<cap::String, dag::DagError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<cap::String, dag::DagError> {
     let path_label = path.to_string_lossy();
     let _guard = if matches!(args.command.as_str(), "pop" | "add" | "stage" | "done") {
-        Some(lock_tasks(path)?)
+        Some(lock_tasks(path, alloc)?)
     } else {
         None
     };
-    let mut file = read_tasks(path)?;
+    let mut file = read_tasks(path, alloc)?;
 
     let outcome = match args.command.as_str() {
-        "check" => dag::exec_check(&file, &path_label, args.format)?,
-        "ready" => dag::exec_ready(&file, args.include_staged_deps, args.format),
+        "check" => dag::exec_check(&file, &path_label, args.format, alloc)?,
+        "ready" => dag::exec_ready(&file, args.include_staged_deps, args.format, alloc),
         "pop" => dag::exec_pop(
             &mut file,
             args.max,
@@ -2472,30 +2564,32 @@ fn run_local(
             args.branch.as_deref(),
             args.include_staged_deps,
             args.format,
+            alloc,
         )?,
         "add" => {
-            let id = require_arg(args.id.as_deref(), "id", "add")?;
-            let title = require_arg(args.title.as_deref(), "title", "add")?;
+            let id = require_arg(args.id.as_deref(), "id", "add", alloc)?;
+            let title = require_arg(args.title.as_deref(), "title", "add", alloc)?;
             let status = match args.status.as_deref() {
                 Some(raw_st) => dag::Status::parse(raw_st).ok_or_else(|| {
                     dag::DagError::of(frame_text_in(|out| {
                         out.str("invalid status '").str(raw_st).byte(b'\'')
-                    }))
+                    },
+                    alloc))
                 })?,
                 None => dag::Status::Pending,
             };
             let priority = args.priority.unwrap_or(1);
             let mut deps = cap::Vec::new();
             for d in &args.deps {
-                deps.push(cap::String::from_str(d.as_str()));
+                deps.push(cap::String::from_str(d.as_str(), alloc), alloc);
             }
             let mut touches = cap::Vec::new();
             for p in &args.touches {
-                touches.push(cap::String::from_str(p.as_str()));
+                touches.push(cap::String::from_str(p.as_str(), alloc), alloc);
             }
             let new_task = dag::Task {
-                id: cap::String::from_str(id),
-                title: cap::String::from_str(title),
+                id: cap::String::from_str(id, alloc),
+                title: cap::String::from_str(title, alloc),
                 status,
                 priority,
                 deps,
@@ -2503,27 +2597,27 @@ fn run_local(
                 owner: args
                     .owner
                     .as_deref()
-                    .map(|s| cap::String::from_str(s)),
+                    .map(|s| cap::String::from_str(s, alloc)),
                 branch: args
                     .branch
                     .as_deref()
-                    .map(|s| cap::String::from_str(s)),
+                    .map(|s| cap::String::from_str(s, alloc)),
                 commit: args
                     .commit
                     .as_deref()
-                    .map(|s| cap::String::from_str(s)),
+                    .map(|s| cap::String::from_str(s, alloc)),
                 pr: args.pr,
                 notes: args
                     .notes
                     .as_deref()
-                    .map(|s| cap::String::from_str(s)),
+                    .map(|s| cap::String::from_str(s, alloc)),
             };
-            dag::exec_add(&mut file, new_task, args.format)?
+            dag::exec_add(&mut file, new_task, args.format, alloc)?
         }
         "stage" => {
-            let id = require_arg(args.id.as_deref(), "id", "stage")?;
-            let branch = require_arg(args.branch.as_deref(), "branch", "stage")?;
-            let commit = require_arg(args.commit.as_deref(), "commit", "stage")?;
+            let id = require_arg(args.id.as_deref(), "id", "stage", alloc)?;
+            let branch = require_arg(args.branch.as_deref(), "branch", "stage", alloc)?;
+            let commit = require_arg(args.commit.as_deref(), "commit", "stage", alloc)?;
             dag::exec_stage(
                 &mut file,
                 id,
@@ -2531,10 +2625,11 @@ fn run_local(
                 commit,
                 args.notes.as_deref(),
                 args.format,
+                alloc,
             )?
         }
         "done" => {
-            let id = require_arg(args.id.as_deref(), "id", "done")?;
+            let id = require_arg(args.id.as_deref(), "id", "done", alloc)?;
             dag::exec_done(
                 &mut file,
                 id,
@@ -2542,18 +2637,20 @@ fn run_local(
                 args.commit.as_deref(),
                 args.notes.as_deref(),
                 args.format,
+                alloc,
             )?
         }
-        "status" => dag::exec_status(&file, &path_label, args.format),
+        "status" => dag::exec_status(&file, &path_label, args.format, alloc),
         other => {
             return Err(dag::DagError::of(frame_text_in(|out| {
                 out.str("unknown command '").str(other).byte(b'\'')
-            })));
+            },
+            alloc)));
         }
     };
 
     if let Some(ref updated) = outcome.updated_file {
-        save_atomic(path, updated.as_str())?;
+        save_atomic(path, updated.as_str(), alloc)?;
     }
 
     Ok(outcome.stdout)
@@ -2572,7 +2669,7 @@ fn dispatch(args: &RequestArgs, config: &DriverConfig) -> i32 {
             return 1;
         }
     };
-    with alloc = Alloc::of(&frame) {
+    { let alloc = Alloc::of(&frame);
         let effective_endpoint = args
             .endpoint
             .as_deref()
@@ -2585,10 +2682,10 @@ fn dispatch(args: &RequestArgs, config: &DriverConfig) -> i32 {
             });
 
         let result = match effective_endpoint {
-            Some(endpoint) => run_remote(endpoint, args),
+            Some(endpoint) => run_remote(endpoint, args, alloc),
             None => {
                 let path = resolve_tasks_path(&args.root, args.file.as_deref());
-                run_local(&path, args)
+                run_local(&path, args, alloc)
             }
         };
 
@@ -2598,7 +2695,7 @@ fn dispatch(args: &RequestArgs, config: &DriverConfig) -> i32 {
                 0
             }
             Err(err) => {
-                let rendered = dag::render_error(err.message.as_str(), args.format);
+                let rendered = dag::render_error(err.message.as_str(), args.format, alloc);
                 match args.format {
                     OutputFormat::Json => write_stdout(rendered.as_bytes()),
                     OutputFormat::Text => write_stderr(rendered.as_bytes()),
@@ -2634,8 +2731,9 @@ fn check_converge() {
         file: &mut dag::TaskFile,
         green: impl IntoIterator<Item = &'a str>,
         batches: &[changed::converge::Batch],
-    ) using alloc: Alloc<'_> {
-        converge::materialize(file, green, batches)
+        alloc: Alloc<'_>,
+    ) {
+        converge::materialize(file, green, batches, alloc)
             .unwrap_or_else(|err| blaze_script::fail(SCRIPT, err.message.as_str()))
             .drop_with(alloc);
     }
@@ -2669,22 +2767,22 @@ fn check_converge() {
     batch.crates = vec!["a".to_owned(), "b".to_owned()];
     batch.verify_cmd = "blaze check -p a -p b".to_owned();
     let frame = make_frame();
-    with alloc = Alloc::of(&frame) {
-        sync_batches(&path, [], std::slice::from_ref(&batch))
+    { let alloc = Alloc::of(&frame);
+        sync_batches(&path, [], std::slice::from_ref(&batch), alloc)
             .unwrap_or_else(|err| blaze_script::fail(SCRIPT, err.message.as_str()));
         check_ok(!path.exists(), "missing task file is optional");
         let mut file = dag::TaskFile { version: 1, tasks: cap::Vec::new() };
-        file.tasks.push(make_test_task("other", dag::Status::InProgress, 1, &[], &["other/"]));
-        let seed = dag::task_file_to_json(&file);
+        file.tasks.push(make_test_task("other", dag::Status::InProgress, 1, &[], &["other/"], alloc), alloc);
+        let seed = dag::task_file_to_json(&file, alloc);
         std::fs::write(&path, seed.as_bytes())
             .unwrap_or_else(|err| blaze_script::fail(SCRIPT, &err.to_string()));
         for source in ["old.rs", "shared.rs"] {
             batch.affected_files = vec![source.to_owned()];
             batch.ownership_paths = vec!["a".to_owned(), "b".to_owned(), source.to_owned()];
-            sync_batches(&path, [], std::slice::from_ref(&batch))
+            sync_batches(&path, [], std::slice::from_ref(&batch), alloc)
                 .unwrap_or_else(|err| blaze_script::fail(SCRIPT, err.message.as_str()));
         }
-        let saved = read_tasks(&path).unwrap_or_else(|err| blaze_script::fail(SCRIPT, err.message.as_str()));
+        let saved = read_tasks(&path, alloc).unwrap_or_else(|err| blaze_script::fail(SCRIPT, err.message.as_str()));
         check_ok(saved.tasks.len() == 2, "sync is idempotent");
         check_ok(saved.tasks.first().is_some_and(|task| {
             task.id.as_str() == batch.batch_id.as_str() && task.status == dag::Status::Pending
@@ -2695,13 +2793,13 @@ fn check_converge() {
         }), "canonical fix entry owns the latest files and verification command");
         let mut collision = changed::converge::Batch::default();
         collision.batch_id = "other".to_owned();
-        match sync_batches(&path, [], &[collision]) {
+        match sync_batches(&path, [], &[collision], alloc) {
             Err(err) => err.message.drop_with(alloc),
             Ok(()) => blaze_script::fail(SCRIPT, "sync overwrote unrelated work"),
         }
         let unchanged = std::fs::read_to_string(&path)
             .unwrap_or_else(|err| blaze_script::fail(SCRIPT, &err.to_string()));
-        check_ok(unchanged == dag::task_file_to_json(&saved).as_str(), "failed sync preserves the file");
+        check_ok(unchanged == dag::task_file_to_json(&saved, alloc).as_str(), "failed sync preserves the file");
 
         // A successful layer 0 leaves the dependent crate unchecked and the report planned.
         let root = tmp.path();
@@ -2728,13 +2826,13 @@ fn check_converge() {
         let report = execute_and_sync(&bounded, changed::converge::execute_all_green);
         check_ok(report.status() == "planned" && report.green_crates().eq(["a", "b"]),
             "bounded sync checks only layer zero");
-        let mut green = read_tasks(&path)
+        let mut green = read_tasks(&path, alloc)
             .unwrap_or_else(|err| blaze_script::fail(SCRIPT, err.message.as_str()));
         check_ok(has(&green, &batch.batch_id, dag::Status::Done), "bounded sync retires checked green fixes");
         check_ok(has(&green, "other", dag::Status::InProgress), "green keeps unrelated work");
         let merged = std::slice::from_ref(&batch);
         for _ in 0..2 {
-            reconcile(&mut green, [], merged);
+            reconcile(&mut green, [], merged, alloc);
         }
         check_ok(green.tasks.len() == 3 && has(&green, "converge-l0-1-a-1-b-g2", dag::Status::Pending),
             "recurrence after completion creates exactly one new generation");
@@ -2748,8 +2846,10 @@ fn check_converge() {
             single
         });
         green.tasks.push(make_test_task("after-both", dag::Status::Pending, 1,
-            &["converge-l0-1-a-1-b-g2"], &["later/"]));
-        reconcile(&mut green, [], &split);
+            &["converge-l0-1-a-1-b-g2"], &["later/"],
+            alloc),
+            alloc);
+        reconcile(&mut green, [], &split, alloc);
         check_ok(!green.tasks.iter().any(|t| t.id.as_str() == "converge-l0-1-a-1-b-g2")
             && green.tasks.iter().any(|t| t.id.as_str() == "after-both"
                 && t.deps.iter().map(|s| s.as_str()).eq(["converge-l0-1-a", "converge-l0-1-b"]))
@@ -2758,10 +2858,10 @@ fn check_converge() {
         for task in green.tasks.as_mut_slice() {
             if task.id.as_str() == "converge-l0-1-a" {
                 task.status = dag::Status::InProgress;
-                task.owner = Some(cap::String::from_str("worker"));
+                task.owner = Some(cap::String::from_str("worker", alloc));
             }
         }
-        reconcile(&mut green, [], merged);
+        reconcile(&mut green, [], merged, alloc);
         check_ok(!green.tasks.iter().any(|t| t.id.as_str() == "converge-l0-1-b")
             && has(&green, "converge-l0-1-a-1-b-g2", dag::Status::Pending)
             && green.tasks.iter().any(|t| t.id.as_str() == "after-both"
@@ -2772,18 +2872,18 @@ fn check_converge() {
                 && task.owner.as_deref() == Some("worker")
                 && task.touches.iter().map(|s| s.as_str()).eq(["a"])
         }), "merge preserves worker ownership");
-        let ready = dag::compute_ready(green.tasks.as_slice(), false);
+        let ready = dag::compute_ready(green.tasks.as_slice(), false, alloc);
         check_ok(ready.deferred_by_conflict.iter().any(|entry| {
             entry.task.id.as_str() == "converge-l0-1-a-1-b-g2"
         }), "merged task waits for the active worker");
-        green.tasks.push(make_test_task("converge-l2-1-d", dag::Status::Pending, 1, &[], &["d"]));
+        green.tasks.push(make_test_task("converge-l2-1-d", dag::Status::Pending, 1, &[], &["d"], alloc), alloc);
         let mut later = changed::converge::Batch::default();
         later.batch_id = "converge-l1-1-c".to_owned();
         later.layer = 1;
         later.crates = vec!["c".to_owned()];
         later.ownership_paths = vec!["c".to_owned()];
         later.verify_cmd = "blaze check -p c".to_owned();
-        reconcile(&mut green, ["a", "b"], &[later]);
+        reconcile(&mut green, ["a", "b"], &[later], alloc);
         check_ok(has(&green, "converge-l0-1-a-1-b-g2", dag::Status::Done)
             && has(&green, "converge-l0-1-a", dag::Status::InProgress)
             && has(&green, "converge-l1-1-c", dag::Status::Pending)
@@ -2791,21 +2891,25 @@ fn check_converge() {
             "later halt retires only checked pending work");
 
         let mut chain = dag::TaskFile { version: 1, tasks: cap::Vec::new() };
-        chain.tasks.push(make_test_task("setup", dag::Status::Pending, 1, &[], &[]));
-        let mut old = make_test_task("converge-l1-a", dag::Status::Pending, 1, &["setup"], &["a/"]);
-        old.owner = Some(cap::String::from_str("worker"));
-        old.branch = Some(cap::String::from_str("work"));
-        old.commit = Some(cap::String::from_str("abc"));
-        old.notes = Some(cap::String::from_str("obsolete"));
-        chain.tasks.push(old);
+        chain.tasks.push(make_test_task("setup", dag::Status::Pending, 1, &[], &[], alloc), alloc);
+        let mut old = make_test_task("converge-l1-a", dag::Status::Pending, 1, &["setup"], &["a/"], alloc);
+        old.owner = Some(cap::String::from_str("worker", alloc));
+        old.branch = Some(cap::String::from_str("work", alloc));
+        old.commit = Some(cap::String::from_str("abc", alloc));
+        old.notes = Some(cap::String::from_str("obsolete", alloc));
+        chain.tasks.push(old, alloc);
         chain.tasks.push(make_test_task("converge-l1-b", dag::Status::Pending, 1,
-            &["setup", "converge-l1-a"], &["b/"]));
-        chain.tasks.push(make_test_task("after-a", dag::Status::Pending, 1, &["converge-l1-a"], &[]));
+            &["setup", "converge-l1-a"], &["b/"],
+            alloc),
+            alloc);
+        chain.tasks.push(make_test_task("after-a", dag::Status::Pending, 1, &["converge-l1-a"], &[], alloc), alloc);
         chain.tasks.push(make_test_task("after-both", dag::Status::Pending, 1,
-            &["converge-l1-a", "converge-l1-b"], &[]));
+            &["converge-l1-a", "converge-l1-b"], &[],
+            alloc),
+            alloc);
         batch.layer = 1;
         batch.batch_id = "converge-l1-1-a-1-b".to_owned();
-        reconcile(&mut chain, [], std::slice::from_ref(&batch));
+        reconcile(&mut chain, [], std::slice::from_ref(&batch), alloc);
         for id in ["after-a", "after-both"] {
             check_ok(chain.tasks.iter().any(|t| t.id.as_str() == id
                 && t.deps.iter().map(|s| s.as_str()).eq([batch.batch_id.as_str()])),
@@ -2815,29 +2919,29 @@ fn check_converge() {
             task.id.as_str() == batch.batch_id.as_str()
                 && task.deps.iter().map(|s| s.as_str()).eq(["setup"])
         }), "merged task inherits setup once and drops internal edges");
-        let blocked = dag::compute_ready(chain.tasks.as_slice(), false);
+        let blocked = dag::compute_ready(chain.tasks.as_slice(), false, alloc);
         check_ok(blocked.ready.iter().map(|t| t.id.as_str()).eq(["setup"]),
             "setup blocks both the replacement and its dependents");
         for task in chain.tasks.as_mut_slice() {
             if task.id.as_str() == "setup" { task.status = dag::Status::Done; }
         }
-        let waiting = dag::compute_ready(chain.tasks.as_slice(), false);
+        let waiting = dag::compute_ready(chain.tasks.as_slice(), false, alloc);
         check_ok(waiting.ready.iter().map(|t| t.id.as_str()).eq([batch.batch_id.as_str()]),
             "after-a waits for the merged batch");
-        reconcile(&mut chain, ["a", "b"], &[]);
-        let released = dag::compute_ready(chain.tasks.as_slice(), false);
+        reconcile(&mut chain, ["a", "b"], &[], alloc);
+        let released = dag::compute_ready(chain.tasks.as_slice(), false, alloc);
         check_ok(released.ready.iter().map(|t| t.id.as_str()).eq(["after-a", "after-both"]),
             "completed merged batch releases dependents");
 
         let mut fork = dag::TaskFile { version: 1, tasks: cap::Vec::new() };
-        fork.tasks.push(make_test_task("setup", dag::Status::Pending, 1, &[], &[]));
-        reconcile(&mut fork, [], std::slice::from_ref(&batch));
+        fork.tasks.push(make_test_task("setup", dag::Status::Pending, 1, &[], &[], alloc), alloc);
+        reconcile(&mut fork, [], std::slice::from_ref(&batch), alloc);
         for task in fork.tasks.as_mut_slice() {
             if task.id.as_str() == batch.batch_id.as_str() {
-                task.deps.push(cap::String::from_str("setup"));
+                task.deps.push(cap::String::from_str("setup", alloc), alloc);
             }
         }
-        reconcile(&mut fork, [], &split);
+        reconcile(&mut fork, [], &split, alloc);
         check_ok(split.iter().all(|part| fork.tasks.iter().any(|task| {
             task.id.as_str() == part.batch_id.as_str()
                 && task.deps.iter().map(|s| s.as_str()).eq(["setup"])
@@ -2845,10 +2949,10 @@ fn check_converge() {
 
         for active_target in [true, false] {
             let mut busy = dag::TaskFile { version: 1, tasks: cap::Vec::new() };
-            busy.tasks.push(make_test_task("setup", dag::Status::Done, 1, &[], &[]));
+            busy.tasks.push(make_test_task("setup", dag::Status::Done, 1, &[], &[], alloc), alloc);
             let batches = std::slice::from_ref(&batch);
-            reconcile(&mut busy, [], batches);
-            busy.tasks.push(make_test_task("converge-l1-a", dag::Status::Pending, 1, &["setup"], &[]));
+            reconcile(&mut busy, [], batches, alloc);
+            busy.tasks.push(make_test_task("converge-l1-a", dag::Status::Pending, 1, &["setup"], &[], alloc), alloc);
             let active_id = if active_target {
                 for task in busy.tasks.as_mut_slice() {
                     if task.id.as_str() == batch.batch_id.as_str() {
@@ -2858,11 +2962,13 @@ fn check_converge() {
                 batch.batch_id.as_str()
             } else {
                 busy.tasks.push(make_test_task("worker", dag::Status::InProgress, 1,
-                    &["converge-l1-a"], &[]));
+                    &["converge-l1-a"], &[],
+                    alloc),
+                    alloc);
                 "worker"
             };
-            let before = dag::task_file_to_json(&busy);
-            let err = match converge::materialize(&mut busy, [], batches) {
+            let before = dag::task_file_to_json(&busy, alloc);
+            let err = match converge::materialize(&mut busy, [], batches, alloc) {
                 Err(err) => err,
                 Ok(output) => {
                     output.drop_with(alloc);
@@ -2870,7 +2976,7 @@ fn check_converge() {
                 }
             };
             check_ok(err.message.as_str().contains(active_id), "refusal names the active task");
-            let after = dag::task_file_to_json(&busy);
+            let after = dag::task_file_to_json(&busy, alloc);
             check_ok(before.as_str() == after.as_str(), "refusal preserves active tasks and prerequisites");
             before.drop_with(alloc);
             after.drop_with(alloc);
@@ -2879,17 +2985,18 @@ fn check_converge() {
         }
 
         let mut cycle = dag::TaskFile { version: 1, tasks: cap::Vec::new() };
-        reconcile(&mut cycle, [], std::slice::from_ref(&batch));
-        cycle.tasks.push(make_test_task("converge-l1-a", dag::Status::Pending, 1, &[], &[]));
+        reconcile(&mut cycle, [], std::slice::from_ref(&batch), alloc);
+        cycle.tasks.push(make_test_task("converge-l1-a", dag::Status::Pending, 1, &[], &[], alloc), alloc);
         for task in cycle.tasks.as_mut_slice() {
             if task.id.as_str() == batch.batch_id.as_str() {
-                task.deps.push(cap::String::from_str("converge-l1-a"));
+                task.deps.push(cap::String::from_str("converge-l1-a", alloc), alloc);
             }
         }
         check_rejection(
-            converge::materialize(&mut cycle, [], std::slice::from_ref(&batch)),
+            converge::materialize(&mut cycle, [], std::slice::from_ref(&batch), alloc),
             None,
             "redirecting a prerequisite to its own dependent must fail DAG validation",
+            alloc,
         );
     }
 }
@@ -2902,7 +3009,8 @@ fn check_rejection(
     result: Result<cap::String, dag::DagError>,
     expected: Option<&str>,
     msg: &str,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let rejected = match result {
         Ok(output) => {
             output.drop_with(alloc);
@@ -2927,18 +3035,19 @@ fn make_test_task(
     priority: u64,
     deps: &[&str],
     touches: &[&str],
-) -> dag::Task using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> dag::Task {
     let mut dep_vec = cap::Vec::new();
     for &d in deps {
-        dep_vec.push(cap::String::from_str(d));
+        dep_vec.push(cap::String::from_str(d, alloc), alloc);
     }
     let mut touch_vec = cap::Vec::new();
     for &t in touches {
-        touch_vec.push(cap::String::from_str(t));
+        touch_vec.push(cap::String::from_str(t, alloc), alloc);
     }
-    let title = frame_text_in(|out| out.str("Task ").str(id));
+    let title = frame_text_in(|out| out.str("Task ").str(id), alloc);
     dag::Task {
-        id: cap::String::from_str(id),
+        id: cap::String::from_str(id, alloc),
         title,
         status,
         priority,
@@ -2954,13 +3063,13 @@ fn make_test_task(
 
 fn check_lexicographic_topological_order() {
     let frame = make_frame();
-    with alloc = Alloc::of(&frame) {
+    { let alloc = Alloc::of(&frame);
         let mut tasks = cap::Vec::new();
-        tasks.push(make_test_task("zeta", dag::Status::Pending, 1, &[], &[]));
-        tasks.push(make_test_task("alpha", dag::Status::Pending, 1, &["beta"], &[]));
-        tasks.push(make_test_task("beta", dag::Status::Pending, 1, &[], &[]));
+        tasks.push(make_test_task("zeta", dag::Status::Pending, 1, &[], &[], alloc), alloc);
+        tasks.push(make_test_task("alpha", dag::Status::Pending, 1, &["beta"], &[], alloc), alloc);
+        tasks.push(make_test_task("beta", dag::Status::Pending, 1, &[], &[], alloc), alloc);
         let file = dag::TaskFile { version: 1, tasks };
-        let order = dag::validate_dag(&file)
+        let order = dag::validate_dag(&file, alloc)
             .unwrap_or_else(|err| blaze_script::fail(SCRIPT, err.message.as_str()));
         check_ok(
             order.iter().map(|id| id.as_str()).eq(["beta", "alpha", "zeta"]),
@@ -2969,8 +3078,8 @@ fn check_lexicographic_topological_order() {
     }
 }
 
-fn validation_error(file: &dag::TaskFile, msg: &str) -> dag::DagError using alloc: Alloc<'_> {
-    match dag::validate_dag(file) {
+fn validation_error(file: &dag::TaskFile, msg: &str, alloc: Alloc<'_>) -> dag::DagError {
+    match dag::validate_dag(file, alloc) {
         Err(err) => err,
         Ok(topo) => {
             topo.drop_with_alloc_elems(alloc);
@@ -2981,15 +3090,15 @@ fn validation_error(file: &dag::TaskFile, msg: &str) -> dag::DagError using allo
 
 fn check_cycle_detection_reports_exact_cycle() {
     let frame = make_frame();
-    with alloc = Alloc::of(&frame) {
+    { let alloc = Alloc::of(&frame);
         let mut tasks = cap::Vec::new();
-        tasks.push(make_test_task("alpha", dag::Status::Pending, 1, &["gamma"], &["crates/a/"]));
-        tasks.push(make_test_task("beta", dag::Status::Pending, 1, &["alpha"], &["crates/b/"]));
-        tasks.push(make_test_task("gamma", dag::Status::Pending, 1, &["beta"], &["crates/c/"]));
-        tasks.push(make_test_task("root", dag::Status::Pending, 0, &[], &["crates/r/"]));
+        tasks.push(make_test_task("alpha", dag::Status::Pending, 1, &["gamma"], &["crates/a/"], alloc), alloc);
+        tasks.push(make_test_task("beta", dag::Status::Pending, 1, &["alpha"], &["crates/b/"], alloc), alloc);
+        tasks.push(make_test_task("gamma", dag::Status::Pending, 1, &["beta"], &["crates/c/"], alloc), alloc);
+        tasks.push(make_test_task("root", dag::Status::Pending, 0, &[], &["crates/r/"], alloc), alloc);
         let file = dag::TaskFile { version: 1, tasks };
 
-        let err = validation_error(&file, "expected 3-node cycle to be rejected");
+        let err = validation_error(&file, "expected 3-node cycle to be rejected", alloc);
         check_ok(
             err.message.as_str() == "cycle detected in task DAG: alpha -> gamma -> beta -> alpha",
             "cycle error follows dependency edges and closes the cycle",
@@ -3000,11 +3109,11 @@ fn check_cycle_detection_reports_exact_cycle() {
 
 fn check_self_dependency_cycle_rejected() {
     let frame = make_frame();
-    with alloc = Alloc::of(&frame) {
+    { let alloc = Alloc::of(&frame);
         let mut tasks = cap::Vec::new();
-        tasks.push(make_test_task("self-loop", dag::Status::Pending, 1, &["self-loop"], &["crates/s/"]));
+        tasks.push(make_test_task("self-loop", dag::Status::Pending, 1, &["self-loop"], &["crates/s/"], alloc), alloc);
         let file = dag::TaskFile { version: 1, tasks };
-        let err = validation_error(&file, "expected self-loop to be rejected");
+        let err = validation_error(&file, "expected self-loop to be rejected", alloc);
         check_ok(
             err.message.as_str().contains("self-loop -> self-loop"),
             "self-dependency error names self-loop -> self-loop",
@@ -3015,11 +3124,11 @@ fn check_self_dependency_cycle_rejected() {
 
 fn check_dangling_dependency_rejected() {
     let frame = make_frame();
-    with alloc = Alloc::of(&frame) {
+    { let alloc = Alloc::of(&frame);
         let mut tasks = cap::Vec::new();
-        tasks.push(make_test_task("child", dag::Status::Pending, 1, &["does-not-exist"], &["crates/c/"]));
+        tasks.push(make_test_task("child", dag::Status::Pending, 1, &["does-not-exist"], &["crates/c/"], alloc), alloc);
         let file = dag::TaskFile { version: 1, tasks };
-        let err = validation_error(&file, "expected dangling dep to be rejected");
+        let err = validation_error(&file, "expected dangling dep to be rejected", alloc);
         let msg = err.message.as_str();
         check_ok(
             msg.contains("dangling dependency") && msg.contains("does-not-exist"),
@@ -3030,8 +3139,8 @@ fn check_dangling_dependency_rejected() {
 }
 
 fn check_duplicate_id_and_unknown_field_rejected() {
-    fn check_invalid(json: &str, msg: &str) using alloc: Alloc<'_> {
-        match dag::parse_task_file(json, "mem") {
+    fn check_invalid(json: &str, msg: &str, alloc: Alloc<'_>) {
+        match dag::parse_task_file(json, "mem", alloc) {
             Err(err) => err.message.drop_with(alloc),
             Ok(file) => {
                 file.drop_with(alloc);
@@ -3041,7 +3150,7 @@ fn check_duplicate_id_and_unknown_field_rejected() {
     }
 
     let frame = make_frame();
-    with alloc = Alloc::of(&frame) {
+    { let alloc = Alloc::of(&frame);
         let dup_json = r#"{
   "version": 1,
   "tasks": [
@@ -3049,7 +3158,7 @@ fn check_duplicate_id_and_unknown_field_rejected() {
     {"id": "dup", "title": "B", "status": "pending", "priority": 1, "deps": [], "touches": ["b/"]}
   ]
 }"#;
-        check_invalid(dup_json, "duplicate task id accepted");
+        check_invalid(dup_json, "duplicate task id accepted", alloc);
 
         let unknown_field_json = r#"{
   "version": 1,
@@ -3057,10 +3166,10 @@ fn check_duplicate_id_and_unknown_field_rejected() {
     {"id": "ok", "title": "A", "status": "pending", "priority": 1, "deps": [], "touches": ["a/"], "bogus": 123}
   ]
 }"#;
-        check_invalid(unknown_field_json, "unknown task field accepted");
+        check_invalid(unknown_field_json, "unknown task field accepted", alloc);
 
         let unknown_top_json = r#"{"version": 1, "tasks": [], "extra": true}"#;
-        check_invalid(unknown_top_json, "unknown top-level field accepted");
+        check_invalid(unknown_top_json, "unknown top-level field accepted", alloc);
 
         let bad_id_json = r#"{
   "version": 1,
@@ -3068,7 +3177,7 @@ fn check_duplicate_id_and_unknown_field_rejected() {
     {"id": "Not_Kebab", "title": "A", "status": "pending", "priority": 1, "deps": [], "touches": []}
   ]
 }"#;
-        check_invalid(bad_id_json, "non-kebab-case id accepted");
+        check_invalid(bad_id_json, "non-kebab-case id accepted", alloc);
     }
 }
 
@@ -3076,12 +3185,12 @@ fn check_paths_conflict_prefix_star_and_boundaries() {
     let stem = "crates/foo_";
     let member = "crates/foo_bar";
     let frame = make_frame();
-    with alloc = Alloc::of(&frame) {
+    { let alloc = Alloc::of(&frame);
         let tasks = [
-            make_test_task("active", dag::Status::InProgress, 0, &[], &[stem]),
-            make_test_task("candidate", dag::Status::Pending, 1, &[], &[member]),
+            make_test_task("active", dag::Status::InProgress, 0, &[], &[stem], alloc),
+            make_test_task("candidate", dag::Status::Pending, 1, &[], &[member], alloc),
         ];
-        let report = dag::compute_ready(&tasks, false);
+        let report = dag::compute_ready(&tasks, false, alloc);
         check_ok(
             changed::converge::paths_conflict(stem, member)
                 && report.parallel_wave.is_empty()
@@ -3120,7 +3229,7 @@ fn check_paths_conflict_prefix_star_and_boundaries() {
 
 fn check_touches_conflict_exclusion_between_popped_and_in_progress() {
     let frame = make_frame();
-    with alloc = Alloc::of(&frame) {
+    { let alloc = Alloc::of(&frame);
         let mut tasks = cap::Vec::new();
         let mut active = make_test_task(
             "active-worker",
@@ -3128,9 +3237,10 @@ fn check_touches_conflict_exclusion_between_popped_and_in_progress() {
             0,
             &[],
             &["crates/blaze-cli/src/build/"],
+            alloc,
         );
-        active.owner = Some(cap::String::from_str("agent-1"));
-        tasks.push(active);
+        active.owner = Some(cap::String::from_str("agent-1", alloc));
+        tasks.push(active, alloc);
         tasks.push(
             make_test_task(
                 "blocked-by-active",
@@ -3138,9 +3248,11 @@ fn check_touches_conflict_exclusion_between_popped_and_in_progress() {
                 0,
                 &[],
                 &["crates/blaze-cli/src/build/lto.rs"],
+                alloc,
             ),
+            alloc,
         );
-        tasks.push(make_test_task("win-a", dag::Status::Pending, 0, &[], &["crates/blaze-fetch/src/"]));
+        tasks.push(make_test_task("win-a", dag::Status::Pending, 0, &[], &["crates/blaze-fetch/src/"], alloc), alloc);
         tasks.push(
             make_test_task(
                 "conflict-with-win-a",
@@ -3148,13 +3260,15 @@ fn check_touches_conflict_exclusion_between_popped_and_in_progress() {
                 1,
                 &[],
                 &["crates/blaze-fetch/src/remote_cas.rs"],
+                alloc,
             ),
+            alloc,
         );
-        tasks.push(make_test_task("win-b", dag::Status::Pending, 1, &[], &["crates/blaze-emit/src/"]));
-        tasks.push(make_test_task("star-barrier", dag::Status::Pending, 2, &[], &["*"]));
+        tasks.push(make_test_task("win-b", dag::Status::Pending, 1, &[], &["crates/blaze-emit/src/"], alloc), alloc);
+        tasks.push(make_test_task("star-barrier", dag::Status::Pending, 2, &[], &["*"], alloc), alloc);
 
         let mut file = dag::TaskFile { version: 1, tasks };
-        let ready = dag::compute_ready(file.tasks.as_slice(), false);
+        let ready = dag::compute_ready(file.tasks.as_slice(), false, alloc);
         let [first, second] = ready.parallel_wave.as_slice() else {
             blaze_script::fail(SCRIPT, "parallel wave picks exactly 2 disjoint tasks");
         };
@@ -3169,6 +3283,7 @@ fn check_touches_conflict_exclusion_between_popped_and_in_progress() {
             None,
             false,
             OutputFormat::Json,
+            alloc,
         )
         .unwrap_or_else(|e| blaze_script::fail(SCRIPT, e.message.as_str()));
         let parsed1 = json::parse(popped1.stdout.as_str())
@@ -3181,7 +3296,7 @@ fn check_touches_conflict_exclusion_between_popped_and_in_progress() {
             "first pop claims 2 tasks",
         );
 
-        let popped2 = dag::exec_pop(&mut file, None, None, None, false, OutputFormat::Json)
+        let popped2 = dag::exec_pop(&mut file, None, None, None, false, OutputFormat::Json, alloc)
             .unwrap_or_else(|e| blaze_script::fail(SCRIPT, e.message.as_str()));
         let parsed2 = json::parse(popped2.stdout.as_str())
             .unwrap_or_else(|_| blaze_script::fail(SCRIPT, "pop2 stdout is valid JSON"));
@@ -3197,21 +3312,23 @@ fn check_touches_conflict_exclusion_between_popped_and_in_progress() {
 
 fn check_kahn_forward_wake_and_round_trip() {
     let frame = make_frame();
-    with alloc = Alloc::of(&frame) {
+    { let alloc = Alloc::of(&frame);
         let mut tasks = cap::Vec::new();
-        tasks.push(make_test_task("step-1", dag::Status::Pending, 0, &[], &["crates/a/"]));
+        tasks.push(make_test_task("step-1", dag::Status::Pending, 0, &[], &["crates/a/"], alloc), alloc);
         let mut file = dag::TaskFile { version: 1, tasks };
 
         let _ = dag::exec_add(
             &mut file,
-            make_test_task("step-2", dag::Status::Pending, 0, &["step-1"], &["crates/b/"]),
+            make_test_task("step-2", dag::Status::Pending, 0, &["step-1"], &["crates/b/"], alloc),
             OutputFormat::Json,
+            alloc,
         )
         .unwrap_or_else(|e| blaze_script::fail(SCRIPT, e.message.as_str()));
         let _ = dag::exec_add(
             &mut file,
-            make_test_task("step-3", dag::Status::Pending, 1, &["step-2"], &["crates/c/"]),
+            make_test_task("step-3", dag::Status::Pending, 1, &["step-2"], &["crates/c/"], alloc),
             OutputFormat::Json,
+            alloc,
         )
         .unwrap_or_else(|e| blaze_script::fail(SCRIPT, e.message.as_str()));
 
@@ -3222,6 +3339,7 @@ fn check_kahn_forward_wake_and_round_trip() {
             Some("feat/step-1"),
             false,
             OutputFormat::Json,
+            alloc,
         )
         .unwrap_or_else(|e| blaze_script::fail(SCRIPT, e.message.as_str()));
 
@@ -3233,6 +3351,7 @@ fn check_kahn_forward_wake_and_round_trip() {
             "abc1234567",
             Some("unit tests green"),
             OutputFormat::Json,
+            alloc,
         )
         .unwrap_or_else(|e| blaze_script::fail(SCRIPT, e.message.as_str()));
         let parsed_stage = json::parse(staged.stdout.as_str())
@@ -3246,10 +3365,10 @@ fn check_kahn_forward_wake_and_round_trip() {
             "staging step-1 unlocks only step-2 under staged deps",
         );
 
-        let strict_ready = dag::compute_ready(file.tasks.as_slice(), false);
+        let strict_ready = dag::compute_ready(file.tasks.as_slice(), false, alloc);
         check_ok(strict_ready.ready.is_empty(), "strict ready empty while step-1 is only staged");
 
-        let staged_ready = dag::compute_ready(file.tasks.as_slice(), true);
+        let staged_ready = dag::compute_ready(file.tasks.as_slice(), true, alloc);
         check_ok(
             matches!(staged_ready.parallel_wave.as_slice(), [task] if task.id.as_str() == "step-2"),
             "staged ready includes step-2",
@@ -3263,6 +3382,7 @@ fn check_kahn_forward_wake_and_round_trip() {
             None,
             None,
             OutputFormat::Json,
+            alloc,
         )
         .unwrap_or_else(|e| blaze_script::fail(SCRIPT, e.message.as_str()));
         let parsed_done = json::parse(done.stdout.as_str())
@@ -3283,11 +3403,11 @@ fn check_kahn_forward_wake_and_round_trip() {
             blaze_script::fail(SCRIPT, "newly_unlocked[0] is object");
         }
 
-        let check_out = dag::exec_check(&file, "mem", OutputFormat::Text)
+        let check_out = dag::exec_check(&file, "mem", OutputFormat::Text, alloc)
             .unwrap_or_else(|e| blaze_script::fail(SCRIPT, e.message.as_str()));
         check_ok(check_out.stdout.as_str().starts_with("OK: 3 tasks"), "check text summary");
 
-        let status_out = dag::exec_status(&file, "mem", OutputFormat::Text);
+        let status_out = dag::exec_status(&file, "mem", OutputFormat::Text, alloc);
         check_ok(
             status_out.stdout.as_str().contains("DAG Task Queue (3 total)"),
             "status text summary",
@@ -3304,7 +3424,7 @@ fn check_add_cycle_rejected_without_mutating_file() {
         .unwrap_or_else(|_| blaze_script::fail(SCRIPT, "write temp tasks.json"));
 
     let frame = make_frame();
-    with alloc = Alloc::of(&frame) {
+    { let alloc = Alloc::of(&frame);
         let mut bad_req = RequestArgs {
             command: String::from("add"),
             root: String::from("."),
@@ -3326,23 +3446,26 @@ fn check_add_cycle_rejected_without_mutating_file() {
             notes: None,
         };
         check_rejection(
-            run_local(&path, &bad_req),
+            run_local(&path, &bad_req, alloc),
             Some("cycle detected (self-dependency): bad-self -> bad-self"),
             "adding self-cycle task reports the cycle",
+            alloc,
         );
         bad_req.deps.clear();
         bad_req.touches = vec![String::from("././")];
         check_rejection(
-            run_local(&path, &bad_req),
+            run_local(&path, &bad_req, alloc),
             Some("task 'bad-self': 'touches' must not contain empty paths"),
             "a path that normalizes to empty is rejected",
+            alloc,
         );
         bad_req.touches.clear();
         bad_req.owner = Some(String::from("  "));
         check_rejection(
-            run_local(&path, &bad_req),
+            run_local(&path, &bad_req, alloc),
             Some("task 'bad-self': 'owner' must not be blank"),
             "a blank owner cannot corrupt the next read",
+            alloc,
         );
         let after = std::fs::read_to_string(&path)
             .unwrap_or_else(|_| blaze_script::fail(SCRIPT, "read temp tasks.json"));
@@ -3352,7 +3475,7 @@ fn check_add_cycle_rejected_without_mutating_file() {
 
 fn check_canonical_round_trip_serialization() {
     let frame = make_frame();
-    with alloc = Alloc::of(&frame) {
+    { let alloc = Alloc::of(&frame);
         let messy = r#"{
   "version": 1,
   "tasks": [
@@ -3376,14 +3499,14 @@ fn check_canonical_round_trip_serialization() {
     }
   ]
 }"#;
-        let mut parsed = dag::parse_task_file(messy, "messy")
+        let mut parsed = dag::parse_task_file(messy, "messy", alloc)
             .unwrap_or_else(|e| blaze_script::fail(SCRIPT, e.message.as_str()));
-        dag::canonicalize(&mut parsed);
-        let canon1 = dag::task_file_to_json(&parsed);
-        let mut reparsed = dag::parse_task_file(canon1.as_str(), "canon1")
+        dag::canonicalize(&mut parsed, alloc);
+        let canon1 = dag::task_file_to_json(&parsed, alloc);
+        let mut reparsed = dag::parse_task_file(canon1.as_str(), "canon1", alloc)
             .unwrap_or_else(|e| blaze_script::fail(SCRIPT, e.message.as_str()));
-        dag::canonicalize(&mut reparsed);
-        let canon2 = dag::task_file_to_json(&reparsed);
+        dag::canonicalize(&mut reparsed, alloc);
+        let canon2 = dag::task_file_to_json(&reparsed, alloc);
         check_ok(canon1.as_str() == canon2.as_str(), "canonical JSON round-trips byte-identically");
         let [first, second] = reparsed.tasks.as_slice() else {
             blaze_script::fail(SCRIPT, "expected two canonical tasks");
@@ -3416,17 +3539,18 @@ fn check_typed_input_and_endpoint_validation() {
     check_ok(refused.is_err(), "unknown input field refused");
 
     let frame = make_frame();
-    with alloc = Alloc::of(&frame) {
-        let url = dag::remote_rpc_url("https://tasks.ix.dev/")
+    { let alloc = Alloc::of(&frame);
+        let url = dag::remote_rpc_url("https://tasks.ix.dev/", alloc)
             .unwrap_or_else(|e| blaze_script::fail(SCRIPT, e.message.as_str()));
         check_ok(
             url.as_str() == "https://tasks.ix.dev/v1/tasks/rpc",
             "remote RPC URL trims trailing slash cleanly",
         );
         check_rejection(
-            dag::remote_rpc_url("ftp://tasks.ix.dev"),
+            dag::remote_rpc_url("ftp://tasks.ix.dev", alloc),
             None,
             "non-http(s) endpoint refused",
+            alloc,
         );
     }
 }
@@ -3552,11 +3676,11 @@ mod tests {
             Err(error) => panic!("cannot read {}: {error}", live.display()),
         };
         let frame = make_frame();
-        with alloc = Alloc::of(&frame) {
-            let mut parsed = dag::parse_task_file(&raw, "agents/tasks.json")
+        { let alloc = Alloc::of(&frame);
+            let mut parsed = dag::parse_task_file(&raw, "agents/tasks.json", alloc)
                 .unwrap_or_else(|e| panic!("live agents/tasks.json invalid: {}", e.message.as_str()));
-            dag::canonicalize(&mut parsed);
-            let canon = dag::task_file_to_json(&parsed);
+            dag::canonicalize(&mut parsed, alloc);
+            let canon = dag::task_file_to_json(&parsed, alloc);
             assert_eq!(raw, canon.as_str(), "agents/tasks.json must be stored in canonical sorted JSON");
         }
     }

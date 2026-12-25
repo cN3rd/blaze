@@ -152,7 +152,7 @@ struct Output<'o, 'a> {
 
 impl Put for Output<'_, '_> {
     fn put_str(&mut self, text: &str) {
-        with alloc = self.alloc { self.text.push_str(text) };
+        { let alloc = self.alloc; self.text.push_str(text, alloc) };
     }
 }
 
@@ -169,7 +169,8 @@ pub fn to_string_planted<'a, A: Allocator>(
     value: &Value<A>,
     options: WriteOptions,
     plant: impl Planted<JsonPlant>,
-) -> Result<cap::String, WriteError<Alloc<'a>>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<cap::String, WriteError<Alloc<'a>>> {
     let mut text = cap::String::new();
     write_value(value, &mut Output { text: &mut text, alloc }, options, alloc, plant)?;
     Ok(text)

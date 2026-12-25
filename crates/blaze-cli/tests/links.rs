@@ -8,6 +8,8 @@
 //! macOS only: on Linux the same rule would read the ELF `DT_NEEDED` entries; not yet written.
 
 #![cfg(target_os = "macos")]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 /// What the binary may link: the C library, the kernel's calls and libdispatch, which every
 /// macOS program links.

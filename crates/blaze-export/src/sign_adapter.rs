@@ -17,8 +17,8 @@ const PAGES_PER_JOB: usize = 16;
 /// `text_len` is `__TEXT`'s file size (it starts at offset 0); `main` marks an executable.
 /// Returns false without changing the file if the identifier or either 32-bit
 /// LC_CODE_SIGNATURE field is unrepresentable, or the signed size overflows.
-pub fn sign(file: &mut Vec<u8>, identifier: &str, text_len: u64, main: bool) -> bool using alloc: Alloc<'_> {
-    matches!(sign_par(file, identifier, text_len, main, &SequentialExportRunner), Ok(true))
+pub fn sign(file: &mut Vec<u8>, identifier: &str, text_len: u64, main: bool, alloc: Alloc<'_>) -> bool {
+    matches!(sign_par(file, identifier, text_len, main, &SequentialExportRunner, alloc), Ok(true))
 }
 
 /// Parallel [`sign`]: hashes every 4 KiB code page in `file[..limit]` across `runner` directly
@@ -26,7 +26,8 @@ pub fn sign(file: &mut Vec<u8>, identifier: &str, text_len: u64, main: bool) -> 
 /// A failed worker leaves the input bytes intact and returns the runner error.
 pub fn sign_par<R: ExportRunner>(
     file: &mut Vec<u8>, identifier: &str, text_len: u64, main: bool, runner: &R,
-) -> Result<bool, ExportError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, ExportError> {
     let limit = file.len();
     let size = len(identifier, usize_to_u64(limit));
     if text_len > usize_to_u64(limit) || identifier.as_bytes().contains(&0) || u32::try_from(limit).is_err() || u32::try_from(size).is_err() {
@@ -37,7 +38,7 @@ pub fn sign_par<R: ExportRunner>(
     if isize::try_from(end).is_err() {
         return Ok(false);
     }
-    file.try_resize(end, 0).map_err(|cause| ExportError::Allocation { what: "Mach-O code signature", cause })?;
+    file.try_resize(end, 0, alloc).map_err(|cause| ExportError::Allocation { what: "Mach-O code signature", cause })?;
     if let Err(error) = write_signature_into(file, limit, identifier, text_len, main, runner) {
         file.truncate(limit);
         return Err(error);
@@ -84,7 +85,8 @@ fn signature_error(limit: usize) -> ExportError {
 
 pub(crate) fn write_signature_via_writer<R: ExportRunner, W: BulkSliceWriter + ?Sized>(
     writer: &W, limit: usize, identifier: &str, text_len: u64, main: bool, runner: &R,
-) -> Result<(), EmitError<W::Error>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), EmitError<W::Error>> {
     if identifier.as_bytes().contains(&0) {
         return Err(ExportError::InvalidExportName { what: "code signature identifier" }.into());
     }
@@ -113,7 +115,8 @@ pub(crate) fn write_signature_via_writer<R: ExportRunner, W: BulkSliceWriter + ?
             usize_to_u64(hash_table + (start / PAGE) * HASH),
             hashes.get(..count * HASH).ok_or_else(invalid)?,
         ).map_err(EmitError::Storage)
-    })
+    },
+    alloc)
 }
 
 pub(crate) fn write_signature_into<R: ExportRunner>(
@@ -157,18 +160,18 @@ mod tests {
     fn writer_rejects_embedded_nul_before_storage_access() {
         use crate::par::{EmitError, MemSliceSink, SliceOutputSink};
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut bytes = blaze_own::cap::Vec::new();
             let mut sink = MemSliceSink::new(&mut bytes, alloc);
             let result = sink.write_slices(0, |writer| {
-                let result = super::write_signature_via_writer(writer, 0, "x\0y", 0, true, &SequentialExportRunner);
+                let result = super::write_signature_via_writer(writer, 0, "x\0y", 0, true, &SequentialExportRunner, alloc);
                 assert!(matches!(result, Err(EmitError::Export(crate::error::ExportError::InvalidExportName { .. }))));
                 Ok(())
             });
             let Ok(Ok(())) = result else {
                 panic!("signature validation failed in memory sink: {result:?}");
             };
-            bytes.free();
+            bytes.free(alloc);
         }
     }
 

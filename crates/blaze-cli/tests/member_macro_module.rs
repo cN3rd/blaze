@@ -23,6 +23,9 @@
 //! Control: with macros.rs's `list` passing `|_| None` again, it fails with "the folder of a
 //! member macro crate was not given".
 
+#![feature(register_tool)]
+#![register_tool(blaze)]
+
 pub mod support;
 
 use std::fs::File;

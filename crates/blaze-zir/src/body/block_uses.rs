@@ -97,7 +97,8 @@ pub fn in_scope<'a, 'b>(
     scope: ScopeId,
     name: u64,
     own_item: bool,
-) -> Result<InScope<'a, 'b>, TextAt> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<InScope<'a, 'b>, TextAt> {
     let mut found = InScope {
         uses: vector::<BlockUse<'b>>(alloc).freeze(),
         locals: vector::<&'b str>(alloc).freeze(),
@@ -119,12 +120,13 @@ pub fn in_scope<'a, 'b>(
                     scope: s,
                     shown: v.site(item.range)?,
                     range: item.range,
-                });
+                },
+                alloc);
             } else if let Some(n) = item.name {
                 if own_item && v.name(n)? == name {
                     declares |= resolve_local::value(v, item, n)?.is_some();
                 }
-                found.locals.value_mut().push(v.name_text(n)?);
+                found.locals.value_mut().push(v.name_text(n)?, alloc);
             }
         }
         if own_item && declares {
@@ -146,8 +148,9 @@ pub fn ask(
     name: NameIdx,
     own_item: bool,
     names: &mut dyn ValueNames,
-) -> Result<Asked, TextAt> using alloc: Alloc<'_> {
-    let found = in_scope(v, scope, v.name(name)?, own_item)?;
+    alloc: Alloc<'_>,
+) -> Result<Asked, TextAt> {
+    let found = in_scope(v, scope, v.name(name)?, own_item, alloc)?;
     ask_found(v, name, &found, names)
 }
 
@@ -180,17 +183,18 @@ impl<'a, 'b> Lookup<'a, 'b> {
 
     pub(super) fn resolve(
         &mut self, v: &ZirBodyView<'b>, scope: ScopeId, name: NameIdx, names: &mut dyn ValueNames,
-    ) -> Result<(Option<ValueName>, Asked), TextAt> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(Option<ValueName>, Asked), TextAt> {
         let hash = v.name(name)?;
-        let (owner, uses) = self.items.lookup(v, scope, hash)?;
+        let (owner, uses) = self.items.lookup(v, scope, hash, alloc)?;
         let local = owner.map(|(_, answer)| answer);
         if !uses {
             return Ok((local, Asked::NoUses));
         }
         let key = (scope.0, owner.map(|(s, _)| s.0));
         if !self.lists.contains_key(&key) {
-            let found = in_scope(v, scope, hash, owner.is_some())?;
-            self.lists.insert(key, found);
+            let found = in_scope(v, scope, hash, owner.is_some(), alloc)?;
+            self.lists.insert(key, found, alloc);
         }
         let found = self.lists.get(&key).ok_or(TextAt::Row(BadRow { column: "scopes", tag: u16::MAX }))?;
         Ok((local, ask_found(v, name, found, names)?))
@@ -220,7 +224,8 @@ pub fn read_row(name: NameIdx, scope: ScopeId, own_item: bool, asked: Asked) -> 
 pub fn reads_hold(
     view: &ZirBodyView<'_>,
     names: &mut dyn ValueNames,
-) -> Result<bool, TextAt> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, TextAt> {
     let mut blocks = Lookup::new(alloc);
     for row in view.value_reads.iter() {
         let Some(answer) = ValueName::of_code(row.tag) else {
@@ -234,7 +239,7 @@ pub fn reads_hold(
             continue;
         }
         let was = if row.flags & UNBOUND != 0 { Asked::Unbound } else { Asked::Bound(answer) };
-        let (local, asked) = blocks.resolve(view, ScopeId(row.b), name, names)?;
+        let (local, asked) = blocks.resolve(view, ScopeId(row.b), name, names, alloc)?;
         if local.is_some() != (row.flags & OWN_ITEM != 0) || asked != was {
             return Ok(false);
         }
@@ -278,14 +283,14 @@ mod tests {
         let mut blocks = Lookup::new(alloc);
         for row in view.value_reads {
             assert_eq!(row.flags, BY_USES | OWN_ITEM | UNBOUND);
-            let (local, asked) = with alloc = alloc {
-                blocks.resolve(&view, ScopeId(row.b), NameIdx(row.a), &mut NoModule)
+            let (local, asked) = {
+                blocks.resolve(&view, ScopeId(row.b), NameIdx(row.a), &mut NoModule, alloc)
             }.map_err(|_| "resolve block import")?;
             assert_eq!(local, Some(ValueName::Const));
             assert_eq!(asked, Asked::Unbound);
         }
         assert_eq!(blocks.lists.len(), 1);
-        let held = with alloc = alloc { reads_hold(&view, &mut NoModule) }
+        let held = { reads_hold(&view, &mut NoModule, alloc) }
             .map_err(|_| "replay block reads")?;
         assert!(held);
         Ok(())

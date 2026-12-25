@@ -259,26 +259,26 @@ pub struct Emitted<'a> {
 
 impl Drop for Emitted<'_> {
     fn drop(&mut self) {
-        with alloc = self.alloc {
-            self.name_index.clear();
-            self.code.clear_and_free();
-            self.relro.clear_and_free();
-            self.targets.clear_and_free();
-            self.relocs.clear_and_free();
-            self.words.clear_and_free();
-            self.pads.clear_and_free();
-            self.unwind.clear_and_free();
-            self.loops.clear_and_free();
-            self.live.clear_and_free();
-            self.polls.clear_and_free();
-            self.frames.clear_and_free();
-            self.positions.clear_and_free();
-            self.reads.clear_and_free();
-            self.names.clear_and_free();
-            self.declared.clear_and_free();
-            self.text.clear_and_free();
-            self.traps.clear_and_free();
-            self.position_slots.clear_and_free();
+        { let alloc = self.alloc;
+            self.name_index.clear(alloc);
+            self.code.clear_and_free(alloc);
+            self.relro.clear_and_free(alloc);
+            self.targets.clear_and_free(alloc);
+            self.relocs.clear_and_free(alloc);
+            self.words.clear_and_free(alloc);
+            self.pads.clear_and_free(alloc);
+            self.unwind.clear_and_free(alloc);
+            self.loops.clear_and_free(alloc);
+            self.live.clear_and_free(alloc);
+            self.polls.clear_and_free(alloc);
+            self.frames.clear_and_free(alloc);
+            self.positions.clear_and_free(alloc);
+            self.reads.clear_and_free(alloc);
+            self.names.clear_and_free(alloc);
+            self.declared.clear_and_free(alloc);
+            self.text.clear_and_free(alloc);
+            self.traps.clear_and_free(alloc);
+            self.position_slots.clear_and_free(alloc);
         }
     }
 }
@@ -322,7 +322,7 @@ impl<'a> Emitted<'a> {
     }
 
     fn finish_emission(&mut self) -> Result<(), FormError> {
-        with alloc = self.alloc { self.name_index.clear(); }
+        { let alloc = self.alloc; self.name_index.clear(alloc); }
         if let Some(what) = self.append_too_large {
             return Err(FormError::TooLarge { what });
         }
@@ -341,7 +341,7 @@ impl<'a> Emitted<'a> {
                 return blaze_code::record::OWN_CODE;
             }
         };
-        with alloc = self.alloc { self.targets.push(target); }
+        { let alloc = self.alloc; self.targets.push(target, alloc); }
         idx
     }
 
@@ -365,10 +365,10 @@ impl<'a> Emitted<'a> {
         } else {
             let moved = self.name_index.get(&symbol).is_some_and(|&i| self.names.get(i).map(|row| row.0) != Some(symbol));
             if self.name_index.is_empty() || moved {
-                with alloc = self.alloc {
-                    self.name_index.clear();
+                { let alloc = self.alloc;
+                    self.name_index.clear(alloc);
                     for (i, &(s, _, _)) in self.names.iter().enumerate() {
-                        let _ = self.name_index.insert(s, i);
+                        let _ = self.name_index.insert(s, i, alloc);
                     }
                 }
             }
@@ -385,12 +385,12 @@ impl<'a> Emitted<'a> {
                     return self.target(Target { space, symbol });
                 }
             };
-            with alloc = self.alloc {
+            { let alloc = self.alloc;
                 if !self.name_index.is_empty() {
-                    let _ = self.name_index.insert(symbol, self.names.len());
+                    let _ = self.name_index.insert(symbol, self.names.len(), alloc);
                 }
-                self.text.extend_from_slice(name.as_bytes());
-                self.names.push((symbol, at, len));
+                self.text.extend_from_slice(name.as_bytes(), alloc);
+                self.names.push((symbol, at, len), alloc);
             }
         }
         self.target(Target { space, symbol })

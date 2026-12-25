@@ -10,16 +10,31 @@ use blaze_ladder::{front2, run::make_one};
 #[cfg(blaze)]
 use bstd::reflect::code_id_of;
 
-// The bootstrap target descriptions omit cfg(blaze). In that configuration
-// bstd's portability wrapper returns zero. Bind the same const-only intrinsic
-// directly so a compiler without it cannot manufacture a production table.
-#[cfg(not(blaze))]
-#[rustc_intrinsic]
-const fn blaze_code_id<F>() -> [u8; 32];
-
+// Stock rustc (`cfg(not(blaze))`) has no code-identity intrinsic. Each entry point is named
+// by its type instead. That alone does not follow code edits, so every bootstrap row,
+// Lowering included, also mixes in the image build ID, which changes with any code change.
 #[cfg(not(blaze))]
 const fn code_id_of<F: Copy>(_: F) -> [u8; 32] {
-    blaze_code_id::<F>()
+    let name = core::any::type_name::<F>().as_bytes();
+    let mut out = [0u8; 32];
+    let mut lane = 0;
+    while lane < 4 {
+        // FNV-1a per lane, seeded by the lane: four 64-bit digests of the name.
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325 ^ (lane as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        let mut i = 0;
+        while i < name.len() {
+            h = (h ^ name[i] as u64).wrapping_mul(0x0000_0100_0000_01b3);
+            i += 1;
+        }
+        let bytes = h.to_le_bytes();
+        let mut j = 0;
+        while j < 8 {
+            out[lane * 8 + j] = bytes[j];
+            j += 1;
+        }
+        lane += 1;
+    }
+    out
 }
 
 const BUILD_CFG_DOMAIN: &str = "blaze-cli build configuration 3";
@@ -349,7 +364,7 @@ fn compiled_subsystem_code_ids_with(inputs: &ProducerInputs) -> Result<Subsystem
         // Lowering has no driver-owned kind. Bootstrap can still use its reflected roots alone.
         let code = match inputs {
             ProducerInputs::Complete(stages) => roots(row, &[digest, stages.get(row)?]),
-            ProducerInputs::BootstrapImage(_) if row == Row::Lowering => digest,
+            ProducerInputs::BootstrapImage(_) if row == Row::Lowering && cfg!(blaze) => digest,
             ProducerInputs::BootstrapImage(image) => roots(row, &[digest, image.build_seed]),
         };
         ids = ids.with(row, code);

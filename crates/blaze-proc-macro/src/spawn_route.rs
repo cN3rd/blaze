@@ -344,9 +344,9 @@ impl SpawnSetting {
         if !self.hvbox_allowed || self.tools.is_empty() || self.tools.len() > MAX_TOOLS {
             return None;
         }
-        let mut tools = with alloc = alloc {
-            let mut tools = Scratch::with_capacity(self.tools.len());
-            tools.extend_from_iter(self.tools.iter());
+        let mut tools = {
+            let mut tools = Scratch::with_capacity(self.tools.len(), alloc);
+            tools.extend_from_iter(self.tools.iter(), alloc);
             tools
         };
         tools.sort_unstable_by(|a, b| a.guest_path.cmp(&b.guest_path));
@@ -536,7 +536,8 @@ pub(crate) fn same_guest_dir(cwd_override: &str, mount: &str) -> bool {
 pub(crate) fn guest_dir_under_rel<'a>(
     cwd_override: &str,
     base: &str,
-) -> Option<crate::guarded::Guarded<'a, blaze_own::cap::String>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Option<crate::guarded::Guarded<'a, blaze_own::cap::String>> {
     if !cwd_override.starts_with('/')
         || !base.starts_with('/')
         || cwd_override.contains('\0')
@@ -566,9 +567,9 @@ pub(crate) fn guest_dir_under_rel<'a>(
             return None;
         }
         if !rel.0.is_empty() {
-            rel.0.push('/');
+            rel.0.push('/', alloc);
         }
-        rel.0.push_str(cwd_seg);
+        rel.0.push_str(cwd_seg, alloc);
     }
     if rel.0.is_empty() {
         return None;
@@ -589,7 +590,7 @@ pub(crate) enum ProbeCwd<'a> {
 }
 
 /// Classifies `cwd_override` for a compiler probe against `mount` and `out_dir`.
-pub(crate) fn classify_probe_cwd<'a>(cwd_override: &str, mount: &str, out_dir: &str) -> ProbeCwd<'a> using alloc: Alloc<'a> {
+pub(crate) fn classify_probe_cwd<'a>(cwd_override: &str, mount: &str, out_dir: &str, alloc: Alloc<'a>) -> ProbeCwd<'a> {
     if same_guest_dir(cwd_override, mount) {
         return ProbeCwd::MountOrOutDir;
     }
@@ -602,7 +603,7 @@ pub(crate) fn classify_probe_cwd<'a>(cwd_override: &str, mount: &str, out_dir: &
     if same_guest_dir(cwd_override, out_dir) {
         return ProbeCwd::MountOrOutDir;
     }
-    match guest_dir_under_rel(cwd_override, out_dir) {
+    match guest_dir_under_rel(cwd_override, out_dir, alloc) {
         Some(rel) => ProbeCwd::OutSubdir(rel),
         None => ProbeCwd::Disallowed,
     }
@@ -676,7 +677,7 @@ impl ScriptSandbox {
             Ok(answer) => answer,
             Err(why) => return Err(self.refuse(Refusal::Spawn(refused(why.to_string())))),
         };
-        let subject = with alloc = alloc { facts::subject(fact) };
+        let subject = { facts::subject(fact, alloc) };
         let digest = reply_digest(answer.code, answer.stdout.as_bytes(), answer.stderr.as_bytes());
         self.record(subject.as_str().to_owned(), Some(digest));
         self.deliver(program, spawned.modes, answer.code, answer.stdout.as_bytes(), answer.stderr.as_bytes())
@@ -710,7 +711,7 @@ impl ScriptSandbox {
         // clean subdirectories strictly under `out_dir` are hermetic probe working directories
         // (rule 21).
         if let Some(cwd_override) = spawned.cwd {
-            let cwd = with alloc = alloc { classify_probe_cwd(cwd_override, mount.as_str(), out_dir) };
+            let cwd = { classify_probe_cwd(cwd_override, mount.as_str(), out_dir, alloc) };
             let bad_reason = match cwd {
                 ProbeCwd::MountOrOutDir => None,
                 ProbeCwd::OutSubdir(rel) => match self.out.get(rel.0.as_str()) {
@@ -787,7 +788,7 @@ impl ScriptSandbox {
                         Ok(resolved) => resolved,
                         Err(why) => return Err(self.refuse(Refusal::Spawn(refused(why.as_str().to_owned())))),
                     };
-                    let subject = with alloc = alloc { facts::cc_probe_subject(&resolved.answerer_id, &clang, &c_probes.sdk_digest, &resolved.key) };
+                    let subject = { facts::cc_probe_subject(&resolved.answerer_id, &clang, &c_probes.sdk_digest, &resolved.key, alloc) };
                     self.record(subject.as_str().to_owned(), Some(resolved.canonical_digest));
                     let answer = resolved.answered;
                     self.deliver(program, spawned.modes, answer.code, answer.stdout.as_bytes(), answer.stderr.as_bytes())
@@ -843,35 +844,35 @@ impl ScriptSandbox {
         }
         let out_dir = script.out_dir();
         let digest = tree_digest(tree).map_err(|why| self.refuse(why))?;
-        let built = with alloc = alloc {
-            let text = |value: &str| with alloc = alloc { cap::String::from_str(value) };
+        let built = {
+            let text = |value: &str| { cap::String::from_str(value, alloc) };
 
             let program_tool = Tool { name: text(&tool.name), digest: tool.digest, guest_path: text(&tool.guest_path) };
             let mut tools = cap::Vec::new();
             for other in setting.tools.iter().filter(|other| other.name != tool.name) {
-                tools.push(Tool { name: text(&other.name), digest: other.digest, guest_path: text(&other.guest_path) });
+                tools.push(Tool { name: text(&other.name), digest: other.digest, guest_path: text(&other.guest_path) }, alloc);
             }
             let mut arg_list = cap::Vec::new();
             for arg in args {
-                arg_list.push(text(arg));
+                arg_list.push(text(arg), alloc);
             }
             let mut env = cap::Vec::new();
             for (key, value) in child_env(&script.env, spawned, alloc) {
-                env.push((text(key), text(value)));
+                env.push((text(key), text(value)), alloc);
             }
             let cwd = match spawned.cwd {
                 None => script.cwd(),
                 Some(path) if path.is_empty() || path.starts_with('/') => path.to_owned(),
                 Some(path) => format!("{}/{path}", script.cwd()),
             };
-            let stdin = cap::Vec::from_slice(spawned.stdin);
+            let stdin = cap::Vec::from_slice(spawned.stdin, alloc);
             let mut reads = cap::Vec::new();
-            reads.push(Input::Tree { path: text(script.root.seen().mount()), digest });
+            reads.push(Input::Tree { path: text(script.root.seen().mount()), digest }, alloc);
             let mut writes = cap::Vec::new();
-            writes.push(text(out_dir));
+            writes.push(text(out_dir), alloc);
             let mut present = cap::Vec::new();
             for (rel, bytes) in self.out_files() {
-                present.push((text(&format!("{out_dir}/{rel}")), file_digest(bytes)));
+                present.push((text(&format!("{out_dir}/{rel}")), file_digest(bytes)), alloc);
             }
             SpawnRequest::new(
                 script.step,
@@ -887,6 +888,7 @@ impl ScriptSandbox {
                 reads,
                 writes,
                 present,
+                alloc,
             )
         };
         let request = match built {
@@ -897,8 +899,8 @@ impl ScriptSandbox {
             }
         };
         let key = request.0.key(alloc);
-        let answered = with alloc = alloc {
-            executor.answer(&request.0, &SpawnFiles { tree, seen: script.root.seen(), sandbox: &*self, out_dir })
+        let answered = {
+            executor.answer(&request.0, &SpawnFiles { tree, seen: script.root.seen(), sandbox: &*self, out_dir }, alloc)
         };
         let held = match answered {
             Ok(answer) => guard(answer, alloc),
@@ -932,7 +934,7 @@ impl ScriptSandbox {
             // A member's tree is mutable between commands, so reproduce the request's whole
             // read grant with checkout cells.
             if matches!(script.root.seen(), SeenRoot::Package | SeenRoot::Git { .. })
-                || (with alloc = alloc { self.record_executor_tree(tree) })
+                || ({ self.record_executor_tree(tree, alloc) })
             {
                 self.record(subject(SPAWN_GRANT), Some(grant));
             }
@@ -944,7 +946,7 @@ impl ScriptSandbox {
     /// listing observations followed by the checkout sweep. Listings cover negative lookups
     /// (including an empty root); file digests cover edits under an unchanged directory.
     /// A noncanonical or too-large grant keeps the ordinary opaque spawn observation.
-    fn record_executor_tree(&mut self, tree: &[(String, Vec<u8>)]) -> bool using alloc: Alloc<'_> {
+    fn record_executor_tree(&mut self, tree: &[(String, Vec<u8>)], alloc: Alloc<'_>) -> bool {
         use crate::script_sandbox::{READS_CAP, file_answer, listing_answer};
         let room = READS_CAP.saturating_sub(self.reads.len());
         if room < 2 || tree.len() > room - 2 || tree.windows(2).any(|pair| matches!(pair, [a, b] if a.0 >= b.0)) {
@@ -970,7 +972,7 @@ impl ScriptSandbox {
                 if entries.0.len() == room - 2 {
                     return false;
                 }
-                entries.0.insert((parent, child), folder);
+                entries.0.insert((parent, child), folder, alloc);
                 if parent.is_empty() {
                     break;
                 }

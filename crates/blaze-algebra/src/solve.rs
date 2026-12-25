@@ -38,7 +38,8 @@ fn validate_const_root<A: Allocator + Copy>(
     rhs: ExprId,
     target: VarId,
     root: ExprId,
-) -> Result<bool, AlgebraError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, AlgebraError> {
     let Some(value) = g.node(root)?.as_const() else { return Ok(true) };
     if !value.is_finite() {
         return Ok(false);
@@ -62,7 +63,7 @@ fn validate_const_root<A: Allocator + Copy>(
             // never excuse a nonzero side rounded away by substitution.
             if value == 0.0 || (a == 0.0 && g.const_of(lhs) != Some(0.0))
                 || (b == 0.0 && g.const_of(rhs) != Some(0.0))
-                || !polynomial_in(g, lhs, target)? || !polynomial_in(g, rhs, target)?
+                || !polynomial_in(g, lhs, target, alloc)? || !polynomial_in(g, rhs, target, alloc)?
             {
                 return Ok(false);
             }
@@ -92,19 +93,19 @@ pub fn solve_for<A: Allocator + Copy>(
     target: VarId,
 ) -> Result<Solution, AlgebraError> {
     let storage = Erased::new(g.alloc());
-    with alloc = storage.handle() {
-        let solution = solve_candidate(g, lhs, rhs, target)?;
+    { let alloc = storage.handle();
+        let solution = solve_candidate(g, lhs, rhs, target, alloc)?;
         match solution {
             Solution::Exact(root) => {
-                if validate_const_root(g, lhs, rhs, target, root)? {
+                if validate_const_root(g, lhs, rhs, target, root, alloc)? {
                     Ok(solution)
                 } else {
                     Ok(Solution::Unsupported)
                 }
             }
             Solution::Two(first, second) => {
-                if validate_const_root(g, lhs, rhs, target, first)?
-                    && validate_const_root(g, lhs, rhs, target, second)?
+                if validate_const_root(g, lhs, rhs, target, first, alloc)?
+                    && validate_const_root(g, lhs, rhs, target, second, alloc)?
                 {
                     Ok(solution)
                 } else {
@@ -122,7 +123,8 @@ fn polynomial_in<A: Allocator + Copy>(
     g: &ExprGraph<A>,
     root: ExprId,
     target: VarId,
-) -> Result<bool, AlgebraError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, AlgebraError> {
     #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
     enum Form {
         Coefficient,
@@ -131,7 +133,7 @@ fn polynomial_in<A: Allocator + Copy>(
     }
     use Form::{Coefficient, Invalid, Polynomial};
 
-    let mut forms = filled_table(g.root_len(root)?, Invalid)?;
+    let mut forms = filled_table(g.root_len(root)?, Invalid, alloc)?;
     for index in 0..=root.0 {
         let form = |id: ExprId| forms.get(u32_to_usize(id.0)).copied().unwrap_or(Invalid);
         let current = match g.node(ExprId(index))? {
@@ -165,7 +167,8 @@ fn solve_candidate<A: Allocator + Copy>(
     lhs: ExprId,
     rhs: ExprId,
     target: VarId,
-) -> Result<Solution, AlgebraError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Solution, AlgebraError> {
     for side in [lhs, rhs] {
         if g.node(side)?.as_const().is_some_and(|v| !v.is_finite()) {
             return Ok(Solution::Unsupported);
@@ -176,7 +179,7 @@ fn solve_candidate<A: Allocator + Copy>(
     // for the validated prefix, independent of nodes added while isolating.
     let last = lhs.0.max(rhs.0);
     let node_count = g.root_len(ExprId(last))?;
-    let mut depends = filled_table(node_count, false)?;
+    let mut depends = filled_table(node_count, false, alloc)?;
     let lookup = |table: &[bool], expr: ExprId| {
         table.get(u32_to_usize(expr.0)).copied().ok_or(AlgebraError::InvalidExpr { expr, node_count })
     };
@@ -226,7 +229,7 @@ fn solve_candidate<A: Allocator + Copy>(
     let f = g.sub(lhs, rhs);
     // A zero third derivative cannot prove polynomiality for piecewise
     // expressions, or exclude poles removed by rational cancellation.
-    if !polynomial_in(g, f, target)? {
+    if !polynomial_in(g, f, target, alloc)? {
         return Ok(Solution::Unsupported);
     }
     let f = simplify_poly_expr(g, f)?;
@@ -510,25 +513,26 @@ pub fn solve_linear_system<A: Allocator + Copy>(
     a_row_major: &[ExprId],
     b: &[ExprId],
     n: usize,
-) -> Result<Option<cap::Vec<ExprId>>, AlgebraError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<cap::Vec<ExprId>>, AlgebraError> {
     if n == 0 || n > MAX_LINEAR_DIM || a_row_major.len() != n * n || b.len() != n {
         return Ok(None);
     }
     let mut mat = cap::Vec::new();
     let bound = AlgebraError::SaturationBoundHit { limit: MAX_LINEAR_DIM };
-    let mut rhs = cap::Vec::try_with_capacity(n).map_err(|_| bound)?;
-    mat.try_reserve_exact(n * n).map_err(|_| bound)?;
+    let mut rhs = cap::Vec::try_with_capacity(n, alloc).map_err(|_| bound)?;
+    mat.try_reserve_exact(n * n, alloc).map_err(|_| bound)?;
     for &e in a_row_major {
         if g.node(e)?.as_const().is_some_and(|v| !v.is_finite()) {
             return Ok(None);
         }
-        mat.push(e);
+        mat.push(e, alloc);
     }
     for &e in b {
         if g.node(e)?.as_const().is_some_and(|v| !v.is_finite()) {
             return Ok(None);
         }
-        rhs.push(e);
+        rhs.push(e, alloc);
     }
 
     // Prefer a known nonzero pivot over a symbolic one that might vanish.
@@ -686,11 +690,11 @@ pub fn eval_newton<A: Allocator + Copy>(
     let df = diff(g, f, var)?;
     let df = simplify_poly_expr(g, df)?;
     let storage = Erased::new(g.alloc());
-    with alloc = storage.handle() {
+    { let alloc = storage.handle();
         let mut cur_env = cap::Vec::new();
-        cur_env.reserve_exact(env.len().min(crate::INITIAL_CAPACITY));
+        cur_env.reserve_exact(env.len().min(crate::INITIAL_CAPACITY), alloc);
         for &v in env {
-            cur_env.push(v);
+            cur_env.push(v, alloc);
         }
         let mut x = initial_guess;
         for iter in 0..opts.max_iters {

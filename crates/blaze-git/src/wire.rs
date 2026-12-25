@@ -107,9 +107,10 @@ pub fn collect_closure<'a, S: ObjectStore<'a> + ?Sized>(
     deepen: Option<u32>,
     limits: WireLimits,
     out: &mut Vec<Oid>,
-) -> Result<(), GitError> using alloc: Alloc<'a> {
-    let mut boundary = Scratch::new();
-    collect_with_boundary(store, wants, haves, &[], deepen, limits, out, &mut boundary)
+    alloc: Alloc<'a>,
+) -> Result<(), GitError> {
+    let mut boundary = Scratch::new(alloc);
+    collect_with_boundary(store, wants, haves, &[], deepen, limits, out, &mut boundary, alloc)
 }
 
 // Remember the expected kind even when an untyped tip was queued first.
@@ -120,7 +121,8 @@ fn queue_object(
     oid: Oid,
     expected: Option<ObjectKind>,
     limit: usize,
-) -> Result<(), GitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), GitError> {
     if let Some(known) = seen.get_mut(&oid) {
         if let Some(want) = expected {
             if let Some(got) = *known {
@@ -136,8 +138,8 @@ fn queue_object(
         if seen.len() >= limit {
             return Err(wire_budget(0));
         }
-        seen.try_insert(oid, expected).map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
-        current.try_push(oid)
+        seen.try_insert(oid, expected, alloc).map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
+        current.try_push(oid, alloc)
             .map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
     }
     Ok(())
@@ -152,7 +154,8 @@ fn collect_with_boundary<'a, S: ObjectStore<'a> + ?Sized>(
     limits: WireLimits,
     out: &mut Vec<Oid>,
     boundary: &mut Vec<Oid>,
-) -> Result<(), GitError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(), GitError> {
     out.clear();
     boundary.clear();
     let limits = limits.bounded();
@@ -161,30 +164,30 @@ fn collect_with_boundary<'a, S: ObjectStore<'a> + ?Sized>(
     }
     let most = crate::index32(limits.pack_limits().most_objects);
     let mut seen = guard(Map::with_hasher(BuildKeyHasher::default()), alloc);
-    let mut buf = Scratch::new();
-    let mut commits = Scratch::new();
-    let mut trees = Scratch::new();
-    let mut blobs = Scratch::new();
-    let mut tags = Scratch::new();
+    let mut buf = Scratch::new(alloc);
+    let mut commits = Scratch::new(alloc);
+    let mut trees = Scratch::new(alloc);
+    let mut blobs = Scratch::new(alloc);
+    let mut tags = Scratch::new(alloc);
 
     // Walk haves and wants with identical tree, tag and object accounting. Keep the
     // first pass in seen so that shared objects are omitted from the second pass.
     for (excluding, tips) in [(true, haves), (false, wants)] {
         let emit = !excluding && updates.is_empty();
         let limit = seen.0.len().saturating_add(most);
-        let mut current = Scratch::new();
-        let mut parents = Scratch::new();
+        let mut current = Scratch::new(alloc);
+        let mut parents = Scratch::new(alloc);
         let mut queued_parents = guard(Set::with_hasher(BuildKeyHasher::default()), alloc);
         for &oid in tips {
             if !excluding || store.has_object(&oid) {
-                queue_object(&mut seen.0, &mut current, oid, None, limit)?;
+                queue_object(&mut seen.0, &mut current, oid, None, limit, alloc)?;
             }
         }
         if !excluding {
             for update in updates {
                 if update.new != ZERO_OID {
                     let want = update.name.as_str().starts_with("refs/heads/").then_some(ObjectKind::Commit);
-                    queue_object(&mut seen.0, &mut current, update.new, want, limit)?;
+                    queue_object(&mut seen.0, &mut current, update.new, want, limit, alloc)?;
                 }
             }
         }
@@ -193,7 +196,7 @@ fn collect_with_boundary<'a, S: ObjectStore<'a> + ?Sized>(
         let mut depth = 1u32;
         while !current.is_empty() {
             while let Some(oid) = current.pop() {
-                let Some(kind) = store.read_object_into(&oid, &mut buf)? else {
+                let Some(kind) = store.read_object_into(&oid, &mut buf, alloc)? else {
                     if excluding {
                         // The local side may have only part of the peer's history.
                         seen.0.remove(&oid);
@@ -214,22 +217,22 @@ fn collect_with_boundary<'a, S: ObjectStore<'a> + ?Sized>(
                     ObjectKind::Commit => {
                         let c = parse_commit(oid, &buf)?;
                         if emit {
-                            commits.try_push(oid)
+                            commits.try_push(oid, alloc)
                                 .map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
                         }
-                        queue_object(&mut seen.0, &mut current, c.tree, Some(ObjectKind::Tree), limit)?;
+                        queue_object(&mut seen.0, &mut current, c.tree, Some(ObjectKind::Tree), limit, alloc)?;
                         if !excluding && deepen.is_some_and(|d| depth >= d) {
                             if c.parents().next().is_some() {
-                                boundary.try_push(oid)
+                                boundary.try_push(oid, alloc)
                                     .map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
                             }
                         } else {
                             for parent in c.parents() {
-                                if queued_parents.0.try_insert(parent).map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))? {
+                                if queued_parents.0.try_insert(parent, alloc).map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))? {
                                     if queued_parents.0.len() > most {
                                         return Err(wire_budget(0));
                                     }
-                                    parents.try_push(parent)
+                                    parents.try_push(parent, alloc)
                                         .map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
                                 }
                             }
@@ -238,14 +241,14 @@ fn collect_with_boundary<'a, S: ObjectStore<'a> + ?Sized>(
                     ObjectKind::Tag => {
                         let tag = parse_tag(oid, &buf)?;
                         if emit {
-                            tags.try_push(oid)
+                            tags.try_push(oid, alloc)
                                 .map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
                         }
-                        queue_object(&mut seen.0, &mut current, tag.object, Some(tag.target_kind), limit)?;
+                        queue_object(&mut seen.0, &mut current, tag.object, Some(tag.target_kind), limit, alloc)?;
                     }
                     ObjectKind::Tree => {
                         if emit {
-                            trees.try_push(oid)
+                            trees.try_push(oid, alloc)
                                 .map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
                         }
                         let mut iter = TreeIter::new(oid, &buf);
@@ -254,7 +257,7 @@ fn collect_with_boundary<'a, S: ObjectStore<'a> + ?Sized>(
                                 continue;
                             }
                             let want = if e.is_dir() { ObjectKind::Tree } else { ObjectKind::Blob };
-                            queue_object(&mut seen.0, &mut current, e.oid, Some(want), limit)?;
+                            queue_object(&mut seen.0, &mut current, e.oid, Some(want), limit, alloc)?;
                         }
                     }
                     ObjectKind::Blob => {
@@ -262,24 +265,24 @@ fn collect_with_boundary<'a, S: ObjectStore<'a> + ?Sized>(
                             return Err(GitError { file: GitFile::Wire, at: 0, kind: ErrorKind::ChecksumMismatch });
                         }
                         if emit {
-                            blobs.try_push(oid)
+                            blobs.try_push(oid, alloc)
                                 .map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
                         }
                     }
                 }
             }
             while let Some(parent) = parents.pop() {
-                queue_object(&mut seen.0, &mut current, parent, Some(ObjectKind::Commit), limit)?;
+                queue_object(&mut seen.0, &mut current, parent, Some(ObjectKind::Commit), limit, alloc)?;
             }
             if !current.is_empty() {
                 depth = depth.checked_add(1).ok_or_else(|| wire_budget(0))?;
             }
         }
     }
-    out.try_extend_from_slice(&tags).map_err(|why| GitError::allocation(GitFile::Wire, out.len(), why))?;
-    out.try_extend_from_slice(&commits).map_err(|why| GitError::allocation(GitFile::Wire, out.len(), why))?;
-    out.try_extend_from_slice(&trees).map_err(|why| GitError::allocation(GitFile::Wire, out.len(), why))?;
-    out.try_extend_from_slice(&blobs).map_err(|why| GitError::allocation(GitFile::Wire, out.len(), why))?;
+    out.try_extend_from_slice(&tags, alloc).map_err(|why| GitError::allocation(GitFile::Wire, out.len(), why))?;
+    out.try_extend_from_slice(&commits, alloc).map_err(|why| GitError::allocation(GitFile::Wire, out.len(), why))?;
+    out.try_extend_from_slice(&trees, alloc).map_err(|why| GitError::allocation(GitFile::Wire, out.len(), why))?;
+    out.try_extend_from_slice(&blobs, alloc).map_err(|why| GitError::allocation(GitFile::Wire, out.len(), why))?;
     Ok(())
 }
 
@@ -290,7 +293,7 @@ fn collect_with_boundary<'a, S: ObjectStore<'a> + ?Sized>(
 // The dependency's pkt-line codec writes into a stored-allocator vector. Keep that
 // buffer local to framing and drain sideband packets as we go, even for large packs.
 fn append_wire(out: &mut Vec<u8>, bytes: &[u8], alloc: Alloc<'_>) -> Result<(), GitError> {
-    with alloc = alloc { out.try_extend_from_slice(bytes) }
+    ({ out.try_extend_from_slice(bytes, alloc) })
         .map_err(|why| packet_error(out.len(), PktWhy::Alloc(why)))
 }
 
@@ -326,7 +329,7 @@ fn advertised_refs<'a, S: RepoStore<'a> + ?Sized>(
     alloc: Alloc<'a>,
 ) -> Result<Scratch<'a, RefEntry<'a>>, GitError> {
     let mut refs = Scratch::new_in(alloc);
-    with alloc = alloc { store.list_refs_into("", &mut refs) }?;
+    ({ store.list_refs_into("", &mut refs, alloc) })?;
     if refs.len() > WireLimits::SHIPPED.most_commands {
         return Err(wire_budget(0));
     }
@@ -357,7 +360,7 @@ fn packet_error(at: usize, why: PktWhy) -> GitError {
 }
 
 fn owned_wire_text<'a>(text: &str, alloc: Alloc<'a>) -> Result<Text<'a>, GitError> {
-    let value = with alloc = alloc { blaze_own::cap::String::try_from_str(text) }
+    let value = { blaze_own::cap::String::try_from_str(text, alloc) }
         .map_err(|why| GitError::allocation(GitFile::Wire, 0, why))?;
     Ok(Text::from_guard(guard(value, alloc)))
 }
@@ -468,13 +471,13 @@ impl UploadPackServer {
             }
         }
 
-        with alloc = alloc {
+        {
             match command {
                 Some(b"ls-refs") => {
                     let mut symrefs = false;
                     let mut peel = false;
                     let mut unborn = false;
-                    let mut prefixes = Scratch::new();
+                    let mut prefixes = Scratch::new(alloc);
                     loop {
                         match lines.expect_line().map_err(|why| packet_error(lines.offset(), why))? {
                             Pkt::Flush => break,
@@ -490,7 +493,7 @@ impl UploadPackServer {
                                     if prefixes.len() >= limits.most_commands || pfx.len() > crate::MAX_PATH_BYTES {
                                         return Err(wire_budget(lines.offset()));
                                     }
-                                    prefixes.try_push(wire_text(pfx, lines.offset() - arg.len() + b"ref-prefix ".len())?)
+                                    prefixes.try_push(wire_text(pfx, lines.offset() - arg.len() + b"ref-prefix ".len())?, alloc)
                                         .map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
                                 }
                             }
@@ -504,8 +507,8 @@ impl UploadPackServer {
                     append_wire(dest, out, alloc)
                 }
                 Some(b"fetch") => {
-                    let mut wants = Scratch::new();
-                    let mut haves = Scratch::new();
+                    let mut wants = Scratch::new(alloc);
+                    let mut haves = Scratch::new(alloc);
                     let mut done = false;
                     let mut wait_for_done = false;
                     let mut deepen: Option<u32> = None;
@@ -521,14 +524,14 @@ impl UploadPackServer {
                                         return Err(wire_budget(lines.offset()));
                                     }
                                     let oid = Oid::parse_hex(hex).ok_or_else(|| pkt_err(lines.offset()))?;
-                                    wants.try_push(oid)
+                                    wants.try_push(oid, alloc)
                                         .map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
                                 } else if let Some(hex) = t.strip_prefix(b"have ") {
                                     if haves.len() >= limits.most_haves {
                                         return Err(wire_budget(lines.offset()));
                                     }
                                     let oid = Oid::parse_hex(hex).ok_or_else(|| pkt_err(lines.offset()))?;
-                                    haves.try_push(oid)
+                                    haves.try_push(oid, alloc)
                                         .map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
                                 } else if t == b"done" {
                                     done = true;
@@ -555,10 +558,10 @@ impl UploadPackServer {
                     }
                     // Multi-round negotiation when client didn't send `done` yet.
                     if !done {
-                        let mut common_haves = Scratch::new();
+                        let mut common_haves = Scratch::new(alloc);
                         for &h in haves.iter() {
                             if store.has_object(&h) {
-                                common_haves.try_push(h)
+                                common_haves.try_push(h, alloc)
                                     .map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
                             }
                         }
@@ -579,13 +582,13 @@ impl UploadPackServer {
                         pkt::delim(out).map_err(|why| packet_error(out.len(), why))?;
                     }
 
-                    let mut closure = Scratch::new();
-                    let mut shallow_oids = Scratch::new();
-                    collect_with_boundary(store, &wants, &haves, &[], deepen, limits, &mut closure, &mut shallow_oids)?;
+                    let mut closure = Scratch::new(alloc);
+                    let mut shallow_oids = Scratch::new(alloc);
+                    collect_with_boundary(store, &wants, &haves, &[], deepen, limits, &mut closure, &mut shallow_oids, alloc)?;
 
                     let mut effective_opts = pack_opts;
                     effective_opts.use_ofs_delta = pack_opts.use_ofs_delta && ofs_delta;
-                    let mut pack_bytes = Scratch::new();
+                    let mut pack_bytes = Scratch::new(alloc);
                     write_pack_bounded(
                         store,
                         &closure,
@@ -682,22 +685,22 @@ impl UploadPackServer {
             let Some(oid) = resolved_oid else {
                 continue;
             };
-            let line = with alloc = alloc {
-                let mut line = Scratch::new();
+            let line = {
+                let mut line = Scratch::new(alloc);
                 let symbolic_len = match &r.target {
                     RefTarget::Symbolic(sym) => sym.len(),
                     RefTarget::Direct(_) => 0,
                 };
                 let capacity = r.name.len().checked_add(symbolic_len).and_then(|n| n.checked_add(128))
                     .ok_or(wire_budget(out.len()))?;
-                line.try_reserve(capacity).map_err(|why| GitError::allocation(GitFile::Wire, out.len(), why))?;
-                line.extend_from_slice(&oid.hex());
-                line.push(b' ');
-                line.extend_from_slice(r.name.as_str().as_bytes());
+                line.try_reserve(capacity, alloc).map_err(|why| GitError::allocation(GitFile::Wire, out.len(), why))?;
+                line.extend_from_slice(&oid.hex(), alloc);
+                line.push(b' ', alloc);
+                line.extend_from_slice(r.name.as_str().as_bytes(), alloc);
                 if symrefs {
                     if let RefTarget::Symbolic(sym) = &r.target {
-                        line.extend_from_slice(b" symref-target:");
-                        line.extend_from_slice(sym.as_str().as_bytes());
+                        line.extend_from_slice(b" symref-target:", alloc);
+                        line.extend_from_slice(sym.as_str().as_bytes(), alloc);
                     }
                 }
                 if peel {
@@ -706,11 +709,11 @@ impl UploadPackServer {
                         None => peel_tag(store, oid, 8, alloc)?,
                     };
                     if let Some(p) = peeled {
-                        line.extend_from_slice(b" peeled:");
-                        line.extend_from_slice(&p.hex());
+                        line.extend_from_slice(b" peeled:", alloc);
+                        line.extend_from_slice(&p.hex(), alloc);
                     }
                 }
-                line.push(b'\n');
+                line.push(b'\n', alloc);
                 line
             };
             pkt::data(&line, out).map_err(|why| packet_error(out.len(), why))?;
@@ -816,8 +819,8 @@ impl ReceivePackServer {
         out.clear();
         let limits = limits.bounded();
         let mut lines = Lines::new(request);
-        with alloc = alloc {
-            let mut updates = Scratch::new();
+        {
+            let mut updates = Scratch::new(alloc);
             let mut names = guard(Set::with_hasher(BuildKeyHasher::default()), alloc);
             let mut want_report_status = false;
             let mut want_sideband = false;
@@ -857,7 +860,7 @@ impl ReceivePackServer {
                         let old_oid = Oid::parse_hex(old).ok_or_else(bad)?;
                         let new_oid = Oid::parse_hex(new).ok_or_else(bad)?;
                         let ref_str = wire_text(name, lines.offset() - line.len() + cmd_part.len() - name.len())?;
-                        if !valid_ref_name(ref_str.as_bytes()) || !names.0.try_insert(ref_str).map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))? {
+                        if !valid_ref_name(ref_str.as_bytes()) || !names.0.try_insert(ref_str, alloc).map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))? {
                             return Err(pkt_err(lines.offset()));
                         }
                         if new_oid != ZERO_OID {
@@ -872,7 +875,8 @@ impl ReceivePackServer {
                             name: owned_wire_text(ref_str, alloc)?,
                             old: cas_old,
                             new: new_oid,
-                        })
+                        },
+                        alloc)
                             .map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
                     }
                     Pkt::Delim | Pkt::End => return Err(pkt_err(lines.offset())),
@@ -903,10 +907,11 @@ impl ReceivePackServer {
             if unpack_ok && any_non_delete {
                 // One bounded walk verifies every new tip and its dependencies
                 // before even a non-atomic push can publish a ref.
-                let mut closure = Scratch::new();
-                let mut boundary = Scratch::new();
+                let mut closure = Scratch::new(alloc);
+                let mut boundary = Scratch::new(alloc);
                 if let Err(e) = collect_with_boundary(
                     store, &[], &[], &updates, None, limits, &mut closure, &mut boundary,
+                    alloc,
                 ) {
                     unpack_ok = false;
                     unpack_err_msg = b"unpack error invalid target object\n";
@@ -1031,13 +1036,13 @@ pub struct WireClient;
 
 impl WireClient {
     /// Collect fetch wants or haves once per object, retaining advertisement order.
-    pub fn unique_tips<'a>(tips: impl Iterator<Item = Oid>) -> Result<Scratch<'a, Oid>, GitError>
-    using alloc: Alloc<'a> {
+    pub fn unique_tips<'a>(tips: impl Iterator<Item = Oid>, alloc: Alloc<'a>) -> Result<Scratch<'a, Oid>, GitError>
+{
         let mut seen = guard(Set::with_hasher(BuildKeyHasher::default()), alloc);
-        let mut out = Scratch::new();
+        let mut out = Scratch::new(alloc);
         for tip in tips {
-            if seen.0.try_insert(tip).map_err(|err| packet_error(out.len(), PktWhy::Alloc(err.why)))? {
-                out.try_push(tip).map_err(|err| packet_error(out.len(), PktWhy::Alloc(err.why)))?;
+            if seen.0.try_insert(tip, alloc).map_err(|err| packet_error(out.len(), PktWhy::Alloc(err.why)))? {
+                out.try_push(tip, alloc).map_err(|err| packet_error(out.len(), PktWhy::Alloc(err.why)))?;
             }
         }
         Ok(out)
@@ -1073,12 +1078,13 @@ impl WireClient {
     /// Parses a Protocol v2 `ls-refs` response into structured [`RemoteRef`] entries.
     pub fn parse_ls_refs<'a>(
         body: &[u8],
-    ) -> Result<Scratch<'a, RemoteRef<'a>>, GitError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Scratch<'a, RemoteRef<'a>>, GitError> {
         if body.len() > MAX_CONTROL_BYTES {
             return Err(wire_budget(0));
         }
         let mut lines = Lines::new(body);
-        let mut out = Scratch::new();
+        let mut out = Scratch::new(alloc);
         let mut saw_head = false;
         loop {
             match lines.expect_line().map_err(|why| packet_error(lines.offset(), why))? {
@@ -1129,7 +1135,8 @@ impl WireClient {
                         oid,
                         symref_target,
                         peeled,
-                    })
+                    },
+                    alloc)
                         .map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
                 }
                 Pkt::Delim | Pkt::End => return Err(pkt_err(lines.offset())),
@@ -1225,7 +1232,8 @@ impl WireClient {
     /// Parses a `git-receive-pack` advertisement (Smart HTTP or Stream).
     pub fn parse_receive_pack_advert<'a>(
         body: &[u8],
-    ) -> Result<ReceivePackAdvert<'a>, GitError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<ReceivePackAdvert<'a>, GitError> {
         if body.len() > MAX_CONTROL_BYTES {
             return Err(wire_budget(0));
         }
@@ -1239,7 +1247,7 @@ impl WireClient {
         }
 
         let mut advert = ReceivePackAdvert {
-            refs: Scratch::new(),
+            refs: Scratch::new(alloc),
             report_status: false,
             delete_refs: false,
             ofs_delta: false,
@@ -1301,7 +1309,8 @@ impl WireClient {
                                 oid: Some(oid),
                                 symref_target: None,
                                 peeled: None,
-                            })
+                            },
+                            alloc)
                                 .map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
                         }
                     } else {
@@ -1333,36 +1342,36 @@ impl WireClient {
         let mut packets = CodecVec::new_in(alloc);
         let out = &mut packets;
         let limits = limits.bounded();
-        with alloc = alloc {
-            let mut caps = Scratch::new();
-            caps.try_reserve(64 + SERVER_AGENT.len()).map_err(|why| GitError::allocation(GitFile::Wire, 0, why))?;
+        {
+            let mut caps = Scratch::new(alloc);
+            caps.try_reserve(64 + SERVER_AGENT.len(), alloc).map_err(|why| GitError::allocation(GitFile::Wire, 0, why))?;
             if advert.report_status {
-                caps.extend_from_slice(b"report-status");
+                caps.extend_from_slice(b"report-status", alloc);
             }
             if advert.sideband_64k {
                 if !caps.is_empty() {
-                    caps.push(b' ');
+                    caps.push(b' ', alloc);
                 }
-                caps.extend_from_slice(b"side-band-64k");
+                caps.extend_from_slice(b"side-band-64k", alloc);
             }
             if advert.ofs_delta {
                 if !caps.is_empty() {
-                    caps.push(b' ');
+                    caps.push(b' ', alloc);
                 }
-                caps.extend_from_slice(b"ofs-delta");
+                caps.extend_from_slice(b"ofs-delta", alloc);
             }
             if atomic && advert.atomic {
                 if !caps.is_empty() {
-                    caps.push(b' ');
+                    caps.push(b' ', alloc);
                 }
-                caps.extend_from_slice(b"atomic");
+                caps.extend_from_slice(b"atomic", alloc);
             }
             if !caps.is_empty() {
-                caps.push(b' ');
+                caps.push(b' ', alloc);
             }
-            caps.extend_from_slice(SERVER_AGENT);
+            caps.extend_from_slice(SERVER_AGENT, alloc);
 
-            let mut wants = Scratch::new();
+            let mut wants = Scratch::new(alloc);
             if updates.len() > limits.most_commands {
                 return Err(wire_budget(0));
             }
@@ -1372,7 +1381,7 @@ impl WireClient {
                 }
                 let old = u.old.unwrap_or(ZERO_OID);
                 if u.new != ZERO_OID {
-                    wants.try_push(u.new)
+                    wants.try_push(u.new, alloc)
                         .map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
                 }
                 if i == 0 {
@@ -1396,19 +1405,19 @@ impl WireClient {
 
             append_wire(dest, out, alloc)?;
             if !wants.is_empty() {
-                let mut haves = Scratch::new();
+                let mut haves = Scratch::new(alloc);
                 for r in &advert.refs {
                     if let Some(o) = r.oid {
                         if haves.len() >= limits.most_haves {
                             return Err(wire_budget(0));
                         }
-                        haves.try_push(o)
+                        haves.try_push(o, alloc)
                             .map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
                     }
                 }
-                let mut closure = Scratch::new();
-                collect_closure(store, &wants, &haves, None, limits, &mut closure)?;
-                let mut pack_bytes = Scratch::new();
+                let mut closure = Scratch::new(alloc);
+                collect_closure(store, &wants, &haves, None, limits, &mut closure, alloc)?;
+                let mut pack_bytes = Scratch::new(alloc);
                 let mut opts = pack_opts;
                 opts.use_ofs_delta = pack_opts.use_ofs_delta && advert.ofs_delta;
                 write_pack_bounded(store, &closure, opts, alloc, &mut pack_bytes, NoPlant, limits.most_pack_bytes)?;
@@ -1422,7 +1431,8 @@ impl WireClient {
     pub fn parse_push_response<'a>(
         body: &[u8],
         sideband: bool,
-    ) -> Result<PushReport<'a>, GitError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<PushReport<'a>, GitError> {
         if body.len() > MAX_CONTROL_BYTES {
             return Err(wire_budget(0));
         }
@@ -1444,7 +1454,7 @@ impl WireClient {
         let unpack_message = owned_wire_text(
             wire_text(message, lines.offset() - first.len() + b"unpack ".len())?,
             alloc)?;
-        let mut refs = Scratch::new();
+        let mut refs = Scratch::new(alloc);
         let mut names = guard(Set::with_hasher(BuildKeyHasher::default()), alloc);
 
         loop {
@@ -1463,10 +1473,10 @@ impl WireClient {
                     } else {
                         return Err(pkt_err(lines.offset()));
                     };
-                    if !valid_ref_name(name.as_bytes()) || !names.0.try_insert(name).map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))? {
+                    if !valid_ref_name(name.as_bytes()) || !names.0.try_insert(name, alloc).map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))? {
                         return Err(pkt_err(lines.offset()));
                     }
-                    refs.try_push(PushRefReport { name: owned_wire_text(name, alloc)?, ok, message })
+                    refs.try_push(PushRefReport { name: owned_wire_text(name, alloc)?, ok, message }, alloc)
                         .map_err(|err| GitError::allocation(GitFile::Wire, 0, err.why))?;
                 }
                 Pkt::Delim | Pkt::End => return Err(pkt_err(lines.offset())),
@@ -1504,7 +1514,8 @@ pub enum HttpParse<'a> {
 pub fn parse_http_request<'a>(
     bytes: &[u8],
     max_body: usize,
-) -> Result<HttpParse<'a>, GitError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<HttpParse<'a>, GitError> {
     let max_body = max_body.min(usize::try_from(WireLimits::SHIPPED.most_pack_bytes).unwrap_or(usize::MAX));
     let Some(hdr_end) = find_subslice(bytes, b"\r\n\r\n") else {
         if bytes.len() > 64 * 1024 {
@@ -1555,7 +1566,7 @@ pub fn parse_http_request<'a>(
 
     let body_start = hdr_end + 4;
     let rest = bytes.get(body_start..).ok_or_else(|| pkt_err(body_start))?;
-    let mut body = Scratch::new();
+    let mut body = Scratch::new(alloc);
 
     let consumed = if chunked {
         let mut pos = 0usize;
@@ -1643,8 +1654,9 @@ pub fn handle_smart_http<'a, S: RepoStore<'a> + ?Sized>(
     limits: WireLimits,
     pack_opts: PackWriteOpts,
     out: &mut Vec<u8>,
-) -> Result<(), GitError> using alloc: Alloc<'a> {
-    let mut payload = Scratch::new();
+    alloc: Alloc<'a>,
+) -> Result<(), GitError> {
+    let mut payload = Scratch::new(alloc);
     let target = req.target.as_str();
     let (path, query) = match target.split_once('?') {
         Some((p, q)) => (p, q),
@@ -1660,6 +1672,7 @@ pub fn handle_smart_http<'a, S: RepoStore<'a> + ?Sized>(
                 "application/x-git-upload-pack-advertisement",
                 &payload,
                 out,
+                alloc,
             )?;
             return Ok(());
         }
@@ -1671,10 +1684,11 @@ pub fn handle_smart_http<'a, S: RepoStore<'a> + ?Sized>(
                 "application/x-git-receive-pack-advertisement",
                 &payload,
                 out,
+                alloc,
             )?;
             return Ok(());
         }
-        write_http_response(403, "Forbidden", "text/plain", b"dumb http unsupported\n", out)?;
+        write_http_response(403, "Forbidden", "text/plain", b"dumb http unsupported\n", out, alloc)?;
         return Ok(());
     }
 
@@ -1687,17 +1701,17 @@ pub fn handle_smart_http<'a, S: RepoStore<'a> + ?Sized>(
             alloc,
             &mut payload,
         )?;
-        write_http_response(200, "OK", "application/x-git-upload-pack-result", &payload, out)?;
+        write_http_response(200, "OK", "application/x-git-upload-pack-result", &payload, out, alloc)?;
         return Ok(());
     }
 
     if req.method.as_str() == "POST" && path.ends_with("/git-receive-pack") {
         ReceivePackServer::handle_push(&req.body, store, limits, alloc, &mut payload)?;
-        write_http_response(200, "OK", "application/x-git-receive-pack-result", &payload, out)?;
+        write_http_response(200, "OK", "application/x-git-receive-pack-result", &payload, out, alloc)?;
         return Ok(());
     }
 
-    write_http_response(404, "Not Found", "text/plain", b"not found\n", out)?;
+    write_http_response(404, "Not Found", "text/plain", b"not found\n", out, alloc)?;
     Ok(())
 }
 
@@ -1707,24 +1721,25 @@ fn write_http_response(
     content_type: &str,
     body: &[u8],
     out: &mut Vec<u8>,
-) -> Result<(), GitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), GitError> {
     out.clear();
     let needed = body.len().checked_add(160)
         .and_then(|n| n.checked_add(reason.len()))
         .and_then(|n| n.checked_add(content_type.len()))
         .ok_or(wire_budget(0))?;
-    out.try_reserve(needed).map_err(|why| packet_error(0, PktWhy::Alloc(why)))?;
-    out.extend_from_slice(b"HTTP/1.1 ");
+    out.try_reserve(needed, alloc).map_err(|why| packet_error(0, PktWhy::Alloc(why)))?;
+    out.extend_from_slice(b"HTTP/1.1 ", alloc);
     let mut digits = [0; 20];
-    out.extend_from_slice(format_usize_dec(usize::from(status), &mut digits));
-    out.push(b' ');
-    out.extend_from_slice(reason.as_bytes());
-    out.extend_from_slice(b"\r\nContent-Type: ");
-    out.extend_from_slice(content_type.as_bytes());
-    out.extend_from_slice(b"\r\nCache-Control: no-cache\r\nContent-Length: ");
-    out.extend_from_slice(format_usize_dec(body.len(), &mut digits));
-    out.extend_from_slice(b"\r\nConnection: close\r\n\r\n");
-    out.extend_from_slice(body);
+    out.extend_from_slice(format_usize_dec(usize::from(status), &mut digits), alloc);
+    out.push(b' ', alloc);
+    out.extend_from_slice(reason.as_bytes(), alloc);
+    out.extend_from_slice(b"\r\nContent-Type: ", alloc);
+    out.extend_from_slice(content_type.as_bytes(), alloc);
+    out.extend_from_slice(b"\r\nCache-Control: no-cache\r\nContent-Length: ", alloc);
+    out.extend_from_slice(format_usize_dec(body.len(), &mut digits), alloc);
+    out.extend_from_slice(b"\r\nConnection: close\r\n\r\n", alloc);
+    out.extend_from_slice(body, alloc);
     Ok(())
 }
 

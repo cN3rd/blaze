@@ -349,10 +349,11 @@ impl QuorumSystem {
         nodes: NodeSet,
         read: &[NodeSet],
         write: &[NodeSet],
-    ) -> Result<QuorumSystem, QuorumError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<QuorumSystem, QuorumError> {
         let read_quorums =
-            CompactVec::try_from_slice(read).map_err(|_| QuorumError::AllocFailure)?;
-        let write_quorums = match CompactVec::try_from_slice(write) {
+            CompactVec::try_from_slice(read, alloc).map_err(|_| QuorumError::AllocFailure)?;
+        let write_quorums = match CompactVec::try_from_slice(write, alloc) {
             Ok(quorums) => quorums,
             Err(_) => {
                 read_quorums.drop_with(alloc);
@@ -369,7 +370,8 @@ impl QuorumSystem {
         r: u8,
         w: u8,
         max_quorums: usize,
-    ) -> Result<QuorumSystem, QuorumError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<QuorumSystem, QuorumError> {
         let nodes = NodeSet::all_first(n)?;
         if r == 0 || r > n {
             return Err(QuorumError::InvalidThreshold { n, threshold: r });
@@ -397,11 +399,11 @@ impl QuorumSystem {
             }
         }
         let mut system = QuorumSystem::new(nodes);
-        if let Err(err) = generate_k_subsets(n, r, &mut system.read_quorums) {
+        if let Err(err) = generate_k_subsets(n, r, &mut system.read_quorums, alloc) {
             system.drop_with(alloc);
             return Err(err);
         }
-        if let Err(err) = generate_k_subsets(n, w, &mut system.write_quorums) {
+        if let Err(err) = generate_k_subsets(n, w, &mut system.write_quorums, alloc) {
             system.drop_with(alloc);
             return Err(err);
         }
@@ -412,12 +414,13 @@ impl QuorumSystem {
     pub fn majority(
         n: u8,
         max_quorums: usize,
-    ) -> Result<QuorumSystem, QuorumError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<QuorumSystem, QuorumError> {
         if n == 0 {
             return Err(QuorumError::InvalidThreshold { n: 0, threshold: 1 });
         }
         let maj = (n / 2) + 1;
-        QuorumSystem::read_write_threshold(n, maj, maj, max_quorums)
+        QuorumSystem::read_write_threshold(n, maj, maj, max_quorums, alloc)
     }
 
     /// Builds a classic `rows x cols` grid quorum system:
@@ -429,15 +432,16 @@ impl QuorumSystem {
     pub fn grid(
         rows: u8,
         cols: u8,
-    ) -> Result<QuorumSystem, QuorumError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<QuorumSystem, QuorumError> {
         let total = match rows.checked_mul(cols) {
             Some(t) if rows > 0 && cols > 0 && t <= MAX_NODES => t,
             Some(_) | None => return Err(QuorumError::InvalidGrid { rows, cols }),
         };
         let nodes = NodeSet::all_first(total)?;
         let mut system = QuorumSystem::new(nodes);
-        if system.read_quorums.try_reserve_exact(usize::from(cols)).is_err()
-            || system.write_quorums.try_reserve_exact(usize::from(total)).is_err()
+        if system.read_quorums.try_reserve_exact(usize::from(cols), alloc).is_err()
+            || system.write_quorums.try_reserve_exact(usize::from(total), alloc).is_err()
         {
             system.drop_with(alloc);
             return Err(QuorumError::AllocFailure);
@@ -446,7 +450,7 @@ impl QuorumSystem {
         let mut c = 0u8;
         while c < cols {
             let col_mask = grid_col_mask(rows, cols, c);
-            if system.read_quorums.try_push(col_mask).is_err() {
+            if system.read_quorums.try_push(col_mask, alloc).is_err() {
                 system.drop_with(alloc);
                 return Err(QuorumError::AllocFailure);
             }
@@ -459,7 +463,7 @@ impl QuorumSystem {
             let mut c2 = 0u8;
             while c2 < cols {
                 let col_mask = grid_col_mask(rows, cols, c2);
-                if system.write_quorums.try_push(row_mask.union(col_mask)).is_err() {
+                if system.write_quorums.try_push(row_mask.union(col_mask), alloc).is_err() {
                     system.drop_with(alloc);
                     return Err(QuorumError::AllocFailure);
                 }
@@ -477,21 +481,23 @@ impl QuorumSystem {
         n: u8,
         f: u8,
         max_quorums: usize,
-    ) -> Result<QuorumSystem, QuorumError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<QuorumSystem, QuorumError> {
         if f >= n {
             return Err(QuorumError::InvalidThreshold { n, threshold: 0 });
         }
         let q = n - f;
-        QuorumSystem::read_write_threshold(n, q, q, max_quorums)
+        QuorumSystem::read_write_threshold(n, q, q, max_quorums, alloc)
     }
 
     /// Adds one read quorum.
     pub fn push_read(
         &mut self,
         quorum: NodeSet,
-    ) -> Result<(), QuorumError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), QuorumError> {
         self.read_quorums
-            .try_push(quorum)
+            .try_push(quorum, alloc)
             .map_err(|_| QuorumError::AllocFailure)
     }
 
@@ -499,9 +505,10 @@ impl QuorumSystem {
     pub fn push_write(
         &mut self,
         quorum: NodeSet,
-    ) -> Result<(), QuorumError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), QuorumError> {
         self.write_quorums
-            .try_push(quorum)
+            .try_push(quorum, alloc)
             .map_err(|_| QuorumError::AllocFailure)
     }
 
@@ -698,7 +705,8 @@ fn generate_k_subsets(
     n: u8,
     k: u8,
     out: &mut CompactVec<NodeSet>,
-) -> Result<(), QuorumError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), QuorumError> {
     let mut storage = [0u8; 128];
     let combo = storage.get_mut(..usize::from(k))
         .ok_or(QuorumError::InvalidThreshold { n, threshold: k })?;
@@ -711,7 +719,7 @@ fn generate_k_subsets(
         for &node in combo.iter() {
             bits |= 1u128 << node;
         }
-        out.try_push(NodeSet(bits))
+        out.try_push(NodeSet(bits), alloc)
             .map_err(|_| QuorumError::AllocFailure)?;
 
         // Advance the rightmost movable node, then pack its suffix consecutively.
@@ -1079,10 +1087,10 @@ fn threshold_preflights_both_tables_and_witness_uses_verified_bounds() {
     let heap = FailAt::at(TestHeap, 0);
     let erased = Erased::new(&heap);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
         // A large but representable read side must not be materialized before
         // discovering that the write side cannot fit.
-        match QuorumSystem::read_write_threshold(128, 5, 64, usize::MAX) {
+        match QuorumSystem::read_write_threshold(128, 5, 64, usize::MAX, alloc) {
             Err(err) => assert!(err == QuorumError::QuorumLimitExceeded { limit: usize::MAX }),
             Ok(system) => {
                 system.drop_with(alloc);
@@ -1091,7 +1099,7 @@ fn threshold_preflights_both_tables_and_witness_uses_verified_bounds() {
         }
         assert_eq!(heap.seen(), 0);
         heap.fail_at(usize::MAX);
-        let system = QuorumSystem::read_write_threshold(128, 128, 128, 1)
+        let system = QuorumSystem::read_write_threshold(128, 128, 128, 1, alloc)
             .unwrap_or_else(|_| panic!("one full quorum fits"));
         let intersection = system.verify_intersection();
         system.drop_with(alloc);

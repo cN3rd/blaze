@@ -92,7 +92,7 @@ struct Counted<'r, S> {
 
 impl<S: crate::front2::source::NamesSource<'static>> ConstValues<'static> for Counted<'_, S> {
     fn eval(&mut self, store: &mut Store<'static>, keys: &mut Keys, c: LibKey) -> Result<(), ConstFail> {
-        with alloc = self.asked.get().1 { self.asked.push(c); }
+        { let alloc = self.asked.get().1; self.asked.push(c, alloc); }
         let prepared = blaze_scope::prepares::Prepares::new_in(self.bump);
         StoreConsts { names: self.names, index: self.index, prepared }.eval(store, keys, c)
     }
@@ -151,25 +151,25 @@ fn shared(names: Src, sized: Option<LibKey>, frame: &'static blaze_mem::Frame, o
     }
     let own: u32 = source.cells().map(own_wants).sum();
     let (lowered, reentered, eval_lowered) = (source.lowered, source.reentered, source.eval_lowered);
-    let (past_own, made) = with alloc = g {
+    let (past_own, made) = { let alloc = g;
         let mut past_own = Covariant::new(Vec::new(), alloc);
-        past_own.extend_from_iter(source.lowered_each().filter(|(w, n)| *n > own_wants(*w)).map(|(w, n)| (w, n, own_wants(w))));
+        past_own.extend_from_iter(source.lowered_each().filter(|(w, n)| *n > own_wants(*w)).map(|(w, n)| (w, n, own_wants(w))), alloc);
         let mut made = Covariant::new(Vec::new(), alloc);
-        made.extend_from_iter(source.cells());
+        made.extend_from_iter(source.cells(), alloc);
         (past_own, made)
     };
     let mut bytes = Covariant::new(Vec::new(), g);
-    with alloc = g {
+    { let alloc = g;
         for (w, record) in source.frozen_from(0) {
-            bytes.push((w, Covariant::new(Vec::from_slice(record), alloc)));
+            bytes.push((w, Covariant::new(Vec::from_slice(record, alloc), alloc)), alloc);
         }
     }
     bytes.sort_unstable_by_key(|(w, _)| want_bytes(*w));
     drop(source);
     let mut reads = Covariant::new(Vec::new(), g);
-    with alloc = g {
+    { let alloc = g;
         for w in made.iter().copied() {
-            reads.push((w, owned(&freeze, w), owned(&evals, w)));
+            reads.push((w, owned(&freeze, w), owned(&evals, w)), alloc);
         }
     }
     reads.sort_unstable_by_key(|(w, _, _)| want_bytes(*w));
@@ -182,7 +182,7 @@ fn shared(names: Src, sized: Option<LibKey>, frame: &'static blaze_mem::Frame, o
 fn owned(recorder: &OwnedRecorder<'static>, w: Want) -> Reads {
     let alloc = a();
     let mut out = Covariant::new(Vec::new(), alloc);
-    recorder.reads_of(w, &mut |one| with alloc = alloc { out.push(one) }).unwrap_or_else(|e| panic!("the reads of {w:?}: {e}"));
+    recorder.reads_of(w, &mut |one| { out.push(one, alloc) }).unwrap_or_else(|e| panic!("the reads of {w:?}: {e}"));
     out
 }
 
@@ -212,8 +212,8 @@ fn a_cells_reads_are_its_own_from_a_shared_source() {
     let (names, sized, frame) = world_of(SHARED);
     let app = cells(names);
     assert!(app.len() >= 10, "the fixture's cells: {}", app.len());
-    let mut reversed = with alloc = a() {
-        Covariant::new(Vec::from_slice(&app), alloc)
+    let mut reversed = { let alloc = a();
+        Covariant::new(Vec::from_slice(&app, alloc), alloc)
     };
     reversed.reverse();
     let forward = shared(names, sized, frame, &app, Owning::Each);
@@ -225,10 +225,10 @@ fn a_cells_reads_are_its_own_from_a_shared_source() {
         assert!(forward.reads_of(w) == Some((n, e)), "ORACLE: {w:?}'s reads from the source shared in key order differ from its reads alone");
         assert!(backward.reads_of(w) == Some((n, e)), "ORACLE: {w:?}'s reads from the source shared in reversed order differ from its reads alone");
         // No read dropped or invented: alone, every owner's list adds up to the plain set.
-        let mut union = with alloc = a() {
+        let mut union = { let alloc = a();
             let mut union = Covariant::new(Vec::new(), alloc);
             for (_, n, _) in alone.reads.iter() {
-                union.extend_from_slice(n);
+                union.extend_from_slice(n, alloc);
             }
             union
         };
@@ -317,9 +317,9 @@ fn one_source_lowers_each_head_and_evaluates_each_constant_once() {
     let (names, sized, frame) = world_of(SHARED);
     let app = cells(names);
     let run = shared(names, sized, frame, &app, Owning::Each);
-    let mut kept = with alloc = a() {
+    let mut kept = { let alloc = a();
         let mut kept = Covariant::new(Vec::new(), alloc);
-        kept.extend_from_iter(run.reads.iter().map(|(w, _, _)| want_bytes(*w)));
+        kept.extend_from_iter(run.reads.iter().map(|(w, _, _)| want_bytes(*w)), alloc);
         kept
     };
     let all = kept.len();
@@ -327,8 +327,8 @@ fn one_source_lowers_each_head_and_evaluates_each_constant_once() {
     dedup_sorted(&mut kept);
     assert_eq!(kept.len(), all, "ORACLE: the shared source kept a cell twice (frozen twice); cells lowered past their own wants (cell, lowered, own): {:?}", &run.past_own[..]);
     assert!(run.lowered >= run.own, "ORACLE: the shared source lowered fewer wants than its cells' own ({} against {})", run.lowered, run.own);
-    let mut distinct = with alloc = a() {
-        Covariant::new(Vec::from_slice(&run.asked), alloc)
+    let mut distinct = { let alloc = a();
+        Covariant::new(Vec::from_slice(&run.asked, alloc), alloc)
     };
     distinct.sort_unstable();
     dedup_sorted(&mut distinct);

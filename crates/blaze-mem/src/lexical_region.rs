@@ -222,15 +222,15 @@ mod tests {
             assert!(used_after_outer > 0);
 
             let inner_sum = outer.nested(|inner| {
-                with alloc = inner.alloc() {
+                { let alloc = inner.alloc();
                     let bump = inner.bump();
-                    let mut v = cap::Vec::with_capacity(64);
+                    let mut v = cap::Vec::with_capacity(64, alloc);
                     for i in 0..64u64 {
-                        v.push(i);
+                        v.push(i, alloc);
                     }
                     let sum = v.iter().sum::<u64>();
                     v.drop_with(bump);
-                    let txt = cap::String::from_str("nested-scratch");
+                    let txt = cap::String::from_str("nested-scratch", alloc);
                     let matches = txt.as_str() == "nested-scratch";
                     txt.drop_with(bump);
                     assert!(matches);
@@ -244,7 +244,7 @@ mod tests {
 
             // A second nested sub-region via explicit `nested` reuses the rolled-back space cleanly.
             let second_inner = outer.nested(|inner2| {
-                let b = with alloc = inner2.alloc() { cap::Box::new(7u64) };
+                let b = { let alloc = inner2.alloc(); cap::Box::new(7u64, alloc) };
                 let value = *b;
                 b.drop_with(inner2.bump());
                 assert!(inner2.used() > used_after_outer);
@@ -278,7 +278,7 @@ mod tests {
             assert_eq!(drops.get(), 0);
             drop(owner);
             assert_eq!(drops.get(), 1);
-            let owner = with alloc = region.alloc() { cap::Box::new(CountDrop(&drops)) };
+            let owner = { let alloc = region.alloc(); cap::Box::new(CountDrop(&drops), alloc) };
             owner.drop_with(region.bump());
             assert_eq!(drops.get(), 2);
         });
@@ -317,10 +317,10 @@ mod tests {
         assert!(before > 0);
 
         let sum = with_nested_region(&mut frame, |inner| {
-            with alloc = inner.alloc() {
+            { let alloc = inner.alloc();
                 let bump = inner.bump();
-                let mut v = cap::Vec::with_capacity(32);
-                v.extend_from_slice(&[5u64, 15, 25]);
+                let mut v = cap::Vec::with_capacity(32, alloc);
+                v.extend_from_slice(&[5u64, 15, 25], alloc);
                 let sum = v.iter().sum::<u64>();
                 v.drop_with(bump);
                 assert!(inner.used() > before);
@@ -418,15 +418,15 @@ mod tests {
 
         let total = with_region(&mut frame, 0, |r| {
             let arena = r.arena();
-            with alloc = arena.alloc() {
-                let mut v = cap::Vec::with_capacity(64);
+            { let alloc = arena.alloc();
+                let mut v = cap::Vec::with_capacity(64, alloc);
                 for i in 0..64u64 {
-                    v.push(i);
+                    v.push(i, alloc);
                 }
                 let sum = v.iter().copied().sum::<u64>();
                 v.drop_with(arena);
-                let mut s = cap::String::from_str("region:");
-                let appended = s.try_push_str("arena");
+                let mut s = cap::String::from_str("region:", alloc);
+                let appended = s.try_push_str("arena", alloc);
                 let matches = s.as_str() == "region:arena";
                 s.drop_with(arena);
                 crate::ok(appended);

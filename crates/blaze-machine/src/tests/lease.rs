@@ -1,7 +1,7 @@
 //! Kernel provided-buffer ring and linear lease return.
 
 use crate::{
-    BufferRing, DriveError, DriveOpts, LeaseError, LeasePlant, LeasedBuf, Machine, ReturnBuf,
+    BufferRing, DriveError, DriveOpts, Handler, LeaseError, LeasePlant, LeasedBuf, Machine, ReturnBuf,
     RingBufId, RingGroupId, Turn, drive, must_err, must_ok, with_brand,
 };
 

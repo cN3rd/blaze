@@ -204,16 +204,16 @@ pub struct BlockLayout<'a> {
 
 impl Drop for BlockLayout<'_> {
     fn drop(&mut self) {
-        with alloc = self.alloc {
-            self.order.clear_and_free();
-            self.loop_depth.clear_and_free();
-            self.is_loop_hdr.clear_and_free();
-            self.is_cold.clear_and_free();
-            self.is_terminal_exit.clear_and_free();
-            self.freq.block_freq.clear_and_free();
-            self.freq.edge_off.clear_and_free();
-            self.freq.edge_dst.clear_and_free();
-            self.freq.edge_weight.clear_and_free();
+        { let alloc = self.alloc;
+            self.order.clear_and_free(alloc);
+            self.loop_depth.clear_and_free(alloc);
+            self.is_loop_hdr.clear_and_free(alloc);
+            self.is_cold.clear_and_free(alloc);
+            self.is_terminal_exit.clear_and_free(alloc);
+            self.freq.block_freq.clear_and_free(alloc);
+            self.freq.edge_off.clear_and_free(alloc);
+            self.freq.edge_dst.clear_and_free(alloc);
+            self.freq.edge_weight.clear_and_free(alloc);
         }
     }
 }
@@ -336,40 +336,40 @@ pub fn compute_block_layout_with_bpg2<'a>(
 pub fn compute_fast_block_layout<'a>(view: &View<'_>, alloc: Alloc<'a>) -> BlockLayout<'a> {
     let blocks = view.blocks();
     let mut layout = BlockLayout::new(alloc);
-    with alloc = alloc {
-        layout.freq.edge_off.resize(blocks + 1, 0);
+    {
+        layout.freq.edge_off.resize(blocks + 1, 0, alloc);
         if blocks == 0 {
             return layout;
         }
 
-        let mut dfs_state = LinearGuard::new(Vec::from_elem(0u8, blocks), |v| v.free());
+        let mut dfs_state = LinearGuard::new(Vec::from_elem(0u8, blocks, alloc), |v| v.free(alloc));
         let order = &mut layout.order;
-        order.reserve(blocks);
-        let mut dfs_stack = LinearGuard::new(Vec::<usize>::with_capacity(blocks.min(1024)), |v| v.free());
-        dfs_stack.push(0);
+        order.reserve(blocks, alloc);
+        let mut dfs_stack = LinearGuard::new(Vec::<usize>::with_capacity(blocks.min(1024), alloc), |v| v.free(alloc));
+        dfs_stack.push(0, alloc);
         while let Some(b) = dfs_stack.pop() {
             let st = at_u8(&dfs_state, b);
             if st == 0 {
                 set_at(&mut dfs_state, b, 1);
-                dfs_stack.push(b);
+                dfs_stack.push(b, alloc);
                 for_each_succ(view, b, |t| {
                     if at_u8(&dfs_state, t) == 0 {
-                        dfs_stack.push(t);
+                        dfs_stack.push(t, alloc);
                     }
                 });
             } else if st == 1 {
                 set_at(&mut dfs_state, b, 2);
-                order.push(b);
+                order.push(b, alloc);
             }
         }
         order.reverse();
         for b in 0..blocks {
             if at_u8(&dfs_state, b) != 2 {
-                order.push(b);
+                order.push(b, alloc);
             }
         }
 
-        layout.is_cold.reserve(blocks);
+        layout.is_cold.reserve(blocks, alloc);
         for b in 0..blocks {
             let kind = view.block_kind(Block(u32_or_max(b)));
             let top = view.op(view.terminator(Block(u32_or_max(b))));
@@ -377,12 +377,12 @@ pub fn compute_fast_block_layout<'a>(view: &View<'_>, alloc: Alloc<'a>) -> Block
                 && (kind == BlockKind::Cold
                     || kind.is_landing()
                     || matches!(top, Op::Trap | Op::Unreachable | Op::Resume));
-            layout.is_cold.push(cold);
+            layout.is_cold.push(cold, alloc);
         }
 
-        layout.loop_depth.resize(blocks, 0);
-        layout.is_loop_hdr.resize(blocks, false);
-        layout.is_terminal_exit.resize(blocks, false);
+        layout.loop_depth.resize(blocks, 0, alloc);
+        layout.is_loop_hdr.resize(blocks, false, alloc);
+        layout.is_terminal_exit.resize(blocks, false, alloc);
     }
     layout
 }
@@ -396,55 +396,53 @@ pub fn compute_block_layout_with_pgo<'a>(
 ) -> BlockLayout<'a> {
     let blocks = view.blocks();
     let mut layout = BlockLayout::new(alloc);
-    with alloc = alloc {
-        if blocks == 0 {
-            layout.freq.edge_off.push(0);
-            return layout;
-        }
-
-        // Stage 1: Exact RPO, cold/exit classification, natural loop headers & depths.
-        BrandedAlloc::scope(alloc, |balloc| {
-            let mut cfg = LinearGuard::new(
-                analyze_cfg(view, balloc, alloc),
-                |c| {
-                    c.data.drop_with(balloc);
-                    c.rpo.free(balloc);
-                },
-            );
-
-            // Stage 2: Principled BlockFreq & flat CSR edge-weight solver.
-            let freq = &mut layout.freq;
-            solve_frequencies_and_edges(view, &cfg, branch_weights, freq);
-
-            // Stage 3: Newell–Pupyrev Ext-TSP basic-block chain merging (with O(V log V + E) fallback).
-            let order = &mut layout.order;
-            order.reserve(blocks);
-            if cfg.hot_reachable_count <= MAX_EXT_TSP_BLOCKS
-                // Each merge candidate rescans its chains' edges. Bound dense switches
-                // by the same edge budget as a full graph of binary branches.
-                && freq.edge_dst.len() <= 2 * MAX_EXT_TSP_BLOCKS
-            {
-                ext_tsp_order(&cfg, freq, order)
-            } else {
-                greedy_trace_order(&cfg, freq, order)
-            };
-
-            // Post-condition: mark any multi-pred (`>= 3` preds) bottom-tested `Op::Br` loop latch that
-            // Ext-TSP rotated immediately before its header (`pos(l) + 1 == pos(h)` with strictly shallower
-            // predecessor) in `is_loop_hdr` so the emitter 16B-aligns the rotated latch cleanly.
-            mark_rotated_multi_pred_latches(order, &mut cfg);
-
-            layout.loop_depth.extend_from_slice(cfg.data.loop_depth());
-            layout.is_loop_hdr.reserve(blocks);
-            layout.is_cold.reserve(blocks);
-            layout.is_terminal_exit.reserve(blocks);
-            for &fl in cfg.data.flags() {
-                layout.is_loop_hdr.push((fl & CFG_IS_LOOP_HDR) != 0);
-                layout.is_cold.push((fl & CFG_IS_COLD) != 0);
-                layout.is_terminal_exit.push((fl & CFG_IS_TERMINAL_EXIT) != 0);
-            }
-        });
+    if blocks == 0 {
+        layout.freq.edge_off.push(0, alloc);
+        return layout;
     }
+
+    // Stage 1: Exact RPO, cold/exit classification, natural loop headers & depths.
+    BrandedAlloc::scope(alloc, |balloc| {
+        let mut cfg = LinearGuard::new(
+            analyze_cfg(view, balloc, alloc),
+            |c| {
+                c.data.drop_with(balloc);
+                c.rpo.free(balloc);
+            },
+        );
+
+        // Stage 2: Principled BlockFreq & flat CSR edge-weight solver.
+        let freq = &mut layout.freq;
+        solve_frequencies_and_edges(view, &cfg, branch_weights, freq, alloc);
+
+        // Stage 3: Newell–Pupyrev Ext-TSP basic-block chain merging (with O(V log V + E) fallback).
+        let order = &mut layout.order;
+        order.reserve(blocks, alloc);
+        if cfg.hot_reachable_count <= MAX_EXT_TSP_BLOCKS
+            // Each merge candidate rescans its chains' edges. Bound dense switches
+            // by the same edge budget as a full graph of binary branches.
+            && freq.edge_dst.len() <= 2 * MAX_EXT_TSP_BLOCKS
+        {
+            ext_tsp_order(&cfg, freq, order, alloc)
+        } else {
+            greedy_trace_order(&cfg, freq, order, alloc)
+        };
+
+        // Post-condition: mark any multi-pred (`>= 3` preds) bottom-tested `Op::Br` loop latch that
+        // Ext-TSP rotated immediately before its header (`pos(l) + 1 == pos(h)` with strictly shallower
+        // predecessor) in `is_loop_hdr` so the emitter 16B-aligns the rotated latch cleanly.
+        mark_rotated_multi_pred_latches(order, &mut cfg);
+
+        layout.loop_depth.extend_from_slice(cfg.data.loop_depth(), alloc);
+        layout.is_loop_hdr.reserve(blocks, alloc);
+        layout.is_cold.reserve(blocks, alloc);
+        layout.is_terminal_exit.reserve(blocks, alloc);
+        for &fl in cfg.data.flags() {
+            layout.is_loop_hdr.push((fl & CFG_IS_LOOP_HDR) != 0, alloc);
+            layout.is_cold.push((fl & CFG_IS_COLD) != 0, alloc);
+            layout.is_terminal_exit.push((fl & CFG_IS_TERMINAL_EXIT) != 0, alloc);
+        }
+    });
     layout
 }
 
@@ -519,7 +517,7 @@ struct BlockColumns<'id, C: Columns> {
 
 impl<'id, C: Columns + Copy> BlockColumns<'id, C> {
     fn from_elem_in(cx: &BrandedAlloc<'id, Alloc<'_>>, row: impl Into<C>, len: usize) -> Self {
-        let raw = with alloc = *cx.alloc() { Soa::from_elem(row.into(), len) };
+        let raw = { let alloc = *cx.alloc(); Soa::from_elem(row.into(), len, alloc) };
         Self { raw, _brand: cx.brand() }
     }
 
@@ -1300,7 +1298,8 @@ fn collect_block_edge_probs(
     branch_weights: Option<&dyn Fn(usize, usize) -> Option<(u64, u64)>>,
     edge_slot: &mut [usize],
     out: &mut Vec<(usize, u64)>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     out.clear();
     let term = view.terminator(Block(u32_or_max(block)));
     let op = view.op(term);
@@ -1319,7 +1318,7 @@ fn collect_block_edge_probs(
             *count += 1;
         } else {
             set_at(edge_slot, dst, out.len());
-            out.push((dst, 1));
+            out.push((dst, 1), alloc);
         }
     });
 
@@ -1367,21 +1366,22 @@ fn solve_frequencies_and_edges(
     cfg: &CfgInfo<'_>,
     branch_weights: Option<&dyn Fn(usize, usize) -> Option<(u64, u64)>>,
     freq: &mut FreqInfo,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let blocks = cfg.blocks;
 
     // 1. Build coalesced outgoing edge probabilities in CSR order `0..blocks` directly in
     //    `edge_weight` and convert probabilities to solved weights in-place in pass 2.
     let FreqInfo { edge_off, edge_dst, edge_weight, block_freq } = freq;
-    edge_off.reserve(blocks + 1);
-    edge_dst.reserve(blocks.saturating_mul(2));
-    edge_weight.reserve(blocks.saturating_mul(2));
+    edge_off.reserve(blocks + 1, alloc);
+    edge_dst.reserve(blocks.saturating_mul(2), alloc);
+    edge_weight.reserve(blocks.saturating_mul(2), alloc);
 
-    let mut edge_slot = LinearGuard::new(Vec::from_elem(usize::MAX, blocks), |v| v.free());
-    let mut tmp_edges = LinearGuard::new(Vec::<(usize, u64)>::new(), |v| v.free());
+    let mut edge_slot = LinearGuard::new(Vec::from_elem(usize::MAX, blocks, alloc), |v| v.free(alloc));
+    let mut tmp_edges = LinearGuard::new(Vec::<(usize, u64)>::new(), |v| v.free(alloc));
 
     for b in 0..blocks {
-        edge_off.push(edge_dst.len());
+        edge_off.push(edge_dst.len(), alloc);
         if !cfg.reachable(b) {
             continue;
         }
@@ -1392,13 +1392,14 @@ fn solve_frequencies_and_edges(
             branch_weights,
             &mut edge_slot,
             &mut tmp_edges,
+            alloc,
         );
         for &(dst, prob) in tmp_edges.iter() {
-            edge_dst.push(dst);
-            edge_weight.push(prob);
+            edge_dst.push(dst, alloc);
+            edge_weight.push(prob, alloc);
         }
     }
-    edge_off.push(edge_dst.len());
+    edge_off.push(edge_dst.len(), alloc);
 
     // 2. Propagate `block_freq` forward in RPO order:
     //    - Entry `0` starts at `ENTRY_FREQ` (`1024`).
@@ -1406,7 +1407,7 @@ fn solve_frequencies_and_edges(
     //      (`10`), clamped safely at `MAX_FREQ` (`1 << 40`) so `u64` never overflows.
     //    - Forward edges propagate `(freq[u] * prob) / 1024` (at least `1` for hot edges, `0` for
     //      cold edges); back-edges record their exact `edge_weight` without re-adding to headers.
-    block_freq.resize(blocks, 0);
+    block_freq.resize(blocks, 0, alloc);
     set_at(block_freq, 0, ENTRY_FREQ);
 
     for &b in cfg.rpo.iter() {
@@ -1504,13 +1505,14 @@ fn materialize_chain(
     head: usize,
     next_blk: &[usize],
     out: &mut Vec<usize>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     out.clear();
     let mut cur = head;
     let limit = next_blk.len();
     let mut steps = 0usize;
     while cur != usize::MAX && steps < limit {
-        out.push(cur);
+        out.push(cur, alloc);
         cur = at_usize(next_blk, cur);
         steps += 1;
     }
@@ -1550,58 +1552,59 @@ fn build_merge_cand(
     split_x: usize,
     split_y: usize,
     cand: &mut Vec<usize>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     cand.clear();
     let (x1, x2) = bx.split_at(split_x.min(bx.len()));
     let (y1, y2) = by.split_at(split_y.min(by.len()));
     match mode {
         MergeMode::XY => {
-            cand.extend_from_slice(bx);
-            cand.extend_from_slice(by);
+            cand.extend_from_slice(bx, alloc);
+            cand.extend_from_slice(by, alloc);
         }
         MergeMode::YX => {
-            cand.extend_from_slice(by);
-            cand.extend_from_slice(bx);
+            cand.extend_from_slice(by, alloc);
+            cand.extend_from_slice(bx, alloc);
         }
         MergeMode::X1YX2 => {
-            cand.extend_from_slice(x1);
-            cand.extend_from_slice(by);
-            cand.extend_from_slice(x2);
+            cand.extend_from_slice(x1, alloc);
+            cand.extend_from_slice(by, alloc);
+            cand.extend_from_slice(x2, alloc);
         }
         MergeMode::X2X1Y => {
-            cand.extend_from_slice(x2);
-            cand.extend_from_slice(x1);
-            cand.extend_from_slice(by);
+            cand.extend_from_slice(x2, alloc);
+            cand.extend_from_slice(x1, alloc);
+            cand.extend_from_slice(by, alloc);
         }
         MergeMode::X2YX1 => {
-            cand.extend_from_slice(x2);
-            cand.extend_from_slice(by);
-            cand.extend_from_slice(x1);
+            cand.extend_from_slice(x2, alloc);
+            cand.extend_from_slice(by, alloc);
+            cand.extend_from_slice(x1, alloc);
         }
         MergeMode::YX2X1 => {
-            cand.extend_from_slice(by);
-            cand.extend_from_slice(x2);
-            cand.extend_from_slice(x1);
+            cand.extend_from_slice(by, alloc);
+            cand.extend_from_slice(x2, alloc);
+            cand.extend_from_slice(x1, alloc);
         }
         MergeMode::XY2Y1 => {
-            cand.extend_from_slice(bx);
-            cand.extend_from_slice(y2);
-            cand.extend_from_slice(y1);
+            cand.extend_from_slice(bx, alloc);
+            cand.extend_from_slice(y2, alloc);
+            cand.extend_from_slice(y1, alloc);
         }
         MergeMode::Y1XY2 => {
-            cand.extend_from_slice(y1);
-            cand.extend_from_slice(bx);
-            cand.extend_from_slice(y2);
+            cand.extend_from_slice(y1, alloc);
+            cand.extend_from_slice(bx, alloc);
+            cand.extend_from_slice(y2, alloc);
         }
         MergeMode::Y2Y1X => {
-            cand.extend_from_slice(y2);
-            cand.extend_from_slice(y1);
-            cand.extend_from_slice(bx);
+            cand.extend_from_slice(y2, alloc);
+            cand.extend_from_slice(y1, alloc);
+            cand.extend_from_slice(bx, alloc);
         }
         MergeMode::Y2XY1 => {
-            cand.extend_from_slice(y2);
-            cand.extend_from_slice(bx);
-            cand.extend_from_slice(y1);
+            cand.extend_from_slice(y2, alloc);
+            cand.extend_from_slice(bx, alloc);
+            cand.extend_from_slice(y1, alloc);
         }
     }
 }
@@ -1693,7 +1696,8 @@ fn evaluate_edge_merge(
     cand: &mut Vec<usize>,
     block_pos: &mut [usize],
     block_off: &mut [u64],
-) -> (i128, MergeMode) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> (i128, MergeMode) {
     let x_has_entry = bx.first().copied() == Some(0);
     let y_has_entry = by.first().copied() == Some(0);
     let has_split_x = split_x > 0 && split_x < bx.len();
@@ -1708,7 +1712,7 @@ fn evaluate_edge_merge(
         if !merge_mode_valid(mode, x_has_entry, y_has_entry, has_split_x, has_split_y, allow_split) {
             continue;
         }
-        build_merge_cand(mode, bx, by, split_x, split_y, cand);
+        build_merge_cand(mode, bx, by, split_x, split_y, cand, alloc);
         let s = score_sequence(cand.as_slice(), cfg, freq, block_pos, block_off);
         let gain = i128::try_from(s).unwrap_or(i128::MAX).saturating_sub(base_i128);
         if gain > best_gain {
@@ -1765,7 +1769,8 @@ fn ext_tsp_order(
     cfg: &CfgInfo<'_>,
     freq: &FreqInfo,
     order: &mut Vec<usize>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let blocks = cfg.blocks;
 
     // Initialize flat single-slab SoA intrusive singleton chains + scoring scratch for every block.
@@ -1823,7 +1828,7 @@ fn ext_tsp_order(
     // Collect active cross-chain hot edges, deferring edges into depth-0 direct function exits
     // when the function contains a loop so `ret` epilogues are never interleaved into loop bodies.
     let has_any_loop = (0..blocks).any(|b| cfg.loop_depth(b) > 0);
-    let mut active_edges = LinearGuard::new(Vec::<EdgeCand>::with_capacity(freq.edge_dst.len()), |v| v.free());
+    let mut active_edges = LinearGuard::new(Vec::<EdgeCand>::with_capacity(freq.edge_dst.len(), alloc), |v| v.free(alloc));
     for u in 0..blocks {
         if at_usize(chain_of, u) == usize::MAX {
             continue;
@@ -1856,13 +1861,14 @@ fn ext_tsp_order(
                 stamp_y: 0,
                 best_gain: 0,
                 best_mode: MergeMode::XY,
-            });
+            },
+            alloc);
         }
     }
 
-    let mut buf_x = LinearGuard::new(Vec::<usize>::with_capacity(blocks.min(128)), |v| v.free());
-    let mut buf_y = LinearGuard::new(Vec::<usize>::with_capacity(blocks.min(128)), |v| v.free());
-    let mut cand = LinearGuard::new(Vec::<usize>::with_capacity(blocks.min(256)), |v| v.free());
+    let mut buf_x = LinearGuard::new(Vec::<usize>::with_capacity(blocks.min(128), alloc), |v| v.free(alloc));
+    let mut buf_y = LinearGuard::new(Vec::<usize>::with_capacity(blocks.min(128), alloc), |v| v.free(alloc));
+    let mut cand = LinearGuard::new(Vec::<usize>::with_capacity(blocks.min(256), alloc), |v| v.free(alloc));
 
     for _round in 0..MAX_MERGES {
         let mut best_edge_idx = usize::MAX;
@@ -1882,8 +1888,8 @@ fn ext_tsp_order(
             let vx = at_u32(chain_ver, cx);
             let vy = at_u32(chain_ver, cy);
             if edge.cached_cx != cx || edge.cached_cy != cy || edge.stamp_x != vx || edge.stamp_y != vy {
-                materialize_chain(at_usize(chain_head, cx), next_blk, &mut buf_x);
-                materialize_chain(at_usize(chain_head, cy), next_blk, &mut buf_y);
+                materialize_chain(at_usize(chain_head, cx), next_blk, &mut buf_x, alloc);
+                materialize_chain(at_usize(chain_head, cy), next_blk, &mut buf_y, alloc);
                 let split_x = at_usize(pos_in_chain, edge.u).saturating_add(1);
                 let split_y = at_usize(pos_in_chain, edge.v);
                 let base_score = at_u128(chain_score, cx).saturating_add(at_u128(chain_score, cy));
@@ -1898,6 +1904,7 @@ fn ext_tsp_order(
                     &mut cand,
                     block_pos,
                     block_off,
+                    alloc,
                 );
                 edge.cached_cx = cx;
                 edge.cached_cy = cy;
@@ -1939,11 +1946,11 @@ fn ext_tsp_order(
         if cx == cy || cx == usize::MAX || cy == usize::MAX {
             continue;
         }
-        materialize_chain(at_usize(chain_head, cx), next_blk, &mut buf_x);
-        materialize_chain(at_usize(chain_head, cy), next_blk, &mut buf_y);
+        materialize_chain(at_usize(chain_head, cx), next_blk, &mut buf_x, alloc);
+        materialize_chain(at_usize(chain_head, cy), next_blk, &mut buf_y, alloc);
         let split_x = at_usize(pos_in_chain, chosen.u).saturating_add(1);
         let split_y = at_usize(pos_in_chain, chosen.v);
-        build_merge_cand(chosen.best_mode, buf_x.as_slice(), buf_y.as_slice(), split_x, split_y, &mut cand);
+        build_merge_cand(chosen.best_mode, buf_x.as_slice(), buf_y.as_slice(), split_x, split_y, &mut cand, alloc);
         let new_score = score_sequence(cand.as_slice(), cfg, freq, block_pos, block_off);
 
         // Keep `cx` as the merged chain identifier (or `cy` if `cy == 0` so entry stays on chain 0).
@@ -1982,10 +1989,10 @@ fn ext_tsp_order(
     // 4. Unreachable non-cold blocks in RPO order.
     // 5. Cold blocks in RPO order.
     let entry_chain = at_usize(chain_of, 0);
-    let mut rem_chains = LinearGuard::new(Vec::<usize>::new(), |v| v.free());
+    let mut rem_chains = LinearGuard::new(Vec::<usize>::new(), |v| v.free(alloc));
     for c in 0..blocks {
         if c != entry_chain && at_usize(chain_head, c) != usize::MAX {
-            rem_chains.push(c);
+            rem_chains.push(c, alloc);
         }
     }
     rem_chains.sort_unstable_by_key(|&c| {
@@ -2003,7 +2010,7 @@ fn ext_tsp_order(
         while cur != usize::MAX && steps < blocks {
             if !has_flag(flags_col, cur, CHAIN_PLACED) {
                 set_flag(flags_col, cur, CHAIN_PLACED, true);
-                order.push(cur);
+                order.push(cur, alloc);
             }
             cur = at_usize(next_blk, cur);
             steps += 1;
@@ -2019,13 +2026,13 @@ fn ext_tsp_order(
     for &b in cfg.rpo.iter() {
         if !has_flag(chain_flags, b, CHAIN_PLACED) && !cfg.is_cold(b) {
             set_flag(chain_flags, b, CHAIN_PLACED, true);
-            order.push(b);
+            order.push(b, alloc);
         }
     }
     for &b in cfg.rpo.iter() {
         if !has_flag(chain_flags, b, CHAIN_PLACED) {
             set_flag(chain_flags, b, CHAIN_PLACED, true);
-            order.push(b);
+            order.push(b, alloc);
         }
     }
     })
@@ -2037,9 +2044,10 @@ fn greedy_trace_order(
     cfg: &CfgInfo<'_>,
     freq: &FreqInfo,
     order: &mut Vec<usize>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let blocks = cfg.blocks;
-    let mut placed = LinearGuard::new(Vec::<bool>::from_elem(false, blocks), |v| v.free());
+    let mut placed = LinearGuard::new(Vec::<bool>::from_elem(false, blocks, alloc), |v| v.free(alloc));
 
     let pick_next = |u: usize, placed: &[bool]| -> Option<usize> {
         let u_depth = cfg.loop_depth(u);
@@ -2078,7 +2086,7 @@ fn greedy_trace_order(
                 break;
             }
             set_at(placed, b, true);
-            order.push(b);
+            order.push(b, alloc);
             cur = pick_next(b, placed);
         }
     };
@@ -2087,10 +2095,10 @@ fn greedy_trace_order(
     extend_trace(0, &mut placed, order);
 
     // 2. Remaining hot reachable seeds ordered by `(is_pure_term_exit, Reverse(block_freq), rpo)`.
-    let mut seeds = LinearGuard::new(Vec::<usize>::with_capacity(cfg.hot_reachable_count), |v| v.free());
+    let mut seeds = LinearGuard::new(Vec::<usize>::with_capacity(cfg.hot_reachable_count, alloc), |v| v.free(alloc));
     for &b in cfg.rpo.iter() {
         if cfg.reachable(b) && !cfg.is_cold(b) && !at_bool(&placed, b) {
-            seeds.push(b);
+            seeds.push(b, alloc);
         }
     }
     seeds.sort_unstable_by_key(|&b| {
@@ -2111,13 +2119,13 @@ fn greedy_trace_order(
     for &b in cfg.rpo.iter() {
         if !at_bool(&placed, b) && !cfg.is_cold(b) {
             set_at(&mut placed, b, true);
-            order.push(b);
+            order.push(b, alloc);
         }
     }
     for &b in cfg.rpo.iter() {
         if !at_bool(&placed, b) {
             set_at(&mut placed, b, true);
-            order.push(b);
+            order.push(b, alloc);
         }
     }
 }

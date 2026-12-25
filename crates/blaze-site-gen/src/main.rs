@@ -5,7 +5,7 @@
 //! hand-written `.css`/`.html`/`.flecs` files.
 
 #![forbid(unsafe_code)]
-#![feature(allocator_api, macro_attr, register_tool, custom_inner_attributes)]
+#![feature(macro_attr, register_tool)]
 #![register_tool(blaze)]
 
 use core::fmt;
@@ -14,13 +14,13 @@ use core::fmt::Write as _;
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, DropWith as _, LinearGuard};
 use blaze_site_gen::{BuildInputs, RenderBuffer, SiteGenError, generate_site};
-use std::Cx;
-use std::args::Args;
-use std::entry::{Error, Status};
-use std::fs::{Content, Dir, EntryKind, FsError, FsKind, ReadWrite, Unsynced, WalkError, WalkLimits};
-use std::mem::Bytes;
-use std::out::{Out, OutError};
-use std::path::{Path, PathError};
+use bstd::Cx;
+use bstd::args::Args;
+use bstd::entry::{Error, Status};
+use bstd::fs::{Content, Dir, EntryKind, FsError, FsKind, ReadWrite, Unsynced, WalkError, WalkLimits};
+use bstd::mem::Bytes;
+use bstd::out::{Out, OutError};
+use bstd::path::{Path, PathError};
 
 const STATIC_WALK_LIMITS: WalkLimits = WalkLimits {
     folders: 4096,
@@ -114,9 +114,7 @@ fn copy_tree<'a>(
                 }
                 EntryKind::File => {
                     let path = entries.path(i)?;
-                    with alloc = alloc {
-                        rel_files.try_push(path).map_err(|r| SiteGenError::Alloc(r.why))?;
-                    }
+                    rel_files.try_push(path, alloc).map_err(|r| SiteGenError::Alloc(r.why))?;
                 }
                 EntryKind::Link
                 | EntryKind::Other
@@ -160,12 +158,12 @@ fn copy_tree<'a>(
     Ok(copied)
 }
 
-#[std::main(root = dir("."))]
+#[bstd::main(root = dir("."))]
 fn main(
     cx: &Cx,
     out: Out,
     args: Args,
-    heap: std::mem::Heap,
+    heap: bstd::mem::Heap,
     root: Dir<ReadWrite>,
 ) -> Result<Status, Error> {
     let heap = heap.root();

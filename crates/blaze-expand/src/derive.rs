@@ -96,7 +96,7 @@ pub(crate) fn expand(
 /// or `#[derive_const(..)]`, each path's token range in `attr` in order. `None` for another
 /// attribute, or a derive list that is not paths between commas (the attribute's own checker
 /// names that).
-pub fn derive_attr<'a>(attr: &TokenStream<'_>) -> Option<(Constness, GuardedVec<'a, Range<u32>>)> using alloc: Alloc<'a> {
+pub fn derive_attr<'a>(attr: &TokenStream<'_>, alloc: Alloc<'a>) -> Option<(Constness, GuardedVec<'a, Range<u32>>)> {
     let tokens = attr.tokens();
     let is_hash = matches!(tokens.first().map(|t| t.kind), Some(TokenKind::Punct { char: '#', .. }));
     let is_bracket = matches!(tokens.get(1).map(|t| t.kind), Some(TokenKind::Open(Delim::Bracket)));
@@ -107,7 +107,7 @@ pub fn derive_attr<'a>(attr: &TokenStream<'_>) -> Option<(Constness, GuardedVec<
     if close + 1 != tokens.len() {
         return None;
     }
-    derive_meta(attr, 2..index(close))
+    derive_meta(attr, 2..index(close), alloc)
 }
 
 /// [`derive_attr`] of the meta at `meta` of `tokens` (`derive(A, b::C)`, as a
@@ -115,7 +115,8 @@ pub fn derive_attr<'a>(attr: &TokenStream<'_>) -> Option<(Constness, GuardedVec<
 pub fn derive_meta<'a>(
     attr: &TokenStream<'_>,
     meta: Range<u32>,
-) -> Option<(Constness, GuardedVec<'a, Range<u32>>)> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Option<(Constness, GuardedVec<'a, Range<u32>>)> {
     let tokens = attr.tokens();
     let punct = |at: usize, want: char| matches!(tokens.get(at).map(|t| t.kind), Some(TokenKind::Punct { char, .. }) if char == want);
     let open = |at: usize, want: Delim| matches!(tokens.get(at).map(|t| t.kind), Some(TokenKind::Open(d)) if d == want);
@@ -169,7 +170,7 @@ pub fn derive_meta<'a>(
         let start = at;
         // A path: `::`? ident (`::` ident)*, its head possibly `$crate` (crate::attr_path).
         at = crate::attr_path::path_end(attr, start)?;
-        paths.0.push(index(start)..index(at));
+        paths.0.push(index(start)..index(at), alloc);
         for _ in outer..start {
             if tokens.get(at)?.kind != TokenKind::Close(Delim::Invisible) {
                 return None;
@@ -906,7 +907,7 @@ mod tests {
         crate::ok(attr.close(Delim::Invisible, ctx));
         crate::ok(attr.close(Delim::Bracket, ctx));
         assert!(super::attr_call(&attr).is_none());
-        let derive = with alloc = alloc { super::derive_attr(&attr) };
+        let derive = { super::derive_attr(&attr, alloc) };
         assert!(derive.is_none());
     }
 

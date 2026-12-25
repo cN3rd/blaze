@@ -43,16 +43,16 @@ use crate::guarded::Covariant;
 
 /// The `detail` of a fn's ties row (call_generics.rs files 1; 2 and 3 were the deleted impl
 /// and trait text rows, piece L6).
-pub const DETAIL: u64 = 4;
+pub(super) const DETAIL: u64 = 4;
 /// The `detail` of a trait's lifetime-count row read for a tie.
-pub const TRAIT_DETAIL: u64 = 5;
+pub(super) const TRAIT_DETAIL: u64 = 5;
 
 /// v3 (D148): rows from clause columns, regions as `regions::Region`.
 const DOMAIN: &str = "blaze-ladder front2 borrow trait ties read v3";
 const TRAIT_DOMAIN: &str = "blaze-ladder front2 borrow tie trait lifetimes read v3";
 
 /// Every fn's rows, sorted by checker key, and the rows read for them.
-pub struct TiesTable<'a> {
+pub(super) struct TiesTable<'a> {
     /// `(fn, first row, end)` into `ties`.
     index: Covariant<'a, Vec<(u128, usize, usize)>>,
     ties: Covariant<'a, Vec<Tie>>,
@@ -64,7 +64,7 @@ pub struct TiesTable<'a> {
 }
 
 impl<'a> TiesTable<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> TiesTable<'a> {
+    pub(super) fn new_in(alloc: Alloc<'a>) -> TiesTable<'a> {
         TiesTable {
             index: Covariant::new(Vec::new(), alloc),
             ties: Covariant::new(Vec::new(), alloc),
@@ -75,26 +75,26 @@ impl<'a> TiesTable<'a> {
     }
 
     /// Fn `item`'s rows, if filed.
-    pub fn get(&self, item: tc::ItemKey) -> Option<Ties<'_>> {
+    pub(super) fn get(&self, item: tc::ItemKey) -> Option<Ties<'_>> {
         let at = self.index.binary_search_by_key(&item.0, |&(k, _, _)| k).ok()?;
         let &(_, lo, hi) = self.index.as_slice().get(at)?;
         Some(Ties { rows: self.ties.as_slice().get(lo..hi)?, regions: &self.regions })
     }
 
     /// The read rows, for the body's read list.
-    pub fn reads(&self) -> &[Read] {
+    pub(super) fn reads(&self) -> &[Read] {
         &self.reads
     }
 
     /// Files fn `k`'s rows and their read rows. `clauses`: its `Preds::clauses`, their types in
     /// `tys`; `regions`: the head records' region facts (head_record.rs `RegionTable::reader`).
     /// Call in ascending `k`.
-    pub fn gather(&mut self, k: u128, head: Option<&FnHead<'_>>, clauses: Option<&[tc::PClause]>, tys: tc::PTys<'_>, regions: &dyn RegionFacts) {
+    pub(super) fn gather(&mut self, k: u128, head: Option<&FnHead<'_>>, clauses: Option<&[tc::PClause]>, tys: tc::PTys<'_>, regions: &dyn RegionFacts) {
         let (Some(h), Some(clauses)) = (head, clauses) else {
             let mut hasher = StableHasher::new(DOMAIN);
             hasher.tag(0);
-            with alloc = self.reads.get().1 {
-                self.reads.push(Read { fact: Fact { kind: FactKind::BorrowHead, key: k, detail: DETAIL }, answer: Some(hasher.finish()) });
+            { let alloc = self.reads.get().1;
+                self.reads.push(Read { fact: Fact { kind: FactKind::BorrowHead, key: k, detail: DETAIL }, answer: Some(hasher.finish()) }, alloc);
             }
             return;
         };
@@ -102,14 +102,14 @@ impl<'a> TiesTable<'a> {
             SelfTy::Trait(lib) => Some(checker_of(lib)),
             SelfTy::None | SelfTy::Ty(..) => None,
         };
-        with alloc = self.index.get().1 {
-            self.rows(k, self_trait, clauses, tys, regions);
+        { let alloc = self.index.get().1;
+            self.rows(k, self_trait, clauses, tys, regions, alloc);
         }
     }
 
     /// [`TiesTable::gather`] past the head: `self_trait` the trait of a trait method (its
     /// implicit `Self: Trait<'params>` row), `None` for any other fn.
-    fn rows(&mut self, k: u128, self_trait: Option<tc::ItemKey>, clauses: &[tc::PClause], tys: tc::PTys<'_>, regions: &dyn RegionFacts) using alloc: Alloc<'_> {
+    fn rows(&mut self, k: u128, self_trait: Option<tc::ItemKey>, clauses: &[tc::PClause], tys: tc::PTys<'_>, regions: &dyn RegionFacts, alloc: Alloc<'_>) {
         let start = self.ties.len();
         if let Some(tk) = self_trait {
             match self.trait_count(tk, regions) {
@@ -117,14 +117,14 @@ impl<'a> TiesTable<'a> {
                 Some(n) => {
                     if let Some(hi) = u32::try_from(self.regions.len()).ok().and_then(|lo| lo.checked_add(n)) {
                         for i in 0..n {
-                            self.regions.push(Region::Param(i));
+                            self.regions.push(Region::Param(i), alloc);
                         }
-                        self.ties.push(Tie { param: 0, trait_: tk, lo: hi - n, hi, read: true });
+                        self.ties.push(Tie { param: 0, trait_: tk, lo: hi - n, hi, read: true }, alloc);
                     } else {
-                        self.unread(start, 0, tk);
+                        self.unread(start, 0, tk, alloc);
                     }
                 }
-                None => self.unread(start, 0, tk),
+                None => self.unread(start, 0, tk, alloc),
             }
         }
         let views = regions.clauses(tc::ItemKey(k));
@@ -136,12 +136,12 @@ impl<'a> TiesTable<'a> {
                 Some(Ok(tc::PNode::Param(p))) => p,
                 Some(Ok(_)) | None => continue,
                 Some(Err(_)) => {
-                    self.unread(start, u32::MAX, trait_);
+                    self.unread(start, u32::MAX, trait_, alloc);
                     continue;
                 }
             };
             let Some(count) = self.trait_count(trait_, regions) else {
-                self.unread(start, p, trait_);
+                self.unread(start, p, trait_, alloc);
                 continue;
             };
             if count == 0 {
@@ -159,24 +159,24 @@ impl<'a> TiesTable<'a> {
                         // (`T: Tr<'a> + Tr<'b>`) are not: which answers is unread.
                         let same = t.read && self.regions.as_slice().get(blaze_own::blaze_int::idx(t.lo)..blaze_own::blaze_int::idx(t.hi)) == Some(own);
                         if !same {
-                            self.unread(start, p, trait_);
+                            self.unread(start, p, trait_, alloc);
                         }
                         continue;
                     }
                     if let Some(hi) = u32::try_from(self.regions.len()).ok().and_then(|lo| lo.checked_add(count)) {
-                        self.regions.extend_from_slice(own);
-                        self.ties.push(Tie { param: p, trait_, lo: hi - count, hi, read: true });
+                        self.regions.extend_from_slice(own, alloc);
+                        self.ties.push(Tie { param: p, trait_, lo: hi - count, hi, read: true }, alloc);
                     } else {
-                        self.unread(start, p, trait_);
+                        self.unread(start, p, trait_, alloc);
                     }
                 }
-                Some(_) | None => self.unread(start, p, trait_),
+                Some(_) | None => self.unread(start, p, trait_, alloc),
             }
         }
         let mut hasher = StableHasher::new(DOMAIN);
         hasher.tag(1);
         let Ok(count) = u32::try_from(self.ties.len() - start) else {
-            self.reads.push(Read { fact: Fact { kind: FactKind::BorrowHead, key: k, detail: DETAIL }, answer: None });
+            self.reads.push(Read { fact: Fact { kind: FactKind::BorrowHead, key: k, detail: DETAIL }, answer: None }, alloc);
             return;
         };
         hasher.u32(count);
@@ -189,21 +189,21 @@ impl<'a> TiesTable<'a> {
                 region(&mut hasher, r);
             }
         }
-        self.reads.push(Read { fact: Fact { kind: FactKind::BorrowHead, key: k, detail: DETAIL }, answer: Some(hasher.finish()) });
+        self.reads.push(Read { fact: Fact { kind: FactKind::BorrowHead, key: k, detail: DETAIL }, answer: Some(hasher.finish()) }, alloc);
         if self.index.last().map_or(true, |&(last, _, _)| last < k) {
-            self.index.push((k, start, self.ties.len()));
+            self.index.push((k, start, self.ties.len()), alloc);
         }
     }
 
     /// The row for `(param, trait_)` of the fn whose rows start at `start` is unread: an
     /// existing one is turned unread, else an unread one is filed.
-    fn unread(&mut self, start: usize, param: u32, trait_: tc::ItemKey) using alloc: Alloc<'_> {
+    fn unread(&mut self, start: usize, param: u32, trait_: tc::ItemKey, alloc: Alloc<'_>) {
         if let Some(t) = self.ties.iter_mut().skip(start).find(|t| t.param == param && t.trait_ == trait_) {
             t.read = false;
             t.lo = t.hi;
             return;
         }
-        self.ties.push(Tie { param, trait_, lo: 0, hi: 0, read: false });
+        self.ties.push(Tie { param, trait_, lo: 0, hi: 0, read: false }, alloc);
     }
 
     /// Trait `t`'s lifetime count, its row filed once per trait; `None`: not read. Also the
@@ -229,9 +229,9 @@ impl<'a> TiesTable<'a> {
                     super::super::borrow_reads::hash_text(&mut h, what);
                 }
             }
-            with alloc = self.traits.get().1 {
-                self.traits.push(t.0);
-                self.reads.push(Read { fact: Fact { kind: FactKind::BorrowHead, key: t.0, detail: TRAIT_DETAIL }, answer: Some(h.finish()) });
+            { let alloc = self.traits.get().1;
+                self.traits.push(t.0, alloc);
+                self.reads.push(Read { fact: Fact { kind: FactKind::BorrowHead, key: t.0, detail: TRAIT_DETAIL }, answer: Some(h.finish()) }, alloc);
             }
         }
         got.ok()
@@ -338,8 +338,8 @@ mod tests {
         let params = tr_count.map(|n| LifetimeParams::new_in(n, a()));
         let facts = Facts { clauses: &views, tr: params.as_ref() };
         let mut table = TiesTable::new_in(a());
-        with alloc = a() {
-            table.rows(F, None, &clauses, tys.view(), &facts);
+        { let alloc = a();
+            table.rows(F, None, &clauses, tys.view(), &facts, alloc);
         }
         assert_eq!(table.index.len(), 1, "the fn's rows are filed");
         let got = crate::must_some(table.get(tc::ItemKey(F)), "ties for F");
@@ -381,8 +381,8 @@ mod tests {
         let params = LifetimeParams::new_in(0, a());
         let facts = Facts { clauses: &[], tr: Some(&params) };
         let mut table = TiesTable::new_in(a());
-        with alloc = a() {
-            table.rows(F, None, &clauses, tys.view(), &facts);
+        { let alloc = a();
+            table.rows(F, None, &clauses, tys.view(), &facts, alloc);
         }
         assert_eq!(table.get(tc::ItemKey(F)).map(|t| t.rows.len()), Some(0));
     }

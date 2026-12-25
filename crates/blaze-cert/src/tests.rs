@@ -57,13 +57,13 @@ pub(crate) fn fixture_with<E: Emit>(text: &str, extra: &str, emit: E) -> Fx<E> {
     let x = parse_file(extra).unwrap_or_else(|e| panic!("the extra decls: {e}"));
     let [case] = f.cases.as_slice() else { panic!("{} cases, want one", f.cases.len()) };
     let alloc = alloc();
-    let world = with alloc = alloc {
+    let world = {
         let mut decls = guard(CapVec::<(u32, &DeclA)>::new(), alloc);
-        decls.get_mut().extend_from_iter(prelude.decls.iter().map(|(l, d)| (*l, d)));
-        decls.get_mut().extend_from_iter(f.decls.iter().map(|(l, d)| (*l, d)));
-        decls.get_mut().extend_from_iter(case.decls.iter().map(|(l, d)| (*l, d)));
+        decls.get_mut().extend_from_iter(prelude.decls.iter().map(|(l, d)| (*l, d)), alloc);
+        decls.get_mut().extend_from_iter(f.decls.iter().map(|(l, d)| (*l, d)), alloc);
+        decls.get_mut().extend_from_iter(case.decls.iter().map(|(l, d)| (*l, d)), alloc);
         // Last, so every declaration before keeps its place.
-        decls.get_mut().extend_from_iter(x.decls.iter().map(|(l, d)| (*l, d)));
+        decls.get_mut().extend_from_iter(x.decls.iter().map(|(l, d)| (*l, d)), alloc);
         World::build(decls.as_slice()).unwrap_or_else(|e| panic!("the world: {e}"))
     };
     let mut tys = TestTys::new();
@@ -76,8 +76,8 @@ pub(crate) fn fixture_with<E: Emit>(text: &str, extra: &str, emit: E) -> Fx<E> {
         for p in &case.env {
             world.names.pred(&mut a, sc, case.line, p, &mut cl).unwrap_or_else(|e| panic!("the env: {e}"));
         }
-        with alloc = alloc {
-            let sized = guard(CapVec::from_elem(false, case.params.len()), alloc);
+        {
+            let sized = guard(CapVec::from_elem(false, case.params.len(), alloc), alloc);
             world.names.case_sized(&mut a, case.line, sized.as_slice(), &mut cl).unwrap_or_else(|e| panic!("the env: {e}"));
         }
     }
@@ -125,7 +125,7 @@ impl<E: Emit> Fx<E> {
             .evaluate(&mut self.tys, &self.world, TypingMode::Analysis, Goal { env: self.env, pred, bound: 0 }, &mut reads)
             .unwrap_or_else(|s| panic!("goal {i}: the solver stopped: {s:?}"));
         self.tys.rollback_to(snap);
-        let log = with alloc = alloc { guard(CapVec::from_slice(reads.as_slice()), alloc) };
+        let log = { guard(CapVec::from_slice(reads.as_slice(), alloc), alloc) };
         (a, log)
     }
 
@@ -172,11 +172,11 @@ pub(crate) fn bytes<E: Emit>(fx: &mut Fx<E>, rows: &[(usize, Row)], closes: &[(u
     for (g, row) in rows {
         let goal = fx.goal(*g);
         let id = match row {
-            Row::By(by, nested) => with alloc = alloc {
-                let mut children = guard(CapVec::with_capacity(nested.len()), alloc);
-                children.get_mut().extend_from_iter(nested.iter().copied().map(StepId));
-                let mut args = guard(CapVec::with_capacity(by.args.len()), alloc);
-                args.get_mut().extend_from_iter(by.args.iter().map(|&u| fx.uint(u)));
+            Row::By(by, nested) => {
+                let mut children = guard(CapVec::with_capacity(nested.len(), alloc), alloc);
+                children.get_mut().extend_from_iter(nested.iter().copied().map(StepId), alloc);
+                let mut args = guard(CapVec::with_capacity(by.args.len(), alloc), alloc);
+                args.get_mut().extend_from_iter(by.args.iter().map(|&u| fx.uint(u)), alloc);
                 let by = match by.kind {
                     K::Impl(l) => By::Impl { impl_: imp(l), args: args.as_slice() },
                     K::Normalize(l) => By::Normalize { impl_: imp(l), args: args.as_slice() },
@@ -195,9 +195,7 @@ pub(crate) fn bytes<E: Emit>(fx: &mut Fx<E>, rows: &[(usize, Row)], closes: &[(u
         b.close_cycle(StepId(s), StepId(t)).unwrap_or_else(|e| panic!("{e}"));
     }
     let mut out = guard(CapVec::new(), alloc);
-    with alloc = alloc {
-        b.finish(out.get_mut()).unwrap_or_else(|e| panic!("{e}"));
-    }
+    b.finish(out.get_mut(), alloc).unwrap_or_else(|e| panic!("{e}"));
     out
 }
 
@@ -1141,7 +1139,7 @@ goal dyn Debug<?R>: Debug => yes
     let mut builder = Builder::new_in(alloc());
     builder.push(&fx.tys, pred, By::Object { bound: 0 }, &[]).expect("object step");
     let mut b = guard(CapVec::new(), alloc());
-    with alloc = alloc() { builder.finish(b.get_mut()).expect("object derivation") };
+    { let alloc = alloc(); builder.finish(b.get_mut(), alloc).expect("object derivation") };
     assert_eq!(fx.check(b.as_slice()), Err(CheckError::ObjectBound { step: StepId(0), index: 0 }));
 }
 
@@ -1197,8 +1195,8 @@ fn q_certificate() -> (Guarded<'static, CapVec<u8>>, Questions<'static>) {
     let view = View::read(b.as_slice()).unwrap_or_else(|e| panic!("{e}"));
     let mut checker = Checker::new_in(alloc());
     let checked = checker.check(view, &mut fx.tys, &fx.world, fx.solver.env_clauses(fx.env)).unwrap_or_else(|e| panic!("{e}"));
-    let qs = with alloc = alloc() {
-        Questions::from_solve(solve_reads.as_slice(), &checked).unwrap_or_else(|e| panic!("{e}"))
+    let qs = { let alloc = alloc();
+        Questions::from_solve(solve_reads.as_slice(), &checked, alloc).unwrap_or_else(|e| panic!("{e}"))
     };
     assert!(!qs.reads().is_empty(), "a solve rests on at least its impl bucket");
     assert!(qs.stands(&fx.world).unwrap_or_else(|e| panic!("{e}")), "the questions stand in the world they were read in");
@@ -1209,12 +1207,12 @@ fn q_certificate() -> (Guarded<'static, CapVec<u8>>, Questions<'static>) {
 fn recorded_questions_collapse_duplicates_and_reject_conflicts() {
     let question = blaze_solve::facts::Question::IsLocal(Def(0));
     let read = Read { question, digest: 1 };
-    with alloc = alloc() {
-        let qs = Questions::from_reads([read, read]).unwrap_or_else(|e| panic!("{e}"));
+    { let alloc = alloc();
+        let qs = Questions::from_reads([read, read], alloc).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(qs.reads(), &[read]);
         let conflict = Read { question, digest: 2 };
         assert!(matches!(
-            Questions::from_reads([conflict, read]),
+            Questions::from_reads([conflict, read], alloc),
             Err(crate::StandError::Conflict { question: q, a: 1, b: 2 }) if q == question
         ));
     }

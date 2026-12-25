@@ -17,7 +17,8 @@ pub(super) fn project<'a, 'b>(
     names: &CrateNames<'a>,
     public: &HashSet<ItemKey, Alloc<'b>>,
     rows: &mut Vec<GuardedVec<'b, u8>>,
-) -> Result<(), BuildError> using alloc: Alloc<'b> {
+    alloc: Alloc<'b>,
+) -> Result<(), BuildError> {
     // The enclosing writer sorts encoded rows. Traverse only reachable keys,
     // once even when both a type and its constructor are exported.
     let mut positions = guard(Vec::new(), alloc);
@@ -44,7 +45,7 @@ pub(super) fn project<'a, 'b>(
                         let index = positions.0.len();
                         let mut name = GuardedString::new_in(alloc);
                         write!(&mut name, "{index}").map_err(|core::fmt::Error| BuildError::Disagrees { table: super::TABLE, what: "tuple field index formatting failed" })?;
-                        positions.0.push(name);
+                        positions.0.push(name, alloc);
                     }
                 }
                 let mut position = 0usize;
@@ -77,22 +78,23 @@ pub(super) fn project<'a, 'b>(
                         | ItemKind::Error | ItemKind::Unhandled => continue,
                     };
                     // A variant's fields and discriminant are part of its public shape.
-                    members.0.push(MemberView { kind: member_kind, name, signature: child.range.of(whole).trim(), provided: false });
+                    members.0.push(MemberView { kind: member_kind, name, signature: child.range.of(whole).trim(), provided: false }, alloc);
                 }
                 if let Some(body) = item.body {
                     // Distinguish unit, record and tuple constructors. A restricted
                     // field prevents construction without disclosing its name or type.
-                    shape.0.push_str(header);
+                    shape.0.push_str(header, alloc);
                     shape.0.push_str(match (tuple, restricted) {
                         (true, true) => "(..)",
                         (true, false) => "()",
                         (false, true) => " { .. }",
                         (false, false) => " {}",
-                    });
+                    },
+                    alloc);
                     if tuple {
                         // A tuple struct can have a where clause after its fields.
                         let tail = item.range.of(whole).get(body.to_usize().end..).ok_or(missing)?;
-                        shape.0.push_str(tail.trim_end_matches(';').trim_end());
+                        shape.0.push_str(tail.trim_end_matches(';').trim_end(), alloc);
                     }
                     header = shape.0.as_str();
                 }
@@ -105,7 +107,7 @@ pub(super) fn project<'a, 'b>(
             kind, self_key: Some(key), trait_key: None, header,
             flags: ImplFlags::NONE, blanket: false, members: &[],
         };
-        rows.push(encode(row, &members.0)?);
+        rows.push(encode(row, &members.0, alloc)?, alloc);
     }
     Ok(())
 }

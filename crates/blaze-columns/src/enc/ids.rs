@@ -24,7 +24,7 @@ const KIND_IDS: u8 = 3;
 
 /// Appends `rows` as a column of ids and returns the bytes written.
 /// Supply the allocator of `out` for both growth and scratch.
-pub fn encode_ids<const W: usize>(rows: &[[u8; W]], #[blaze::consumes] out: &mut Vec<u8>) -> Result<usize, EncError> using alloc: Alloc<'_> {
+pub fn encode_ids<const W: usize>(rows: &[[u8; W]], #[blaze::consumes] out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<usize, EncError> {
     let start = out.len();
     let Ok(width) = u8::try_from(W) else {
         return Err(EncError::TooLong { what: "an id's width", len: W });
@@ -34,21 +34,21 @@ pub fn encode_ids<const W: usize>(rows: &[[u8; W]], #[blaze::consumes] out: &mut
     for &row in rows {
         let _ = dict.try_push(row).map_err(|refused| EncError::Alloc(refused.why))?;
     }
-    out.try_extend_from_slice(&[KIND_IDS, width])?;
-    out.try_extend_from_slice(&len32(dict.distinct(), "an id column's table")?.to_le_bytes())?;
+    out.try_extend_from_slice(&[KIND_IDS, width], alloc)?;
+    out.try_extend_from_slice(&len32(dict.distinct(), "an id column's table")?.to_le_bytes(), alloc)?;
     let bytes = W.checked_mul(dict.distinct()).ok_or(EncError::TooLong {
         what: "an id column's table bytes", len: usize::MAX,
     })?;
-    out.try_reserve(bytes)?;
+    out.try_reserve(bytes, alloc)?;
     for id in dict.values() {
-        out.try_extend_from_slice(id)?;
+        out.try_extend_from_slice(id, alloc)?;
     }
-    let mut codes = super::scratch(rows.len())?;
+    let mut codes = super::scratch(rows.len(), alloc)?;
     for (row, &code) in dict.codes().iter().enumerate() {
         let code = u64::from(code);
-        codes.push(if plant::on(Plant::DictCodePlusOne) && row > 0 { code + 1 } else { code });
+        codes.push(if plant::on(Plant::DictCodePlusOne) && row > 0 { code + 1 } else { code }, alloc);
     }
-    let _ = encode_ints(&codes, IntPolicy::CONSTANT, out)?;
+    let _ = encode_ints(&codes, IntPolicy::CONSTANT, out, alloc)?;
     Ok(out.len() - start)
 }
 

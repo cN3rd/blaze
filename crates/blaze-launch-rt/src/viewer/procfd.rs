@@ -26,7 +26,7 @@ fn refused(call: &'static str, pid: u32, errno: Errno) -> ResourcesError {
 }
 
 /// Process `pid`'s descriptors, sockets and open files (none asked for pid 0).
-pub fn gather(pid: u32, alloc: Alloc<'_>) -> Result<Resources<'_>, ResourcesError> {
+pub(super) fn gather(pid: u32, alloc: Alloc<'_>) -> Result<Resources<'_>, ResourcesError> {
     let mut facts = Resources::new_in(pid, alloc);
     if pid == 0 {
         return Ok(facts);
@@ -94,7 +94,7 @@ mod macos_procfd {
         // The list's room from libproc's own first answer (the table and 20 spare); a descriptor
         // opened between the two calls past the spare is not listed, as with any snapshot.
         let room = proc_fd_list_capacity(raw).map_err(|errno| refused(listed, pid, errno))?;
-        with alloc = alloc {
+        {
             let mut fds = guard(Vec::from_elem(proc_fdinfo::default(), room), alloc);
             let got = proc_list_fds(raw, fds.as_mut_slice()).map_err(|errno| refused(listed, pid, errno))?;
             fds.get_mut().0.truncate(got);
@@ -156,7 +156,7 @@ fn io_refused(call: &'static str, pid: u32, error: &io::Error) -> ResourcesError
 
 #[cfg(target_os = "linux")]
 fn gather_os<'a>(raw: i32, facts: &mut Resources<'a>, alloc: Alloc<'a>) -> Result<(), ResourcesError> {
-    with alloc = alloc {
+    {
         let pid = facts.pid;
         // A decimal i32 and the longest table name fit in this path.
         let mut path = FixedString::<64>::new();
@@ -172,7 +172,7 @@ fn gather_os<'a>(raw: i32, facts: &mut Resources<'a>, alloc: Alloc<'a>) -> Resul
                 continue;
             };
             match fs::read_link(entry.path()) {
-                Ok(target) => links.get_mut().0.push((fd, guard(Vec::from_slice(target.as_os_str().as_bytes()), alloc))),
+                Ok(target) => links.get_mut().0.push((fd, guard(Vec::from_slice(target.as_os_str().as_bytes(), alloc), alloc)), alloc),
                 // Closed since the listing: no longer open.
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {}
                 Err(error) => return Err(io_refused("readlink(/proc/<pid>/fd/<n>)", pid, &error)),
@@ -182,7 +182,7 @@ fn gather_os<'a>(raw: i32, facts: &mut Resources<'a>, alloc: Alloc<'a>) -> Resul
         let mut wanted = guard(Vec::new(), alloc);
         for (_, target) in links.as_slice().iter() {
             if let FdLink::Socket(inode) = fd_link(target.get().0.as_slice()) {
-                wanted.get_mut().0.push(inode);
+                wanted.get_mut().0.push(inode, alloc);
             }
         }
         wanted.as_mut_slice().sort_unstable();
@@ -206,7 +206,7 @@ fn gather_os<'a>(raw: i32, facts: &mut Resources<'a>, alloc: Alloc<'a>) -> Resul
                     Err(error) if error.kind() == io::ErrorKind::NotFound && v6 => continue,
                     Err(error) => return Err(io_refused(call, pid, &error)),
                 };
-                proc_net_sockets(bytes.as_slice(), proto, v6, wanted.as_slice(), &mut sockets.get_mut().0).map_err(|_| refused(call, pid, Errno::Inval))?;
+                proc_net_sockets(bytes.as_slice(), proto, v6, wanted.as_slice(), &mut sockets.get_mut().0, alloc).map_err(|_| refused(call, pid, Errno::Inval))?;
             }
         }
         sockets.as_mut_slice().sort_unstable_by_key(|&(inode, _)| inode);

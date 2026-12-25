@@ -14,6 +14,9 @@
 //!
 //! Run: `blaze run --release -p blaze-mem --example mm`.
 
+#![feature(register_tool)]
+#![register_tool(blaze)]
+
 use core::alloc::Layout;
 use core::{
     hint::black_box,

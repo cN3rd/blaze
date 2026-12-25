@@ -32,6 +32,8 @@
 //! framework; a child's own process group is killed whole.
 
 #![forbid(unsafe_code)]
+#![feature(register_tool)]
+#![register_tool(blaze)]
 
 #[cfg(not(unix))]
 fn main() -> Result<(), &'static str> {
@@ -66,7 +68,7 @@ impl Suite for Smoke {
         }
     }
 
-    fn entered(&self, _: &mut cap::Vec<FnName>) using alloc: Alloc<'_> {}
+    fn entered(&self, _: &mut cap::Vec<FnName>, _alloc: Alloc<'_>) {}
 
     fn control(&self, _: &str) -> Result<(), i32> {
         // No spec names a socket, so no child takes this step.

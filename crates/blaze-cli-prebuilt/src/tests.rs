@@ -308,7 +308,7 @@ impl StreamChunkStore for InMemoryChunkStore {
     ) -> Result<bool, StreamDriverError> {
         for c in self.items.as_slice() {
             if &c.digest == digest {
-                with alloc = alloc { out_buf.try_extend_from_slice(&c.buf[..c.len]) }
+                ({ out_buf.try_extend_from_slice(&c.buf[..c.len], alloc) })
                     .map_err(|_| StreamDriverError::AllocFailure)?;
                 return Ok(true);
             }
@@ -405,7 +405,7 @@ impl StreamTransport for InMemoryStreamTransport<'_> {
         let _ = self.fetched_header_urls.try_push(u);
         for h in self.headers.as_slice() {
             if h.url == url {
-                with alloc = alloc { out_buf.try_extend_from_slice(h.bytes) }
+                ({ out_buf.try_extend_from_slice(h.bytes, alloc) })
                     .map_err(|_| StreamDriverError::AllocFailure)?;
                 self.network_bytes = self
                     .network_bytes
@@ -441,7 +441,7 @@ impl StreamTransport for InMemoryStreamTransport<'_> {
         let end = start.checked_add(len).ok_or(StreamDriverError::TransportFailed)?;
         let slice = self.payload.get(start..end).ok_or(StreamDriverError::HttpStatus { status: 416 })?;
         let out_start = out_buf.len();
-        with alloc = alloc { out_buf.try_extend_from_slice(slice) }
+        ({ out_buf.try_extend_from_slice(slice, alloc) })
             .map_err(|_| StreamDriverError::AllocFailure)?;
         self.network_bytes = self.network_bytes.saturating_add(range.len);
 
@@ -532,7 +532,7 @@ fn detached_descriptors_reject_substitution_and_replay_from_cas() {
             transport.register_header("bad", &substituted);
             transport.register_header("good", &wire);
             for url in ["bad", "good", "offline"] {
-                let mut out = with alloc = alloc { Scratch::new() };
+                let mut out = { Scratch::new(alloc) };
                 let result = descriptor.fetch(
                     &digest, url, &mut transport, &mut store, &mut out, alloc,
                 );
@@ -633,7 +633,7 @@ fn stream_exec_driver_launches_main_after_startup_spine_while_hot_and_cold_strea
         assert_eq!(store.len(), 8);
         assert_eq!(store.advertised_count, 8);
         let erased = blaze_own::Erased::new(&counting);
-        let mut out = with alloc = erased.handle() { Scratch::new() };
+        let mut out = { let alloc = erased.handle(); Scratch::new(alloc) };
         let header = driver.scheduler().machine().header();
         assert_eq!(header.chunk_for_slot(6), Some(2));
         must_ok(super::reconstruct_binary(header, &store, &mut out, erased.handle()), "restore range order");
@@ -845,10 +845,10 @@ fn stream_exec_driver_ten_binary_monorepo_fetches_zero_sibling_bytes_and_reuses_
         let mut uniq_bufs = [TestSlotBytes::EMPTY; 10];
 
         let erased = blaze_own::Erased::new(&counting);
-        let mut target7_hdr = with alloc = erased.handle() { Scratch::new() };
-        let mut target7_payload = with alloc = erased.handle() { Scratch::new() };
-        let mut target3_hdr = with alloc = erased.handle() { Scratch::new() };
-        let mut target3_payload = with alloc = erased.handle() { Scratch::new() };
+        let mut target7_hdr = { let alloc = erased.handle(); Scratch::new(alloc) };
+        let mut target7_payload = { let alloc = erased.handle(); Scratch::new(alloc) };
+        let mut target3_hdr = { let alloc = erased.handle(); Scratch::new(alloc) };
+        let mut target3_payload = { let alloc = erased.handle(); Scratch::new(alloc) };
 
         for i in 0usize..10usize {
             let _ = pkg_names[i].str("pkg-").int(i);
@@ -890,16 +890,16 @@ fn stream_exec_driver_ten_binary_monorepo_fetches_zero_sibling_bytes_and_reuses_
                 "reg mono",
             );
             if i == 7 {
-                must_ok(with alloc = erased.handle() { target7_hdr.try_extend_from_slice(b.header_bytes()) }, "h7");
-                must_ok(with alloc = erased.handle() { target7_payload.try_extend_from_slice(b.payload_bytes()) }, "p7");
+                must_ok({ let alloc = erased.handle(); target7_hdr.try_extend_from_slice(b.header_bytes(), alloc) }, "h7");
+                must_ok({ let alloc = erased.handle(); target7_payload.try_extend_from_slice(b.payload_bytes(), alloc) }, "p7");
             } else if i == 3 {
-                must_ok(with alloc = erased.handle() { target3_hdr.try_extend_from_slice(b.header_bytes()) }, "h3");
-                must_ok(with alloc = erased.handle() { target3_payload.try_extend_from_slice(b.payload_bytes()) }, "p3");
+                must_ok({ let alloc = erased.handle(); target3_hdr.try_extend_from_slice(b.header_bytes(), alloc) }, "h3");
+                must_ok({ let alloc = erased.handle(); target3_payload.try_extend_from_slice(b.payload_bytes(), alloc) }, "p3");
             }
         }
 
         // Round-trip `monorepo-index.bzmi` through BZMI01 encode/decode (Rule 74!).
-        let bzmi = with alloc = erased.handle() { must_ok(encode_monorepo_index(&index), "bzmi") };
+        let bzmi = { let alloc = erased.handle(); must_ok(encode_monorepo_index(&index, alloc), "bzmi") };
         let decoded_index = LinearGuard::new(
             must_ok(decode_monorepo_index(bzmi.0.as_slice(), alloc), "decode bzmi"),
             |m| m.free(alloc),
@@ -1112,11 +1112,12 @@ fn stream_exec_driver_p2p_prefers_fast_lan_peer_and_bans_tampered_peer_cleanly()
 
         // Configure 2 LAN peers: Peer 1 (malicious, faster initial RTT) + Peer 2 (honest fast LAN).
         let erased = blaze_own::Erased::new(&counting);
-        let peers = with alloc = erased.handle() {
+        let peers = { let alloc = erased.handle();
             must_ok(
                 collect_configured_peers(
                     &["http://10.0.0.1:41729"],
                     Some("http://10.0.0.2:41729"),
+                    alloc,
                 ),
                 "collect peers",
             )
@@ -1240,7 +1241,7 @@ fn stream_exec_driver_bzbt01_single_flight_incremental_launch_and_tamper_refusal
         let erased = blaze_own::Erased::new(&counting);
         let att_json = br#"{"predicateType":"https://slsa.dev/provenance/v1"}"#;
         let boot_wire = LinearGuard::new(
-            must_ok(with alloc = erased.handle() { encode_boot_stream(&bundle, att_json) }, "encode bzbt01"),
+            must_ok({ let alloc = erased.handle(); encode_boot_stream(&bundle, att_json, alloc) }, "encode bzbt01"),
             |v| v.drop_with(erased.handle()),
         );
 
@@ -1289,14 +1290,14 @@ fn stream_exec_driver_bzbt01_single_flight_incremental_launch_and_tamper_refusal
         let driver = must_some(session.driver(), "boot driver");
         let header = driver.scheduler().machine().header();
         assert_eq!(header.chunk_for_slot(5), Some(2));
-        let mut out = with alloc = erased.handle() { Scratch::new() };
+        let mut out = { let alloc = erased.handle(); Scratch::new(alloc) };
         must_ok(super::reconstruct_binary(header, &store, &mut out, erased.handle()), "restore boot order");
         assert!(out.as_slice().chunks(64).eq(bufs.iter().map(|buf| buf.as_slice())));
 
         // 2. Flip 1 bit in the last payload byte -> MUST abort with SecurityRefusal!
-        let mut bad_wire = with alloc = erased.handle() { Scratch::new() };
-        must_ok(with alloc = erased.handle() {
-            bad_wire.try_extend_from_slice(boot_wire.as_slice())
+        let mut bad_wire = { let alloc = erased.handle(); Scratch::new(alloc) };
+        must_ok({ let alloc = erased.handle();
+            bad_wire.try_extend_from_slice(boot_wire.as_slice(), alloc)
         }, "copy");
         // 4 bytes before EOF terminator (u32::MAX) sits the final payload byte.
         let flip_at = bad_wire.len() - 5;
@@ -1364,8 +1365,8 @@ fn stream_exec_driver_happy_eyeballs_cancels_loser_and_recovers_from_dead_lan_pe
 
         // Configure 1 LAN peer that dies with connection reset right after launch!
         let erased = blaze_own::Erased::new(&counting);
-        let peers = with alloc = erased.handle() {
-            must_ok(collect_configured_peers(&["http://10.0.0.44:41729"], None), "peers")
+        let peers = { let alloc = erased.handle();
+            must_ok(collect_configured_peers(&["http://10.0.0.44:41729"], None, alloc), "peers")
         };
         let mut transport = InMemoryStreamTransport::new(bundle.payload_bytes());
         let mut store = InMemoryChunkStore::new();

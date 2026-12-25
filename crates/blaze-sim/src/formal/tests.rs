@@ -117,9 +117,9 @@ fn dpor_five_independent_threads_explore_one_trace() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
         let model = IndependentThreadsModel { threads: 5 };
-        let Ok(outcome) = explore(&model, DporConfig::new()) else {
+        let Ok(outcome) = explore(&model, DporConfig::new(), alloc) else {
             panic!("DPOR exploration must succeed");
         };
         let stats = outcome.stats();
@@ -216,11 +216,11 @@ fn the_oracle_catches_dpor_planted_lost_update_in_minimal_traces() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
 
         // Clean atomic RMW counter: safe across both Mazurkiewicz orders (T0->T1 and T1->T0).
         let clean = CounterModel { planted_lost_update: false };
-        let Ok(clean_out) = explore(&clean, DporConfig::new()) else {
+        let Ok(clean_out) = explore(&clean, DporConfig::new(), alloc) else {
             panic!("clean atomic model must run");
         };
         let clean_stats = clean_out.stats();
@@ -231,7 +231,7 @@ fn the_oracle_catches_dpor_planted_lost_update_in_minimal_traces() {
 
         // Planted non-atomic lost update: caught immediately on trace 2!
         let buggy = CounterModel { planted_lost_update: true };
-        let Ok(bug_out) = explore(&buggy, DporConfig::new()) else {
+        let Ok(bug_out) = explore(&buggy, DporConfig::new(), alloc) else {
             panic!("planted model must run");
         };
         let (lost_update, trace_len, replay_ok, bug_traces) = match &bug_out {
@@ -315,9 +315,9 @@ fn dpor_readers_commute_without_factorial_blowup() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
         let model = ReadersWriterModel { readers: 3 };
-        let Ok(out) = explore(&model, DporConfig::new()) else {
+        let Ok(out) = explore(&model, DporConfig::new(), alloc) else {
             panic!("readers-writer DPOR must succeed");
         };
         let stats = out.stats();
@@ -451,8 +451,8 @@ fn dpor_dst_agrees_with_exhaustive_search() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        let dpor_hit = with alloc = alloc {
-            let Ok(out) = explore(&prog, DporConfig::new()) else {
+        let dpor_hit = {
+            let Ok(out) = explore(&prog, DporConfig::new(), alloc) else {
                 panic!("DPOR must not error on valid model");
             };
             let hit = matches!(&out, DporOutcome::Violation { .. });
@@ -513,7 +513,7 @@ fn linearizability_concurrent_register_passes_and_proof_audits() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
         // T0 invokes Write(10) and overlaps with T1's Read() -> 10, then T2 invokes Write(20)
         // (pending / never returns) while T1 reads 20!
         let history = [
@@ -529,6 +529,7 @@ fn linearizability_concurrent_register_passes_and_proof_audits() {
             &RegisterSpec,
             &history,
             LinearizabilityConfig::new(),
+            alloc,
         ) else {
             panic!("history must be well-formed");
         };
@@ -537,7 +538,7 @@ fn linearizability_concurrent_register_passes_and_proof_audits() {
             LinearizabilityOutcome::Linearizable(proof) => {
                 // Pending OpId(3) MUST have been linearized before OpId(4).
                 proof.order.as_slice() == [OpId(1), OpId(2), OpId(3), OpId(4)]
-                    && verify_linearization_proof(&RegisterSpec, &history, proof.order.as_slice())
+                    && verify_linearization_proof(&RegisterSpec, &history, proof.order.as_slice(), alloc)
                         .is_ok()
             }
             LinearizabilityOutcome::NonLinearizable(_)
@@ -556,7 +557,7 @@ fn the_oracle_catches_linearizability_planted_stale_read() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
         let history = [
             // Unrelated valid preamble Read() -> 0 that minimization should prune.
             HistoryEvent::Invoke { op_id: OpId(1), thread: ThreadId(0), arg: RegArg::Read },
@@ -573,6 +574,7 @@ fn the_oracle_catches_linearizability_planted_stale_read() {
             &RegisterSpec,
             &history,
             LinearizabilityConfig::new(),
+            alloc,
         ) else {
             panic!("history must be well-formed");
         };
@@ -658,7 +660,7 @@ fn linearizability_fifo_queue_passes_and_catches_planted_fifo_inversion() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
 
         // Concurrent Enq(1) and Enq(2) overlap -> Deq() returning 2 then 1 IS linearizable
         // (linearization order: Enq(2), Enq(1), Deq(2), Deq(1)).
@@ -676,12 +678,13 @@ fn linearizability_fifo_queue_passes_and_catches_planted_fifo_inversion() {
             &FifoQueueSpec,
             &valid,
             LinearizabilityConfig::new(),
+            alloc,
         ) else {
             panic!("valid FIFO history must parse");
         };
         let verified = match &out_valid {
             LinearizabilityOutcome::Linearizable(proof) => {
-                verify_linearization_proof(&FifoQueueSpec, &valid, proof.order.as_slice()).is_ok()
+                verify_linearization_proof(&FifoQueueSpec, &valid, proof.order.as_slice(), alloc).is_ok()
             }
             LinearizabilityOutcome::NonLinearizable(_)
             | LinearizabilityOutcome::BoundExceeded { .. } => false,
@@ -702,6 +705,7 @@ fn linearizability_fifo_queue_passes_and_catches_planted_fifo_inversion() {
             &FifoQueueSpec,
             &inverted,
             LinearizabilityConfig::new(),
+            alloc,
         ) else {
             panic!("inverted FIFO history must parse");
         };
@@ -718,7 +722,7 @@ fn linearizability_fifo_queue_passes_and_catches_planted_fifo_inversion() {
         // With minimization disabled, the full violating history `[1, 2, 3]` is preserved verbatim.
         let mut no_min = LinearizabilityConfig::new();
         no_min.minimize_witness = false;
-        let Ok(out_full) = check_linearizability(&FifoQueueSpec, &inverted, no_min) else {
+        let Ok(out_full) = check_linearizability(&FifoQueueSpec, &inverted, no_min, alloc) else {
             panic!("inverted FIFO history must parse");
         };
         let full = match &out_full {
@@ -764,7 +768,7 @@ fn linearizability_dst_concurrent_fifo_and_planted_lifo_bug() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        let outcome_ok = with alloc = alloc {
+        let outcome_ok = {
             let mut history = LinearGuard::new(
                 CompactVec::new(),
                 move |v: CompactVec<HistoryEvent<QueueArg, QueueRet>>| v.drop_with(alloc),
@@ -802,6 +806,7 @@ fn linearizability_dst_concurrent_fifo_and_planted_lifo_bug() {
                                 thread: ThreadId(op_threads[chosen]),
                                 arg: op_args[chosen],
                             },
+                            alloc,
                         );
                     }
                     1 => {
@@ -842,6 +847,7 @@ fn linearizability_dst_concurrent_fifo_and_planted_lifo_bug() {
                         completed += 1;
                         history.push(
                             HistoryEvent::Return { op_id, result: results[chosen] },
+                            alloc,
                         );
                     }
                     3..=u8::MAX => {}
@@ -852,6 +858,7 @@ fn linearizability_dst_concurrent_fifo_and_planted_lifo_bug() {
                 &FifoQueueSpec,
                 history.as_slice(),
                 LinearizabilityConfig::new(),
+                alloc,
             ) else {
                 panic!("simulated history must be well-formed");
             };
@@ -861,6 +868,7 @@ fn linearizability_dst_concurrent_fifo_and_planted_lifo_bug() {
                         &FifoQueueSpec,
                         history.as_slice(),
                         proof.order.as_slice(),
+                        alloc,
                     )
                     .is_ok()
                 }
@@ -936,11 +944,13 @@ impl TransitionSystem for RoundRobinScheduler {
         &self,
         state: &SchedState,
         out: &mut CompactVec<SchedState>,
-    ) -> Result<(), BuchiError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), BuchiError> {
         if self.planted_starve_actor0 {
             // Planted starvation/livelock: scheduler spins on actor 1 forever, never acking actor 0!
             out.try_push(
                 SchedState { turn: 1, req_pending: true, acked: false },
+                alloc,
             )
             .map_err(|_| BuchiError::AllocFailure)?;
             return Ok(());
@@ -957,7 +967,7 @@ impl TransitionSystem for RoundRobinScheduler {
         } else {
             SchedState { turn: 0, req_pending: state.req_pending, acked: false }
         };
-        out.try_push(next).map_err(|_| BuchiError::AllocFailure)
+        out.try_push(next, alloc).map_err(|_| BuchiError::AllocFailure)
     }
 }
 
@@ -968,25 +978,25 @@ fn buchi_fair_scheduler_holds_and_catches_planted_starvation_lasso() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
-        let Ok(neg_prop) = BuchiAutomaton::negate_always_eventually_response(PROP_REQ, PROP_ACK) else {
+    {
+        let Ok(neg_prop) = BuchiAutomaton::negate_always_eventually_response(PROP_REQ, PROP_ACK, alloc) else {
             panic!("negation Büchi automaton must build");
         };
 
         let trace = [PropMask::from_bits(1u64 << PROP_REQ)];
-        let empty = check_trace_lasso(&[], 0, &neg_prop, BuchiConfig::new());
-        let past_end = check_trace_lasso(&trace, 1, &neg_prop, BuchiConfig::new());
+        let empty = check_trace_lasso(&[], 0, &neg_prop, BuchiConfig::new(), alloc);
+        let past_end = check_trace_lasso(&trace, 1, &neg_prop, BuchiConfig::new(), alloc);
 
         // A forever-pending request cannot be certified as safe by exhausting the search.
         let no_states = BuchiConfig { max_product_states: 0, ..BuchiConfig::new() };
         let no_edges = BuchiConfig { max_transitions: 0, ..BuchiConfig::new() };
-        let states = check_trace_lasso(&trace, 0, &neg_prop, no_states);
-        let edges = check_trace_lasso(&trace, 0, &neg_prop, no_edges);
-        let pending = check_trace_lasso(&trace, 0, &neg_prop, BuchiConfig::new());
+        let states = check_trace_lasso(&trace, 0, &neg_prop, no_states, alloc);
+        let edges = check_trace_lasso(&trace, 0, &neg_prop, no_edges, alloc);
+        let pending = check_trace_lasso(&trace, 0, &neg_prop, BuchiConfig::new(), alloc);
 
         // Fair round-robin: liveness holds!
         let fair_sys = RoundRobinScheduler { planted_starve_actor0: false };
-        let Ok(fair_out) = check_liveness(&fair_sys, &neg_prop, BuchiConfig::new()) else {
+        let Ok(fair_out) = check_liveness(&fair_sys, &neg_prop, BuchiConfig::new(), alloc) else {
             neg_prop.drop_with(alloc);
             panic!("liveness check must run");
         };
@@ -995,7 +1005,7 @@ fn buchi_fair_scheduler_holds_and_catches_planted_starvation_lasso() {
 
         // Planted starvation: Nested-DFS finds an accepting lasso!
         let starved_sys = RoundRobinScheduler { planted_starve_actor0: true };
-        let result = check_liveness(&starved_sys, &neg_prop, BuchiConfig::new());
+        let result = check_liveness(&starved_sys, &neg_prop, BuchiConfig::new(), alloc);
         neg_prop.drop_with(alloc);
         let Ok(starved_out) = result else {
             panic!("starved liveness check must run");
@@ -1063,10 +1073,12 @@ impl TransitionSystem for NondetFairScheduler {
         &self,
         state: &FairSchedState,
         out: &mut CompactVec<FairSchedState>,
-    ) -> Result<(), BuchiError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), BuchiError> {
         // Branch 1: schedule actor 1 (never services actor 0's request).
         out.try_push(
             FairSchedState { ran: 1, pending: state.pending, acked: false },
+            alloc,
         )
         .map_err(|_| BuchiError::AllocFailure)?;
 
@@ -1078,7 +1090,7 @@ impl TransitionSystem for NondetFairScheduler {
         } else {
             FairSchedState { ran: 0, pending: true, acked: false }
         };
-        out.try_push(s0)
+        out.try_push(s0, alloc)
             .map_err(|_| BuchiError::AllocFailure)?;
         Ok(())
     }
@@ -1089,14 +1101,14 @@ fn buchi_generalized_weak_fairness_distinguishes_unfair_vs_real_livelock() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
-        let Ok(neg_unfair) = BuchiAutomaton::negate_always_eventually_response(PROP_REQ, PROP_ACK) else {
+    {
+        let Ok(neg_unfair) = BuchiAutomaton::negate_always_eventually_response(PROP_REQ, PROP_ACK, alloc) else {
             panic!("unfair negation automaton must build");
         };
         let clean = NondetFairScheduler { planted_lost_wakeup: false };
 
         // Without fairness assumption, non-deterministic scheduler CAN starve actor 0.
-        let result = check_liveness(&clean, &neg_unfair, BuchiConfig::new());
+        let result = check_liveness(&clean, &neg_unfair, BuchiConfig::new(), alloc);
         neg_unfair.drop_with(alloc);
         let Ok(out_unfair) = result else {
             panic!("unfair check must run");
@@ -1110,10 +1122,11 @@ fn buchi_generalized_weak_fairness_distinguishes_unfair_vs_real_livelock() {
             PROP_REQ,
             PROP_ACK,
             &[PROP_FAIR_0, PROP_FAIR_1],
+            alloc,
         ) else {
             panic!("generalized fair negation automaton must build");
         };
-        let Ok(out_fair_clean) = check_liveness(&clean, &neg_fair, BuchiConfig::new()) else {
+        let Ok(out_fair_clean) = check_liveness(&clean, &neg_fair, BuchiConfig::new(), alloc) else {
             neg_fair.drop_with(alloc);
             panic!("fair clean check must run");
         };
@@ -1122,7 +1135,7 @@ fn buchi_generalized_weak_fairness_distinguishes_unfair_vs_real_livelock() {
 
         // Planted lost-wakeup bug: violates liveness EVEN under weak fairness!
         let buggy = NondetFairScheduler { planted_lost_wakeup: true };
-        let result = check_liveness(&buggy, &neg_fair, BuchiConfig::new());
+        let result = check_liveness(&buggy, &neg_fair, BuchiConfig::new(), alloc);
         neg_fair.drop_with(alloc);
         let Ok(out_fair_bug) = result else {
             panic!("fair buggy check must run");
@@ -1205,11 +1218,11 @@ fn buchi_dst_trace_lasso_semantics() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        let actual_violated = with alloc = alloc {
-            let Ok(neg) = BuchiAutomaton::negate_always_eventually_response(PROP_REQ, PROP_ACK) else {
+        let actual_violated = {
+            let Ok(neg) = BuchiAutomaton::negate_always_eventually_response(PROP_REQ, PROP_ACK, alloc) else {
                 panic!("automaton must build");
             };
-            let Ok(violated) = check_trace_lasso(&props[..len], loop_start, &neg, BuchiConfig::new()) else {
+            let Ok(violated) = check_trace_lasso(&props[..len], loop_start, &neg, BuchiConfig::new(), alloc) else {
                 neg.drop_with(alloc);
                 panic!("trace lasso check must run");
             };
@@ -1236,10 +1249,10 @@ fn quorum_majority_grid_and_byzantine_verify() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
 
         // Majority n = 5 (r = w = 3): min overlap = 1.
-        let Ok(maj5) = QuorumSystem::majority(5, 64) else {
+        let Ok(maj5) = QuorumSystem::majority(5, 64, alloc) else {
             panic!("majority(5) must construct");
         };
         let result = maj5.verify_intersection();
@@ -1253,7 +1266,7 @@ fn quorum_majority_grid_and_byzantine_verify() {
 
         // Grid 4x4 (16 nodes): writes = row ∪ col (16 quorums), reads = col (4 quorums).
         // Every two writes share at least 2 cells; every read column meets every write row in >= 1.
-        let Ok(grid4) = QuorumSystem::grid(4, 4) else {
+        let Ok(grid4) = QuorumSystem::grid(4, 4, alloc) else {
             panic!("grid(4, 4) must construct");
         };
         let result = grid4.verify_intersection();
@@ -1268,7 +1281,7 @@ fn quorum_majority_grid_and_byzantine_verify() {
         assert_eq!(gproof.min_write_read_overlap(), 1);
 
         // Byzantine n = 4, f = 1 (q = 3): |q1 ∩ q2| >= 2 > 1.
-        let Ok(byz4) = QuorumSystem::byzantine(4, 1, 64) else {
+        let Ok(byz4) = QuorumSystem::byzantine(4, 1, 64, alloc) else {
             panic!("byzantine(4, 1) must construct");
         };
         let result = byz4.verify_byzantine(1);
@@ -1281,7 +1294,7 @@ fn quorum_majority_grid_and_byzantine_verify() {
         assert_eq!(bproof4.min_write_read_overlap(), 2);
 
         // Byzantine n = 7, f = 2 (q = 5): |q1 ∩ q2| >= 3 > 2.
-        let Ok(byz7) = QuorumSystem::byzantine(7, 2, 128) else {
+        let Ok(byz7) = QuorumSystem::byzantine(7, 2, 128, alloc) else {
             panic!("byzantine(7, 2) must construct");
         };
         let result = byz7.verify_byzantine(2);
@@ -1303,10 +1316,10 @@ fn the_oracle_catches_quorum_planted_split_brain_and_byzantine_violations() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
 
         // Planted split-brain bug: n = 4, r = 2, w = 2 -> disjoint write quorums!
-        let Ok(split) = QuorumSystem::read_write_threshold(4, 2, 2, 64) else {
+        let Ok(split) = QuorumSystem::read_write_threshold(4, 2, 2, 64, alloc) else {
             panic!("n=4,r=2,w=2 must build");
         };
         let result = split.verify_intersection();
@@ -1319,7 +1332,7 @@ fn the_oracle_catches_quorum_planted_split_brain_and_byzantine_violations() {
         assert_eq!(w2.len(), 2);
 
         // Planted stale-read bug: n = 5, r = 2, w = 3 -> writes intersect (3+3>5), reads miss!
-        let Ok(stale) = QuorumSystem::read_write_threshold(5, 2, 3, 64) else {
+        let Ok(stale) = QuorumSystem::read_write_threshold(5, 2, 3, 64, alloc) else {
             panic!("n=5,r=2,w=3 must build");
         };
         let result = stale.verify_intersection();
@@ -1330,7 +1343,7 @@ fn the_oracle_catches_quorum_planted_split_brain_and_byzantine_violations() {
         assert!(w.intersect(r).is_empty(), "witness write and read must be disjoint");
 
         // Planted Byzantine bug: n = 3, f = 1 (q = 2) passes crash intersection, fails f=1 Byzantine!
-        let Ok(weak_byz) = QuorumSystem::byzantine(3, 1, 64) else {
+        let Ok(weak_byz) = QuorumSystem::byzantine(3, 1, 64, alloc) else {
             panic!("byzantine(3, 1) must build");
         };
         let intersects = weak_byz.verify_intersection().is_ok();
@@ -1356,8 +1369,8 @@ fn flp_partition_enforces_async_safety_and_explicit_liveness_escape() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
-        let Ok(maj) = QuorumSystem::majority(5, 64) else {
+    {
+        let Ok(maj) = QuorumSystem::majority(5, 64, alloc) else {
             panic!("majority(5) must build");
         };
         let result = maj.verify_intersection();
@@ -1470,8 +1483,8 @@ fn quorum_dst_threshold_intersection_iff_theorem() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        let (actual_strict, actual_byz) = with alloc = alloc {
-            let Ok(sys) = QuorumSystem::read_write_threshold(n, r, w, 256) else {
+        let (actual_strict, actual_byz) = {
+            let Ok(sys) = QuorumSystem::read_write_threshold(n, r, w, 256, alloc) else {
                 panic!("threshold quorum system must build");
             };
             let s = sys.verify_intersection().is_ok();

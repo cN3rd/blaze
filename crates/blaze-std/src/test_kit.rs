@@ -98,12 +98,12 @@ pub(crate) struct Clip<const N: usize> {
 }
 
 impl<const N: usize> Clip<N> {
-    pub const fn new() -> Clip<N> {
+    pub(crate) const fn new() -> Clip<N> {
         Clip { bytes: [0; N], len: 0, cut: false }
     }
 
     /// The kept text.
-    pub fn as_str(&self) -> &str {
+    pub(crate) fn as_str(&self) -> &str {
         match core::str::from_utf8(&self.bytes[..self.len]) {
             Ok(text) => text,
             Err(_) => unreachable!("a Clip copies whole characters only"),
@@ -111,7 +111,7 @@ impl<const N: usize> Clip<N> {
     }
 
     /// Whether a write did not fit and the text is a start of what was written.
-    pub const fn is_cut(&self) -> bool {
+    pub(crate) const fn is_cut(&self) -> bool {
         self.cut
     }
 }
@@ -171,11 +171,11 @@ impl<T> List<T> {
     }
 
     pub fn with_capacity(capacity: usize) -> List<T> {
-        with alloc = arena().alloc() { List(VecDeque::with_capacity(capacity)) }
+        { let alloc = arena().alloc(); List(VecDeque::with_capacity(capacity, alloc)) }
     }
 
     pub fn push(&mut self, value: T) {
-        with alloc = arena().alloc() { self.0.push_back(value) }
+        { let alloc = arena().alloc(); self.0.push_back(value, alloc) }
     }
 
     pub fn extend_from_slice(&mut self, items: &[T])
@@ -236,7 +236,7 @@ impl<T> FromIterator<T> for List<T> {
 
 impl<T> Extend<T> for List<T> {
     fn extend<I: IntoIterator<Item = T>>(&mut self, items: I) {
-        with alloc = arena().alloc() { self.0.extend(items) }
+        { let alloc = arena().alloc(); self.0.extend(items, alloc) }
     }
 }
 
@@ -397,15 +397,15 @@ impl Text {
     }
 
     pub fn with_capacity(bytes: usize) -> Text {
-        with alloc = arena().alloc() { Text(String::with_capacity(bytes)) }
+        { let alloc = arena().alloc(); Text(String::with_capacity(bytes, alloc)) }
     }
 
     pub fn push_str(&mut self, text: &str) {
-        with alloc = arena().alloc() { self.0.push_str(text) }
+        { let alloc = arena().alloc(); self.0.push_str(text, alloc) }
     }
 
     pub fn push(&mut self, char: char) {
-        with alloc = arena().alloc() { self.0.push(char) }
+        { let alloc = arena().alloc(); self.0.push(char, alloc) }
     }
 
     pub fn as_str(&self) -> &str {
@@ -440,7 +440,7 @@ impl Borrow<str> for Text {
 
 impl From<&str> for Text {
     fn from(text: &str) -> Text {
-        with alloc = arena().alloc() { Text(String::from_str(text)) }
+        { let alloc = arena().alloc(); Text(String::from_str(text, alloc)) }
     }
 }
 

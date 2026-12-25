@@ -764,14 +764,14 @@ fn each_ancestry<'m>(
     mut visit: impl FnMut(ItemKey, bool, Option<Ancestry>, Option<ScopeView<'m>>),
 ) -> Result<(), NamesRecordError> {
     let mut excluded = guard(CapSet::<ItemKey>::new(), alloc);
-    let mut memo = with alloc = alloc { guard(Map::<(usize, usize), Option<Ancestry>>::with_capacity(record.modules().len()), alloc) };
+    let mut memo = { guard(Map::<(usize, usize), Option<Ancestry>>::with_capacity(record.modules().len(), alloc), alloc) };
     record.index_chains(|module, local, range| {
-        with alloc = alloc {
+        {
             if local {
-                excluded.0.insert(module);
+                excluded.0.insert(module, alloc);
             }
             if let Some(range) = range {
-                memo.0.insert(range, None);
+                memo.0.insert(range, None, alloc);
             }
         }
     });
@@ -1024,7 +1024,7 @@ impl<'a> CellDirectory<'a> {
         use core::sync::atomic::Ordering::Relaxed;
 
         // A root can outlive its pool. Never recycle an ID, even on 32-bit targets.
-        let id = NEXT_DIRECTORY_ID.fetch_update(Relaxed, Relaxed, |next| next.checked_add(1))
+        let id = NEXT_DIRECTORY_ID.try_update(Relaxed, Relaxed, |next| next.checked_add(1))
             .map_err(|_| CellsError::DirectoryIdsExhausted)?;
         Ok(Self {
             id,
@@ -1720,7 +1720,7 @@ impl TableRecords<'_, '_, '_> {
     }
 }
 
-fn encode_rows<'b>(rows: &mut [CellRow]) -> Result<GuardedVec<'b, u8>, CellsError> using alloc: Alloc<'b> {
+fn encode_rows<'b>(rows: &mut [CellRow], alloc: Alloc<'b>) -> Result<GuardedVec<'b, u8>, CellsError> {
     let directory = CellDirectory::build_from_mut_rows(rows, alloc)?;
     directory.write_flat_rows(directory.current_root(), alloc)
 }
@@ -1905,15 +1905,15 @@ fn diff_rows(old: &[CellRow], new: &[CellRow], out: &mut GuardedVec<'_, CellDelt
     if old == new {
         return Ok(());
     }
-    let mut index = with alloc = alloc { guard(Map::<[u8; 16], Option<[u8; 16]>>::with_capacity(old.len()), alloc) };
+    let mut index = { guard(Map::<[u8; 16], Option<[u8; 16]>>::with_capacity(old.len(), alloc), alloc) };
     for &(key, digest) in old {
-        let prior = with alloc = alloc { index.0.insert(key, Some(digest)) };
+        let prior = { index.0.insert(key, Some(digest), alloc) };
         if prior.is_some() {
             return Err(CellsError::TwoUnderOneKey { key });
         }
     }
     for &(key, digest) in new {
-        let prior = with alloc = alloc { index.0.insert(key, None) };
+        let prior = { index.0.insert(key, None, alloc) };
         if prior == Some(None) {
             return Err(CellsError::TwoUnderOneKey { key });
         }
@@ -2706,20 +2706,18 @@ pub fn mod_impl_rows_all<'b>(
     items: &ItemsRecord<'_>,
     alloc: Alloc<'b>,
 ) -> Result<GuardedVec<'b, (ItemKey, ContentId)>, ItemsRecordError> {
-    with alloc = alloc {
-        mod_impl_rows_all_in(items)
-    }
+    mod_impl_rows_all_in(items, alloc)
 }
 
-fn mod_impl_rows_all_in<'b>(items: &ItemsRecord<'_>) -> Result<GuardedVec<'b, (ItemKey, ContentId)>, ItemsRecordError> using alloc: Alloc<'b> {
+fn mod_impl_rows_all_in<'b>(items: &ItemsRecord<'_>, alloc: Alloc<'b>) -> Result<GuardedVec<'b, (ItemKey, ContentId)>, ItemsRecordError> {
     let n = items.impls();
     if n == 0 {
         return Ok(GuardedVec::new_in(alloc));
     }
-    let mut order = guard(Vec::with_capacity(n), alloc);
+    let mut order = guard(Vec::with_capacity(n, alloc), alloc);
     for i in 0..n {
         let row = items.impl_at(i)?.ok_or(ItemsRecordError::Short { what: "the impl rows", at: i })?;
-        order.0.push((row.module, i));
+        order.0.push((row.module, i), alloc);
     }
     order.0.sort_unstable();
     let order = order.0.as_slice();
@@ -2811,7 +2809,7 @@ pub fn interface_table<'a, 'b>(
     items: Option<(&ItemsRecord<'a>, ReadText<'_, 'a>)>,
     alloc: Alloc<'b>,
 ) -> Result<GuardedVec<'b, u8>, CellsError> {
-    with alloc = alloc { interface_table_inner(record, items.map(|(it, r)| (it, Some(r))), None) }
+    interface_table_inner(record, items.map(|(it, r)| (it, Some(r))), None, alloc)
 }
 
 /// Builds a sorted 32-byte-row interface-grain cell table using an opened [`ItemsRecord`] and a
@@ -2824,14 +2822,15 @@ pub fn interface_table_with_cells<'a, 'b>(
     cell_table: &[u8],
     alloc: Alloc<'b>,
 ) -> Result<GuardedVec<'b, u8>, CellsError> {
-    with alloc = alloc { interface_table_inner(record, items.map(|it| (it, None)), Some(cell_table)) }
+    interface_table_inner(record, items.map(|it| (it, None)), Some(cell_table), alloc)
 }
 
 fn interface_table_inner<'a, 'b>(
     record: &NamesRecord<'_>,
     items: Option<(&ItemsRecord<'a>, Option<ReadText<'_, 'a>>)>,
     cell_table: Option<&[u8]>,
-) -> Result<GuardedVec<'b, u8>, CellsError> using alloc: Alloc<'b> {
+    alloc: Alloc<'b>,
+) -> Result<GuardedVec<'b, u8>, CellsError> {
     let krate = record.key().prefix();
     let est = record.modules().len().saturating_mul(3).saturating_add(1).min(MAX_ROWS);
     let mut rows = GuardedVec::with_capacity_in(est, alloc);
@@ -2852,7 +2851,7 @@ fn interface_table_inner<'a, 'b>(
             rows.push((InterfaceCell::ModImplRows { module: *module }.key(), cell_digest(*d)));
         }
     }
-    encode_rows(&mut rows)
+    encode_rows(&mut rows, alloc)
 }
 
 // Both the module table and each scope's bindings have unique, ordered keys.
@@ -3062,14 +3061,13 @@ mod interface_tests {
     ) -> Result<blaze_surface::RecordBytes<'a>, NamesRecordError> {
         let mut storage = guard(ScopeBuilder::new(module), alloc);
         let sb = &mut storage.0;
-        with alloc = alloc {
-            sb.bindings.extend_from_iter(bindings.iter().map(|&(ns, name, def, vis)| ScopeEntry {
-                ns,
-                name,
-                binding: Binding { def, vis, origin: Origin::Declared, expansion: 0, state: BindingState::Determined },
-            }));
-            sb.globs.extend_from_slice(globs);
-        }
+        sb.bindings.extend_from_iter(bindings.iter().map(|&(ns, name, def, vis)| ScopeEntry {
+            ns,
+            name,
+            binding: Binding { def, vis, origin: Origin::Declared, expansion: 0, state: BindingState::Determined },
+        }),
+        alloc);
+        sb.globs.extend_from_slice(globs, alloc);
         sb.bindings.sort_unstable_by(|a, b| (a.ns, a.name).cmp(&(b.ns, b.name)));
         sb.globs.sort_unstable();
         sb.write(alloc).map_err(NamesRecordError::Write)
@@ -3181,13 +3179,12 @@ mod interface_tests {
         assert_eq!(diff_module_exports(module, None, None, Some(&b), Some(&a)), (true, bits));
 
         let mut anon = guard(ScopeBuilder::<&str>::new(module), alloc);
-        with alloc = alloc {
-            anon.0.traits.push(blaze_surface::AnonImport {
-                site: blaze_surface::UseSite { expansion: None, index: 0 },
-                def,
-                vis: parent,
-            });
-        }
+        anon.0.traits.push(blaze_surface::AnonImport {
+            site: blaze_surface::UseSite { expansion: None, index: 0 },
+            def,
+            vis: parent,
+        },
+        alloc);
         let bytes = anon.0.write(alloc).map_err(NamesRecordError::Write)?;
         let c = read_scope(module, &bytes, bump)?;
         assert_eq!(diff_module_exports(module, None, None, Some(&a), Some(&c)), (true, 0));
@@ -3233,18 +3230,18 @@ mod interface_tests {
             alloc,
         )?;
         let mut sb_refused = guard(ScopeBuilder::new(m), alloc);
-        with alloc = alloc {
-            sb_refused.0.bindings.push(ScopeEntry {
-                ns: Namespace::Values,
-                name: "alpha",
-                binding: Binding { def: fn_a, vis: Visibility::Public, origin: Origin::Declared, expansion: 0, state: BindingState::Determined },
-            });
-            sb_refused.0.errors.push(blaze_surface::ScopeError::Refused {
-                call: key("mac_call"),
-                name: "my_mac",
-                why: RefusedWhy::Expansion,
-            });
-        }
+        sb_refused.0.bindings.push(ScopeEntry {
+            ns: Namespace::Values,
+            name: "alpha",
+            binding: Binding { def: fn_a, vis: Visibility::Public, origin: Origin::Declared, expansion: 0, state: BindingState::Determined },
+        },
+        alloc);
+        sb_refused.0.errors.push(blaze_surface::ScopeError::Refused {
+            call: key("mac_call"),
+            name: "my_mac",
+            why: RefusedWhy::Expansion,
+        },
+        alloc);
         let s_refused = sb_refused.0.write(alloc).map_err(NamesRecordError::Write)?;
 
         let v_base = read_scope(m, &s_base, bump)?;

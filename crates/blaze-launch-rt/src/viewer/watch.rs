@@ -17,7 +17,7 @@ use blaze_sys::{Errno, Fd};
 
 /// What the kernel said.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Seen {
+pub(super) enum Seen {
     /// An entry of the runs directory was added, removed, renamed or written and closed.
     DirChanged,
     /// The runs directory itself was deleted or moved.
@@ -47,7 +47,7 @@ fn refused(call: &'static str, errno: Errno) -> WatchError {
 
 /// How a process's exit is watched.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Exit {
+pub(super) enum Exit {
     /// Its exit will be [`Seen::Exited`].
     Watched,
     /// It is gone already.
@@ -55,7 +55,7 @@ pub enum Exit {
 }
 
 /// The pollfd of descriptor `fd`, for its reads.
-pub fn pollin(fd: Fd) -> PollFd {
+pub(super) fn pollin(fd: Fd) -> PollFd {
     PollFd::new(fd, PollEvents::IN)
 }
 
@@ -63,7 +63,7 @@ pub fn pollin(fd: Fd) -> PollFd {
 pub use self::macos::Watch;
 
 #[cfg(target_os = "linux")]
-pub use self::linux::Watch;
+pub(super) use self::linux::Watch;
 
 #[cfg(target_os = "macos")]
 mod macos {
@@ -107,7 +107,7 @@ mod macos {
 
         /// The descriptors to poll for reads: the kqueue's alone (it polls readable while it
         /// holds an event).
-        pub fn poll_fds(&self, into: &mut Vec<PollFd>) using alloc: Alloc<'_> {
+        pub fn poll_fds(&self, into: &mut Vec<PollFd>, alloc: Alloc<'_>) {
             into.push(pollin(self.kq.fd()));
         }
 
@@ -132,7 +132,7 @@ mod macos {
 
         /// What the kqueue holds, read without waiting, appended to `seen`; `polled` is what
         /// [`Watch::poll_fds`] pushed, after the poll.
-        pub fn take(&mut self, polled: &[PollFd], seen: &mut Vec<Seen>) -> Result<(), WatchError> using alloc: Alloc<'_> {
+        pub fn take(&mut self, polled: &[PollFd], seen: &mut Vec<Seen>, alloc: Alloc<'_>) -> Result<(), WatchError> {
             if !polled.iter().any(|fd| fd.found() != PollEvents::NONE) {
                 return Ok(());
             }
@@ -184,14 +184,14 @@ mod linux {
     const MOST_EXITS: usize = 64;
 
     /// The inotify descriptor on the runs directory, and a pidfd per watched process.
-    pub struct Watch {
+    pub(crate) struct Watch {
         inotify: OwnedFd,
         exits: [Option<(u32, OwnedFd)>; MOST_EXITS],
     }
 
     impl Watch {
         /// A watch on the directory `dir`.
-        pub fn new(dir: &core::ffi::CStr) -> Result<Watch, WatchError> {
+        pub(crate) fn new(dir: &core::ffi::CStr) -> Result<Watch, WatchError> {
             let inotify = inotify_init1(InotifyFlags::NONBLOCK | InotifyFlags::CLOSE_ON_EXEC)
                 .map_err(|errno| refused("inotify_init1()", errno))?;
             let mask = InotifyMask::CREATE
@@ -208,16 +208,16 @@ mod linux {
         }
 
         /// The descriptors to poll for reads: the inotify descriptor, then each pidfd.
-        pub fn poll_fds(&self, into: &mut Vec<PollFd>) using alloc: Alloc<'_> {
-            into.push(pollin(self.inotify.fd()));
+        pub(crate) fn poll_fds(&self, into: &mut Vec<PollFd>, alloc: Alloc<'_>) {
+            into.push(pollin(self.inotify.fd()), alloc);
             for (_, pidfd) in self.exits.iter().flatten() {
-                into.push(pollin(pidfd.fd()));
+                into.push(pollin(pidfd.fd()), alloc);
             }
         }
 
         /// Process `pid`'s exit watched: a pidfd, readable once it has exited. [`Errno::MFile`]
         /// past [`MOST_EXITS`] processes at once.
-        pub fn watch_exit(&mut self, pid: u32) -> Result<Exit, Errno> {
+        pub(crate) fn watch_exit(&mut self, pid: u32) -> Result<Exit, Errno> {
             let raw = i32::try_from(pid).map_err(|_| Errno::Inval)?;
             let Some(slot) = self.exits.iter_mut().find(|slot| slot.is_none()) else {
                 return Err(Errno::MFile);
@@ -234,7 +234,7 @@ mod linux {
 
         /// What is ready, read without waiting, appended to `seen`; `polled` is what
         /// [`Watch::poll_fds`] pushed, after the poll.
-        pub fn take(&mut self, polled: &[PollFd], seen: &mut Vec<Seen>) -> Result<(), WatchError> using alloc: Alloc<'_> {
+        pub(crate) fn take(&mut self, polled: &[PollFd], seen: &mut Vec<Seen>, alloc: Alloc<'_>) -> Result<(), WatchError> {
             let Some((inotify, pidfds)) = polled.split_first() else {
                 return Ok(());
             };
@@ -254,7 +254,7 @@ mod linux {
                 if got != 0 {
                     let batch = bytes.get(..got).ok_or_else(|| refused("inotify read length", Errno::Inval))?;
                     let lost_dir = InotifyEvents::new(batch).any(|event| event.mask.bits() & gone != 0);
-                    seen.push(if lost_dir { Seen::DirGone } else { Seen::DirChanged });
+                    seen.push(if lost_dir { Seen::DirGone } else { Seen::DirChanged }, alloc);
                 }
             }
             // A pidfd polls readable once its process has exited: reported, and closed. The
@@ -263,7 +263,7 @@ mod linux {
             for slot in self.exits.iter_mut().filter(|slot| slot.is_some()) {
                 if ready.next().is_some_and(|fd| fd.found() != PollEvents::NONE) {
                     if let Some((pid, _closed)) = slot.take() {
-                        seen.push(Seen::Exited(pid));
+                        seen.push(Seen::Exited(pid), alloc);
                     }
                 }
             }

@@ -11,15 +11,15 @@ const SIGNED: [i64; 12] = [0, 63, 64, -64, -65, 8191, -8193, (1 << 55) - 1, -(1 
 #[test]
 fn capability_writes_match_std_at_leb_boundaries() {
     let handle = heap().alloc();
-    with alloc = handle {
+    { let alloc = handle;
         for lead in [0usize, 3, 9] {
             for spare in [0usize, 16] {
                 for &value in &UNSIGNED {
                     let end = lead + blaze_leb128::len_u64(value);
                     let mut reference = Vec::<u8>::with_capacity(end + spare);
-                    let mut bytes = cap::Vec::<u8>::with_capacity(end + spare);
+                    let mut bytes = cap::Vec::<u8>::with_capacity(end + spare, alloc);
                     reference.resize(lead, 0xaa);
-                    bytes.resize(lead, 0xaa);
+                    bytes.resize(lead, 0xaa, alloc);
                     reference.put_uleb(value);
                     (&mut bytes, handle).put_uleb(value);
                     let mut at = lead;
@@ -34,9 +34,9 @@ fn capability_writes_match_std_at_leb_boundaries() {
                 for &value in &SIGNED {
                     let end = lead + blaze_leb128::len_i64(value);
                     let mut reference = Vec::<u8>::with_capacity(end + spare);
-                    let mut bytes = cap::Vec::<u8>::with_capacity(end + spare);
+                    let mut bytes = cap::Vec::<u8>::with_capacity(end + spare, alloc);
                     reference.resize(lead, 0xaa);
-                    bytes.resize(lead, 0xaa);
+                    bytes.resize(lead, 0xaa, alloc);
                     reference.put_sleb(value);
                     (&mut bytes, handle).put_sleb(value);
                     let mut at = lead;

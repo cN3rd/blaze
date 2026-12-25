@@ -341,10 +341,10 @@ impl<S: ByteSink> State<'_, S> {
         Ok(())
     }
 
-    fn define_label(&mut self, num: u32) -> Result<(), &'static str> using alloc: Alloc<'_> {
+    fn define_label(&mut self, num: u32, alloc: Alloc<'_>) -> Result<(), &'static str> {
         let here = self.code.bytes_mut().len();
         let last = here.checked_add(1).and_then(NonZeroUsize::new).ok_or("x86-64 label offset overflow")?;
-        let old = self.labels.insert(num, LocalLabel { last: Some(last), pending: None });
+        let old = self.labels.insert(num, LocalLabel { last: Some(last), pending: None }, alloc);
         let mut pending = old.and_then(|label| label.pending);
         while let Some(i) = pending {
             let &(disp_at, previous) = self.forward.get(i.get() - 1).ok_or("invalid x86-64 forward label index")?;
@@ -354,17 +354,17 @@ impl<S: ByteSink> State<'_, S> {
         Ok(())
     }
 
-    fn branch_local(&mut self, disp_at: usize, num: u32, forward: bool) -> Result<(), &'static str> using alloc: Alloc<'_> {
+    fn branch_local(&mut self, disp_at: usize, num: u32, forward: bool, alloc: Alloc<'_>) -> Result<(), &'static str> {
         if forward {
             let index = self.forward.len().checked_add(1).and_then(NonZeroUsize::new)
                 .ok_or("x86-64 forward label index overflow")?;
             let previous = if let Some(label) = self.labels.get_mut(&num) {
                 label.pending.replace(index)
             } else {
-                self.labels.insert(num, LocalLabel { last: None, pending: Some(index) });
+                self.labels.insert(num, LocalLabel { last: None, pending: Some(index) }, alloc);
                 None
             };
-            self.forward.push((disp_at, previous));
+            self.forward.push((disp_at, previous), alloc);
             Ok(())
         } else {
             let target = self
@@ -376,11 +376,11 @@ impl<S: ByteSink> State<'_, S> {
         }
     }
 
-    fn record_sym(&mut self, disp_at: usize, sym: u32) -> Result<(), &'static str> using alloc: Alloc<'_> {
+    fn record_sym(&mut self, disp_at: usize, sym: u32, alloc: Alloc<'_>) -> Result<(), &'static str> {
         let Ok(disp_at) = u32::try_from(disp_at) else {
             return Err("an x86-64 `asm!` symbol displacement offset past u32");
         };
-        self.sym_sites.push(SymSite { disp_at, sym });
+        self.sym_sites.push(SymSite { disp_at, sym }, alloc);
         Ok(())
     }
 }
@@ -392,9 +392,10 @@ pub(super) fn assemble<'b, 'a, S: ByteSink>(
     got_mode: bool,
     code: &'b mut S,
     sym_sites: &'b mut cap::Vec<SymSite>,
-) -> Result<AsmEffects, &'static str> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<AsmEffects, &'static str> {
     let mut labels = LinearGuard::new(cap::BTreeMap::<u32, LocalLabel>::new(), |map| map.drop_with(alloc));
-    let mut forward = scratch_vec(cap::Vec::new());
+    let mut forward = scratch_vec(cap::Vec::new(), alloc);
     let mut st = State {
         effects: AsmEffects::default(),
         got_mode,
@@ -424,14 +425,14 @@ pub(super) fn assemble<'b, 'a, S: ByteSink>(
                 continue;
             }
             (b'\n' | b';', _) => {
-                statement(stmt.get(..len).ok_or("invalid x86-64 statement length")?, &mut st)?;
+                statement(stmt.get(..len).ok_or("invalid x86-64 statement length")?, &mut st, alloc)?;
                 len = 0;
             }
             (_, Some(_) | None) => push(&mut stmt, &mut len, byte)?,
         }
         i += 1;
     }
-    statement(stmt.get(..len).ok_or("invalid x86-64 statement length")?, &mut st)?;
+    statement(stmt.get(..len).ok_or("invalid x86-64 statement length")?, &mut st, alloc)?;
     if st.labels.values().any(|label| label.pending.is_some()) {
         return Err("an undefined forward local label in an x86-64 `asm!` template");
     }
@@ -524,7 +525,7 @@ fn gpr_32_64(token: &[u8]) -> Result<Gpr, &'static str> {
 }
 
 /// One statement, its comments gone.
-fn statement(stmt: &[u8], st: &mut State<'_, impl ByteSink>) -> Result<(), &'static str> using alloc: Alloc<'_> {
+fn statement(stmt: &[u8], st: &mut State<'_, impl ByteSink>, alloc: Alloc<'_>) -> Result<(), &'static str> {
     // A colon ends a local numeric label even when the next token is adjacent.
     let mut stmt = stmt.trim_ascii();
     let (mnemonic, rest) = loop {
@@ -542,7 +543,7 @@ fn statement(stmt: &[u8], st: &mut State<'_, impl ByteSink>) -> Result<(), &'sta
             return Err("a non-numeric label in an x86-64 `asm!` template");
         }
         let num = parse_index(label).map_err(NumberError::why)?;
-        st.define_label(num)?;
+        st.define_label(num, alloc)?;
     };
 
     if mnemonic.first() == Some(&b'.') {
@@ -605,7 +606,7 @@ fn statement(stmt: &[u8], st: &mut State<'_, impl ByteSink>) -> Result<(), &'sta
         let (num, forward) = parse_local_label_ref(rest).map_err(NumberError::why)?
             .ok_or("a conditional jump target other than a local numeric label (`Nf`/`Nb`) in an x86-64 `asm!` template")?;
         let disp_at = x64::jcc_rel32(st.code, cc);
-        st.branch_local(disp_at, num, forward)?;
+        st.branch_local(disp_at, num, forward, alloc)?;
         return Ok(());
     }
 
@@ -619,13 +620,13 @@ fn statement(stmt: &[u8], st: &mut State<'_, impl ByteSink>) -> Result<(), &'sta
                 (false, true) => x64::jmp_rip_got(st.code),
                 (false, false) => x64::jmp_rel32(st.code),
             };
-            st.record_sym(disp_at, sym)?;
+            st.record_sym(disp_at, sym, alloc)?;
             return Ok(());
         }
         if !is_call {
             if let Some((num, forward)) = parse_local_label_ref(rest).map_err(NumberError::why)? {
                 let disp_at = x64::jmp_rel32(st.code);
-                st.branch_local(disp_at, num, forward)?;
+                st.branch_local(disp_at, num, forward, alloc)?;
                 return Ok(());
             }
         }
@@ -849,9 +850,9 @@ mod tests {
         text: &str, got_mode: bool,
     ) -> Result<(ScratchVecGuard<'static, u8>, ScratchVecGuard<'static, SymSite>), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut code = with alloc = alloc { scratch_vec(cap::Vec::new()) };
-        let mut syms = with alloc = alloc { scratch_vec(cap::Vec::new()) };
-        with alloc = alloc { assemble(text.as_bytes(), got_mode, &mut (&mut code.0, alloc), &mut syms.0) }?;
+        let mut code = { scratch_vec(cap::Vec::new(), alloc) };
+        let mut syms = { scratch_vec(cap::Vec::new(), alloc) };
+        ({ assemble(text.as_bytes(), got_mode, &mut (&mut code.0, alloc), &mut syms.0, alloc) })?;
         Ok((code, syms))
     }
 

@@ -138,11 +138,11 @@ pub fn visit_arguments(
     }
 
     let mut pending = guard(BTreeSet::new(), alloc);
-    with alloc = alloc {
+    {
         for &arg in tys.list(args).map_err(FnCodeHashError::TypeTable)? {
-            pending.0.try_insert(arg).map_err(|err| FnCodeHashError::Scratch(err.why))?;
+            pending.0.try_insert(arg, alloc).map_err(|err| FnCodeHashError::Scratch(err.why))?;
         }
-        while let Some(ty) = pending.0.pop_last() {
+        while let Some(ty) = pending.0.pop_last(alloc) {
             let node = tys.node(ty).map_err(FnCodeHashError::TypeTable)?;
             match node {
                 PNode::Adt(key, _) | PNode::FnDef(key, _)
@@ -166,8 +166,8 @@ pub fn visit_arguments(
                     if child >= ty {
                         return Err(FnCodeHashError::InvalidArguments);
                     }
-                    with alloc = alloc {
-                        pending.0.try_insert(child).map_err(|err| FnCodeHashError::Scratch(err.why))?;
+                    {
+                        pending.0.try_insert(child, alloc).map_err(|err| FnCodeHashError::Scratch(err.why))?;
                     }
                     Ok(())
                 },

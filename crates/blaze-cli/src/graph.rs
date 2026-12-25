@@ -539,8 +539,8 @@ impl Members {
         let mut path_packages = Vec::with_capacity_in(self.path_packages.len(), alloc);
         // On the allocator the members' directories were made on (`Members::of`'s heap).
         let mut dirs = Vec::with_capacity_in(self.packages.len() + self.path_packages.len(), alloc);
-        let mut used = with alloc = alloc {
-            crate::guarded::Scratch::with_capacity(self.packages.len() + self.path_packages.len())
+        let mut used = {
+            crate::guarded::Scratch::with_capacity(self.packages.len() + self.path_packages.len(), alloc)
         };
         for (idx, (package, dir)) in self.packages.into_iter().zip(self.dirs).enumerate() {
             let mut ids = lock.named(package.name.as_str()).filter(|id| matches!(lock.package(*id).source, LockSource::Path));
@@ -548,7 +548,7 @@ impl Members {
             drop(ids);
             match found {
                 (Some(id), None) => {
-                    with alloc = alloc { used.push(id); }
+                    used.push(id, alloc);
                     members.push((id, package));
                     dirs.push(CheckoutDir { id, dir, kind: blaze_world::PathKind::Member });
                 }
@@ -583,7 +583,7 @@ impl Members {
                 }
             }
             if let (Some(id), 1) = (matched, count) {
-                with alloc = alloc { used.push(id); }
+                used.push(id, alloc);
                 path_packages.push((id, package));
                 dirs.push(CheckoutDir { id, dir, kind: blaze_world::PathKind::External });
             }
@@ -691,10 +691,10 @@ impl<'f> Graph<'f> {
             (!restrict || selected.iter().any(|sel| crate::units::package_selector_matches(sel, pkg.name.as_str())))
                 .then_some(*id)
         });
-        let ask = with alloc = heap.alloc() {
+        let ask = { let alloc = heap.alloc();
             Ask {
-                roots: blaze_unit_graph::Scratch::from_iter(roots),
-                features: blaze_unit_graph::Scratch::from_iter([]),
+                roots: blaze_unit_graph::Scratch::from_iter(roots, alloc),
+                features: blaze_unit_graph::Scratch::from_iter([], alloc),
                 all_features: false,
                 no_default_features: false,
                 tests,
@@ -1153,7 +1153,7 @@ mod tests {
         const LEN: usize = 1 << 20;
         let bytes: std::vec::Vec<u8> = (0..LEN).map(|i| (i * 31 % 251) as u8).collect();
         let heap = blaze_own::testing::heap();
-        let graph = with alloc = heap.alloc() { blaze_unit_graph::Scratch::from_iter(bytes.iter().copied()) };
+        let graph = { let alloc = heap.alloc(); blaze_unit_graph::Scratch::from_iter(bytes.iter().copied(), alloc) };
         let at = graph.as_slice().as_ptr();
         let frame = Frame::with_reserve(FRAME, Tag::Other).expect("a test frame");
         assert!(LEN > frame.reserved(), "the record ({LEN} bytes) is larger than the frame ({} bytes)", frame.reserved());
@@ -1167,7 +1167,7 @@ mod tests {
         assert_eq!(grew, 0, "the task's frame grew by the graph's record");
         let other = blaze_own::Erased::new(Global);
         let mut refused = crate::work::Made::new_in(name, &frame);
-        let foreign = with alloc = other.handle() { blaze_unit_graph::Scratch::from_iter(bytes[..16].iter().copied()) };
+        let foreign = { let alloc = other.handle(); blaze_unit_graph::Scratch::from_iter(bytes[..16].iter().copied(), alloc) };
         match super::hand_graph(&mut refused, foreign) {
             Err(crate::CliError::Text { .. }) => {}
             Err(other) => panic!("bytes over another allocator were refused otherwise: {other}"),

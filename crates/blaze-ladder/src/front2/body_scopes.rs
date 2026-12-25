@@ -21,7 +21,7 @@ use core::cell::RefCell;
 
 use blaze_hash::cap::Map;
 use blaze_id::ItemKey as LibKey;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::cap::Vec;
 use blaze_scope::body_scope::{BodyScopeRefusal, BodyScopeView, body_scope_scratch};
 use blaze_scope::prepares::Prepares;
 use blaze_scope::resolve::{BodyDeps, CrateInput, HeldBody, Names, ReadTree, SourceTexts, aligned};
@@ -93,11 +93,9 @@ impl<'n, S: SourceTexts<'n>, T: StoredBodyScopes<'n>> Supplied<'n, S, T> {
     pub fn new(names: &'n Names<'n>, crates: &'n [CrateInput<'n>], sources: &'n S, prepares: &'n Prepares<'n>, stored: &'n T, hook: ScratchHook<'n>, bump: blaze_own::Bump<'n>) -> Supplied<'n, S, T> {
         let alloc = bump.alloc();
         let mut by_prefix = Covariant::new(Map::new(), alloc);
-        with alloc = alloc {
-            for (k, c) in crates.iter().enumerate() {
-                by_prefix.insert(c.key.prefix(), k);
-            }
-        };
+        for (k, c) in crates.iter().enumerate() {
+            by_prefix.insert(c.key.prefix(), k, alloc);
+        }
         let memo = Memo {
             views: Covariant::new(Map::new(), alloc),
             crates: Covariant::new(Map::new(), alloc),
@@ -139,19 +137,15 @@ impl<'n, S: SourceTexts<'n>, T: StoredBodyScopes<'n>> Supplied<'n, S, T> {
                 let tree: &'n ReadTree<'n> = self.bump.alloc_val(tree);
                 let deps: &'n BodyDeps<'n, 'n> = self.bump.alloc_val(BodyDeps::of_names(self.names, krate, alloc));
                 let mut held = Covariant::new(Map::new(), alloc);
-                with alloc = alloc {
-                    for h in c.bodies.iter() {
-                        held.insert(h.src.key, *h);
-                    }
-                };
+                for h in c.bodies.iter() {
+                    held.insert(h.src.key, *h, alloc);
+                }
                 Ok(CrateParts { tree, deps, held })
             }
             Err(_) => Err(NoBodyScope::NoTreeRecord),
         };
         let answer = made.as_ref().map(|_| ()).map_err(|e| *e);
-        with alloc = alloc {
-            self.memo.borrow_mut().crates.insert(krate, made);
-        };
+        self.memo.borrow_mut().crates.insert(krate, made, alloc);
         answer
     }
 
@@ -179,9 +173,7 @@ impl<'n, S: SourceTexts<'n>, T: StoredBodyScopes<'n>> Supplied<'n, S, T> {
                 BodyScopeView::read(bytes, alloc).map(|v| self.keep(v)).map_err(|_| NoBodyScope::Unreadable)
             }
             Err(refusal) => {
-                with alloc = alloc {
-                    self.memo.borrow_mut().refusals.push(refusal);
-                };
+                self.memo.borrow_mut().refusals.push(refusal, alloc);
                 Err(NoBodyScope::Refused)
             }
         }
@@ -196,8 +188,8 @@ impl<'n, S: SourceTexts<'n>, T: StoredBodyScopes<'n>> BodyScopes for Supplied<'n
             return known;
         }
         let made = self.make(body);
-        with alloc = self.bump.alloc() {
-            self.memo.borrow_mut().views.insert(body, made);
+        { let alloc = self.bump.alloc();
+            self.memo.borrow_mut().views.insert(body, made, alloc);
         };
         made
     }

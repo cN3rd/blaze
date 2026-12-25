@@ -2,6 +2,8 @@
 //! third test from passing. The command reports both failures and exits 1.
 
 #![cfg(any(target_os = "macos", target_os = "linux"))]
+#![feature(register_tool)]
+#![register_tool(blaze)]
 
 pub mod support;
 

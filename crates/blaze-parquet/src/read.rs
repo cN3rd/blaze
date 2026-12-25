@@ -58,11 +58,12 @@ fn scratch<'a, T: 'a>(storage: Alloc<'a>) -> LinearGuard<cap::Vec<T>, impl FnOnc
 fn decode_hybrid<T>(
     out: &mut cap::Vec<T>, bytes: &[u8], width: u8, count: usize, name: &str,
     what: &'static str, mut convert: impl FnMut(u32) -> Result<T, ParquetError>,
-) -> Result<usize, ParquetError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<usize, ParquetError> {
     let mut result = Ok(());
     let used = levels::decode(bytes, width, count, |value| {
         if result.is_ok() {
-            result = convert(value).and_then(|it| out.try_push(it).map_err(|r| allocation(name, r.why)));
+            result = convert(value).and_then(|it| out.try_push(it, alloc).map_err(|r| allocation(name, r.why)));
         }
     });
     result?;
@@ -186,14 +187,15 @@ fn leaves<A: Allocator + Copy>(
     storage: A,
     out: &mut cap::Vec<Leaf>,
     fields: &mut cap::Vec<Field<A>>,
-) -> Result<(), ParquetError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ParquetError> {
     let root = schema.first().ok_or_else(|| corrupt("", "a schema without a root"))?;
     let Ok(children) = root.num_children.unwrap_or(0).narrow::<usize>() else {
         return Err(corrupt("", "a root of negative children"));
     };
     let capacity = children.min(schema.len()).min(INITIAL_CAPACITY);
-    out.try_reserve_exact(capacity).map_err(|why| allocation("", why))?;
-    fields.try_reserve_exact(capacity).map_err(|why| allocation("", why))?;
+    out.try_reserve_exact(capacity, alloc).map_err(|why| allocation("", why))?;
+    fields.try_reserve_exact(capacity, alloc).map_err(|why| allocation("", why))?;
     let mut at = 1;
     for _ in 0..children {
         let element = schema.get(at).ok_or_else(|| corrupt("", "a schema of fewer elements than its root's children"))?;
@@ -250,9 +252,9 @@ fn leaves<A: Allocator + Copy>(
         };
         let ty = if leaf.list { Type::List(leaf.scalar) } else { Type::One(leaf.scalar) };
         let owned = String::try_from_str_in(name, storage).map_err(|why| allocation(name, why))?;
-        fields.try_push(Field { name: Name::Owned(owned), ty, nullable: leaf.nullable })
+        fields.try_push(Field { name: Name::Owned(owned), ty, nullable: leaf.nullable }, alloc)
             .map_err(|r| allocation(name, r.why))?;
-        out.try_push(leaf).map_err(|r| allocation(name, r.why))?;
+        out.try_push(leaf, alloc).map_err(|r| allocation(name, r.why))?;
     }
     if at != schema.len() {
         return Err(corrupt("", "a schema of more elements than its root's children hold"));
@@ -297,8 +299,8 @@ impl<'a, A: Allocator + Copy> File<'a, A> {
         let (meta, data_end) = footer(bytes, alloc)?;
         let mut schema = Schema { leaves: cap::Vec::new(), fields: cap::Vec::new(), alloc };
         let storage = Erased::new(alloc);
-        with alloc = storage.handle() {
-            leaves(&meta.schema, schema.alloc, &mut schema.leaves, &mut schema.fields)?;
+        { let alloc = storage.handle();
+            leaves(&meta.schema, schema.alloc, &mut schema.leaves, &mut schema.fields, alloc)?;
         }
         for group in meta.row_groups.iter() {
             if group.columns.len() != schema.leaves.len() {
@@ -397,12 +399,12 @@ impl<'a, A: Allocator + Copy> File<'a, A> {
 
     /// Every row group's columns `columns`, a batch each. Release the result with
     /// the same allocation capability. Each batch owns its column buffers.
-    pub fn read(&self, columns: &[usize]) -> Result<cap::Vec<Batch<A>>, ParquetError> using alloc: Alloc<'_> {
+    pub fn read(&self, columns: &[usize], alloc: Alloc<'_>) -> Result<cap::Vec<Batch<A>>, ParquetError> {
         let mut out = scratch::<Batch<A>>(alloc);
-        out.try_reserve_exact(self.row_groups().min(INITIAL_CAPACITY))
+        out.try_reserve_exact(self.row_groups().min(INITIAL_CAPACITY), alloc)
             .map_err(|why| allocation("", why))?;
         for group in 0..self.row_groups() {
-            out.try_push(self.read_group(group, columns)?).map_err(|r| allocation("", r.why))?;
+            out.try_push(self.read_group(group, columns)?, alloc).map_err(|r| allocation("", r.why))?;
         }
         Ok(LinearGuard::dismiss(out))
     }
@@ -411,8 +413,8 @@ impl<'a, A: Allocator + Copy> File<'a, A> {
     pub fn read_all(&self) -> Result<Vec<Batch<A>, A>, ParquetError> {
         let storage = Erased::new(self.schema.alloc);
         let mut all = scratch(storage.handle());
-        with alloc = storage.handle() {
-            all.try_extend_from_iter(0..self.fields().len()).map_err(|why| allocation("", why))?;
+        { let alloc = storage.handle();
+            all.try_extend_from_iter(0..self.fields().len(), alloc).map_err(|why| allocation("", why))?;
         }
         let mut out = Vec::try_with_capacity_in(self.row_groups().min(INITIAL_CAPACITY), self.schema.alloc)
             .map_err(|why| allocation("", why))?;
@@ -424,7 +426,7 @@ impl<'a, A: Allocator + Copy> File<'a, A> {
 
     /// The columns named `names`, a batch a row group. A name the file lacks is refused.
     /// Release the result with the same allocation capability as for [`Self::read`].
-    pub fn read_named(&self, names: &[&str]) -> Result<cap::Vec<Batch<A>>, ParquetError> using alloc: Alloc<'_> {
+    pub fn read_named(&self, names: &[&str], alloc: Alloc<'_>) -> Result<cap::Vec<Batch<A>>, ParquetError> {
         // Index the projection once and keep the first field matching each requested name.
         let mut requested = Dict::<u32, &str, A>::new_in(self.schema.alloc);
         let mut first = scratch(alloc);
@@ -433,7 +435,7 @@ impl<'a, A: Allocator + Copy> File<'a, A> {
                 return Err(ParquetError::TooLarge { column: column_name(name), what: "cannot index requested columns" });
             };
             if code.widen_to::<usize>() == first.len() {
-                first.try_push(None).map_err(|r| allocation(name, r.why))?;
+                first.try_push(None, alloc).map_err(|r| allocation(name, r.why))?;
             }
         }
         for (index, field) in self.fields().iter().enumerate() {
@@ -444,13 +446,13 @@ impl<'a, A: Allocator + Copy> File<'a, A> {
             }
         }
         let mut columns = scratch(alloc);
-        columns.try_reserve_exact(names.len().min(INITIAL_CAPACITY)).map_err(|why| allocation("", why))?;
+        columns.try_reserve_exact(names.len().min(INITIAL_CAPACITY), alloc).map_err(|why| allocation("", why))?;
         for (&name, &code) in names.iter().zip(requested.codes()) {
             let index = first.get(code.widen_to::<usize>()).copied().flatten()
                 .ok_or_else(|| ParquetError::Field { column: column_name(name), why: "a column the file does not have" })?;
-            columns.try_push(index).map_err(|r| allocation(name, r.why))?;
+            columns.try_push(index, alloc).map_err(|r| allocation(name, r.why))?;
         }
-        self.read(&columns)
+        self.read(&columns, alloc)
     }
 
     /// One column chunk, read.
@@ -551,8 +553,8 @@ impl<'a, A: Allocator + Copy> File<'a, A> {
                         leaf.plain_size(name, count, size)?;
                     }
                     let body = self.inflate(name, meta.codec, &header, size, stored, &mut inflated)?;
-                    with alloc = storage.handle() {
-                        state.page(body, &data, counts, dict.as_ref(), &mut defs, &mut reps)?;
+                    { let alloc = storage.handle();
+                        state.page(body, &data, counts, dict.as_ref(), &mut defs, &mut reps, alloc)?;
                     }
                 }
                 page::INDEX_PAGE => {
@@ -829,17 +831,18 @@ fn decode<A: Allocator + Copy>(
     present: usize,
     leaf: Leaf,
     name: &str,
-) -> Result<(), ParquetError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ParquetError> {
     let bad = |error| match error {
         delta::DeltaError::Truncated => corrupt(name, "truncated delta-encoded values"),
         delta::DeltaError::Corrupt(what) => corrupt(name, what),
     };
     let decode_lengths = |input: &[u8], out: &mut cap::Vec<i64>| -> Result<(usize, usize), ParquetError> {
-        out.try_reserve_exact(present.min(INITIAL_CAPACITY)).map_err(|why| allocation(name, why))?;
+        out.try_reserve_exact(present.min(INITIAL_CAPACITY), alloc).map_err(|why| allocation(name, why))?;
         let mut result = Ok(());
         let decoded = delta::decode_i32(input, present, |it| {
             if result.is_ok() {
-                result = out.try_push(it).map_err(|r| allocation(name, r.why));
+                result = out.try_push(it, alloc).map_err(|r| allocation(name, r.why));
             }
         });
         result?;
@@ -969,7 +972,7 @@ fn decode<A: Allocator + Copy>(
                 }
                 let (bytes, rest) = payload.split_at(len);
                 last.truncate(prefix);
-                last.try_extend_from_slice(bytes).map_err(|why| allocation(name, why))?;
+                last.try_extend_from_slice(bytes, alloc).map_err(|why| allocation(name, why))?;
                 payload = rest;
                 text(sink, &last, name)?;
             }
@@ -1082,7 +1085,7 @@ impl<'n, A: Allocator + Copy> State<'n, A> {
     }
 
     /// `count` levels of at most `max` into `out`, from the hybrid in `bytes`.
-    fn levels(&self, bytes: &[u8], max: u8, count: usize, out: &mut cap::Vec<u8>) -> Result<(), ParquetError> using alloc: Alloc<'_> {
+    fn levels(&self, bytes: &[u8], max: u8, count: usize, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), ParquetError> {
         out.clear();
         let used = decode_hybrid(out, bytes, levels::bit_width(max.into()), count, self.name,
             "levels that end early or say too much", |level| {
@@ -1090,7 +1093,8 @@ impl<'n, A: Allocator + Copy> State<'n, A> {
                     return Err(corrupt(self.name, "a level past its maximum"));
                 }
                 Ok(level.truncate_to::<u8>())
-            })?;
+            },
+            alloc)?;
         if used != bytes.len() {
             return Err(corrupt(self.name, "trailing bytes in levels"));
         }
@@ -1109,7 +1113,8 @@ impl<'n, A: Allocator + Copy> State<'n, A> {
         dict: Option<&Sink<A>>,
         defs: &mut cap::Vec<u8>,
         reps: &mut cap::Vec<u8>,
-    ) -> Result<(), ParquetError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ParquetError> {
         let name = self.name;
         let leaf = self.leaf;
         let v2 = counts.is_some();
@@ -1129,7 +1134,7 @@ impl<'n, A: Allocator + Copy> State<'n, A> {
             let end = at.checked_add(len).ok_or_else(|| corrupt(name, "levels past memory"))?;
             let bytes = body.get(at..end).ok_or_else(|| corrupt(name, "a page ends inside its levels"))?;
             at = end;
-            self.levels(bytes, max, count, out)
+            self.levels(bytes, max, count, out, alloc)
         };
         if !v2 {
             for level in [data.repetition_level_encoding, data.definition_level_encoding] {
@@ -1178,7 +1183,8 @@ impl<'n, A: Allocator + Copy> State<'n, A> {
                             return Err(corrupt(name, "a dictionary index past its dictionary"));
                         }
                         Ok(it)
-                    })?;
+                    },
+                    alloc)?;
                 if used != packed.len() {
                     return Err(corrupt(name, "trailing bytes in dictionary indices"));
                 }
@@ -1201,7 +1207,7 @@ impl<'n, A: Allocator + Copy> State<'n, A> {
             how => {
                 let room = if let Sink::Text(_, room) = &self.values { *room } else { 0 };
                 let mut decoded = Sink::new(name, leaf.scalar, present, room, self.alloc)?;
-                decode(&mut decoded, how, values, present, leaf, name)?;
+                decode(&mut decoded, how, values, present, leaf, name, alloc)?;
                 Cursor::Decoded { values: decoded, at: 0 }
             }
         };

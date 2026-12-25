@@ -157,9 +157,9 @@ impl<'a> Guest<'a> {
         if first != matches!(call, Call::Hello { .. }) {
             return Err(GuestError::Mismatch { on: call.kind() });
         }
-        with alloc = self.frames.1 {
+        { let alloc = self.frames.1;
             self.frames.0.send.clear();
-            write_call(call, &mut self.frames.0.send, self.wire).map_err(GuestError::Wire)?;
+            write_call(call, &mut self.frames.0.send, self.wire, alloc).map_err(GuestError::Wire)?;
         }
         self.phase = Phase::Queued(match call {
             Call::Return { .. } | Call::Exit { .. } => None,
@@ -192,9 +192,9 @@ impl<'a> Guest<'a> {
         if !expected.accepts(&answer) {
             return Err(GuestError::Mismatch { on });
         }
-        with alloc = self.frames.1 {
+        { let alloc = self.frames.1;
             self.frames.0.answer.clear();
-            self.frames.0.answer.extend_from_slice(body);
+            self.frames.0.answer.extend_from_slice(body, alloc);
         }
         self.phase = Phase::Answered(on);
         Ok(())
@@ -244,7 +244,7 @@ mod tests {
     fn reply(guest: &mut Guest<'_>, answer: Answer<'_>) -> Result<(), GuestError> {
         let alloc = blaze_own::testing::heap().alloc();
         let mut frame = guard(Vec::new(), alloc);
-        with alloc = alloc { write_answer(&answer, &mut frame.0, guest.wire).unwrap(); }
+        write_answer(&answer, &mut frame.0, guest.wire, alloc).unwrap();
         let (body, _) = split_frame(&frame.0, guest.wire).unwrap().unwrap();
         guest.step(Nanos(0), GuestEvent::Frame(body))
     }

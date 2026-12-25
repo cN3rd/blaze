@@ -14,6 +14,8 @@
 //!   library defines become `NativeError::Unresolved` naming it; other words stay `Refused`.
 
 #![cfg(all(any(target_os = "macos", target_os = "linux"), target_arch = "aarch64"))]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 use blaze_code::record::Symbol as CodeSymbol;
 #[cfg(target_os = "macos")]
@@ -144,7 +146,7 @@ fn lib_system() -> Linked<'static> {
 /// one GOT cell bound to libc's `puts`, the BNL2 descriptor at `DATA_AT` (one Rust word at
 /// `WORDS_AT`, one initializer cell at `INITS_AT` rebased to `c_ret`, no pointer rows, the names
 /// table at `ZERO_AT` in the zero fill: the child reads no name), 16 bytes of zero fill.
-fn image() -> Image<'static> using alloc: Alloc<'_> {
+fn image(alloc: Alloc<'_>) -> Image<'static> {
     let rows: [(Region, u64, u64, u8); 12] = [
         (Region::Text, START, 12, 2),
         (Region::Const, START + 12, 0, 0),
@@ -210,9 +212,9 @@ fn image() -> Image<'static> using alloc: Alloc<'_> {
 /// folder of this test's own under the system's temporary folder.
 fn filed(test: &str) -> std::path::PathBuf {
     let a = alloc();
-    let img = with alloc = a { LinearGuard::new(image(), |v| v.drop_with(a)) };
+    let img = { let alloc = a; LinearGuard::new(image(), |v| v.drop_with(a)) };
     let mut file = LinearGuard::new(CapVec::new(), |v| v.drop_with(a));
-    with alloc = a { write(&img, IDENT, &mut file) }.expect("the writer accepts the image");
+    ({ let alloc = a; write(&img, IDENT, &mut file) }).expect("the writer accepts the image");
     let folder = std::env::temp_dir().join(format!("blaze-native-load-{}-{test}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap_or_else(|e| panic!("{}: {e}", folder.display()));
     let mut path = [0u8; PATH_MOST];
@@ -406,7 +408,7 @@ fn glibc_nonshared_stubs_in_guest_so_bind_to_guest_dso_handle_without_launcher_f
         (b"atexit", Resolution::Nonshared { stub: NonsharedStub::Atexit }),
         (b"pthread_atfork", Resolution::Nonshared { stub: NonsharedStub::PthreadAtfork }),
     ];
-    let plan = with alloc = a {
+    let plan = { let alloc = a;
         LinearGuard::new(Plan {
             objects: CapVec::new(),
             names: CapVec::from_slice(&names),
@@ -419,7 +421,7 @@ fn glibc_nonshared_stubs_in_guest_so_bind_to_guest_dso_handle_without_launcher_f
     let laid = lay(&plan, &[], Layout::LINUX_ARM64, a).expect("blaze-native layout::lay with nonshared stubs");
     let laid = LinearGuard::new(laid, |v| v.drop_with(a));
     let mut file = LinearGuard::new(CapVec::new(), |v| v.drop_with(a));
-    with alloc = a { write(&laid, GUEST_IDENT, &mut file) }.expect("native_so::write");
+    ({ let alloc = a; write(&laid, GUEST_IDENT, &mut file) }).expect("native_so::write");
 
     let guest_folder = std::env::temp_dir().join(format!("blaze-native-load-{}-guest-nonshared", std::process::id()));
     std::fs::create_dir_all(&guest_folder).expect("create guest folder");

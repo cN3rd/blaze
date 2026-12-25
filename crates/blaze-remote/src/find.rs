@@ -141,12 +141,10 @@ impl<'a> Cache<'a> {
             return Ok(None);
         }
         let mut out = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
-        with alloc = alloc {
-            out.try_reserve_exact(count)?;
-            for i in 0..head.blocks().len() {
-                let Some(block) = self.block(&shard.digest, i) else { return Ok(None) };
-                out.try_extend_from_slice(block)?;
-            }
+        out.try_reserve_exact(count, alloc)?;
+        for i in 0..head.blocks().len() {
+            let Some(block) = self.block(&shard.digest, i) else { return Ok(None) };
+            out.try_extend_from_slice(block, alloc)?;
         }
         Ok(Some(LinearGuard::dismiss(out)))
     }
@@ -249,7 +247,7 @@ impl<'a> Find<'a> {
     /// stepped with reads that toolchain), in `alloc`.
     pub fn new(namespace: Namespace, root_name: &str, keys: &[[u8; 32]], toolchain: Toolchain, alloc: Alloc<'a>) -> Result<Find<'a>, Failure<'a>> {
         let root_object = name::root(namespace, &toolchain, root_name).map_err(|it| Refusal::new(root_name, None, Why::Name(it)))?;
-        let mut keys = with alloc = alloc { cap::Vec::try_from_slice(keys)? };
+        let mut keys = { cap::Vec::try_from_slice(keys, alloc)? };
         keys.sort_unstable();
         keys.dedup();
         Ok(Find {
@@ -462,9 +460,7 @@ impl<'a> Find<'a> {
                             let (at, _) = head.block_range(first);
                             let (last_at, last_len) = head.block_range(last);
                             let len = last_at + last_len - at;
-                            with alloc = alloc {
-                                asks.try_push((shard, first, last - first + 1, at, len)).map_err(|err| err.why)?;
-                            }
+                            asks.try_push((shard, first, last - first + 1, at, len), alloc).map_err(|err| err.why)?;
                         }
                     }
                     for &(shard, first, n, at, len) in asks.as_slice() {
@@ -489,9 +485,7 @@ impl<'a> Find<'a> {
         let alloc = self.alloc;
         // Detach from the negative cache before updating block recency.
         let mut open = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
-        with alloc = alloc {
-            open.try_extend_from_iter(self.open_keys(seen, cache))?;
-        }
+        open.try_extend_from_iter(self.open_keys(seen, cache), alloc)?;
         let mut found = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
         let mut absent = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
         for &key in open.as_slice() {
@@ -526,12 +520,10 @@ impl<'a> Find<'a> {
             }
             match hit {
                 Some(entry) => {
-                    with alloc = alloc { found.try_push(entry).map_err(|err| err.why)?; }
+                    found.try_push(entry, alloc).map_err(|err| err.why)?;
                 }
                 None => {
-                    with alloc = alloc {
-                        absent.try_push(key).map_err(|err| err.why)?;
-                    }
+                    absent.try_push(key, alloc).map_err(|err| err.why)?;
                 }
             }
         }

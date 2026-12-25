@@ -17,10 +17,11 @@ pub(crate) fn read(
     checked: &Checked<'_>,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
-) -> Result<Vec<ObjectRead>, BuildError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<ObjectRead>, BuildError> {
     let expressions = checked.callees.column::<0>();
     let count = if expressions.is_empty() { 0 } else { body.exprs.len() };
-    let mut rows = scratch(Vec::from_elem(usize::MAX, count), alloc);
+    let mut rows = scratch(Vec::from_elem(usize::MAX, count, alloc), alloc);
     index_callees(&mut rows, expressions)?;
     let mut reads = Reads {
         body,
@@ -35,7 +36,7 @@ pub(crate) fn read(
         let expression = ExprId(u32::try_from(index).map_err(|_| malformed("an expression index beyond u32"))?);
         if let Some((method, self_ty)) = reads.call(expr, expression)? {
             if let Some(row) = reads.method_slot(expression, method, self_ty)? {
-                out.push(row);
+                out.push(row, alloc);
             }
         }
         let mut previous = None;
@@ -47,7 +48,7 @@ pub(crate) fn read(
                     let self_ty = reads.ground(before)?;
                     if let Some(method) = adts.deref_fn(m) {
                         if let Some(row) = reads.method_slot(expression, method, self_ty)? {
-                            out.push(row);
+                            out.push(row, alloc);
                         }
                     }
                 }
@@ -55,7 +56,7 @@ pub(crate) fn read(
                     let from = reads.ground(before)?;
                     let to = reads.ground(target)?;
                     if let Some(row) = reads.upcast(expression, from, to)? {
-                        out.push(row);
+                        out.push(row, alloc);
                     }
                 }
                 AdjustKind::Deref { overloaded: None } | AdjustKind::NeverToAny
@@ -329,10 +330,8 @@ impl Reads<'_, '_, '_, '_, '_, '_, '_> {
             scratch: self.subst.scratch,
         };
         let layout_error = crate::shims::layout_error;
-        with alloc = alloc {
-            self.layouts.field_types(from, &mut cx, &mut a).map_err(layout_error)?;
-            self.layouts.field_types(to, &mut cx, &mut b).map_err(layout_error)?;
-        }
+        self.layouts.field_types(from, &mut cx, &mut a, alloc).map_err(layout_error)?;
+        self.layouts.field_types(to, &mut cx, &mut b, alloc).map_err(layout_error)?;
         if a.len() != b.len() {
             return Err(malformed("an unsized struct with different field counts"));
         }

@@ -1703,7 +1703,7 @@ static SPAN_POOL_WARM_LIVE: Padded<AtomicU32> = Padded(AtomicU32::new(0));
 fn try_acquire_warm_span() -> bool {
     SPAN_POOL_WARM_LIVE
         .0
-        .fetch_update(Ordering::AcqRel, Ordering::Relaxed, |cur| {
+        .try_update(Ordering::AcqRel, Ordering::Relaxed, |cur| {
             (cur < SPAN_POOL_WARM_CAP).then_some(cur + 1)
         })
         .is_ok()
@@ -2886,7 +2886,7 @@ pub fn ask_spare_trim() {
 pub fn ask_spare_cool() {
     // Wrapping increment of the low 32-bit cool counter without carrying into the high 32 bits.
     // The closure always returns Some, so fetch_update retries contention until it succeeds.
-    let updated = SPARE_TRIMS.0.fetch_update(Ordering::Release, Ordering::Relaxed, |cur| {
+    let updated = SPARE_TRIMS.0.try_update(Ordering::Release, Ordering::Relaxed, |cur| {
         let hi = cur & !0xFFFF_FFFFu64;
         let lo = (cur & 0xFFFF_FFFFu64).wrapping_add(1) & 0xFFFF_FFFFu64;
         Some(hi | lo)
@@ -3218,9 +3218,9 @@ mod tests {
 
         let frame = ok(Frame::new(Tag::Other));
         let arena = frame.arena();
-        with alloc = arena.alloc() {
+        { let alloc = arena.alloc();
             let mut v = cap::Vec::<u64>::new();
-            let pushed = v.try_extend_from_iter(0..64);
+            let pushed = v.try_extend_from_iter(0..64, alloc);
             let ordered = v.iter().copied().eq(0..64);
             v.drop_with(arena);
             ok(pushed);
@@ -3235,9 +3235,9 @@ mod tests {
 
         let shared = ok(crate::SharedBump::new(1 << 20, Tag::Other));
         let shared_arena = shared.arena();
-        with alloc = shared_arena.alloc() {
+        { let alloc = shared_arena.alloc();
             let mut s = cap::String::new();
-            let appended = s.try_push_str("shared");
+            let appended = s.try_push_str("shared", alloc);
             let matches = s.as_str() == "shared";
             s.drop_with(shared_arena);
             ok(appended);
@@ -3301,12 +3301,12 @@ mod tests {
         use blaze_own::{DropWith, cap};
 
         let arena = frame.arena();
-        with alloc = arena.alloc() {
+        { let alloc = arena.alloc();
             let mut a = cap::Vec::<u64>::new();
             let mut b = cap::Vec::<u64>::new();
             for i in 0..40_000u64 {
-                let pushed = match a.try_push(i) {
-                    Ok(()) => b.try_push(!i),
+                let pushed = match a.try_push(i, alloc) {
+                    Ok(()) => b.try_push(!i, alloc),
                     Err(refused) => Err(refused),
                 };
                 if let Err(refused) = pushed {

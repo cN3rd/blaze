@@ -812,7 +812,7 @@ fn write_stderr_once(chunk: &[u8]) -> usize {
         Ok(wrote) => wrote,
         Err(err) => {
             // Stop-path best-effort write to fd 2 right before `_exit`: descriptor 2 is gone.
-            core::mem::drop(err);
+            let _ = err;
             0
         }
     }

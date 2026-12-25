@@ -359,9 +359,10 @@ impl TypeBorrowCert {
         locals: &[LocalDecl],
         steps: &[CertStep],
         alias_edges: &[AliasEdge],
-    ) -> Self using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Self {
         let body_blake3 = blaze_blake3::hash(function_name.as_bytes());
-        Self::seal_for_body(function_name, body_blake3, regions, locals, steps, alias_edges)
+        Self::seal_for_body(function_name, body_blake3, regions, locals, steps, alias_edges, alloc)
     }
 
     /// Construct and seal a canonical `BZTC01` certificate bound to an explicit compiled function
@@ -373,12 +374,13 @@ impl TypeBorrowCert {
         locals: &[LocalDecl],
         steps: &[CertStep],
         alias_edges: &[AliasEdge],
-    ) -> Self using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Self {
         let mut cert = LinearGuard::new(
             Self {
                 magic: TYPE_BORROW_CERT_MAGIC,
                 version: TYPE_BORROW_CERT_VERSION,
-                function_name: String::from_str(function_name),
+                function_name: String::from_str(function_name, alloc),
                 body_blake3,
                 regions: Vec::new(),
                 locals: Vec::new(),
@@ -388,10 +390,10 @@ impl TypeBorrowCert {
             },
             |cert| cert.drop_with(alloc),
         );
-        cert.regions.extend_from_slice(regions);
-        cert.locals.extend_from_slice(locals);
-        cert.steps.extend_from_slice(steps);
-        cert.alias_edges.extend_from_slice(alias_edges);
+        cert.regions.extend_from_slice(regions, alloc);
+        cert.locals.extend_from_slice(locals, alloc);
+        cert.steps.extend_from_slice(steps, alloc);
+        cert.alias_edges.extend_from_slice(alias_edges, alloc);
         cert.blake3_digest = compute_type_borrow_cert_digest(&cert);
         LinearGuard::dismiss(cert)
     }
@@ -1444,8 +1446,8 @@ mod tests {
         alias_edges: &[AliasEdge],
     ) -> impl core::ops::DerefMut<Target = TypeBorrowCert> {
         let alloc = blaze_own::testing::heap().alloc();
-        let cert = with alloc = alloc {
-            TypeBorrowCert::seal(function_name, regions, locals, steps, alias_edges)
+        let cert = {
+            TypeBorrowCert::seal(function_name, regions, locals, steps, alias_edges, alloc)
         };
         LinearGuard::new(cert, move |cert| cert.drop_with(alloc))
     }

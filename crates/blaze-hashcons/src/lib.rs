@@ -19,7 +19,7 @@
 
 #![no_std]
 // `ContentMap` names its allocator; blaze's lints name their tool (inert under rustc).
-#![feature(allocator_ext, register_tool, custom_inner_attributes)]
+#![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]

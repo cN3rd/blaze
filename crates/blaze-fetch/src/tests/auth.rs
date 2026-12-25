@@ -106,19 +106,20 @@ impl CredentialProcess for ScriptedProcess {
         extra_env: &[(&str, &str)],
         timeout_ms: u64,
         max_output_bytes: usize,
-    ) -> Result<ProcessOutput, ProcessFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ProcessOutput, ProcessFailure> {
         let a = self::alloc();
         self.last_program = Some(OwnString::from_str_in(program, a));
-        with alloc = a {
+        { let alloc = a;
             self.last_args.clear();
             for &s in args {
-                self.last_args.push(OwnString::from_str_in(s, a));
+                self.last_args.push(OwnString::from_str_in(s, a), alloc);
             }
             self.last_stdin.clear();
-            self.last_stdin.extend_from_slice(stdin);
+            self.last_stdin.extend_from_slice(stdin, alloc);
             self.last_env.clear();
             for &(k, v) in extra_env {
-                self.last_env.push((OwnString::from_str_in(k, a), OwnString::from_str_in(v, a)));
+                self.last_env.push((OwnString::from_str_in(k, a), OwnString::from_str_in(v, a)), alloc);
             }
         }
         self.last_timeout_ms = timeout_ms;
@@ -127,7 +128,7 @@ impl CredentialProcess for ScriptedProcess {
                 if out_bytes.len() > max_output_bytes {
                     return Err(ProcessFailure::OutputTooLarge { most_bytes: max_output_bytes });
                 }
-                let stdout = CapVec::from_slice(out_bytes.as_slice());
+                let stdout = CapVec::from_slice(out_bytes.as_slice(), alloc);
                 let mut stderr = FixedString::<MAX_STDERR_SNIPPET_BYTES>::new();
                 match stderr.try_push_str(err_str.as_str()) {
                     Ok(()) | Err(Full { value: _, cap: _ }) => {}
@@ -171,9 +172,9 @@ fn token_redaction_and_store_key_invariance() {
     assert!(matches!(AuthToken::new_in(huge.as_str(), a), Err(TokenRefused::TooLong { .. })));
 
     // ProcessOutput DebugForm redacts stdout.
-    with alloc = a {
+    { let alloc = a;
         let output = ScriptedProcess::ok(SECRET_TOKEN.as_bytes())
-            .run("helper", &[], &[], &[], 1000, SECRET_TOKEN.len())
+            .run("helper", &[], &[], &[], 1000, SECRET_TOKEN.len(), alloc)
             .expect("scripted token");
         let po = LinearGuard::new(output, |o| o.drop_with(alloc));
         let po_dbg = debugged(&*po);
@@ -595,7 +596,7 @@ fn index_auth_case_inner(tape: &Tape) -> Result<(), Broke> {
                 }
                 let IndexEffect::Http { ask, authorization, .. } = effect else { unreachable!() };
                 let sent = authorization.map(|t| OwnString::from_str_in(t.as_header_value(), a));
-                with alloc = a { pending.push((ask, sent)); }
+                { let alloc = a; pending.push((ask, sent), alloc); }
             }
             Some(IndexEffect::Write { file, .. }) => index.written(file, Ok(())),
             None if !pending.is_empty() => {
@@ -730,7 +731,7 @@ impl FetchIo for PrivateCrateIo<'_> {
             .iter()
             .find(|(k, _)| k.eq_ignore_ascii_case(AUTHORIZATION_HEADER))
             .map(|(_, v)| OwnString::from_str_in(v, self.alloc));
-        with alloc = self.alloc { self.wire.push_back((ask, auth)); }
+        { let alloc = self.alloc; self.wire.push_back((ask, auth), alloc); }
     }
     fn wait(&mut self, _until_ns: Option<u64>) -> Woke<'_> {
         let Some((ask, sent_auth)) = self.wire.pop_front() else {

@@ -768,10 +768,10 @@ impl Pending {
 
     fn append(&mut self, bytes: &[u8]) {
         // Match release_bytes even when receive is given a different output allocator.
-        with alloc = layer_alloc() { self.bytes.extend_from_slice(bytes); }
+        { let alloc = layer_alloc(); self.bytes.extend_from_slice(bytes); }
     }
 
-    fn take_reply(&mut self, into: &mut Vec<u8>) -> Result<Option<()>, TransportError> using alloc: Alloc<'_> {
+    fn take_reply(&mut self, into: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<Option<()>, TransportError> {
         let Some(body) = reply_body(&self.bytes)? else { return Ok(None) };
         into.extend_from_slice(body);
         self.bytes.clear();
@@ -816,11 +816,11 @@ impl Transport for Pipe {
         Ok(())
     }
 
-    fn receive(&mut self, into: &mut Vec<u8>) -> Result<(), TransportError> using alloc: Alloc<'_> {
+    fn receive(&mut self, into: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), TransportError> {
         into.clear();
         let deadline = raw_os::mono_ns().map_err(|errno| TransportError::Io { errno })?.saturating_add(ANSWER_WITHIN_NS);
         loop {
-            if let Some(()) = self.pending.take_reply(into)? {
+            if let Some(()) = self.pending.take_reply(into, alloc)? {
                 return Ok(());
             }
             let now = raw_os::mono_ns().map_err(|errno| TransportError::Io { errno })?;
@@ -932,9 +932,9 @@ impl Transport for InprocTransport {
         unsafe { self.pending.accept_reply(reply_ptr, reply_len) }
     }
 
-    fn receive(&mut self, into: &mut Vec<u8>) -> Result<(), TransportError> using alloc: Alloc<'_> {
+    fn receive(&mut self, into: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), TransportError> {
         into.clear();
-        self.pending.take_reply(into)?.ok_or(TransportError::Closed)
+        self.pending.take_reply(into, alloc)?.ok_or(TransportError::Closed)
     }
 
     fn now(&mut self) -> Nanos {
@@ -976,7 +976,7 @@ pub unsafe extern "C" fn __blaze_comptime_early_init() {
         raw_os::exit_now(STOPPED_EXIT_CODE);
     }
     let alloc = layer_alloc();
-    let chunk = with alloc = alloc { Vec::from_elem(0, CHUNK) };
+    let chunk = { Vec::from_elem(0, CHUNK) };
     let pipe = Pipe {
         fd: HOST_FD,
         pending: Pending::new(),
@@ -1592,7 +1592,7 @@ mod tests {
         let reply = [0, 0, 0, 2, 7, 8, 0];
         for end in 0..=reply.len() {
             let (local, mut host) = UnixStream::pair().unwrap();
-            let chunk = with alloc = layer_alloc() { Vec::from_elem(0, 6) };
+            let chunk = { let alloc = layer_alloc(); Vec::from_elem(0, 6) };
             let mut pipe = Pipe {
                 fd: local.as_raw_fd(),
                 pending: Pending::new(),
@@ -1605,7 +1605,7 @@ mod tests {
             assert_eq!(&request[..], &reply[..6]);
             host.write_all(&reply[..end]).unwrap();
             host.shutdown(std::net::Shutdown::Write).unwrap();
-            let result = with alloc = layer_alloc() { pipe.receive(&mut out) };
+            let result = { let alloc = layer_alloc(); pipe.receive(&mut out) };
             if end < 6 {
                 let err = if end == 0 { TransportError::Closed } else { TransportError::Frame };
                 assert_eq!(result, Err(err));
@@ -1623,21 +1623,21 @@ mod tests {
         let bytes = [0, 0, 0, 2, 7, 8, 0, 0, 0, 1, 9];
         let mut pending = Pending::new();
         let mut out = LinearGuard::new(Vec::new(), release_bytes);
-        with alloc = layer_alloc() {
+        { let alloc = layer_alloc();
             for byte in &bytes[..5] {
                 pending.append(core::slice::from_ref(byte));
-                assert_eq!(pending.take_reply(&mut out), Ok(None));
+                assert_eq!(pending.take_reply(&mut out, alloc), Ok(None));
                 assert!(out.is_empty());
             }
             pending.append(&bytes[5..6]);
-            assert_eq!(pending.take_reply(&mut out), Ok(Some(())));
+            assert_eq!(pending.take_reply(&mut out, alloc), Ok(Some(())));
             assert_eq!(&out[..], &[7, 8]);
             assert!(pending.bytes.is_empty());
             out.clear();
             for end in 7..=bytes.len() {
                 let mut extra = Pending::new();
                 extra.append(&bytes[..end]);
-                assert_eq!(extra.take_reply(&mut out), Err(TransportError::Frame));
+                assert_eq!(extra.take_reply(&mut out, alloc), Err(TransportError::Frame));
                 assert!(out.is_empty());
             }
         }

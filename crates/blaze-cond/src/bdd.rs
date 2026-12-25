@@ -338,11 +338,11 @@ impl<'a, P: Planted<CondPlant>> PlantedBdd<'a, P> {
         }
         let entries = 1usize << limits.cache_bits;
         let unique = LinearGuard::new(
-            with alloc = arena.alloc() { CompactVec::try_from_elem(0u64, 1024)? },
+            { let alloc = arena.alloc(); CompactVec::try_from_elem(0u64, 1024, alloc)? },
             |v: CompactVec<u64>| v.drop_in_bump(),
         );
-        let cache = with alloc = arena.alloc() {
-            CompactVec::try_from_elem(Entry { a: EMPTY, b: 0, c: 0, r: 0 }, entries)?
+        let cache = { let alloc = arena.alloc();
+            CompactVec::try_from_elem(Entry { a: EMPTY, b: 0, c: 0, r: 0 }, entries, alloc)?
         };
         let mut bdd = PlantedBdd {
             arena: PhantomData,
@@ -494,7 +494,7 @@ impl<'a, P: Planted<CondPlant>> PlantedBdd<'a, P> {
     fn grow_unique(&mut self, arena: Arena<'a>) -> Result<(), CondError> {
         let len = self.unique.len() * 2;
         let mut table = LinearGuard::new(
-            with alloc = arena.alloc() { CompactVec::try_from_elem(0u64, len)? },
+            { let alloc = arena.alloc(); CompactVec::try_from_elem(0u64, len, alloc)? },
             |v: CompactVec<u64>| v.drop_in_bump(),
         );
         let mask = len - 1;
@@ -775,11 +775,11 @@ impl<'a, P: Planted<CondPlant>> PlantedBdd<'a, P> {
         if self.stamp.len() < n {
             // Reserve both before changing either length, so a refusal can be retried.
             let more = n - self.stamp.len();
-            with alloc = arena.alloc() {
-                crate::reserve(&mut self.stamp, more)?;
-                crate::reserve(&mut self.slot, more)?;
-                self.stamp.try_resize(n, 0)?;
-                self.slot.try_resize(n, 0)?;
+            { let alloc = arena.alloc();
+                crate::reserve(&mut self.stamp, more, alloc)?;
+                crate::reserve(&mut self.slot, more, alloc)?;
+                self.stamp.try_resize(n, 0, alloc)?;
+                self.slot.try_resize(n, 0, alloc)?;
             };
         }
         self.epoch = self.epoch.wrapping_add(1);
@@ -848,14 +848,13 @@ impl<'a, P: Planted<CondPlant>> PlantedBdd<'a, P> {
 
     /// The variables `f` depends on, in the space's order, into `out` (cleared first): a
     /// record's cfg read list.
-    pub fn support(&mut self, arena: Arena<'a>, f: Cond, out: &mut CompactVec<Var>) -> Result<(), CondError>
-    using alloc: Alloc<'_>
+    pub fn support(&mut self, arena: Arena<'a>, f: Cond, out: &mut CompactVec<Var>, alloc: Alloc<'_>) -> Result<(), CondError>
     {
         out.clear();
         self.post_order(arena, f)?;
         let words = idx((u32::from(self.vars) + 63) / 64);
         let mut seen = LinearGuard::new(
-            CompactVec::try_from_elem(0u64, words)?,
+            CompactVec::try_from_elem(0u64, words, alloc)?,
             move |v: CompactVec<u64>| v.drop_with(alloc),
         );
         for &n in self.order.iter() {
@@ -869,7 +868,7 @@ impl<'a, P: Planted<CondPlant>> PlantedBdd<'a, P> {
                 let b = bits.trailing_zeros();
                 bits &= bits - 1;
                 let v = (w * 64 + idx(b)).narrow_or_stop::<u16>();
-                out.try_push(Var(v)).map_err(|r| CondError::Alloc(r.why))?;
+                out.try_push(Var(v), alloc).map_err(|r| CondError::Alloc(r.why))?;
             }
         }
         Ok(())
@@ -883,7 +882,7 @@ impl<'a, P: Planted<CondPlant>> PlantedBdd<'a, P> {
         }
         self.post_order(arena, f)?;
         self.counts.clear();
-        with alloc = arena.alloc() { crate::reserve(&mut self.counts, self.order.len())? };
+        { let alloc = arena.alloc(); crate::reserve(&mut self.counts, self.order.len(), alloc)? };
         // Models of edge `e` over the variables from its node's on.
         let from = |bdd: &Self, e: Cond| -> Result<(u128, u32), CondError> {
             let lvl = u32::from(bdd.level(e)).min(n);
@@ -920,8 +919,7 @@ impl<'a, P: Planted<CondPlant>> PlantedBdd<'a, P> {
 
     /// A configuration of `valid` that satisfies `f`, into `out` (cleared first): the
     /// variables on one path, the low edge taken where it can be. `false` if there is none.
-    pub fn any_sat(&mut self, arena: Arena<'a>, f: Cond, valid: Cond, out: &mut Witness) -> Result<bool, CondError>
-    using alloc: Alloc<'_>
+    pub fn any_sat(&mut self, arena: Arena<'a>, f: Cond, valid: Cond, out: &mut Witness, alloc: Alloc<'_>) -> Result<bool, CondError>
     {
         out.clear();
         let mut e = self.and(arena, f, valid)?;
@@ -934,7 +932,7 @@ impl<'a, P: Planted<CondPlant>> PlantedBdd<'a, P> {
             let low = Cond(node.low ^ c);
             let v = Var(node.var);
             let high = low.is_false();
-            out.try_push((v, high)).map_err(|r| CondError::Alloc(r.why))?;
+            out.try_push((v, high), alloc).map_err(|r| CondError::Alloc(r.why))?;
             e = if high { Cond(node.high ^ c) } else { low };
         }
         Ok(true)

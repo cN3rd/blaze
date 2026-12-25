@@ -425,15 +425,15 @@ impl UnitKey {
     /// `__blaze_c_<16 hex digits of the key>_<name>`. Equal for the rendering and the compile
     /// side, which both compute it from the key; `__` begins a name C reserves, so no header's
     /// own symbol is one.
-    pub fn symbol(&self, name: &str, out: &mut String) using alloc: Alloc<'_> {
-        out.push_str("__blaze_c_");
+    pub fn symbol(&self, name: &str, out: &mut String, alloc: Alloc<'_>) {
+        out.push_str("__blaze_c_", alloc);
         for &byte in self.0.0.iter().take(SYMBOL_KEY_BYTES) {
             let [hi, lo] = blaze_hex::byte(byte);
-            out.push(char::from(hi));
-            out.push(char::from(lo));
+            out.push(char::from(hi), alloc);
+            out.push(char::from(lo), alloc);
         }
-        out.push('_');
-        out.push_str(name);
+        out.push('_', alloc);
+        out.push_str(name, alloc);
     }
 }
 
@@ -509,10 +509,8 @@ pub(crate) struct ReadsBuilder<'a> {
 
 impl Drop for ReadsBuilder<'_> {
     fn drop(&mut self) {
-        with alloc = self.alloc {
-            self.text.clear_and_free();
-            self.entries.clear_and_free();
-        }
+        self.text.clear_and_free(self.alloc);
+        self.entries.clear_and_free(self.alloc);
     }
 }
 
@@ -522,13 +520,13 @@ impl<'a> ReadsBuilder<'a> {
     }
 
     pub(crate) fn push(&mut self, place: Place<'_>, bytes: Option<&[u8]>) -> Result<(), ReadsError> {
-        with alloc = self.alloc {
+        {
             let start = narrow(self.text.len()).ok_or(ReadsError::TooMany)?;
             let path = place.path.as_str().as_bytes();
             let end = self.text.len().checked_add(path.len()).and_then(narrow).ok_or(ReadsError::TooMany)?;
             narrow(self.entries.len()).ok_or(ReadsError::TooMany)?;
-            self.text.extend_from_slice(path);
-            self.entries.push(Entry { root: place.root, start, end, digest: bytes.map(crate::model::content_digest) });
+            self.text.extend_from_slice(path, self.alloc);
+            self.entries.push(Entry { root: place.root, start, end, digest: bytes.map(crate::model::content_digest) }, self.alloc);
             Ok(())
         }
     }
@@ -536,7 +534,7 @@ impl<'a> ReadsBuilder<'a> {
     /// The read list: sorted by place, one entry a place, refused when a place was answered two
     /// ways.
     pub(crate) fn seal(mut self) -> Result<ReadList<'a>, ReadsError> {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             let text = &self.text;
             let path = |e: &Entry| text.as_slice().get(at(e.start)..at(e.end));
             self.entries.sort_unstable_by(|x, y| (x.root, path(x)).cmp(&(y.root, path(y))));
@@ -550,14 +548,14 @@ impl<'a> ReadsBuilder<'a> {
                             return Err(ReadsError::Changed { entry });
                         }
                     }
-                    None | Some(_) => kept.push(*entry),
+                    None | Some(_) => kept.push(*entry, alloc),
                 }
             }
             // The text of the kept entries alone, in their order, so equal lists are equal bytes.
             let packed = &mut list.text;
             for entry in kept.iter_mut() {
                 let start = narrow(packed.len()).ok_or(ReadsError::TooMany)?;
-                packed.extend_from_slice(path(entry).ok_or(ReadsError::TooMany)?);
+                packed.extend_from_slice(path(entry).ok_or(ReadsError::TooMany)?, alloc);
                 entry.start = start;
                 entry.end = narrow(packed.len()).ok_or(ReadsError::TooMany)?;
             }
@@ -575,10 +573,8 @@ pub struct ReadList<'a> {
 
 impl Drop for ReadList<'_> {
     fn drop(&mut self) {
-        with alloc = self.alloc {
-            self.text.clear_and_free();
-            self.entries.clear_and_free();
-        }
+        self.text.clear_and_free(self.alloc);
+        self.entries.clear_and_free(self.alloc);
     }
 }
 
@@ -617,7 +613,7 @@ impl<'a> ReadList<'a> {
     }
 
     /// The list as a record (equal lists, equal bytes), read back by [`ReadsView::open`].
-    pub fn encode<'b>(&self) -> Result<crate::RecordBytes<'b>, ReadsError> using alloc: Alloc<'b> {
+    pub fn encode<'b>(&self, alloc: Alloc<'b>) -> Result<crate::RecordBytes<'b>, ReadsError> {
         // All three columns have byte alignment. Bound the relative offsets
         // and the complete allocation before materializing the wire rows.
         let bytes = self.entries.len().checked_mul(core::mem::size_of::<ReadRow>())
@@ -628,7 +624,7 @@ impl<'a> ReadList<'a> {
         i32::try_from(bytes).map_err(|error| ReadsError::RecordTooLarge { bytes, error })?;
         let mut out = Writer::new(WriterOpts { schema: reads_schema(), alloc: crate::RecordIn(alloc), capacity: Some(bytes) });
         let rows = {
-            let mut rows = crate::scoped(Vec::<ReadRow>::with_capacity(self.entries.len()));
+            let mut rows = crate::scoped(Vec::<ReadRow>::with_capacity(self.entries.len(), alloc), alloc);
             for e in self.entries.iter() {
                 rows.push(ReadRow {
                     digest: e.digest.unwrap_or_default(),
@@ -637,7 +633,8 @@ impl<'a> ReadList<'a> {
                     root: e.root.byte(),
                     present: u8::from(e.digest.is_some()),
                     pad: [0; 2],
-                });
+                },
+                alloc);
             }
             rows
         };

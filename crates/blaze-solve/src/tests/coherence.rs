@@ -20,8 +20,8 @@ fn check_scoped(traits: &str, coherent: Result<bool, Stop>, orphan: Result<Orpha
     let alloc = blaze_own::testing::heap().alloc();
     let mut reads = crate::readlog::ReadLog::new_in(alloc);
     assert_eq!(is_coherent_or_intrinsic(&ask, &mut reads, def_of("trait", "Sub")), coherent);
-    let result = with alloc = alloc {
-        orphan_check(&mut TestTys::new(), &ask, &mut reads, world.names.impls["scoped"])
+    let result = {
+        orphan_check(&mut TestTys::new(), &ask, &mut reads, world.names.impls["scoped"], alloc)
     };
     assert_eq!(result, orphan);
     Ok(())

@@ -287,18 +287,20 @@ impl<'a> PTys<'a> {
 
     pub(crate) fn collect_children(
         &self, node: PNode, out: &mut blaze_own::cap::Vec<PTy>,
-    ) -> Result<(), CheckError> using alloc: Alloc<'_> {
-        self.collect_bounded(node, out, usize::MAX, crate::error::Limit::Steps)
+        alloc: Alloc<'_>,
+    ) -> Result<(), CheckError> {
+        self.collect_bounded(node, out, usize::MAX, crate::error::Limit::Steps, alloc)
     }
 
     /// Stop before allocating space for a child beyond the caller's budget.
     pub(crate) fn collect_bounded(
         &self, node: PNode, out: &mut CapVec<PTy>, mut remaining: usize, limit: crate::error::Limit,
-    ) -> Result<(), CheckError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), CheckError> {
         let mut sink = ChildSink {
             push: |p| {
                 remaining = remaining.checked_sub(1).ok_or(CheckError::Limit(limit))?;
-                with alloc = alloc { out.try_push(p) }.map_err(|r| table_alloc(r.why))
+                ({ out.try_push(p, alloc) }).map_err(|r| table_alloc(r.why))
             },
             result: Ok(()),
         };
@@ -745,12 +747,13 @@ fn hash_list(l: List, h: &mut StableHasher) {
 /// (world.rs `Hashes`).
 pub(crate) fn node_children(
     t: PTys<'_>, n: PNode, out: &mut blaze_own::cap::Vec<u32>,
-) -> Result<(), CheckError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), CheckError> {
     if matches!(n, PNode::Future(..)) {
         return Ok(());
     }
     let mut ids = ChildSink {
-        push: |p: PTy| with alloc = alloc { out.try_push(p.0) }.map_err(|r| table_alloc(r.why)),
+        push: |p: PTy| { out.try_push(p.0, alloc) }.map_err(|r| table_alloc(r.why)),
         result: Ok(()),
     };
     t.children_of(n, &mut ids)?;
@@ -986,7 +989,7 @@ pub const MAX_OBJECT_PREDS: usize = 32;
 
 /// The order of a trait object's predicates (`PNode::Dynamic`): the principal, then bindings
 /// by (trait, name), then auto traits by key. `None`: not a predicate node.
-pub fn object_pred_key(n: PNode) -> Option<(u8, u128, u64)> {
+pub(crate) fn object_pred_key(n: PNode) -> Option<(u8, u128, u64)> {
     match n {
         PNode::ExTrait(..) => Some((0, 0, 0)),
         PNode::ExProj { trait_, name, .. } => Some((1, trait_.0, name.0)),
@@ -1244,12 +1247,12 @@ enum Own<'a> {
 impl Drop for Own<'_> {
     fn drop(&mut self) {
         if let Own::Owned { nodes, lists, record_schemas, record_names, record_defaults, index } = self {
-            with alloc = index.list_index.alloc() {
-                nodes.clear_and_free();
-                lists.clear_and_free();
-                record_schemas.clear_and_free();
-                record_names.clear_and_free();
-                record_defaults.clear_and_free();
+            { let alloc = index.list_index.alloc();
+                nodes.clear_and_free(alloc);
+                lists.clear_and_free(alloc);
+                record_schemas.clear_and_free(alloc);
+                record_names.clear_and_free(alloc);
+                record_defaults.clear_and_free(alloc);
             }
         }
     }
@@ -1283,7 +1286,7 @@ impl NodeIndex {
             let spare = count / 3 + usize::from(count % 3 != 0);
             let capacity = count.checked_add(spare).and_then(usize::checked_next_power_of_two)
                 .ok_or_else(|| table_full(Full))?;
-            with alloc = alloc { slots.try_resize(capacity.max(8), Self::EMPTY) }.map_err(table_alloc)?;
+            ({ slots.try_resize(capacity.max(8), Self::EMPTY, alloc) }).map_err(table_alloc)?;
         }
         Ok(Self { slots: LinearGuard::dismiss(slots) })
     }
@@ -1328,7 +1331,7 @@ impl NodeIndex {
 
     fn clear(&mut self, alloc: Alloc<'_>) {
         if self.slots.capacity() > 2048 {
-            with alloc = alloc { self.slots.clear_and_free(); }
+            self.slots.clear_and_free(alloc);
         } else {
             self.slots.as_mut_slice().fill(Self::EMPTY);
         }
@@ -1354,9 +1357,9 @@ struct OwnIndex<'a> {
 
 impl Drop for OwnIndex<'_> {
     fn drop(&mut self) {
-        with alloc = self.list_index.alloc() {
-            self.node_index.slots.clear_and_free();
-            self.list_rows.clear_and_free();
+        { let alloc = self.list_index.alloc();
+            self.node_index.slots.clear_and_free(alloc);
+            self.list_rows.clear_and_free(alloc);
         }
     }
 }
@@ -1376,7 +1379,7 @@ impl<'a> OwnIndex<'a> {
 
     fn reserve_list(&mut self) -> Result<(), CheckError> {
         self.list_index.reserve_one()?;
-        with alloc = self.list_index.alloc() { self.list_rows.try_reserve(1) }.map_err(table_alloc)
+        ({ let alloc = self.list_index.alloc(); self.list_rows.try_reserve(1, alloc) }).map_err(table_alloc)
     }
 
     fn records_mut(&mut self) -> Result<&mut RecordIndex<'a>, CheckError> {
@@ -1425,7 +1428,7 @@ impl<'a> OwnIndex<'a> {
         self.list_index.clear();
         self.list_rows.clear();
         if self.list_rows.capacity() > 2048 {
-            with alloc = self.list_index.alloc() { self.list_rows.clear_and_free(); }
+            { let alloc = self.list_index.alloc(); self.list_rows.clear_and_free(alloc); }
         }
     }
 }
@@ -1796,7 +1799,7 @@ fn list_hash(tys: &[PTy]) -> u64 {
 /// Files the new list `list` (hash `hash`) in `index` once its entries are appended.
 fn file_list(index: &mut OwnIndex<'_>, hash: u64, list: List) -> Result<List, CheckError> {
     index.list_index.push(hash)?;
-    with alloc = index.list_index.alloc() { index.list_rows.try_push(list) }.map_err(|r| table_alloc(r.why))?;
+    ({ let alloc = index.list_index.alloc(); index.list_rows.try_push(list, alloc) }).map_err(|r| table_alloc(r.why))?;
     Ok(list)
 }
 
@@ -1859,15 +1862,16 @@ fn schedule_children(
     remaining: &mut usize,
     at: PTy,
     children: &[PTy],
-) -> Result<(), CheckError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), CheckError> {
     *remaining = remaining.checked_sub(children.len())
         .ok_or(CheckError::Limit(crate::error::Limit::Steps))?;
-    stack.try_push((at, true)).map_err(|r| table_alloc(r.why))?;
+    stack.try_push((at, true), alloc).map_err(|r| table_alloc(r.why))?;
     for &child in children.iter().rev() {
         if child.0 >= at.0 {
             return Err(CheckError::Malformed(Malformed::TypeOrder { node: at.0, child: child.0 }));
         }
-        stack.try_push((child, false)).map_err(|r| table_alloc(r.why))?;
+        stack.try_push((child, false), alloc).map_err(|r| table_alloc(r.why))?;
     }
     Ok(())
 }
@@ -1881,7 +1885,7 @@ impl<'a> PortableTys<'a> {
         let mut mapped = HashMap::new_in(alloc);
         let mut stack = scratch_vec::<(PTy, bool)>(alloc);
         let mut children = scratch_vec::<PTy>(alloc);
-        with alloc = alloc { stack.try_push((root, false)) }.map_err(|r| table_alloc(r.why))?;
+        ({ stack.try_push((root, false), alloc) }).map_err(|r| table_alloc(r.why))?;
         while let Some((at, expanded)) = stack.pop() {
             if mapped.contains_key(&at) {
                 continue;
@@ -1899,13 +1903,13 @@ impl<'a> PortableTys<'a> {
                 continue;
             }
             children.clear();
-            with alloc = alloc { view.collect_children(node, &mut children) }?;
+            ({ view.collect_children(node, &mut children, alloc) })?;
             if children.is_empty() {
                 mapped.insert(at, at);
                 continue;
             }
             if !expanded {
-                with alloc = alloc { schedule_children(&mut stack, &mut remaining, at, &children) }?;
+                ({ schedule_children(&mut stack, &mut remaining, at, &children, alloc) })?;
                 continue;
             }
             let mut changed = false;
@@ -1941,7 +1945,7 @@ impl<'a> PortableTys<'a> {
         let mut mapped = crate::zir::Guarded::new(blaze_hash::cap::Map::new(), alloc);
         let mut stack = scratch_vec::<(PTy, bool)>(alloc);
         let mut children = scratch_vec::<PTy>(alloc);
-        with alloc = alloc { stack.try_push((root, false)) }.map_err(|r| table_alloc(r.why))?;
+        ({ stack.try_push((root, false), alloc) }).map_err(|r| table_alloc(r.why))?;
         while let Some((at, expanded)) = stack.pop() {
             if mapped.contains_key(&at) {
                 continue;
@@ -1956,7 +1960,7 @@ impl<'a> PortableTys<'a> {
                     site,
                 }))?;
                 self.view().node(arg)?;
-                let _previous = with alloc = alloc { mapped.value_mut().try_insert(at, arg) }
+                let _previous = { mapped.value_mut().try_insert(at, arg, alloc) }
                     .map_err(|r| table_alloc(r.why))?;
                 continue;
             }
@@ -1968,9 +1972,9 @@ impl<'a> PortableTys<'a> {
             children.clear();
             // On the second visit these edges have already been charged.
             let room = if expanded { usize::MAX } else { *remaining };
-            with alloc = alloc { src.collect_bounded(node, &mut children, room, crate::error::Limit::Steps) }?;
+            ({ src.collect_bounded(node, &mut children, room, crate::error::Limit::Steps, alloc) })?;
             if !expanded && !children.is_empty() {
-                with alloc = alloc { schedule_children(&mut stack, remaining, at, &children) }?;
+                ({ schedule_children(&mut stack, remaining, at, &children, alloc) })?;
                 continue;
             }
             for child in children.iter_mut() {
@@ -1978,7 +1982,7 @@ impl<'a> PortableTys<'a> {
                 *child = replacement;
             }
             let value = self.rebuild(node, &children, src.record_defaults_tag(at))?;
-            let _previous = with alloc = alloc { mapped.value_mut().try_insert(at, value) }
+            let _previous = { mapped.value_mut().try_insert(at, value, alloc) }
                 .map_err(|r| table_alloc(r.why))?;
         }
         mapped.get(&root).copied().ok_or(CheckError::Malformed(Malformed::TypeOrder { node: root.0, child: root.0 }))
@@ -2085,13 +2089,11 @@ impl<'a> PortableTys<'a> {
             list_index: ListIndex::new_in(alloc),
             list_rows: CapVec::new(),
         };
-        with alloc = alloc { index.list_rows.try_reserve_exact(list_rows) }.map_err(table_alloc)?;
+        ({ index.list_rows.try_reserve_exact(list_rows, alloc) }).map_err(table_alloc)?;
         let mut node_column = scratch_vec(alloc);
         let mut list_column = scratch_vec(alloc);
-        with alloc = alloc {
-            node_column.try_reserve_exact(nodes).map_err(table_alloc)?;
-            list_column.try_reserve_exact(lists).map_err(table_alloc)?;
-        }
+        node_column.try_reserve_exact(nodes, alloc).map_err(table_alloc)?;
+        list_column.try_reserve_exact(lists, alloc).map_err(table_alloc)?;
         Ok(PortableTys {
             base: None,
             lease: None,
@@ -2158,11 +2160,11 @@ impl<'a> PortableTys<'a> {
             Own::Owned { nodes, lists, record_schemas, record_names, record_defaults, index } => {
                 nodes.clear();
                 if nodes.capacity() > 2048 {
-                    with alloc = self.alloc { nodes.clear_and_free(); }
+                    { let alloc = self.alloc; nodes.clear_and_free(alloc); }
                 }
                 lists.clear();
                 if lists.capacity() > 2048 {
-                    with alloc = self.alloc { lists.clear_and_free(); }
+                    { let alloc = self.alloc; lists.clear_and_free(alloc); }
                 }
                 record_schemas.clear();
                 record_names.clear();
@@ -2221,7 +2223,7 @@ impl<'a> PortableTys<'a> {
     /// (crate::checked_record) keeps so a decode lays each list at the same index.
     pub(crate) fn list_rows_in<'b>(&self, alloc: Alloc<'b>) -> Result<crate::zir::Guarded<'b, CapVec<List>>, CheckError> {
         let mut rows = scratch_vec(alloc);
-        let mut append = |l| with alloc = alloc { rows.try_push(l) }.map_err(|r| table_alloc(r.why));
+        let mut append = |l| { rows.try_push(l, alloc) }.map_err(|r| table_alloc(r.why));
         if let Some(b) = self.base {
             b.each_list_row(&mut append)?;
         }
@@ -2315,16 +2317,16 @@ impl<'a> PortableTys<'a> {
         match &mut self.own {
             Own::Owned { record_schemas, record_names, index, .. } => {
                 let schemas = index.reserve_schema()?;
-                with alloc = self.alloc { record_schemas.try_reserve(1) }.map_err(table_alloc)?;
+                ({ let alloc = self.alloc; record_schemas.try_reserve(1, alloc) }).map_err(table_alloc)?;
                 let base_n = self.base.map_or(0, |b| b.own.record_names().len());
                 let list = if sorted_names.is_empty() {
                     List::EMPTY
                 } else {
                     let names = appended_list(base_n, record_names.len(), sorted_names.len())?;
-                    with alloc = self.alloc { record_names.try_extend_from_slice(sorted_names) }.map_err(table_alloc)?;
+                    ({ let alloc = self.alloc; record_names.try_extend_from_slice(sorted_names, alloc) }).map_err(table_alloc)?;
                     names
                 };
-                with alloc = self.alloc { record_schemas.try_push((schema, list)) }.map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; record_schemas.try_push((schema, list), alloc) }).map_err(|r| table_alloc(r.why))?;
                 schemas.insert(schema, list);
                 Ok(())
             }
@@ -2396,7 +2398,7 @@ impl<'a> PortableTys<'a> {
     pub fn intern(&mut self, n: PNode) -> Result<PTy, CheckError> {
         match &mut self.own {
             Own::Owned { nodes, index, .. } => place_node(self.base, index, nodes, n)?.finish(|| {
-                with alloc = self.alloc { nodes.try_push(n) }.map_err(|refused| table_alloc(refused.why))
+                ({ let alloc = self.alloc; nodes.try_push(n, alloc) }).map_err(|refused| table_alloc(refused.why))
             }),
             Own::Stable(s) => s.intern(self.base, n),
         }
@@ -2421,10 +2423,10 @@ impl<'a> PortableTys<'a> {
                 list,
                 defaults_tag,
                 |n, row| {
-                    with alloc = self.alloc {
-                        record_defaults.try_reserve(1).map_err(table_alloc)?;
-                        nodes.try_push(n).map_err(|refused| table_alloc(refused.why))?;
-                        record_defaults.try_push(row).map_err(|refused| table_alloc(refused.why))?;
+                    { let alloc = self.alloc;
+                        record_defaults.try_reserve(1, alloc).map_err(table_alloc)?;
+                        nodes.try_push(n, alloc).map_err(|refused| table_alloc(refused.why))?;
+                        record_defaults.try_push(row, alloc).map_err(|refused| table_alloc(refused.why))?;
                     }
                     Ok(())
                 },
@@ -2628,7 +2630,7 @@ impl<'a> PortableTys<'a> {
                 Ok(found) => Ok(found),
                 Err(new) => {
                     index.reserve_list()?;
-                    with alloc = self.alloc { lists.try_extend_from_slice(tys) }.map_err(table_alloc)?;
+                    ({ let alloc = self.alloc; lists.try_extend_from_slice(tys, alloc) }).map_err(table_alloc)?;
                     file_list(index, hash, new)
                 }
             },
@@ -2883,7 +2885,7 @@ impl<'a> OwnTys<'a> {
 }
 
 /// Sentinel word used for unused slots in [`EncodedTyNode`].
-pub const ENCODED_TY_NONE: u32 = u32::MAX;
+pub(crate) const ENCODED_TY_NONE: u32 = u32::MAX;
 
 /// Fixed-width encoded portable type node (ten 32-bit words with no layout padding).
 /// [`PTysView`] reads these columns in place and decodes each node on demand.
@@ -2895,41 +2897,41 @@ pub struct EncodedTyNode {
 }
 
 /// Stable tag numbers for [`EncodedTyNode`].
-pub mod encoded_ty_tag {
-    pub const BOOL: u32 = 1;
-    pub const CHAR: u32 = 2;
-    pub const INT: u32 = 3;
-    pub const UINT: u32 = 4;
-    pub const FLOAT: u32 = 5;
-    pub const STR: u32 = 6;
-    pub const NEVER: u32 = 7;
-    pub const TUPLE: u32 = 8;
-    pub const REF: u32 = 9;
-    pub const PTR: u32 = 10;
-    pub const ARRAY: u32 = 11;
-    pub const SLICE: u32 = 12;
-    pub const PAT: u32 = 13;
-    pub const ADT: u32 = 14;
-    pub const FN_DEF: u32 = 15;
-    pub const FN_PTR: u32 = 16;
-    pub const CLOSURE: u32 = 17;
-    pub const FUTURE: u32 = 18;
-    pub const COROUTINE: u32 = 19;
-    pub const PARAM: u32 = 20;
-    pub const ALIAS: u32 = 21;
-    pub const OPAQUE: u32 = 22;
-    pub const INFER: u32 = 23;
-    pub const ERROR: u32 = 24;
-    pub const CONST_VALUE: u32 = 25;
-    pub const CONST_PARAM: u32 = 26;
-    pub const DYNAMIC: u32 = 27;
-    pub const EX_TRAIT: u32 = 28;
-    pub const EX_PROJ: u32 = 29;
-    pub const EX_AUTO: u32 = 30;
-    pub const FOREIGN: u32 = 31;
-    pub const RECORD: u32 = 32;
-    pub const UNION: u32 = 33;
-    pub const OUT_REF: u32 = 34;
+pub(crate) mod encoded_ty_tag {
+    pub(crate) const BOOL: u32 = 1;
+    pub(crate) const CHAR: u32 = 2;
+    pub(crate) const INT: u32 = 3;
+    pub(crate) const UINT: u32 = 4;
+    pub(crate) const FLOAT: u32 = 5;
+    pub(crate) const STR: u32 = 6;
+    pub(crate) const NEVER: u32 = 7;
+    pub(crate) const TUPLE: u32 = 8;
+    pub(crate) const REF: u32 = 9;
+    pub(crate) const PTR: u32 = 10;
+    pub(crate) const ARRAY: u32 = 11;
+    pub(crate) const SLICE: u32 = 12;
+    pub(crate) const PAT: u32 = 13;
+    pub(crate) const ADT: u32 = 14;
+    pub(crate) const FN_DEF: u32 = 15;
+    pub(crate) const FN_PTR: u32 = 16;
+    pub(crate) const CLOSURE: u32 = 17;
+    pub(crate) const FUTURE: u32 = 18;
+    pub(crate) const COROUTINE: u32 = 19;
+    pub(crate) const PARAM: u32 = 20;
+    pub(crate) const ALIAS: u32 = 21;
+    pub(crate) const OPAQUE: u32 = 22;
+    pub(crate) const INFER: u32 = 23;
+    pub(crate) const ERROR: u32 = 24;
+    pub(crate) const CONST_VALUE: u32 = 25;
+    pub(crate) const CONST_PARAM: u32 = 26;
+    pub(crate) const DYNAMIC: u32 = 27;
+    pub(crate) const EX_TRAIT: u32 = 28;
+    pub(crate) const EX_PROJ: u32 = 29;
+    pub(crate) const EX_AUTO: u32 = 30;
+    pub(crate) const FOREIGN: u32 = 31;
+    pub(crate) const RECORD: u32 = 32;
+    pub(crate) const UNION: u32 = 33;
+    pub(crate) const OUT_REF: u32 = 34;
 }
 
 const fn split_u128_words(v: u128) -> (u32, u32, u32, u32) {
@@ -2991,7 +2993,7 @@ const fn decode_mutbl_word(code: u32) -> Option<Mutbl> {
 }
 
 /// Encodes one [`PNode`] into its canonical 40-byte [`EncodedTyNode`].
-pub fn encode_pnode(n: PNode) -> EncodedTyNode {
+pub(crate) fn encode_pnode(n: PNode) -> EncodedTyNode {
     let [mut w0, mut w1, mut w2, mut w3, mut w4, mut w5, mut w6, mut w7, mut w8] = [ENCODED_TY_NONE; 9];
     let split_u64 = |v: u64| (Cast::<u64, u32>::truncate(v), Cast::<u64, u32>::truncate(v >> 32));
     let tag = match n {
@@ -3118,7 +3120,7 @@ pub fn encode_pnode(n: PNode) -> EncodedTyNode {
 }
 
 /// Decodes an [`EncodedTyNode`] strictly, refusing any non-canonical unused word.
-pub fn decode_pnode(r: EncodedTyNode) -> Option<PNode> {
+pub(crate) fn decode_pnode(r: EncodedTyNode) -> Option<PNode> {
     let [w0, w1, w2, w3, w4, w5, w6, w7, w8] = r.w;
     let key = || ItemKey(join_u128_words([w0, w1, w2, w3]));
     let list = |start: u32, len: u32| {
@@ -3334,9 +3336,10 @@ impl<'b> PTysView<'b> {
 
     pub(crate) fn collect_children(
         &self, node: PNode, out: &mut blaze_own::cap::Vec<PTy>,
-    ) -> Result<(), CheckError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), CheckError> {
         let mut sink = ChildSink {
-            push: |p| with alloc = alloc { out.try_push(p) }.map_err(|r| table_alloc(r.why)),
+            push: |p| { out.try_push(p, alloc) }.map_err(|r| table_alloc(r.why)),
             result: Ok(()),
         };
         self.children_of(node, &mut sink)?;
@@ -3583,7 +3586,7 @@ impl<'a> PortableTys<'a> {
         let mut schemas = HashMap::new_in(alloc);
         let mut indexed = false;
         let mut remaining = crate::machine::MAX_TYPE_STEPS;
-        with alloc = alloc { stack.try_push((root, false)) }.map_err(|r| table_alloc(r.why))?;
+        ({ stack.try_push((root, false), alloc) }).map_err(|r| table_alloc(r.why))?;
         while let Some((at, expanded)) = stack.pop() {
             if mapped.contains_key(&at) {
                 continue;
@@ -3612,20 +3615,20 @@ impl<'a> PortableTys<'a> {
                 }
                 if let Some(fields) = schemas.remove(&schema) {
                     name_buf.clear();
-                    with alloc = alloc { name_buf.try_extend_from_iter(fields.iter().copied().map(Name)) }
+                    ({ name_buf.try_extend_from_iter(fields.iter().copied().map(Name), alloc) })
                         .map_err(table_alloc)?;
                     self.register_record_schema(schema, &name_buf)?;
                 }
             }
             children.clear();
-            with alloc = alloc { src.collect_children(node, &mut children) }?;
+            ({ src.collect_children(node, &mut children, alloc) })?;
             if children.is_empty() {
                 let value = self.rebuild(node, &children, src.record_defaults_tag(at))?;
                 mapped.insert(at, value);
                 continue;
             }
             if !expanded {
-                with alloc = alloc { schedule_children(&mut stack, &mut remaining, at, &children) }?;
+                ({ schedule_children(&mut stack, &mut remaining, at, &children, alloc) })?;
                 continue;
             }
             for child in children.iter_mut() {

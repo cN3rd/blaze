@@ -4,43 +4,43 @@
 
 use blaze_own::{Alloc, cap::Vec};
 
-pub fn u8(out: &mut Vec<u8>, value: u8) using alloc: Alloc<'_> {
-    out.push(value);
+pub(crate) fn u8(out: &mut Vec<u8>, value: u8, alloc: Alloc<'_>) {
+    out.push(value, alloc);
 }
 
-pub fn u16(out: &mut Vec<u8>, value: u16) using alloc: Alloc<'_> {
-    out.extend_from_slice(&value.to_le_bytes());
+pub(crate) fn u16(out: &mut Vec<u8>, value: u16, alloc: Alloc<'_>) {
+    out.extend_from_slice(&value.to_le_bytes(), alloc);
 }
 
-pub fn u32(out: &mut Vec<u8>, value: u32) using alloc: Alloc<'_> {
-    out.extend_from_slice(&value.to_le_bytes());
+pub(crate) fn u32(out: &mut Vec<u8>, value: u32, alloc: Alloc<'_>) {
+    out.extend_from_slice(&value.to_le_bytes(), alloc);
 }
 
-pub fn u64(out: &mut Vec<u8>, value: u64) using alloc: Alloc<'_> {
-    out.extend_from_slice(&value.to_le_bytes());
+pub(crate) fn u64(out: &mut Vec<u8>, value: u64, alloc: Alloc<'_>) {
+    out.extend_from_slice(&value.to_le_bytes(), alloc);
 }
 
-pub fn uleb(out: &mut Vec<u8>, value: u64) using alloc: Alloc<'_> {
+pub(crate) fn uleb(out: &mut Vec<u8>, value: u64, alloc: Alloc<'_>) {
     if let Ok(byte) = u8::try_from(value) {
         if byte < 0x80 {
-            out.push(byte);
+            out.push(byte, alloc);
             return;
         }
     }
     let (bytes, len) = blaze_leb128::encode_u64(value);
-    out.extend_from_iter(bytes.iter().copied().take(len));
+    out.extend_from_iter(bytes.iter().copied().take(len), alloc);
 }
 
-pub fn sleb(out: &mut Vec<u8>, value: i64) using alloc: Alloc<'_> {
+pub(crate) fn sleb(out: &mut Vec<u8>, value: i64, alloc: Alloc<'_>) {
     if let Ok(byte) = i8::try_from(value) {
         if (-64..64).contains(&byte) {
             let [bits] = byte.to_le_bytes();
-            out.push(bits & 0x7f);
+            out.push(bits & 0x7f, alloc);
             return;
         }
     }
     let (bytes, len) = blaze_leb128::encode_i64(value);
-    out.extend_from_iter(bytes.iter().copied().take(len));
+    out.extend_from_iter(bytes.iter().copied().take(len), alloc);
 }
 
 /// Refuse invalid alignment and unrepresentable buffer lengths before resizing.
@@ -49,13 +49,14 @@ pub(crate) fn pad<E>(
     align: usize,
     invalid: E,
     allocation: impl FnOnce(blaze_own::AllocFailure) -> E,
-) -> Result<(), E> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), E> {
     if !align.is_power_of_two() {
         return Err(invalid);
     }
     let mask = align - 1;
     let len = out.len().checked_add(mask).ok_or(invalid)? & !mask;
-    out.try_resize(len, 0).map_err(allocation)
+    out.try_resize(len, 0, alloc).map_err(allocation)
 }
 
 /// Stage-0 needs an explicit guard for disjoint mutable ranges.
@@ -67,51 +68,51 @@ pub(crate) fn split_mut<T>(#[blaze::consumes] bytes: &mut [T], at: usize) -> Opt
 }
 
 #[inline]
-pub fn put32(out: &mut [u8], at: usize, value: u32) -> Option<()> {
+pub(crate) fn put32(out: &mut [u8], at: usize, value: u32) -> Option<()> {
     let field: &mut [u8; 4] = out.get_mut(at..)?.get_mut(..4)?.try_into().ok()?;
     *field = value.to_le_bytes();
     Some(())
 }
 
 #[inline]
-pub fn put64(out: &mut [u8], at: usize, value: u64) -> Option<()> {
+pub(crate) fn put64(out: &mut [u8], at: usize, value: u64) -> Option<()> {
     let field: &mut [u8; 8] = out.get_mut(at..)?.get_mut(..8)?.try_into().ok()?;
     *field = value.to_le_bytes();
     Some(())
 }
 
 #[inline]
-pub fn rd_u16(bytes: &[u8], at: usize) -> Option<u16> {
+pub(crate) fn rd_u16(bytes: &[u8], at: usize) -> Option<u16> {
     let field = bytes.get(at..)?.get(..2)?.try_into().ok()?;
     Some(u16::from_le_bytes(field))
 }
 
 #[inline]
-pub fn rd_u32(bytes: &[u8], at: usize) -> Option<u32> {
+pub(crate) fn rd_u32(bytes: &[u8], at: usize) -> Option<u32> {
     let field = bytes.get(at..)?.get(..4)?.try_into().ok()?;
     Some(u32::from_le_bytes(field))
 }
 
 #[inline]
-pub fn rd_u64(bytes: &[u8], at: usize) -> Option<u64> {
+pub(crate) fn rd_u64(bytes: &[u8], at: usize) -> Option<u64> {
     let field = bytes.get(at..)?.get(..8)?.try_into().ok()?;
     Some(u64::from_le_bytes(field))
 }
 
 #[inline]
-pub fn rd_be32(bytes: &[u8], at: usize) -> Option<u32> {
+pub(crate) fn rd_be32(bytes: &[u8], at: usize) -> Option<u32> {
     let field = bytes.get(at..)?.get(..4)?.try_into().ok()?;
     Some(u32::from_be_bytes(field))
 }
 
 #[inline]
-pub fn rd_be64(bytes: &[u8], at: usize) -> Option<u64> {
+pub(crate) fn rd_be64(bytes: &[u8], at: usize) -> Option<u64> {
     let field = bytes.get(at..)?.get(..8)?.try_into().ok()?;
     Some(u64::from_be_bytes(field))
 }
 
 #[inline]
-pub fn eq_name16(field: &[u8], expected: &[u8]) -> bool {
+pub(crate) fn eq_name16(field: &[u8], expected: &[u8]) -> bool {
     field.len() == 16 && field.strip_prefix(expected).map_or(false, |tail| tail.iter().all(|&b| b == 0))
 }
 
@@ -175,21 +176,21 @@ mod tests {
     #[test]
     fn rejects_invalid_padding_before_growing() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut bytes = Vec::new();
-            bytes.push(1);
+            bytes.push(1, alloc);
             for align in [0, 3] {
-                assert_eq!(pad(&mut bytes, align, None, Some), Err(None));
+                assert_eq!(pad(&mut bytes, align, None, Some, alloc), Err(None));
                 assert_eq!(bytes.as_slice(), &[1]);
             }
             assert!(matches!(
-                pad(&mut bytes, 1usize << (usize::BITS - 1), None, Some),
+                pad(&mut bytes, 1usize << (usize::BITS - 1), None, Some, alloc),
                 Err(Some(blaze_own::AllocFailure::CapacityOverflow { .. }))
             ));
             assert_eq!(bytes.as_slice(), &[1]);
-            assert_eq!(pad(&mut bytes, 4, None, Some), Ok(()));
+            assert_eq!(pad(&mut bytes, 4, None, Some, alloc), Ok(()));
             assert_eq!(bytes.as_slice(), &[1, 0, 0, 0]);
-            bytes.free();
+            bytes.free(alloc);
         }
     }
 }

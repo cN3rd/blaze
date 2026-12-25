@@ -186,19 +186,19 @@ fn check(what: &str, got: CallWrites, names: &[&str], want: Want) {
 #[test]
 fn every_summary_is_as_derived_by_hand() {
     task(Tag::Expand, |frame| {
-        with alloc = Alloc::of(frame) {
-            check_summaries();
+        { let alloc = Alloc::of(frame);
+            check_summaries(alloc);
         }
     });
 }
 
-fn check_summaries() using alloc: Alloc<'_> {
+fn check_summaries(alloc: Alloc<'_>) {
     let mut names = guard(CapVec::<&'static str>::new(), alloc);
     let mut defs = guard(CapVec::<MacroDefinition<'_>>::new(), alloc);
     for row in ROWS {
         let body = crate::ok(lex(row.body, Edition::E2021, alloc));
-        names.0.push(row.name);
-        defs.0.push(MacroDefinition::rules(body, at()));
+        names.0.push(row.name, alloc);
+        defs.0.push(MacroDefinition::rules(body, at()), alloc);
     }
     // Builtins (crate::writes, "Builtins and proc macros"): `stringify!` writes nothing, `include!`
     // may write anything, a builtin derive writes impls only.
@@ -208,27 +208,27 @@ fn check_summaries() using alloc: Alloc<'_> {
     let set = Set { names: &names.0, defs: &defs.0 };
     let mut out = guard(CapVec::<&str>::new(), alloc);
     for (row, def) in ROWS.iter().zip(defs.0.iter()) {
-        let writes = crate::ok(macro_writes(def, &set));
-        let got = writes.for_call(None, &mut out.0);
+        let writes = crate::ok(macro_writes(def, &set, alloc));
+        let got = writes.for_call(None, &mut out.0, alloc);
         check(row.name, got, &out.0, row.def);
         if let Some((input, want)) = row.call {
             let input = crate::ok(lex(input, Edition::E2021, alloc));
             let mut call_out = guard(CapVec::<&str>::new(), alloc);
-            let got = writes.for_call(Some(&input), &mut call_out.0);
+            let got = writes.for_call(Some(&input), &mut call_out.0, alloc);
             check(row.name, got, &call_out.0, want);
         }
     }
-    let got = crate::ok(MacroWrites::of(&stringify)).for_call(None, &mut out.0);
+    let got = crate::ok(MacroWrites::of(&stringify, alloc)).for_call(None, &mut out.0, alloc);
     check("stringify", got, &out.0, Want::Only(&[], false));
-    let got = crate::ok(MacroWrites::of(&include)).for_call(None, &mut out.0);
+    let got = crate::ok(MacroWrites::of(&include, alloc)).for_call(None, &mut out.0, alloc);
     check("include", got, &out.0, Want::Any(AnyWhy::BuiltinFn(BuiltinFn::Include)));
-    let got = crate::ok(MacroWrites::of(&debug)).for_call(None, &mut out.0);
+    let got = crate::ok(MacroWrites::of(&debug, alloc)).for_call(None, &mut out.0, alloc);
     check("derive(Debug)", got, &out.0, Want::Only(&[], false));
     // The unfolded summary of `outer` lists its call and is Any until closed.
     let open = {
         let prepared = crate::ok(crate::prepare(&defs.0[5]));
-        MacroWrites::of_prepared(&prepared)
+        MacroWrites::of_prepared(&prepared, alloc)
     };
     assert_eq!(open.open_calls().len(), 1, "outer's one nested call, unfolded");
-    assert_eq!(open.for_call(None, &mut out.0), CallWrites::Any(AnyWhy::NestedCall));
+    assert_eq!(open.for_call(None, &mut out.0, alloc), CallWrites::Any(AnyWhy::NestedCall));
 }

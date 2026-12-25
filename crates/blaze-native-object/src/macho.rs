@@ -119,7 +119,7 @@ struct Table {
 }
 
 /// Reads one Mach-O arm64 relocatable object in place.
-pub fn read<'a>(bytes: &'a [u8]) -> Result<Object<'a>, ReadError> using alloc: Alloc<'a> {
+pub fn read<'a>(bytes: &'a [u8], alloc: Alloc<'a>) -> Result<Object<'a>, ReadError> {
     fits(bytes)?;
     if u32_at(bytes, 0)? != MH_MAGIC_64 {
         return Err(ReadError::WrongFormat { want: Platform::MacosArm64 });
@@ -151,7 +151,7 @@ pub fn read<'a>(bytes: &'a [u8]) -> Result<Object<'a>, ReadError> using alloc: A
     let mut addresses = LinearGuard::new(Vec::<u64>::new(), move |v| v.drop_with(alloc));
     let mut tables = LinearGuard::new(Vec::<Table>::new(), move |v| v.drop_with(alloc));
     let mut ranges = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
-    push(&mut ranges, (0, cmds_end))?;
+    push(&mut ranges, (0, cmds_end), alloc)?;
     let mut vm_ranges = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
     let mut symtab = None;
     let mut dysymtab = None;
@@ -186,7 +186,7 @@ pub fn read<'a>(bytes: &'a [u8]) -> Result<Object<'a>, ReadError> using alloc: A
                 }
                 for n in 0..nsects {
                     let s = at + SEGMENT_LEN + n * SECTION_LEN;
-                    read_section(bytes, s, sections, &mut addresses, &mut tables, &mut ranges, &mut vm_ranges, vm..vm_end, file..file + len)?;
+                    read_section(bytes, s, sections, &mut addresses, &mut tables, &mut ranges, &mut vm_ranges, vm..vm_end, file..file + len, alloc)?;
                 }
             }
             LC_SYMTAB => {
@@ -207,10 +207,10 @@ pub fn read<'a>(bytes: &'a [u8]) -> Result<Object<'a>, ReadError> using alloc: A
                     return Err(ReadError::Malformed { what: "unterminated mach-o string table", at: at32(stroff) });
                 }
                 if nsyms != 0 {
-                    push(&mut ranges, (symoff, symoff + sym_len))?;
+                    push(&mut ranges, (symoff, symoff + sym_len), alloc)?;
                 }
                 if strsize != 0 {
-                    push(&mut ranges, (stroff, stroff + strsize))?;
+                    push(&mut ranges, (stroff, stroff + strsize), alloc)?;
                 }
                 symtab = Some((symoff, nsyms, stroff, strsize));
             }
@@ -221,7 +221,7 @@ pub fn read<'a>(bytes: &'a [u8]) -> Result<Object<'a>, ReadError> using alloc: A
                 dysymtab = Some(at);
                 // TOC, dylib_module_64, references, indirect symbols and two relocation arrays.
                 for (field, stride) in [(32, 8), (40, 56), (48, 4), (56, 4), (64, RELOC_LEN), (72, RELOC_LEN)] {
-                    auxiliary_table(bytes, at + field, stride, &mut ranges)?;
+                    auxiliary_table(bytes, at + field, stride, &mut ranges, alloc)?;
                 }
             }
             LC_BUILD_VERSION => {
@@ -234,7 +234,7 @@ pub fn read<'a>(bytes: &'a [u8]) -> Result<Object<'a>, ReadError> using alloc: A
                     return Err(ReadError::Malformed { what: "incorrect mach-o load command size", at: at32(at) });
                 }
                 if cmd != LC_VERSION_MIN_MACOSX {
-                    auxiliary_table(bytes, at + 8, 1, &mut ranges)?;
+                    auxiliary_table(bytes, at + 8, 1, &mut ranges, alloc)?;
                 }
             }
             LC_LINKER_OPTION => {
@@ -278,21 +278,21 @@ pub fn read<'a>(bytes: &'a [u8]) -> Result<Object<'a>, ReadError> using alloc: A
     }
 
     if let Some((symoff, nsyms, stroff, strsize)) = symtab {
-        let strtab = LinearGuard::new(Names::new(slice(bytes, stroff, strsize)?, 0).map_err(ReadError::Alloc)?, |v| v.drop_with(alloc));
+        let strtab = LinearGuard::new(Names::new(slice(bytes, stroff, strsize)?, 0, alloc).map_err(ReadError::Alloc)?, |v| v.drop_with(alloc));
         for n in 0..nsyms {
             let symbol = read_symbol(bytes, symoff + n * NLIST_LEN, &strtab, &addresses, sections)?;
-            push(symbols, symbol)?;
+            push(symbols, symbol, alloc)?;
         }
     }
 
     for table in tables.iter() {
-        read_relocs(bytes, *table, sections, &addresses, symbols.len(), relocs)?;
+        read_relocs(bytes, *table, sections, &addresses, symbols.len(), relocs, alloc)?;
     }
     finish_relocs(relocs, sections, Platform::MacosArm64)?;
 
     for section in sections.iter() {
         if section.kind == SectionKind::CompactUnwind {
-            read_compact_unwind(section, sections, relocs, symbols, unwind)?;
+            read_compact_unwind(section, sections, relocs, symbols, unwind, alloc)?;
         }
     }
 
@@ -300,7 +300,7 @@ pub fn read<'a>(bytes: &'a [u8]) -> Result<Object<'a>, ReadError> using alloc: A
 }
 
 /// An offset/count pair in a load command, bounded before recording the occupied bytes.
-fn auxiliary_table(bytes: &[u8], field: usize, stride: usize, ranges: &mut Vec<(usize, usize)>) -> Result<(), ReadError> using alloc: Alloc<'_> {
+fn auxiliary_table(bytes: &[u8], field: usize, stride: usize, ranges: &mut Vec<(usize, usize)>, alloc: Alloc<'_>) -> Result<(), ReadError> {
     let start = index(u64::from(u32_at(bytes, field)?), field)?;
     let count = index(u64::from(u32_at(bytes, field + 4)?), field + 4)?;
     let end = offset(start, count, stride, field)?;
@@ -308,7 +308,7 @@ fn auxiliary_table(bytes: &[u8], field: usize, stride: usize, ranges: &mut Vec<(
         return Err(ReadError::Truncated { at: at32(start) });
     }
     if count != 0 {
-        push(ranges, (start, end))?;
+        push(ranges, (start, end), alloc)?;
     }
     Ok(())
 }
@@ -324,7 +324,8 @@ fn read_section<'a>(
     vm_ranges: &mut Vec<(u64, u64, usize)>,
     vm: core::ops::Range<u64>,
     file: core::ops::Range<usize>,
-) -> Result<(), ReadError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ReadError> {
     let name = trim_nul(slice(bytes, at, 16)?);
     let segment = trim_nul(slice(bytes, at + 16, 16)?);
     let addr = u64_at(bytes, at + 32)?;
@@ -342,7 +343,7 @@ fn read_section<'a>(
     if size != 0 {
         let end = addr.checked_add(size).filter(|&end| addr >= vm.start && end <= vm.end && addr % (1u64 << align_log2) == 0)
             .ok_or(ReadError::Malformed { what: "misaligned or out-of-segment mach-o section", at: at32(at + 32) })?;
-        push(vm_ranges, (addr, end, at + 32))?;
+        push(vm_ranges, (addr, end, at + 32), alloc)?;
     }
     let contents: &[u8] = match kind {
         SectionKind::ZeroFill | SectionKind::ThreadZero => &[],
@@ -361,17 +362,17 @@ fn read_section<'a>(
         if file_offset < file.start || file_offset + contents.len() > file.end {
             return Err(ReadError::Malformed { what: "mach-o section outside its segment's file bytes", at: at32(at + 48) });
         }
-        push(ranges, (file_offset, file_offset + contents.len()))?;
+        push(ranges, (file_offset, file_offset + contents.len()), alloc)?;
     }
-    push(sections, Section { segment, name, kind, align_log2, bytes: contents, size, relocs: 0..0 })?;
-    push(addresses, addr)?;
+    push(sections, Section { segment, name, kind, align_log2, bytes: contents, size, relocs: 0..0 }, alloc)?;
+    push(addresses, addr, alloc)?;
     if nreloc > 0 {
         let end = offset(reloff, nreloc, RELOC_LEN, at + 56)?;
         if end > bytes.len() {
             return Err(ReadError::Truncated { at: at32(reloff) });
         }
-        push(ranges, (reloff, end))?;
-        push(tables, Table { section: number, reloff, nreloc })?;
+        push(ranges, (reloff, end), alloc)?;
+        push(tables, Table { section: number, reloff, nreloc }, alloc)?;
     }
     Ok(())
 }
@@ -505,7 +506,7 @@ fn raw_at(bytes: &[u8], at: usize) -> Result<Raw, ReadError> {
 }
 
 /// One section's relocation table, ADDEND and SUBTRACTOR pairs folded into one [`Reloc`] each.
-fn read_relocs(bytes: &[u8], table: Table, sections: &[Section<'_>], addresses: &[u64], nsyms: usize, relocs: &mut Vec<Reloc>) -> Result<(), ReadError> using alloc: Alloc<'_> {
+fn read_relocs(bytes: &[u8], table: Table, sections: &[Section<'_>], addresses: &[u64], nsyms: usize, relocs: &mut Vec<Reloc>, alloc: Alloc<'_>) -> Result<(), ReadError> {
     let section = sections.get(index(u64::from(table.section), table.reloff)?).ok_or(ReadError::Malformed {
         what: "mach-o relocation table names no section", at: at32(table.reloff),
     })?;
@@ -564,7 +565,7 @@ fn read_relocs(bytes: &[u8], table: Table, sections: &[Section<'_>], addresses: 
                 one(raw, 0, table.section, section, addresses, nsyms)?
             }
         };
-        push(relocs, reloc)?;
+        push(relocs, reloc, alloc)?;
     }
     Ok(())
 }
@@ -752,7 +753,7 @@ fn point_of(reloc: &Reloc, symbols: &[Symbol<'_>], what: &'static str) -> Result
 
 /// The rows of one `__LD,__compact_unwind` section; `Malformed`'s `at` here is the row's
 /// offset in the section.
-fn read_compact_unwind(section: &Section<'_>, sections: &[Section<'_>], relocs: &[Reloc], symbols: &[Symbol<'_>], unwind: &mut Vec<UnwindRow>) -> Result<(), ReadError> using alloc: Alloc<'_> {
+fn read_compact_unwind(section: &Section<'_>, sections: &[Section<'_>], relocs: &[Reloc], symbols: &[Symbol<'_>], unwind: &mut Vec<UnwindRow>, alloc: Alloc<'_>) -> Result<(), ReadError> {
     if section.bytes.len() % COMPACT_UNWIND_ROW != 0 {
         return Err(ReadError::Malformed { what: "__compact_unwind's size is not a multiple of 32", at: 0 });
     }
@@ -804,7 +805,7 @@ fn read_compact_unwind(section: &Section<'_>, sections: &[Section<'_>], relocs: 
                 return Err(ReadError::Malformed { what: "compact unwind LSDA outside its section", at: row_at });
             }
         }
-        push(unwind, UnwindRow { function, length, encoding: u32_at(section.bytes, base + 12)?, personality, lsda })?;
+        push(unwind, UnwindRow { function, length, encoding: u32_at(section.bytes, base + 12)?, personality, lsda }, alloc)?;
     }
     Ok(())
 }

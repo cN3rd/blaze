@@ -266,8 +266,8 @@ impl<'a> Engine<'a> {
         root: Node,
         ctx: u8,
     ) -> Result<Node, H::Error> {
-        with alloc = self.main.alloc {
-            run_on(&mut self.main, Some(&mut self.spare), tys, vars, vo, h, root, ctx)
+        { let alloc = self.main.alloc;
+            run_on(&mut self.main, Some(&mut self.spare), tys, vars, vo, h, root, ctx, alloc)
         }
     }
 }
@@ -290,7 +290,8 @@ fn run_on<H: Hook>(
     h: &mut H,
     root: Node,
     ctx: u8,
-) -> Result<Node, H::Error> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Node, H::Error> {
     st.stack.clear();
     st.out.clear();
     for memo in &mut st.memo {
@@ -298,45 +299,45 @@ fn run_on<H: Hook>(
     }
     st.want.clear();
     st.pend.clear();
-    st.stack.push(Frame { node: root, depth: 0, def: 0, base: 0, ctx, op: ENTER, rule: RULE_SAME, in_list: false });
+    st.stack.push(Frame { node: root, depth: 0, def: 0, base: 0, ctx, op: ENTER, rule: RULE_SAME, in_list: false }, alloc);
     while let Some(f) = st.stack.pop() {
         let alias = f.ctx & IN_ALIAS != 0;
         let bank = usize::from(alias);
         match f.op {
             ENTER => {
                 if h.skip(tys.node_flags(f.node), f.depth) {
-                    st.out.push(f.node);
+                    st.out.push(f.node, alloc);
                     continue;
                 }
                 let key = (f.rule == RULE_SAME).then(|| memo_key(f.node, f.depth, f.ctx));
                 if let Some(r) = key.and_then(|k| st.memo[bank].get(k)) {
-                    st.out.push(Node(r));
+                    st.out.push(Node(r), alloc);
                     continue;
                 }
                 match h.pre(tys, vars, f.node, f.depth, f.ctx)? {
-                    Step::Keep => st.out.push(f.node),
+                    Step::Keep => st.out.push(f.node, alloc),
                     Step::Replace(n) => {
                         if let Some(k) = key {
                             st.memo[bank].insert(k, n.bits());
                         }
-                        st.out.push(n);
+                        st.out.push(n, alloc);
                     }
                     Step::ShiftIn(n, by) => {
                         // Shift itself never requests another landing.
                         let Some(sp) = spare.as_deref_mut() else { panic!("blaze-ty: nested argument shift") };
                         let mut shift = Shift { by, out: false };
-                        let r = run_on(sp, None, tys, vars, &mut AllInvariant, &mut shift, n, ctx_of(Variance::Invariant))
+                        let r = run_on(sp, None, tys, vars, &mut AllInvariant, &mut shift, n, ctx_of(Variance::Invariant), alloc)
                             .map_err(H::landing_error)?;
                         if let Some(k) = key {
                             st.memo[bank].insert(k, r.bits());
                         }
-                        st.out.push(r);
+                        st.out.push(r, alloc);
                     }
                     Step::Again(n) => {
-                        st.stack.push(Frame { op: ALIAS, ..f });
-                        st.stack.push(Frame { node: n, op: ENTER, rule: RULE_SAME, def: 0, ..f });
+                        st.stack.push(Frame { op: ALIAS, ..f }, alloc);
+                        st.stack.push(Frame { node: n, op: ENTER, rule: RULE_SAME, def: 0, ..f }, alloc);
                     }
-                    Step::Descend => descend(st, tys, vo, f),
+                    Step::Descend => descend(st, tys, vo, f, alloc),
                 }
             }
             EXIT => {
@@ -382,16 +383,16 @@ fn run_on<H: Hook>(
                     } else {
                         // Interned at the list's exit, with its siblings; `n` holds the place.
                         st.out.truncate(base);
-                        st.out.push(n);
-                        st.want.push(Want { tag: n.tag(), kind: k, a: na, b: nb });
+                        st.out.push(n, alloc);
+                        st.want.push(Want { tag: n.tag(), kind: k, a: na, b: nb }, alloc);
                         // A list element is always entered with RULE_SAME.
                         debug_assert_eq!(f.rule, RULE_SAME);
-                        st.pend.push(Pend { at: f.base, alias, memo: key });
+                        st.pend.push(Pend { at: f.base, alias, memo: key }, alloc);
                         continue;
                     }
                 };
                 st.out.truncate(base);
-                st.out.push(result);
+                st.out.push(result, alloc);
                 if f.rule == RULE_SAME {
                     st.memo[bank].insert(key, result.bits());
                 }
@@ -414,10 +415,10 @@ fn run_on<H: Hook>(
 
 /// Pushes `f`'s exit and its children's entries, last child first.
 #[inline]
-fn descend(st: &mut Stacks<'_>, tys: &Tys<'_>, vo: &mut dyn VarianceOf, f: Frame) using alloc: Alloc<'_> {
+fn descend(st: &mut Stacks<'_>, tys: &Tys<'_>, vo: &mut dyn VarianceOf, f: Frame, alloc: Alloc<'_>) {
     let n = f.node;
     let Some(base) = crate::ids::row(st.out.len()) else { panic!("blaze-ty: a fold's result stack is full (rule 18)") };
-    st.stack.push(Frame { op: EXIT, base, ..f });
+    st.stack.push(Frame { op: EXIT, base, ..f }, alloc);
     let v = variance_of(f.ctx);
     let alias = f.ctx & IN_ALIAS;
     if n.tag() == TAG_LIST {
@@ -436,7 +437,8 @@ fn descend(st: &mut Stacks<'_>, tys: &Tys<'_>, vo: &mut dyn VarianceOf, f: Frame
                 op: ENTER,
                 rule: RULE_SAME,
                 in_list: true,
-            });
+            },
+            alloc);
         }
         return;
     }
@@ -448,12 +450,12 @@ fn descend(st: &mut Stacks<'_>, tys: &Tys<'_>, vo: &mut dyn VarianceOf, f: Frame
     if d.b == Role::Child {
         let (pv, rule) = position(n.tag(), k, true);
         let ctx = ctx_of(v.xform(pv)) | alias;
-        st.stack.push(Frame { node: Node(b), depth, def, base: 0, ctx, op: ENTER, rule, in_list: false });
+        st.stack.push(Frame { node: Node(b), depth, def, base: 0, ctx, op: ENTER, rule, in_list: false }, alloc);
     }
     if d.a == Role::Child {
         let (pv, rule) = position(n.tag(), k, false);
         let ctx = ctx_of(v.xform(pv)) | alias;
-        st.stack.push(Frame { node: Node(a), depth, def, base: 0, ctx, op: ENTER, rule, in_list: false });
+        st.stack.push(Frame { node: Node(a), depth, def, base: 0, ctx, op: ENTER, rule, in_list: false }, alloc);
     }
 }
 

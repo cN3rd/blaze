@@ -35,7 +35,8 @@ pub(super) fn check_at(
     view: &View<'_, '_>,
     cands: &mut Vec<Cand>,
     i: usize,
-) -> Result<(), LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LintError> {
     if !view.scope.blaze_edition {
         return Ok(());
     }
@@ -88,7 +89,7 @@ pub(super) fn check_at(
     };
     if !view.safety_allowed(i, RULE.rule) {
         // Syntax alone cannot prove a request operand or the enclosing effect.
-        cands.try_push(Cand { template: RULE.template, range, arg: Some(Arg::Int(kind)), plan: Plan::None })?;
+        cands.try_push(Cand { template: RULE.template, range, arg: Some(Arg::Int(kind)), plan: Plan::None }, alloc)?;
     }
     Ok(())
 }

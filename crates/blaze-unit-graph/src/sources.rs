@@ -455,7 +455,7 @@ fn git_package<'a>(c: &mut Commit<'a>, view: &PackView<'_>, name: &str, version:
         }
     }
     if c.scan.is_none() {
-        let mut entries = Some(with alloc = alloc { scan(view, name, version) }?);
+        let mut entries = Some({ scan(view, name, version, alloc) }?);
         blaze_own::swap_linear(&mut c.scan, &mut entries);
     }
     let invalid_scan = || SourceError::Plan {
@@ -522,7 +522,7 @@ fn manifest_text<'b, 'a>(bytes: &'b [u8], package: &str, path: &str, alloc: Allo
 /// Every `(package.name, directory)` of a commit's record, sorted. A manifest that does not
 /// parse names no package here (cargo skips a nested manifest it cannot read the same way); a
 /// package that lives only in one is then [`SourceError::NoManifest`], never guessed.
-fn scan<'a>(view: &PackView<'_>, package: &str, version: &Text<'a>) -> Result<Scratch<'a, (Text<'a>, Text<'a>)>, SourceError<'a>> using alloc: Alloc<'a> {
+fn scan<'a>(view: &PackView<'_>, package: &str, version: &Text<'a>, alloc: Alloc<'a>) -> Result<Scratch<'a, (Text<'a>, Text<'a>)>, SourceError<'a>> {
     let mut out: Scratch<'a, (Text<'a>, Text<'a>)> = scratch(alloc);
     for entry in view.entries() {
         if entry.mode == Mode::Submodule {
@@ -572,7 +572,7 @@ fn lay_out<'a>(view: &PackView<'_>, start: &str, package: &str, version: &Text<'
                     reader.manifest(path, text).map_err(refused)?;
                 }
                 Need::Listing(dir) => {
-                    let entries = with alloc = alloc { listing(view, dir) }
+                    let entries = { listing(view, dir, alloc) }
                         .map_err(|why| SourceError::Refused { package: own(package, alloc), version: own(version.as_str(), alloc), why })?;
                     reader.listing(dir, entries.as_ref().map(Scratch::as_slice));
                 }
@@ -585,7 +585,7 @@ fn lay_out<'a>(view: &PackView<'_>, start: &str, package: &str, version: &Text<'
 /// The entries of directory `dir` of a record (`""` is its root): the first path segment after
 /// `dir/` of each file under it. Files are sorted by path, so the files under one entry are
 /// together; `None` when no file is under `dir`.
-fn listing<'v, 'a>(view: &PackView<'v>, dir: &str) -> Result<Option<Scratch<'a, Entry<'v>>>, PackRefused> using alloc: Alloc<'a> {
+fn listing<'v, 'a>(view: &PackView<'v>, dir: &str, alloc: Alloc<'a>) -> Result<Option<Scratch<'a, Entry<'v>>>, PackRefused> {
     if !dir.is_empty() {
         if let Some(sub) = view.submodule_covering(dir) {
             return Err(PackRefused::Submodule {

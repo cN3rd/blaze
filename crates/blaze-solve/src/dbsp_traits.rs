@@ -99,12 +99,12 @@ impl<K: Copy + Ord> ZSet<K> {
     }
 
     /// Creates a singleton Z-set (empty if `weight == 0`).
-    pub fn singleton(key: K, weight: ZWeight) -> Self using alloc: Alloc<'_> {
+    pub fn singleton(key: K, weight: ZWeight, alloc: Alloc<'_>) -> Self {
         if weight == 0 {
             return Self::new();
         }
-        let mut entries = Vec::with_capacity(1);
-        entries.push((key, weight));
+        let mut entries = Vec::with_capacity(1, alloc);
+        entries.push((key, weight), alloc);
         Self { entries }
     }
 
@@ -114,14 +114,16 @@ impl<K: Copy + Ord> ZSet<K> {
     /// exact same result in every input order.
     pub fn from_entries(
         entries: impl IntoIterator<Item = (K, ZWeight)>,
-    ) -> Result<Self, TraitDbspError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Self, TraitDbspError> {
         Self::from_wide_unsorted(|wide| {
             for (k, w) in entries {
                 if w != 0 {
-                    wide.push((k, i128::from(w)));
+                    wide.push((k, i128::from(w)), alloc);
                 }
             }
-        })
+        },
+        alloc)
     }
 
     /// Number of nonzero entries in the Z-set's support.
@@ -153,21 +155,21 @@ impl<K: Copy + Ord> ZSet<K> {
     }
 
     /// Clones this Z-set in the active allocator.
-    pub fn clone_in(&self) -> Self using alloc: Alloc<'_> {
-        Self { entries: self.entries.clone_in() }
+    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
+        Self { entries: self.entries.clone_in(alloc) }
     }
 
     /// Exact Z-set addition `self + other` in `O(|self| + |other|)` linear merge time.
-    pub fn add(&self, other: &Self) -> Result<Self, TraitDbspError> using alloc: Alloc<'_> {
-        Self::merge_signed(self.as_slice(), other.as_slice(), 1)
+    pub fn add(&self, other: &Self, alloc: Alloc<'_>) -> Result<Self, TraitDbspError> {
+        Self::merge_signed(self.as_slice(), other.as_slice(), 1, alloc)
     }
 
     /// Exact Z-set negation `-self` in `O(|self|)` time.
-    pub fn negate(&self) -> Result<Self, TraitDbspError> using alloc: Alloc<'_> {
-        let mut out = guard(Vec::<(K, ZWeight)>::with_capacity(self.len().min(4096)), alloc);
+    pub fn negate(&self, alloc: Alloc<'_>) -> Result<Self, TraitDbspError> {
+        let mut out = guard(Vec::<(K, ZWeight)>::with_capacity(self.len().min(4096), alloc), alloc);
         for &(key, weight) in self.as_slice() {
             let neg = weight.checked_neg().ok_or(TraitDbspError::WeightOverflow)?;
-            out.0.push((key, neg));
+            out.0.push((key, neg), alloc);
         }
         Ok(Self { entries: LinearGuard::dismiss(out).0 })
     }
@@ -176,28 +178,28 @@ impl<K: Copy + Ord> ZSet<K> {
     ///
     /// Atomic on overflow: if any entry overflows `i32`, `self` is left unchanged.
     /// The caller must supply the same allocator that owns `self`.
-    pub fn integrate(&mut self, delta: &Self) -> Result<(), TraitDbspError> using alloc: Alloc<'_> {
+    pub fn integrate(&mut self, delta: &Self, alloc: Alloc<'_>) -> Result<(), TraitDbspError> {
         if delta.is_empty() {
             return Ok(());
         }
-        let merged = self.add(delta)?;
+        let merged = self.add(delta, alloc)?;
         replace_linear(self, merged).drop_with(alloc);
         Ok(())
     }
 
     /// DBSP differentiation operator `D`: returns `current - previous` in linear merge time.
-    pub fn differentiate(previous: &Self, current: &Self) -> Result<Self, TraitDbspError>
-    using alloc: Alloc<'_> {
-        Self::merge_signed(current.as_slice(), previous.as_slice(), -1)
+    pub fn differentiate(previous: &Self, current: &Self, alloc: Alloc<'_>) -> Result<Self, TraitDbspError>
+{
+        Self::merge_signed(current.as_slice(), previous.as_slice(), -1, alloc)
     }
 
     /// DBSP `distinct` support projection: maps every entry with `weight > 0` to `weight = 1`
     /// and drops entries with `weight <= 0`.
-    pub fn distinct(&self) -> Self using alloc: Alloc<'_> {
-        let mut out = Vec::with_capacity(self.len().min(4096));
+    pub fn distinct(&self, alloc: Alloc<'_>) -> Self {
+        let mut out = Vec::with_capacity(self.len().min(4096), alloc);
         for &(key, weight) in self.as_slice() {
             if weight > 0 {
-                out.push((key, 1));
+                out.push((key, 1), alloc);
             }
         }
         Self { entries: out }
@@ -207,20 +209,21 @@ impl<K: Copy + Ord> ZSet<K> {
         lhs: &[(K, ZWeight)],
         rhs: &[(K, ZWeight)],
         rhs_sign: i64,
-    ) -> Result<Self, TraitDbspError> using alloc: Alloc<'_> {
-        let mut out = guard(Vec::<(K, ZWeight)>::with_capacity(lhs.len().saturating_add(rhs.len()).min(4096)), alloc);
+        alloc: Alloc<'_>,
+    ) -> Result<Self, TraitDbspError> {
+        let mut out = guard(Vec::<(K, ZWeight)>::with_capacity(lhs.len().saturating_add(rhs.len()).min(4096), alloc), alloc);
         let (mut left, mut right) = (lhs, rhs);
         while let (Some((&(lk, lw), ls)), Some((&(rk, rw), rs))) = (left.split_first(), right.split_first()) {
             match lk.cmp(&rk) {
                 Ordering::Less => {
-                    out.0.push((lk, lw));
+                    out.0.push((lk, lw), alloc);
                     left = ls;
                 }
                 Ordering::Greater => {
                     let sum = rhs_sign * i64::from(rw);
                     let w = narrow_weight(i128::from(sum))?;
                     if w != 0 {
-                        out.0.push((rk, w));
+                        out.0.push((rk, w), alloc);
                     }
                     right = rs;
                 }
@@ -228,7 +231,7 @@ impl<K: Copy + Ord> ZSet<K> {
                     let sum = i64::from(lw) + rhs_sign * i64::from(rw);
                     let w = narrow_weight(i128::from(sum))?;
                     if w != 0 {
-                        out.0.push((lk, w));
+                        out.0.push((lk, w), alloc);
                     }
                     left = ls;
                     right = rs;
@@ -236,13 +239,13 @@ impl<K: Copy + Ord> ZSet<K> {
             }
         }
         for &entry in left {
-            out.0.push(entry);
+            out.0.push(entry, alloc);
         }
         for &(rk, rw) in right {
             let sum = rhs_sign * i64::from(rw);
             let w = narrow_weight(i128::from(sum))?;
             if w != 0 {
-                out.0.push((rk, w));
+                out.0.push((rk, w), alloc);
             }
         }
         Ok(Self { entries: LinearGuard::dismiss(out).0 })
@@ -250,21 +253,22 @@ impl<K: Copy + Ord> ZSet<K> {
 
     fn from_wide_unsorted(
         build: impl FnOnce(&mut Vec<(K, i128)>),
-    ) -> Result<Self, TraitDbspError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Self, TraitDbspError> {
         let mut wide = guard(Vec::<(K, i128)>::new(), alloc);
         build(&mut wide.0);
         wide.0.as_mut_slice().sort_unstable_by(|a, b| a.0.cmp(&b.0));
         let Some((&(mut cur_key, mut acc), rest)) = wide.0.as_slice().split_first() else {
             return Ok(Self::new());
         };
-        let mut out = guard(Vec::<(K, ZWeight)>::with_capacity(wide.0.len().min(4096)), alloc);
+        let mut out = guard(Vec::<(K, ZWeight)>::with_capacity(wide.0.len().min(4096), alloc), alloc);
         for &(key, weight) in rest {
             if key == cur_key {
                 acc = acc.checked_add(weight).ok_or(TraitDbspError::WeightOverflow)?;
             } else {
                 if acc != 0 {
                     let w = narrow_weight(acc)?;
-                    out.0.push((cur_key, w));
+                    out.0.push((cur_key, w), alloc);
                 }
                 cur_key = key;
                 acc = weight;
@@ -272,7 +276,7 @@ impl<K: Copy + Ord> ZSet<K> {
         }
         if acc != 0 {
             let w = narrow_weight(acc)?;
-            out.0.push((cur_key, w));
+            out.0.push((cur_key, w), alloc);
         }
         Ok(Self { entries: LinearGuard::dismiss(out).0 })
     }
@@ -306,8 +310,8 @@ pub fn zset_join<K1, K2, Out, P, F>(
     b: &ZSet<K2>,
     matches: P,
     project: F,
+    alloc: Alloc<'_>,
 ) -> Result<ZSet<Out>, TraitDbspError>
-using alloc: Alloc<'_>
 where
     K1: Copy + Ord,
     K2: Copy + Ord,
@@ -316,8 +320,9 @@ where
     F: Fn(K1, K2) -> Out,
 {
     ZSet::from_wide_unsorted(|wide| {
-        append_join_product(wide, a, b, &matches, &project);
-    })
+        append_join_product(wide, a, b, &matches, &project, alloc);
+    },
+    alloc)
 }
 
 /// Exact DBSP bilinear incremental join:
@@ -329,8 +334,8 @@ pub fn bilinear_join<K1, K2, Out, P, F>(
     db: &ZSet<K2>,
     matches: P,
     project: F,
+    alloc: Alloc<'_>,
 ) -> Result<ZSet<Out>, TraitDbspError>
-using alloc: Alloc<'_>
 where
     K1: Copy + Ord,
     K2: Copy + Ord,
@@ -342,10 +347,11 @@ where
         return Ok(ZSet::new());
     }
     ZSet::from_wide_unsorted(|wide| {
-        append_join_product(wide, da, b, &matches, &project);
-        append_join_product(wide, a, db, &matches, &project);
-        append_join_product(wide, da, db, &matches, &project);
-    })
+        append_join_product(wide, da, b, &matches, &project, alloc);
+        append_join_product(wide, a, db, &matches, &project, alloc);
+        append_join_product(wide, da, db, &matches, &project, alloc);
+    },
+    alloc)
 }
 
 fn append_join_product<K1, K2, Out, P, F>(
@@ -354,7 +360,8 @@ fn append_join_product<K1, K2, Out, P, F>(
     rhs: &ZSet<K2>,
     matches: &P,
     project: &F,
-) using alloc: Alloc<'_>
+    alloc: Alloc<'_>,
+)
 where
     K1: Copy + Ord,
     K2: Copy + Ord,
@@ -368,7 +375,7 @@ where
     for &(lk, lw) in lhs.as_slice() {
         for &(rk, rw) in rhs.as_slice() {
             if matches(&lk, &rk) {
-                out.push((project(lk, rk), i128::from(lw) * i128::from(rw)));
+                out.push((project(lk, rk), i128::from(lw) * i128::from(rw)), alloc);
             }
         }
     }
@@ -818,14 +825,15 @@ impl<'storage> TraitImplBucket<'storage> {
         self.by_head.is_empty()
     }
 
-    fn insert(&mut self, entry: ImplEntry) using alloc: Alloc<'storage> {
+    fn insert(&mut self, entry: ImplEntry, alloc: Alloc<'storage>) {
         update_bucket(&mut self.by_head, entry.self_head, OrderMap::new, |bucket| {
-            let _previous: Option<_> = bucket.insert(entry.impl_id, entry);
-        });
+            let _previous: Option<_> = bucket.insert(entry.impl_id, entry, alloc);
+        },
+        alloc);
         if matches!(entry.self_head.0, Shape::Int(_) | Shape::Uint(_)) {
-            let _inserted: bool = self.int_heads.insert(entry.self_head);
+            let _inserted: bool = self.int_heads.insert(entry.self_head, alloc);
         } else if matches!(entry.self_head.0, Shape::Float(_)) {
-            let _inserted: bool = self.float_heads.insert(entry.self_head);
+            let _inserted: bool = self.float_heads.insert(entry.self_head, alloc);
         }
     }
 
@@ -998,22 +1006,22 @@ impl<'storage> IncrementalTraitSolver<'storage> {
     }
 
     /// Exports the current integrated `ImplTable` relation as a canonical sorted [`ZSet`].
-    pub fn impl_zset(&self) -> Result<ZSet<ImplEntry>, TraitDbspError> using alloc: Alloc<'_> {
-        ZSet::from_entries(self.impl_weights.iter().map(|(&k, &w)| (k, w)))
+    pub fn impl_zset(&self, alloc: Alloc<'_>) -> Result<ZSet<ImplEntry>, TraitDbspError> {
+        ZSet::from_entries(self.impl_weights.iter().map(|(&k, &w)| (k, w)), alloc)
     }
 
     /// Exports the current integrated `SuperTraitTable` relation as a canonical sorted [`ZSet`].
-    pub fn supertrait_zset(&self) -> Result<ZSet<SuperTraitEdge>, TraitDbspError>
-    using alloc: Alloc<'_> {
-        ZSet::from_entries(self.super_weights.iter().map(|(&k, &w)| (k, w)))
+    pub fn supertrait_zset(&self, alloc: Alloc<'_>) -> Result<ZSet<SuperTraitEdge>, TraitDbspError>
+{
+        ZSet::from_entries(self.super_weights.iter().map(|(&k, &w)| (k, w)), alloc)
     }
 
     /// Registers or updates metadata for a trait (such as `TraitFlags::MARKER` or
     /// `TraitFlags::COHERENT`), incrementally refreshing coherence and affected goals only for
     /// the fields that actually changed.
-    pub fn register_trait(&mut self, meta: TraitMeta) -> Result<DeltaReport, TraitDbspError>
-    using alloc: Alloc<'storage> {
-        self.register_trait_with_plant(meta, TraitDbspPlant::None)
+    pub fn register_trait(&mut self, meta: TraitMeta, alloc: Alloc<'storage>) -> Result<DeltaReport, TraitDbspError>
+{
+        self.register_trait_with_plant(meta, TraitDbspPlant::None, alloc)
     }
 
     /// Same as [`Self::register_trait`] with an explicit simulation fault plant.
@@ -1021,13 +1029,14 @@ impl<'storage> IncrementalTraitSolver<'storage> {
         &mut self,
         meta: TraitMeta,
         plant: TraitDbspPlant,
-    ) -> Result<DeltaReport, TraitDbspError> using alloc: Alloc<'storage> {
+        alloc: Alloc<'storage>,
+    ) -> Result<DeltaReport, TraitDbspError> {
         self.check_storage_alloc(alloc)?;
         let prev = self.trait_meta_of(meta.trait_id);
         if prev == meta {
             return Ok(DeltaReport::empty(self.active_goals.len()));
         }
-        let _previous: Option<_> = self.bind_storage(alloc).insert(meta.trait_id, meta);
+        let _previous: Option<_> = self.bind_storage(alloc).insert(meta.trait_id, meta, alloc);
 
         let marker_changed =
             prev.flags.has(TraitFlags::MARKER) != meta.flags.has(TraitFlags::MARKER);
@@ -1042,21 +1051,21 @@ impl<'storage> IncrementalTraitSolver<'storage> {
 
         let mut affected = guard((OrderSet::<TraitId>::new(), OrderSet::<TraitId>::new()), alloc);
         let (coherence_traits, selection_traits) = &mut affected.0;
-        let _inserted: bool = coherence_traits.insert(meta.trait_id);
+        let _inserted: bool = coherence_traits.insert(meta.trait_id, alloc);
 
         // Selection goals depend on MARKER (propagated to subtraits because subtrait goals check
         // supertrait ambiguity/uniqueness). AUTO and COHERENT affect coherence of descendants;
         // root-only intrinsic affects coherence of this trait alone.
         if inherited_coherence_changed {
-            self.propagate_subtraits(coherence_traits, plant);
+            self.propagate_subtraits(coherence_traits, plant, alloc);
         }
         for &tr in coherence_traits.iter() {
-            self.rebuild_trait_conflicts(tr);
+            self.rebuild_trait_conflicts(tr, alloc);
         }
 
         if marker_changed && !inherited_coherence_changed {
-            let _inserted: bool = selection_traits.insert(meta.trait_id);
-            self.propagate_subtraits(selection_traits, plant);
+            let _inserted: bool = selection_traits.insert(meta.trait_id, alloc);
+            self.propagate_subtraits(selection_traits, plant, alloc);
         }
         let selection: &OrderSet<TraitId> = if marker_changed && inherited_coherence_changed {
             coherence_traits
@@ -1069,28 +1078,29 @@ impl<'storage> IncrementalTraitSolver<'storage> {
             coherence_traits,
             coherence_traits,
             core::iter::empty(),
+            alloc,
         );
         Ok(report)
     }
 
     /// Registers a goal in `ActiveGoalTable` and `GoalDepIndex` (or returns its cached answer if
     /// already tracked).
-    pub fn register_goal(&mut self, goal: GoalKey) -> SolveOutcome using alloc: Alloc<'storage> {
+    pub fn register_goal(&mut self, goal: GoalKey, alloc: Alloc<'storage>) -> SolveOutcome {
         if let Some(&cached) = self.active_goals.get(&goal) {
             return cached;
         }
         let storage = self.trait_meta.as_ref().map_or(alloc, |meta| meta.1);
-        with alloc = storage {
+        { let alloc = storage;
             self.bind_storage(storage);
             let pair = (goal.trait_id, goal.self_head);
             let outcome = self.goal_deps.get(&pair)
                 .and_then(|goals| goals.0.iter().next())
                 .and_then(|first| self.active_goals.get(first))
                 .copied()
-                .unwrap_or_else(|| self.evaluate_goal_fresh(goal));
-            let _previous: Option<_> = self.active_goals.insert(goal, outcome);
-            update_bucket(&mut self.goal_deps, pair, OrderSet::new, |goals| goals.insert(goal));
-            update_bucket(&mut self.trait_goals, goal.trait_id, OrderSet::new, |goals| goals.insert(goal));
+                .unwrap_or_else(|| self.evaluate_goal_fresh(goal, alloc));
+            let _previous: Option<_> = self.active_goals.insert(goal, outcome, alloc);
+            update_bucket(&mut self.goal_deps, pair, OrderSet::new, |goals| goals.insert(goal, alloc), alloc);
+            update_bucket(&mut self.trait_goals, goal.trait_id, OrderSet::new, |goals| goals.insert(goal, alloc), alloc);
             outcome
         }
     }
@@ -1118,9 +1128,9 @@ impl<'storage> IncrementalTraitSolver<'storage> {
     /// Checks coherence strictly within the overlapping `(trait_id, self_head)` buckets,
     /// propagates affected `(trait_id, self_head)` keys through `SuperTraitTable` via semi-naive
     /// DBSP fixed-point iteration, and re-evaluates only the exact goals indexed in `GoalDepIndex`.
-    pub fn apply_impl_delta(&mut self, delta: ImplDelta<'_>) -> Result<DeltaReport, TraitDbspError>
-    using alloc: Alloc<'storage> {
-        self.apply_impl_delta_with_plant(delta, TraitDbspPlant::None)
+    pub fn apply_impl_delta(&mut self, delta: ImplDelta<'_>, alloc: Alloc<'storage>) -> Result<DeltaReport, TraitDbspError>
+{
+        self.apply_impl_delta_with_plant(delta, TraitDbspPlant::None, alloc)
     }
 
     /// Same as [`Self::apply_impl_delta`] with an explicit simulation fault plant.
@@ -1128,9 +1138,10 @@ impl<'storage> IncrementalTraitSolver<'storage> {
         &mut self,
         delta: ImplDelta<'_>,
         plant: TraitDbspPlant,
-    ) -> Result<DeltaReport, TraitDbspError> using alloc: Alloc<'storage> {
+        alloc: Alloc<'storage>,
+    ) -> Result<DeltaReport, TraitDbspError> {
         self.check_storage_alloc(alloc)?;
-        let batch = ZSet::from_entries(delta.as_slice().iter().copied())?;
+        let batch = ZSet::from_entries(delta.as_slice().iter().copied(), alloc)?;
         let batch = guard(batch, alloc);
         if batch.0.is_empty() {
             return Ok(DeltaReport::empty(self.active_goals.len()));
@@ -1152,13 +1163,13 @@ impl<'storage> IncrementalTraitSolver<'storage> {
             if next < 0 {
                 return Err(TraitDbspError::NegativeWeight { impl_id: entry.impl_id });
             }
-            if old == 0 && next > 0 && activating.insert(entry.impl_id, entry).is_some() {
+            if old == 0 && next > 0 && activating.insert(entry.impl_id, entry, alloc).is_some() {
                 // The batch is trait-major, so the first duplicate need not
                 // be the least conflicting ID across new and existing rows.
                 duplicate = Some(duplicate.map_or(entry.impl_id, |id| id.min(entry.impl_id)));
             }
             if old > 0 && next == 0 {
-                let _inserted: bool = retiring.insert(entry.impl_id);
+                let _inserted: bool = retiring.insert(entry.impl_id, alloc);
             }
         }
         if let Some(impl_id) = activating.keys().copied()
@@ -1185,7 +1196,7 @@ impl<'storage> IncrementalTraitSolver<'storage> {
             if next == 0 {
                 let _ = self.impl_weights.swap_remove(&entry);
             } else {
-                let _previous: Option<_> = self.impl_weights.insert(entry, next);
+                let _previous: Option<_> = self.impl_weights.insert(entry, next, alloc);
             }
             if old > 0 && next == 0 {
                 self.retract_active_impl(entry);
@@ -1198,6 +1209,7 @@ impl<'storage> IncrementalTraitSolver<'storage> {
                     touched_traits,
                     touched_whole_traits,
                     &mut touched_impl_heads.0,
+                    alloc,
                 );
             }
         }
@@ -1209,14 +1221,14 @@ impl<'storage> IncrementalTraitSolver<'storage> {
         for &entry in activating.values() {
             if current != Some(entry.trait_id) {
                 current = Some(entry.trait_id);
-                coherent = self.is_trait_coherent(entry.trait_id);
+                coherent = self.is_trait_coherent(entry.trait_id, alloc);
             }
-            self.check_coherence_for_impl(entry, coherent);
+            self.check_coherence_for_impl(entry, coherent, alloc);
         }
 
         // Phase 3: Semi-naive DBSP fixed-point propagation over SuperTraitTable.
-        self.propagate_subtraits(seed_blankets, plant);
-        self.propagate_subtrait_pairs(seed_pairs, seed_blankets, plant);
+        self.propagate_subtraits(seed_blankets, plant, alloc);
+        self.propagate_subtrait_pairs(seed_pairs, seed_blankets, plant, alloc);
 
         // Phase 4: Re-evaluate ONLY the exact affected goals in GoalDepIndex and build DeltaReport.
         let report = self.recompute_affected_goals(
@@ -1225,6 +1237,7 @@ impl<'storage> IncrementalTraitSolver<'storage> {
             touched_traits,
             touched_whole_traits,
             touched_impl_heads.0.iter().copied(),
+            alloc,
         );
         Ok(report)
     }
@@ -1237,8 +1250,9 @@ impl<'storage> IncrementalTraitSolver<'storage> {
     pub fn apply_supertrait_delta(
         &mut self,
         delta: SuperTraitDelta<'_>,
-    ) -> Result<DeltaReport, TraitDbspError> using alloc: Alloc<'storage> {
-        self.apply_supertrait_delta_with_plant(delta, TraitDbspPlant::None)
+        alloc: Alloc<'storage>,
+    ) -> Result<DeltaReport, TraitDbspError> {
+        self.apply_supertrait_delta_with_plant(delta, TraitDbspPlant::None, alloc)
     }
 
     /// Same as [`Self::apply_supertrait_delta`] with an explicit simulation fault plant.
@@ -1246,9 +1260,10 @@ impl<'storage> IncrementalTraitSolver<'storage> {
         &mut self,
         delta: SuperTraitDelta<'_>,
         plant: TraitDbspPlant,
-    ) -> Result<DeltaReport, TraitDbspError> using alloc: Alloc<'storage> {
+        alloc: Alloc<'storage>,
+    ) -> Result<DeltaReport, TraitDbspError> {
         self.check_storage_alloc(alloc)?;
-        let batch = ZSet::from_entries(delta.as_slice().iter().copied())?;
+        let batch = ZSet::from_entries(delta.as_slice().iter().copied(), alloc)?;
         let batch = guard(batch, alloc);
         if batch.0.is_empty() {
             return Ok(DeltaReport::empty(self.active_goals.len()));
@@ -1270,16 +1285,18 @@ impl<'storage> IncrementalTraitSolver<'storage> {
             if next == 0 {
                 let _ = self.super_weights.swap_remove(&edge);
             } else {
-                let _previous: Option<_> = self.super_weights.insert(edge, next);
+                let _previous: Option<_> = self.super_weights.insert(edge, next, alloc);
             }
             if old == 0 && next > 0 {
                 update_bucket(&mut self.supers_of, edge.sub_trait, OrderSet::new, |supers| {
-                    supers.insert(edge.super_trait)
-                });
+                    supers.insert(edge.super_trait, alloc)
+                },
+                alloc);
                 update_bucket(&mut self.subs_of, edge.super_trait, OrderSet::new, |subs| {
-                    subs.insert(edge.sub_trait)
-                });
-                let _inserted: bool = seed_traits.0.insert(edge.sub_trait);
+                    subs.insert(edge.sub_trait, alloc)
+                },
+                alloc);
+                let _inserted: bool = seed_traits.0.insert(edge.sub_trait, alloc);
             } else if old > 0 && next == 0 {
                 let remove_sub = self.supers_of.get_mut(&edge.sub_trait).is_some_and(|supers| {
                     let _ = supers.0.swap_remove(&edge.super_trait);
@@ -1295,7 +1312,7 @@ impl<'storage> IncrementalTraitSolver<'storage> {
                 if remove_sup {
                     let _ = self.subs_of.swap_remove(&edge.super_trait);
                 }
-                let _inserted: bool = seed_traits.0.insert(edge.sub_trait);
+                let _inserted: bool = seed_traits.0.insert(edge.sub_trait, alloc);
             }
         }
 
@@ -1303,10 +1320,10 @@ impl<'storage> IncrementalTraitSolver<'storage> {
             return Ok(DeltaReport::empty(self.active_goals.len()));
         }
 
-        self.propagate_subtraits(&mut seed_traits.0, plant);
+        self.propagate_subtraits(&mut seed_traits.0, plant, alloc);
 
         for &tr in seed_traits.0.iter() {
-            self.rebuild_trait_conflicts(tr);
+            self.rebuild_trait_conflicts(tr, alloc);
         }
 
         let report = self.recompute_affected_goals(
@@ -1315,6 +1332,7 @@ impl<'storage> IncrementalTraitSolver<'storage> {
             &seed_traits.0,
             &seed_traits.0,
             core::iter::empty(),
+            alloc,
         );
         Ok(report)
     }
@@ -1329,7 +1347,7 @@ impl<'storage> IncrementalTraitSolver<'storage> {
 
     /// Whether `trait_id` (or any transitive supertrait) is coherent or an intrinsic soundness
     /// trait that may never be scoped via `ImplFlags::SCOPED`.
-    pub fn is_trait_coherent(&self, trait_id: TraitId) -> bool using alloc: Alloc<'_> {
+    pub fn is_trait_coherent(&self, trait_id: TraitId, alloc: Alloc<'_>) -> bool {
         let root_meta = self.trait_meta_of(trait_id);
         if root_meta.is_directly_coherent_as_root() {
             return true;
@@ -1338,7 +1356,7 @@ impl<'storage> IncrementalTraitSolver<'storage> {
             return false;
         }
         let mut visited = guard(OrderSet::<TraitId>::new(), alloc);
-        let _inserted: bool = visited.0.insert(trait_id);
+        let _inserted: bool = visited.0.insert(trait_id, alloc);
         let mut cursor = 0;
         while let Some(&cur) = visited.0.get_index(cursor) {
             cursor += 1;
@@ -1347,7 +1365,7 @@ impl<'storage> IncrementalTraitSolver<'storage> {
                     if self.trait_meta_of(sup).is_coherent_for_subtrait() {
                         return true;
                     }
-                    let _inserted: bool = visited.0.insert(sup);
+                    let _inserted: bool = visited.0.insert(sup, alloc);
                 }
             }
         }
@@ -1371,21 +1389,21 @@ impl<'storage> IncrementalTraitSolver<'storage> {
         }
     }
 
-    fn record_conflict(&mut self, conflict: CoherenceConflict) using alloc: Alloc<'storage> {
+    fn record_conflict(&mut self, conflict: CoherenceConflict, alloc: Alloc<'storage>) {
         let Some(key) = self.conflict_head(conflict) else {
             return;
         };
-        if !self.conflicts.insert(conflict) {
+        if !self.conflicts.insert(conflict, alloc) {
             return;
         }
         let tr = conflict.trait_id();
-        update_bucket(&mut self.trait_conflicts, tr, OrderSet::new, |set| set.insert(conflict));
+        update_bucket(&mut self.trait_conflicts, tr, OrderSet::new, |set| set.insert(conflict, alloc), alloc);
         let (a, b) = conflict.impl_ids();
-        update_bucket(&mut self.impl_conflicts, a, OrderSet::new, |set| set.insert(conflict));
+        update_bucket(&mut self.impl_conflicts, a, OrderSet::new, |set| set.insert(conflict, alloc), alloc);
         if let Some(b_id) = b {
-            update_bucket(&mut self.impl_conflicts, b_id, OrderSet::new, |set| set.insert(conflict));
+            update_bucket(&mut self.impl_conflicts, b_id, OrderSet::new, |set| set.insert(conflict, alloc), alloc);
         }
-        update_bucket(&mut self.head_conflicts, key, OrderSet::new, |set| set.insert(conflict));
+        update_bucket(&mut self.head_conflicts, key, OrderSet::new, |set| set.insert(conflict, alloc), alloc);
     }
 
     // Every conflict has at most one concrete head. Keep mixed pairs there
@@ -1442,18 +1460,19 @@ impl<'storage> IncrementalTraitSolver<'storage> {
         }
     }
 
-    fn check_coherence_for_impl(&mut self, entry: ImplEntry, coherent: bool)
-    using alloc: Alloc<'storage> {
+    fn check_coherence_for_impl(&mut self, entry: ImplEntry, coherent: bool, alloc: Alloc<'storage>)
+{
         // Both endpoints must be live before indexing a conflict by its head.
-        let _previous: Option<_> = self.active_impls.insert(entry.impl_id, entry);
+        let _previous: Option<_> = self.active_impls.insert(entry.impl_id, entry, alloc);
         let flags = self.trait_meta_of(entry.trait_id).flags;
         let mut discovered = guard(Vec::<CoherenceConflict>::new(), alloc);
         update_bucket(&mut self.impl_table, entry.trait_id, OrderMap::new, |classes| {
-            update_bucket(classes, impl_class(entry), TraitImplBucket::new, |rows| rows.insert(entry));
-            Self::collect_conflicts(classes, entry, flags, coherent, false, &mut discovered.0);
-        });
+            update_bucket(classes, impl_class(entry), TraitImplBucket::new, |rows| rows.insert(entry, alloc), alloc);
+            Self::collect_conflicts(classes, entry, flags, coherent, false, &mut discovered.0, alloc);
+        },
+        alloc);
         for &conflict in discovered.0.as_slice() {
-            self.record_conflict(conflict);
+            self.record_conflict(conflict, alloc);
         }
     }
 
@@ -1464,20 +1483,22 @@ impl<'storage> IncrementalTraitSolver<'storage> {
         coherent: bool,
         rebuilding: bool,
         out: &mut Vec<CoherenceConflict>,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         let class = impl_class(entry);
         if class.1 && coherent {
             out.push(CoherenceConflict::ScopedCoherentTrait {
                 trait_id: entry.trait_id,
                 impl_id: entry.impl_id,
-            });
+            },
+            alloc);
         }
         for (&other_class, rows) in classes.iter() {
             if permit_classes(class, other_class, flags, coherent).is_none() {
                 rows.0.visit_overlapping(entry.self_head, |other| {
                     if other.impl_id != entry.impl_id && (!rebuilding || entry.impl_id < other.impl_id) {
                         if let Some(conflict) = classify_overlap_conflict(entry, other, flags, coherent) {
-                            out.push(conflict);
+                            out.push(conflict, alloc);
                         }
                     }
                 });
@@ -1485,7 +1506,7 @@ impl<'storage> IncrementalTraitSolver<'storage> {
         }
     }
 
-    fn rebuild_trait_conflicts(&mut self, trait_id: TraitId) using alloc: Alloc<'storage> {
+    fn rebuild_trait_conflicts(&mut self, trait_id: TraitId, alloc: Alloc<'storage>) {
         if let Some(existing) = self.trait_conflicts.swap_remove(&trait_id) {
             for &conflict in existing.0.iter() {
                 let _ = self.conflicts.swap_remove(&conflict);
@@ -1513,17 +1534,17 @@ impl<'storage> IncrementalTraitSolver<'storage> {
             return;
         };
         let flags = self.trait_meta_of(trait_id).flags;
-        let coherent = self.is_trait_coherent(trait_id);
+        let coherent = self.is_trait_coherent(trait_id, alloc);
         let mut discovered = guard(Vec::<CoherenceConflict>::new(), alloc);
         for rows in classes.0.values() {
             for by_id in rows.0.by_head.values() {
                 for &entry in by_id.0.values() {
-                    Self::collect_conflicts(&classes.0, entry, flags, coherent, true, &mut discovered.0);
+                    Self::collect_conflicts(&classes.0, entry, flags, coherent, true, &mut discovered.0, alloc);
                 }
             }
         }
         for &conflict in discovered.0.as_slice() {
-            self.record_conflict(conflict);
+            self.record_conflict(conflict, alloc);
         }
     }
 
@@ -1533,7 +1554,8 @@ impl<'storage> IncrementalTraitSolver<'storage> {
         &self,
         visited: &mut OrderSet<TraitId>,
         plant: TraitDbspPlant,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         if plant == TraitDbspPlant::SkipSuperTraitDelta {
             return;
         }
@@ -1542,7 +1564,7 @@ impl<'storage> IncrementalTraitSolver<'storage> {
             cursor += 1;
             if let Some(subs) = self.subs_of.get(&sup) {
                 for &sub in subs.0.iter() {
-                    let _inserted: bool = visited.insert(sub);
+                    let _inserted: bool = visited.insert(sub, alloc);
                 }
             }
         }
@@ -1555,7 +1577,8 @@ impl<'storage> IncrementalTraitSolver<'storage> {
         visited: &mut OrderSet<(TraitId, SelfHeadKey)>,
         affected_blankets: &OrderSet<TraitId>,
         plant: TraitDbspPlant,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         visited.retain(|(tr, _)| !affected_blankets.contains(tr));
         if plant == TraitDbspPlant::SkipSuperTraitDelta {
             return;
@@ -1566,7 +1589,7 @@ impl<'storage> IncrementalTraitSolver<'storage> {
             if let Some(subs) = self.subs_of.get(&sup) {
                 for &sub in subs.0.iter() {
                     if !affected_blankets.contains(&sub) {
-                        let _inserted: bool = visited.insert((sub, head));
+                        let _inserted: bool = visited.insert((sub, head), alloc);
                     }
                 }
             }
@@ -1580,20 +1603,21 @@ impl<'storage> IncrementalTraitSolver<'storage> {
         touched_traits: &OrderSet<TraitId>,
         touched_whole_traits: &OrderSet<TraitId>,
         touched_impl_heads: impl Iterator<Item = (TraitId, SelfHeadKey)>,
-    ) -> DeltaReport using alloc: Alloc<'storage> {
+        alloc: Alloc<'storage>,
+    ) -> DeltaReport {
         let mut work = guard((OrderSet::<GoalKey>::new(), OrderMap::<(TraitId, SelfHeadKey), SolveOutcome>::new()), alloc);
         let (affected_goals, outcomes) = &mut work.0;
         for &tr in affected_blankets.iter() {
             if let Some(goals) = self.trait_goals.get(&tr) {
                 for &goal in goals.0.iter() {
-                    let _inserted: bool = affected_goals.insert(goal);
+                    let _inserted: bool = affected_goals.insert(goal, alloc);
                 }
             }
         }
         for pair in affected_pairs {
             if let Some(goals) = self.goal_deps.get(&pair) {
                 for &goal in goals.0.iter() {
-                    let _inserted: bool = affected_goals.insert(goal);
+                    let _inserted: bool = affected_goals.insert(goal, alloc);
                 }
             }
         }
@@ -1606,8 +1630,8 @@ impl<'storage> IncrementalTraitSolver<'storage> {
             let after = match outcomes.get(&pair).copied() {
                 Some(answer) => answer,
                 None => {
-                    let answer = self.evaluate_goal_fresh(goal);
-                    let _previous: Option<_> = outcomes.insert(pair, answer);
+                    let answer = self.evaluate_goal_fresh(goal, alloc);
+                    let _previous: Option<_> = outcomes.insert(pair, answer, alloc);
                     answer
                 }
             };
@@ -1616,7 +1640,7 @@ impl<'storage> IncrementalTraitSolver<'storage> {
                 let before = *cached;
                 if before != after {
                     *cached = after;
-                    report.0.dirty_answers.push(DirtyAnswer { goal, before, after });
+                    report.0.dirty_answers.push(DirtyAnswer { goal, before, after }, alloc);
                 }
             }
         }
@@ -1629,7 +1653,7 @@ impl<'storage> IncrementalTraitSolver<'storage> {
         for &tr in touched_whole_traits.iter() {
             if let Some(by_trait) = self.trait_conflicts.get(&tr) {
                 for &conflict in by_trait.0.iter() {
-                    let _inserted: bool = conflict_set.0.insert(conflict);
+                    let _inserted: bool = conflict_set.0.insert(conflict, alloc);
                 }
             }
         }
@@ -1639,7 +1663,7 @@ impl<'storage> IncrementalTraitSolver<'storage> {
             }
             if let Some(by_head) = self.head_conflicts.get(&(tr, head)) {
                 for &conflict in by_head.0.iter() {
-                    let _inserted: bool = conflict_set.0.insert(conflict);
+                    let _inserted: bool = conflict_set.0.insert(conflict, alloc);
                 }
             }
         }
@@ -1649,14 +1673,14 @@ impl<'storage> IncrementalTraitSolver<'storage> {
             }
             if let Some(blankets) = self.head_conflicts.get(&(tr, SelfHeadKey::BLANKET)) {
                 for &conflict in blankets.0.iter() {
-                    let _inserted: bool = conflict_set.0.insert(conflict);
+                    let _inserted: bool = conflict_set.0.insert(conflict, alloc);
                 }
             }
         }
 
-        report.0.coherence_conflicts.reserve(conflict_set.0.len().min(4096));
+        report.0.coherence_conflicts.reserve(conflict_set.0.len().min(4096), alloc);
         for &conflict in conflict_set.0.iter() {
-            report.0.coherence_conflicts.push(conflict);
+            report.0.coherence_conflicts.push(conflict, alloc);
         }
         report.0.coherence_conflicts.as_mut_slice().sort_unstable();
         LinearGuard::dismiss(report).0
@@ -1696,7 +1720,7 @@ impl<'storage> IncrementalTraitSolver<'storage> {
         }
     }
 
-    fn evaluate_goal_fresh(&self, goal: GoalKey) -> SolveOutcome using alloc: Alloc<'_> {
+    fn evaluate_goal_fresh(&self, goal: GoalKey, alloc: Alloc<'_>) -> SolveOutcome {
         let primary_impl = match self.local_match(goal.trait_id, goal.self_head) {
             LocalMatch::None => return SolveOutcome::Unsatisfied,
             LocalMatch::Negative(impl_id) => return SolveOutcome::Negative { impl_id },
@@ -1710,7 +1734,7 @@ impl<'storage> IncrementalTraitSolver<'storage> {
         }
 
         let mut visited = guard(OrderSet::<TraitId>::new(), alloc);
-        let _inserted: bool = visited.0.insert(goal.trait_id);
+        let _inserted: bool = visited.0.insert(goal.trait_id, alloc);
 
         let mut min_missing: Option<TraitId> = None;
         let mut saw_ambiguous = false;
@@ -1719,7 +1743,7 @@ impl<'storage> IncrementalTraitSolver<'storage> {
             cursor += 1;
             if let Some(supers) = self.supers_of.get(&cur) {
                 for &sup in supers.0.iter() {
-                    if !visited.0.insert(sup) {
+                    if !visited.0.insert(sup, alloc) {
                         continue;
                     }
                     match self.local_match(sup, goal.self_head) {
@@ -1752,11 +1776,12 @@ fn record_touched_impl(
     touched_traits: &mut OrderSet<TraitId>,
     touched_whole_traits: &mut OrderSet<TraitId>,
     touched_impl_heads: &mut OrderSet<(TraitId, SelfHeadKey)>,
-) using alloc: Alloc<'_> {
-    let _inserted: bool = touched_traits.insert(entry.trait_id);
-    let _inserted: bool = touched_impl_heads.insert((entry.trait_id, entry.self_head));
+    alloc: Alloc<'_>,
+) {
+    let _inserted: bool = touched_traits.insert(entry.trait_id, alloc);
+    let _inserted: bool = touched_impl_heads.insert((entry.trait_id, entry.self_head), alloc);
     if entry.self_head == SelfHeadKey::BLANKET {
-        let _inserted: bool = touched_whole_traits.insert(entry.trait_id);
+        let _inserted: bool = touched_whole_traits.insert(entry.trait_id, alloc);
     }
     // Only globally selectable impls affect trait selection goals; scoped and reservation impls
     // update coherence buckets without invalidating any global goal answers.
@@ -1764,11 +1789,11 @@ fn record_touched_impl(
         return;
     }
     if entry.self_head == SelfHeadKey::BLANKET {
-        let _inserted: bool = seed_blankets.insert(entry.trait_id);
+        let _inserted: bool = seed_blankets.insert(entry.trait_id, alloc);
     } else {
-        let _inserted: bool = seed_pairs.insert((entry.trait_id, entry.self_head));
+        let _inserted: bool = seed_pairs.insert((entry.trait_id, entry.self_head), alloc);
         if let Some(family) = numeric_family(entry.self_head) {
-            let _inserted: bool = seed_pairs.insert((entry.trait_id, family));
+            let _inserted: bool = seed_pairs.insert((entry.trait_id, family), alloc);
         }
     }
 }
@@ -1820,10 +1845,10 @@ mod delta_tests {
     #[test]
     fn allocator_binding_survives_empty_relations() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut solver = guard(IncrementalTraitSolver::new(), alloc);
             let goal = GoalKey::new(1, Def(1), SelfHeadKey(Shape::Bool));
-            assert_eq!(solver.0.register_goal(goal), SolveOutcome::Unsatisfied);
+            assert_eq!(solver.0.register_goal(goal, alloc), SolveOutcome::Unsatisfied);
             assert_eq!(solver.0.unregister_goal(goal), Some(SolveOutcome::Unsatisfied));
             assert!(solver.0.trait_meta.as_ref().is_some_and(|meta| meta.1.same(alloc)));
         }
@@ -1832,20 +1857,20 @@ mod delta_tests {
     #[test]
     fn multiple_conflicting_ids_report_the_smallest_without_integrating() -> Result<(), TraitDbspError> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut solver = guard(IncrementalTraitSolver::new(), alloc);
             let high = ImplEntry::new(
                 Def(9), Def(1), SelfHeadKey(Shape::Bool), ImplPolarity::Positive, ImplFlags(0), 1,
             );
             let low = ImplEntry { impl_id: Def(2), trait_id: Def(3), ..high };
-            solver.0.apply_impl_delta(ImplDelta::from_slice(&[(high, 1), (low, 1)]))?
+            solver.0.apply_impl_delta(ImplDelta::from_slice(&[(high, 1), (low, 1)]), alloc)?
                 .drop_with(alloc);
             let edits = [
                 (ImplEntry { header_digest: 2, ..high }, 1),
                 (ImplEntry { header_digest: 3, ..high }, 1),
                 (ImplEntry { header_digest: 2, ..low }, 1),
             ];
-            match solver.0.apply_impl_delta(ImplDelta::from_slice(&edits)) {
+            match solver.0.apply_impl_delta(ImplDelta::from_slice(&edits), alloc) {
                 Err(error) => assert_eq!(error, TraitDbspError::ConflictingImplId { impl_id: Def(2) }),
                 Ok(report) => {
                     report.drop_with(alloc);
@@ -1862,7 +1887,7 @@ mod delta_tests {
     #[test]
     fn mixed_conflicts_and_subscribers_follow_reclassification_and_retraction() -> Result<(), TraitDbspError> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut solver = guard(IncrementalTraitSolver::new(), alloc);
             let tr = Def(1);
             let head = SelfHeadKey(Shape::Bool);
@@ -1873,29 +1898,29 @@ mod delta_tests {
             let other = ImplEntry { impl_id: Def(4), self_head: SelfHeadKey(Shape::Char), ..blanket };
             let first = GoalKey::new(9, tr, head);
             let second = GoalKey::new(8, tr, head);
-            solver.0.register_goal(first);
-            solver.0.apply_impl_delta(ImplDelta::from_slice(&[(exact, 1), (blanket, 1), (other, 1)]))?
+            solver.0.register_goal(first, alloc);
+            solver.0.apply_impl_delta(ImplDelta::from_slice(&[(exact, 1), (blanket, 1), (other, 1)]), alloc)?
                 .drop_with(alloc);
-            assert_eq!(solver.0.register_goal(second), SolveOutcome::Ambiguous);
+            assert_eq!(solver.0.register_goal(second, alloc), SolveOutcome::Ambiguous);
             assert_eq!(solver.0.coherence_conflicts().len(), 2);
             assert!(!solver.0.head_conflicts.contains_key(&(tr, SelfHeadKey::BLANKET)));
             let report = guard(
-                solver.0.register_trait(TraitMeta::new(tr, TraitFlags(TraitFlags::MARKER)))?,
+                solver.0.register_trait(TraitMeta::new(tr, TraitFlags(TraitFlags::MARKER)), alloc)?,
                 alloc,
             );
             assert!(report.0.coherence_conflicts.is_empty());
             assert_eq!(report.0.dirty_answers.len(), 2);
             assert_eq!(report.0.dirty_answers.as_slice()[0].goal, second);
             assert_eq!(solver.0.cached_answer(first), Some(SolveOutcome::Proven { impl_id: Def(2) }));
-            solver.0.register_trait(TraitMeta::new(tr, TraitFlags(0)))?.drop_with(alloc);
+            solver.0.register_trait(TraitMeta::new(tr, TraitFlags(0)), alloc)?.drop_with(alloc);
             let report = guard(
-                solver.0.apply_impl_delta(ImplDelta::from_slice(&[(exact, -1)]))?,
+                solver.0.apply_impl_delta(ImplDelta::from_slice(&[(exact, -1)]), alloc)?,
                 alloc,
             );
             assert!(report.0.coherence_conflicts.is_empty());
             assert_eq!(solver.0.coherence_conflicts().len(), 1);
             assert_eq!(report.0.dirty_answers.len(), 2);
-            solver.0.apply_impl_delta(ImplDelta::from_slice(&[(blanket, -1), (other, -1)]))?
+            solver.0.apply_impl_delta(ImplDelta::from_slice(&[(blanket, -1), (other, -1)]), alloc)?
                 .drop_with(alloc);
             assert!(solver.0.head_conflicts.is_empty());
             assert_eq!(solver.0.cached_answer(second), Some(SolveOutcome::Unsatisfied));

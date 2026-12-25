@@ -95,7 +95,8 @@ impl crate::engine_check::EarlyCalls {
         &mut self,
         children: DeclaredCalls,
         probe: &mut blaze_own::cap::Vec<blaze_typeck::ItemKey>,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         for (item, name) in children {
             if self.orders.len() + 1 >= super::walk::WALK_LOOKAHEAD {
                 break;
@@ -104,7 +105,7 @@ impl crate::engine_check::EarlyCalls {
                 self.orders.insert(item, crate::engine_check::EarlyCall {
                     name, claimed: false, code: None, children: None,
                 });
-                probe.push(item);
+                probe.push(item, alloc);
             }
         }
     }
@@ -152,9 +153,9 @@ impl crate::engine_check::EarlyJit {
         if !entry.calls.lock().orders.contains_key(&item) {
             return;
         }
-        let mut pending = with alloc = heap.alloc() {
-            let mut pending = crate::guarded::Scratch::new();
-            pending.push(item);
+        let mut pending = { let alloc = heap.alloc();
+            let mut pending = crate::guarded::Scratch::new(alloc);
+            pending.push(item, alloc);
             pending
         };
         let mut at = 0;
@@ -189,7 +190,7 @@ impl crate::engine_check::EarlyJit {
                 let Some((_, row)) = calls.orders.get_index_mut(next) else { break };
                 let Some(ready) = row.children.take() else { break };
                 calls.next += 1;
-                with alloc = heap.alloc() { calls.append(ready, &mut pending); }
+                { let alloc = heap.alloc(); calls.append(ready, &mut pending, alloc); }
             }
         }
     }
@@ -218,7 +219,7 @@ impl crate::engine_check::EarlyJit {
         };
         let mut symbol = None;
         let mut calls = EarlyCalls { orders: blaze_hash::IndexMap::new_in(heap.shared()), next: 0 };
-        let mut pending = with alloc = heap.alloc() { crate::guarded::Scratch::new() };
+        let mut pending = { let alloc = heap.alloc(); crate::guarded::Scratch::new(alloc) };
         let result = (|| {
             let roots = blaze_ladder::run::special::roots(names.records, names.frame, heap.alloc(), heap.alloc())
                 .map_err(|why| words(format_args!("{why}")))?;
@@ -234,7 +235,7 @@ impl crate::engine_check::EarlyJit {
             };
             let bytes = code?;
             let children = Self::declarations(item, &bytes, names.frame, heap)?;
-            with alloc = heap.alloc() { calls.append(children, &mut pending); }
+            { let alloc = heap.alloc(); calls.append(children, &mut pending, alloc); }
             Ok(Some(bytes))
         })();
         let bytes = match result {
@@ -436,7 +437,7 @@ fn failed_or_cancelled_frontend_cannot_publish_a_jit_root() {
             tables: [table; 2],
         };
         let name = crate::store::roots::RootName::program(&today.name);
-        let budget = JitRootBudget::new(today, with alloc = alloc { crate::guarded::Scratch::new() });
+        let budget = JitRootBudget::new(today, { crate::guarded::Scratch::new(alloc) });
         let stop = bstd::cx::CancelSource::new();
         let cx = test_cx().with_cancel_token(&stop.token());
         if cancelled {
@@ -492,9 +493,9 @@ fn prewarm_checkpoint_requires_the_same_live_generation() {
         tables: [key(3), key(4)],
     };
     let generation = |today, producer, profile, symbol, launcher, merged, deferred| {
-        let extra = with alloc = alloc {
-            let mut keys = crate::guarded::Scratch::with_capacity(2);
-            keys.extend_from_slice(&[key(5), key(profile)]);
+        let extra = {
+            let mut keys = crate::guarded::Scratch::with_capacity(2, alloc);
+            keys.extend_from_slice(&[key(5), key(profile)], alloc);
             keys
         };
         let mut budget = JitRootBudget::new(today, extra);
@@ -550,9 +551,9 @@ pub(super) fn plan_jit_build_pgo_warmup<'a>(
     if hot_map.is_empty() {
         return Ok(GuardedVec::new_in(alloc));
     }
-    let weights = with alloc = alloc {
-        let mut weights = crate::guarded::Scratch::with_capacity(hot_map.len());
-        weights.extend_from_iter(hot_map.iter().map(|(&sym, &weight)| (sym, weight)));
+    let weights = {
+        let mut weights = crate::guarded::Scratch::with_capacity(hot_map.len(), alloc);
+        weights.extend_from_iter(hot_map.iter().map(|(&sym, &weight)| (sym, weight)), alloc);
         weights.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         weights
     };
@@ -716,10 +717,10 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
             symbol: [0; 32],
             shown: owned_fmt(format_args!("cannot reserve walk scratch frame: {why}"), cx.frame(), heap.alloc()),
         }, heap))?;
-    let outcomes = with alloc = heap.alloc() { crate::guarded::Scratch::new() };
-    let mut dep_typed_program = with alloc = heap.alloc() { crate::guarded::Scratch::new() };
-    with alloc = heap.alloc() { dep_typed_program.extend_from_slice(budget.extra_keys.as_slice()); }
-    let dep_typed_toolchain = with alloc = heap.alloc() { crate::guarded::Scratch::new() };
+    let outcomes = { let alloc = heap.alloc(); crate::guarded::Scratch::new(alloc) };
+    let mut dep_typed_program = { let alloc = heap.alloc(); crate::guarded::Scratch::new(alloc) };
+    { let alloc = heap.alloc(); dep_typed_program.extend_from_slice(budget.extra_keys.as_slice(), alloc); }
+    let dep_typed_toolchain = { let alloc = heap.alloc(); crate::guarded::Scratch::new(alloc) };
 
     let closed_crates_digest =
         crate::test_cache::closed_crates_digest_of_list(&builder, list, &ids, &standing.tools, heap.alloc());
@@ -752,7 +753,7 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
         next_row: 0,
         lent,
         codes,
-        row_lir_keys: with alloc = heap.alloc() { crate::guarded::Scratch::new() },
+        row_lir_keys: { let alloc = heap.alloc(); crate::guarded::Scratch::new(alloc) },
         pending_typed_batches: Vec::new_in(heap.shared()),
         pending_body_ir_puts: Vec::new_in(heap.shared()),
         dep_typed_program,
@@ -1013,9 +1014,9 @@ fn run_bounded_pgo_prewarm<'f, 'm, 'i>(
             symbol: [0; 32],
             shown: owned_fmt(format_args!("cannot reserve walk scratch frame: {why}"), cx.frame(), heap.alloc()),
         }, heap))?;
-    let mut dep_typed_program = with alloc = heap.alloc() { crate::guarded::Scratch::new() };
-    with alloc = heap.alloc() { dep_typed_program.extend_from_slice(budget.extra_keys.as_slice()); }
-    let mut dep_typed_toolchain = with alloc = heap.alloc() { crate::guarded::Scratch::new() };
+    let mut dep_typed_program = { let alloc = heap.alloc(); crate::guarded::Scratch::new(alloc) };
+    { let alloc = heap.alloc(); dep_typed_program.extend_from_slice(budget.extra_keys.as_slice(), alloc); }
+    let mut dep_typed_toolchain = { let alloc = heap.alloc(); crate::guarded::Scratch::new(alloc) };
 
     let closed_crates_digest =
         crate::test_cache::closed_crates_digest_of_list(&builder, list, &ids, &standing.tools, heap.alloc());
@@ -1124,7 +1125,7 @@ fn run_bounded_pgo_prewarm<'f, 'm, 'i>(
                             maker.encode_air_in(tabled, heap.shared())
                         }) {
                             Some(DepBodyIrWriteback::Root(key)) => {
-                                with alloc = heap.alloc() { dep_typed_program.push(key); }
+                                { let alloc = heap.alloc(); dep_typed_program.push(key, alloc); }
                             }
                             Some(DepBodyIrWriteback::Put(record)) => pending_body_ir_puts.push(record),
                             None => {}
@@ -1585,10 +1586,10 @@ pub(super) fn build_jit_program<'f>(
         let pgo_key = crate::pgo_store::pgo_ptr_key(build_shape);
 
         let lent = standing.lent;
-        let mut extra_keys = with alloc = alloc { crate::guarded::Scratch::new() };
+        let mut extra_keys = { crate::guarded::Scratch::new(alloc) };
         let pgo_record = match crate::pgo_store::load_pgo_record(lent, &pgo_key) {
             Ok(Some((pgo_rec_key, record))) => {
-                with alloc = alloc { extra_keys.extend_from_slice(&[pgo_key, pgo_rec_key]); }
+                extra_keys.extend_from_slice(&[pgo_key, pgo_rec_key], alloc);
                 Some(record)
             }
             Ok(None) => None,
@@ -1941,7 +1942,7 @@ pub(super) fn build_jit_program<'f>(
                     pgo_key: pgo_key.0.0,
                     launcher_digest: geom.launcher_digest,
                 };
-                let encoded = with alloc = alloc { manifest.encode() };
+                let encoded = { manifest.encode(alloc) };
                 let manifest_text = &encoded.0;
 
                 #[cfg(target_os = "macos")]
@@ -1955,8 +1956,8 @@ pub(super) fn build_jit_program<'f>(
                         shown: owned_fmt(format_args!("patching EMBEDDED_STUB_SLOT: {why}"), frame, heap.alloc()),
                     }, heap))?;
                 #[cfg(target_os = "macos")]
-                with alloc = owner {
-                    crate::launcher_stub::resign_macho_after_patch(launcher_bytes, slot_offset, crate::launcher_stub::STUB_SLOT_SIZE)
+                { let alloc = owner;
+                    crate::launcher_stub::resign_macho_after_patch(launcher_bytes, slot_offset, crate::launcher_stub::STUB_SLOT_SIZE, alloc)
                 }.map_err(|why| box_err(ExportCliError::JitLauncher {
                     shown: owned_fmt(format_args!("Mach-O ad-hoc re-sign failed: {why}"), frame, heap.alloc()),
                 }, heap))?;
@@ -2043,7 +2044,7 @@ pub(super) fn build_jit_program<'f>(
                     pgo_key: pgo_key.0.0,
                     launcher_digest,
                 };
-                let encoded = with alloc = alloc { manifest.encode() };
+                let encoded = { manifest.encode(alloc) };
                 let manifest_text = &encoded.0;
                 let slot_offset = crate::launcher_stub::find_stub_slot(launcher_bytes.as_slice()).map_err(|why| {
                     box_err(
@@ -2060,8 +2061,8 @@ pub(super) fn build_jit_program<'f>(
                     )
                 })?;
                 #[cfg(target_os = "macos")]
-                with alloc = alloc {
-                    crate::launcher_stub::resign_macho_after_patch(&mut launcher_bytes, slot_offset, crate::launcher_stub::STUB_SLOT_SIZE)
+                {
+                    crate::launcher_stub::resign_macho_after_patch(&mut launcher_bytes, slot_offset, crate::launcher_stub::STUB_SLOT_SIZE, alloc)
                 }.map_err(|why| {
                     box_err(
                         ExportCliError::JitLauncher { shown: owned_fmt(format_args!("Mach-O ad-hoc re-sign failed: {why}"), frame, heap.alloc()) },

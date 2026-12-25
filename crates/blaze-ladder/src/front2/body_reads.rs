@@ -105,8 +105,8 @@ fn digest_rows(list: &FiledList<'_>, scratch: Alloc<'_>, mut keep: Option<&mut C
         h.part(&bytes);
         h.update(&answer.to_le_bytes());
         if let Some(keep) = keep.as_deref_mut() {
-            with alloc = keep.get().1 {
-                keep.push(KeptRow { question: question_print(&bytes), answer: *answer });
+            { let alloc = keep.get().1;
+                keep.push(KeptRow { question: question_print(&bytes), answer: *answer }, alloc);
             }
         }
     }
@@ -278,7 +278,7 @@ impl Digests {
         } else {
             FiledReads { digest: ReadsDigest::of(list, scratch), count: u32::try_from(count).unwrap_or(u32::MAX), kept: None }
         };
-        with alloc = self.by_owner.get().1 { self.by_owner.insert(owner, filed); }
+        { let alloc = self.by_owner.get().1; self.by_owner.insert(owner, filed, alloc); }
         Ok(())
     }
 
@@ -353,7 +353,8 @@ fn provisional_pending_assoc_cycle(
     body: &Body<'_>,
     done: &tc::Checked<'_>,
     used: &[ItemKey],
-) -> Option<blaze_id::ItemKey> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<blaze_id::ItemKey> {
     const MOST_WALK: u32 = 1 << 16;
     let matches_pending = |trait_: ItemKey, name: tc::Name| -> Option<blaze_id::ItemKey> {
         for &ck in used {
@@ -378,20 +379,20 @@ fn provisional_pending_assoc_cycle(
     }
     let Ok(tys) = body.tys.view(&store.tys) else { return None };
     let mut work = Covariant::new(CapVec::new(), alloc);
-    work.extend_from_slice(&body.typeck.type_lists);
+    work.extend_from_slice(&body.typeck.type_lists, alloc);
     for &opt in body.typeck.opt_types.iter() {
         if let Some(t) = opt {
-            work.push(t);
+            work.push(t, alloc);
         }
     }
     for &(_, t) in body.typeck.legacy_args.iter() {
-        work.push(t);
+        work.push(t, alloc);
     }
     for e in body.typeck.exprs.iter() {
         match *e {
-            tc::Expr::Cast { ty, .. } | tc::Expr::OffsetOf { ty, .. } => work.push(ty),
-            tc::Expr::Repeat { len, .. } => work.push(len),
-            tc::Expr::Closure { ret: Some(ty), .. } => work.push(ty),
+            tc::Expr::Cast { ty, .. } | tc::Expr::OffsetOf { ty, .. } => work.push(ty, alloc),
+            tc::Expr::Repeat { len, .. } => work.push(len, alloc),
+            tc::Expr::Closure { ret: Some(ty), .. } => work.push(ty, alloc),
             tc::Expr::Closure { ret: None, .. }
             | tc::Expr::Missing | tc::Expr::Lit(..) | tc::Expr::Local(..) | tc::Expr::Path(..) | tc::Expr::Paren(..) | tc::Expr::Block { .. }
             | tc::Expr::If { .. } | tc::Expr::Let { .. } | tc::Expr::Match { .. } | tc::Expr::Loop { .. } | tc::Expr::Break { .. }
@@ -405,24 +406,24 @@ fn provisional_pending_assoc_cycle(
     }
     for s in body.typeck.stmts.iter() {
         if let tc::Stmt::Let { ty: Some(ty), .. } = *s {
-            work.push(ty);
+            work.push(ty, alloc);
         }
     }
     for p in body.typeck.pats.iter() {
         if let tc::Pat::Bind { ty: Some(ty), .. } = *p {
-            work.push(ty);
+            work.push(ty, alloc);
         }
     }
     for p in body.typeck.paths.iter() {
         if let Some(anchor) = p.anchor {
-            work.push(anchor.ty);
+            work.push(anchor.ty, alloc);
         }
     }
     for site in body.typeck.inline_fors.iter() {
         if let blaze_typeck::zir::InlineForKind::Variants { ty, .. }
         | blaze_typeck::zir::InlineForKind::Fields { ty, .. } = site.kind
         {
-            work.push(ty);
+            work.push(ty, alloc);
         }
     }
     let mut steps = 0u32;
@@ -438,7 +439,7 @@ fn provisional_pending_assoc_cycle(
                     return Some(waiting);
                 }
                 if let Ok(list) = tys.list(args) {
-                    work.extend_from_slice(list);
+                    work.extend_from_slice(list, alloc);
                 }
             }
             tc::PNode::Tuple(l)
@@ -453,32 +454,32 @@ fn provisional_pending_assoc_cycle(
             | tc::PNode::Closure { args: l, .. }
             | tc::PNode::Coroutine { args: l, .. } => {
                 if let Ok(list) = tys.list(l) {
-                    work.extend_from_slice(list);
+                    work.extend_from_slice(list, alloc);
                 }
             }
-            tc::PNode::Ref(_, p) | tc::PNode::OutRef(p) | tc::PNode::Ptr(_, p) | tc::PNode::Slice(p) | tc::PNode::ConstValue { ty: p, .. } => work.push(p),
+            tc::PNode::Ref(_, p) | tc::PNode::OutRef(p) | tc::PNode::Ptr(_, p) | tc::PNode::Slice(p) | tc::PNode::ConstValue { ty: p, .. } => work.push(p, alloc),
             tc::PNode::Array(e, n) => {
-                work.push(e);
-                work.push(n);
+                work.push(e, alloc);
+                work.push(n, alloc);
             }
             tc::PNode::Pat(b, l) => {
-                work.push(b);
+                work.push(b, alloc);
                 if let Ok(list) = tys.list(l) {
-                    work.extend_from_slice(list);
+                    work.extend_from_slice(list, alloc);
                 }
             }
             tc::PNode::Future(_, output, interior) => {
-                work.push(output);
-                work.push(interior);
+                work.push(output, alloc);
+                work.push(interior, alloc);
             }
             tc::PNode::ExProj { trait_, name, args, term } => {
                 if let Some(waiting) = matches_pending(trait_, name) {
                     return Some(waiting);
                 }
                 if let Ok(list) = tys.list(args) {
-                    work.extend_from_slice(list);
+                    work.extend_from_slice(list, alloc);
                 }
-                work.push(term);
+                work.push(term, alloc);
             }
             tc::PNode::Bool
             | tc::PNode::Char
@@ -521,8 +522,8 @@ pub(crate) fn check_body_keyed<'n, S: NamesSource<'n>>(
     if !r.store.provisional_used.borrow().is_empty() {
         used_provisional = true;
         let used = r.store.provisional_used.borrow();
-        let cycle = with alloc = scratch {
-            provisional_pending_assoc_cycle(r.store, body, &done, &used)
+        let cycle = {
+            provisional_pending_assoc_cycle(r.store, body, &done, &used, scratch)
         };
         drop(used);
         r.store.provisional_used.borrow_mut().clear();

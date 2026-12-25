@@ -207,8 +207,8 @@ impl<A: Allocator> Asked<A> {
     pub(crate) fn ask(&mut self, key: &'static str) {
         if self.index.insert(key) {
             let storage = Erased::new(self.index.allocator());
-            with alloc = storage.handle() {
-                self.names.push(key);
+            { let alloc = storage.handle();
+                self.names.push(key, alloc);
             }
         }
     }
@@ -270,11 +270,11 @@ impl<'v, 'p, A: Allocator + Clone> Cursor<'v, 'p, A> {
 
     fn reject_extra(&self, map: &'v Map<A>, asked: &Asked<A>) -> Result<(), ShapeError<A>> {
         let storage = Erased::new(&self.alloc);
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             let mut extra = cap::Vec::new();
             for (key, _) in map.iter() {
                 if !asked.contains(key) {
-                    extra.push(key);
+                    extra.push(key, alloc);
                 }
             }
             let result = if extra.is_empty() {
@@ -284,7 +284,7 @@ impl<'v, 'p, A: Allocator + Clone> Cursor<'v, 'p, A> {
                 note_unknown(&mut error.note, "field", extra.as_slice(), asked.names.iter().copied());
                 Err(error)
             };
-            extra.free();
+            extra.free(alloc);
             result
         }
     }

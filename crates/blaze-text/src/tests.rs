@@ -73,11 +73,12 @@ impl fmt::Display for TextBroken {
 
 fn text(write: impl FnOnce(&mut crate::put::TextSink<'_, '_>)) -> StdString {
     let cx = heap();
-    let out = with alloc = cx {
+    let out = { let alloc = cx;
         crate::frame_text_in(|sink| {
             write(&mut *sink);
             sink
-        })
+        },
+        alloc)
     };
     let rendered = StdString::from(out.as_str());
     out.drop_with(cx);
@@ -559,27 +560,27 @@ fn quoted_strings_borrow_unless_escaped() {
 
     let counting = Counting::new(heap());
     let erased = Erased::new(&counting);
-    with alloc = erased.provide() {
-        match parse_quoted("\"abc\"!") {
+    { let alloc = erased.provide();
+        match parse_quoted("\"abc\"!", alloc) {
             Ok((unquoted, rest)) => {
                 assert!(unquoted.is_borrowed());
                 assert_eq!((unquoted.as_str(), rest), ("abc", "!"));
-                unquoted.free();
+                unquoted.free(alloc);
             }
             Err(_) => panic!("refused"),
         }
-        match parse_quoted("\"a\\n\\u{e9}\\x41\\\"z\" tail") {
+        match parse_quoted("\"a\\n\\u{e9}\\x41\\\"z\" tail", alloc) {
             Ok((Unquoted::Owned(owned), rest)) => {
                 assert_eq!((owned.as_str(), rest), ("a\néA\"z", " tail"));
-                owned.free();
+                owned.free(alloc);
             }
             Ok((Unquoted::Borrowed(_), _)) => panic!("expected owned"),
             Err(_) => panic!("not unescaped"),
         }
-        match parse_quoted("\"é\\u{10_FF__FF_}\\x7f\"尾") {
+        match parse_quoted("\"é\\u{10_FF__FF_}\\x7f\"尾", alloc) {
             Ok((unquoted, rest)) => {
                 assert_eq!((unquoted.as_str(), rest), ("é\u{10ffff}\x7f", "尾"));
-                unquoted.free();
+                unquoted.free(alloc);
             }
             Err(_) => panic!("valid Unicode escape refused"),
         }
@@ -595,10 +596,10 @@ fn quoted_strings_borrow_unless_escaped() {
             ("\"é\\x80\"", 3),
             ("\"é\\x1é\"", 3),
         ] {
-            match parse_quoted(input) {
+            match parse_quoted(input, alloc) {
                 Err(ParseIn::Invalid(error)) => assert_eq!(error.at, at),
                 Ok((u, _)) => {
-                    u.free();
+                    u.free(alloc);
                     panic!("a bad escape read");
                 }
                 Err(ParseIn::Refused(_)) => panic!("allocation refused"),
@@ -607,13 +608,13 @@ fn quoted_strings_borrow_unless_escaped() {
         // What `escaped` writes reads back.
         let original = "tab\t \"quote\" \\ nul\0 esc\u{1b} é";
         let written = text(|o| _ = o.escaped(original));
-        match parse_quoted(&written) {
+        match parse_quoted(&written, alloc) {
             Ok((unquoted, "")) => {
                 assert_eq!(unquoted.as_str(), original);
-                unquoted.free();
+                unquoted.free(alloc);
             }
             Ok((unquoted, _)) => {
-                unquoted.free();
+                unquoted.free(alloc);
                 panic!("{written:?} left trailing text");
             }
             Err(_) => panic!("{written:?} did not read back"),
@@ -626,11 +627,11 @@ fn quoted_strings_borrow_unless_escaped() {
 #[test]
 fn combinators_compose() {
     let cx = heap();
-    with alloc = cx {
+    { let alloc = cx;
         let mut out = cap::Vec::new();
-        let rest = sep_by("1, 2, 3]", ", ", &mut out, u32::parse);
+        let rest = sep_by("1, 2, 3]", ", ", &mut out, u32::parse, alloc);
         let first = <[u32; 3]>::try_from(out.as_slice());
-        let invalid = sep_by("1, x", ", ", &mut out, u32::parse);
+        let invalid = sep_by("1, x", ", ", &mut out, u32::parse, alloc);
         let appended = <[u32; 4]>::try_from(out.as_slice());
         out.drop_with(cx);
         assert!(matches!(rest, Ok("]")));
@@ -710,7 +711,7 @@ fn human_units() {
 fn check_vec<T>(items: impl IntoIterator<Item = T>, check: impl FnOnce(&cap::Vec<T>)) {
     let cx = heap();
     let mut v = LinearGuard::new(cap::Vec::new(), |v: cap::Vec<T>| v.drop_with(cx));
-    with alloc = cx { v.extend_from_iter(items) };
+    { let alloc = cx; v.extend_from_iter(items, alloc) };
     check(&v);
 }
 
@@ -1199,13 +1200,14 @@ fn the_arena_forms_match_format() {
         let mut test_arena = blaze_own::testing::TestArena::new(blaze_own::testing::TestArenaOpts { chunk: 16 << 10 });
         {
             let arena = test_arena.arena();
-            let grown = with alloc = arena.alloc() {
+            let grown = { let alloc = arena.alloc();
                 crate::frame_text_in(|out| {
                     out.reserve(want.len());
                     out.str(name);
                     assert_eq!(out.as_str(), name);
                     out.str(": ").int(n).str(" (").escaped(name).byte(b')')
-                })
+                },
+                alloc)
             };
             let capacity = grown.capacity();
             let mismatch = (grown.as_str() != want).then(|| StdString::from(grown.as_str()));

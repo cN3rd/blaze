@@ -85,8 +85,8 @@ impl Guarded<'_, String> {
 
 impl fmt::Write for Guarded<'_, String> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
-        with alloc = self.1 {
-            self.0.push_str(text);
+        { let alloc = self.1;
+            self.0.push_str(text, alloc);
         }
         Ok(())
     }
@@ -119,13 +119,13 @@ pub fn guard<'a, T: for<'b> DropWith<Alloc<'b>>>(
 pub struct Scratch<'a, T>(Guarded<'a, Vec<T>>);
 
 impl<'a, T> Scratch<'a, T> {
-    pub fn new() -> Self using alloc: Alloc<'a> {
+    pub fn new(alloc: Alloc<'a>) -> Self {
         Self(guard(Vec::new(), alloc))
     }
 
     /// Bound the initial reservation. Longer inputs grow the vector as items arrive.
-    pub fn with_capacity(capacity: usize) -> Self using alloc: Alloc<'a> {
-        Self(guard(Vec::with_capacity(capacity.min(1024)), alloc))
+    pub fn with_capacity(capacity: usize, alloc: Alloc<'a>) -> Self {
+        Self(guard(Vec::with_capacity(capacity.min(1024), alloc), alloc))
     }
 
     pub fn into_inner(self) -> Guarded<'a, Vec<T>> {
@@ -183,13 +183,13 @@ impl<T> Iterator for ScratchIntoIter<'_, T> {
     }
 }
 
-pub fn format_into(out: &mut String, args: fmt::Arguments<'_>) using alloc: Alloc<'_> {
+pub fn format_into(out: &mut String, args: fmt::Arguments<'_>, alloc: Alloc<'_>) {
     struct Writer<'s, 'a>(&'s mut String, Alloc<'a>);
 
     impl fmt::Write for Writer<'_, '_> {
         fn write_str(&mut self, text: &str) -> fmt::Result {
-            with alloc = self.1 {
-                self.0.push_str(text);
+            { let alloc = self.1;
+                self.0.push_str(text, alloc);
             }
             Ok(())
         }
@@ -203,9 +203,7 @@ pub fn format_scratch<'a>(
     args: fmt::Arguments<'_>,
 ) -> Guarded<'a, String> {
     let mut buffer = guard(String::new(), alloc);
-    with alloc = alloc {
-        format_into(&mut buffer.0, args);
-    }
+    format_into(&mut buffer.0, args, alloc);
     buffer
 }
 

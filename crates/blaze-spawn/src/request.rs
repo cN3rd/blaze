@@ -218,10 +218,10 @@ impl DropWith<Alloc<'_>> for RequestError {
 }
 
 /// Sorts by key and copies only the key needed for a duplicate diagnostic.
-fn sort_once<T>(items: &mut [T], key: fn(&T) -> &str) -> Option<String> using alloc: Alloc<'_> {
+fn sort_once<T>(items: &mut [T], key: fn(&T) -> &str, alloc: Alloc<'_>) -> Option<String> {
     items.sort_unstable_by(|a, b| key(a).cmp(key(b)));
     let (_, duplicate) = items.iter().zip(items.iter().skip(1)).find(|&(a, b)| key(a) == key(b))?;
-    Some(String::from_str(key(duplicate)))
+    Some(String::from_str(key(duplicate), alloc))
 }
 
 /// Whether `items` is strictly increasing by `key` (so sorted, and each key once).
@@ -247,7 +247,8 @@ impl SpawnRequest {
         #[blaze::consumes] reads: Vec<Input>,
         #[blaze::consumes] writes: Vec<String>,
         #[blaze::consumes] present: Vec<(String, ContentId)>,
-    ) -> Result<SpawnRequest, RequestError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<SpawnRequest, RequestError> {
         let mut request = LinearGuard::new(
             Self { step, personality, machine, userland, program, tools, args, env, cwd, stdin, reads, writes, present },
             |request| request.drop_with(alloc),
@@ -255,35 +256,35 @@ impl SpawnRequest {
         if !request.machine.is_valid() {
             return Err(RequestError::Path {
                 what: "machine",
-                path: String::from_str("requires at least one CPU, a power-of-two page size and at least one page of memory"),
+                path: String::from_str("requires at least one CPU, a power-of-two page size and at least one page of memory", alloc),
             });
         }
         if !valid_tool_name(request.program.name.as_str()) {
             return Err(RequestError::Path {
                 what: "program name",
-                path: String::from_str("must be nonempty and contain no NUL"),
+                path: String::from_str("must be nonempty and contain no NUL", alloc),
             });
         }
         if request.tools.iter().any(|tool| !valid_tool_name(tool.name.as_str())) {
             return Err(RequestError::Path {
                 what: "tool name",
-                path: String::from_str("must be nonempty and contain no NUL"),
+                path: String::from_str("must be nonempty and contain no NUL", alloc),
             });
         }
         if request.args.iter().any(|arg| arg.as_str().contains('\0')) {
             return Err(RequestError::Path {
                 what: "args",
-                path: String::from_str("arguments must contain no NUL"),
+                path: String::from_str("arguments must contain no NUL", alloc),
             });
         }
         let env = &mut request.env;
         if env.iter().any(|(name, value)| !valid_env_entry(name.as_str(), value.as_str())) {
             return Err(RequestError::Path {
                 what: "env",
-                path: String::from_str("names must be nonempty without `=`, and neither names nor values may contain NUL"),
+                path: String::from_str("names must be nonempty without `=`, and neither names nor values may contain NUL", alloc),
             });
         }
-        if let Some(name) = sort_once(env.as_mut_slice(), |(name, _)| name.as_str()) {
+        if let Some(name) = sort_once(env.as_mut_slice(), |(name, _)| name.as_str(), alloc) {
             return Err(RequestError::EnvTwice { name });
         }
         for (name, value) in fixed_env() {
@@ -293,23 +294,23 @@ impl SpawnRequest {
                         return Err(RequestError::FixedEnv { name });
                     }
                 }
-                Err(at) => env.insert_shift(at, (String::from_str(name), String::from_str(value))),
+                Err(at) => env.insert_shift(at, (String::from_str(name, alloc), String::from_str(value, alloc)), alloc),
             }
         }
-        if let Some(name) = sort_once(request.tools.as_mut_slice(), |tool| tool.name.as_str()) {
+        if let Some(name) = sort_once(request.tools.as_mut_slice(), |tool| tool.name.as_str(), alloc) {
             return Err(RequestError::ToolTwice { name });
         }
-        if let Some(path) = sort_once(request.reads.as_mut_slice(), |input| input.path()) {
+        if let Some(path) = sort_once(request.reads.as_mut_slice(), |input| input.path(), alloc) {
             return Err(RequestError::ReadTwice { path });
         }
-        if let Some(path) = sort_once(request.writes.as_mut_slice(), |path| path.as_str()) {
+        if let Some(path) = sort_once(request.writes.as_mut_slice(), |path| path.as_str(), alloc) {
             return Err(RequestError::WriteTwice { path });
         }
-        if let Some(path) = sort_once(request.present.as_mut_slice(), |(path, _)| path.as_str()) {
+        if let Some(path) = sort_once(request.present.as_mut_slice(), |(path, _)| path.as_str(), alloc) {
             return Err(RequestError::PresentTwice { path });
         }
         if let Some((what, path)) = request.ill_formed_path() {
-            return Err(RequestError::Path { what, path: String::from_str(path) });
+            return Err(RequestError::Path { what, path: String::from_str(path, alloc) });
         }
         Ok(LinearGuard::dismiss(request))
     }
@@ -395,7 +396,7 @@ impl SpawnRequest {
 
     /// The request in `bytes`, refused unless canonical: every set strictly sorted, the fixed
     /// environment present with its values, every guest path well formed, nothing after the end.
-    pub fn decode(bytes: &[u8]) -> Result<SpawnRequest, Malformed> using alloc: Alloc<'_> {
+    pub fn decode(bytes: &[u8], alloc: Alloc<'_>) -> Result<SpawnRequest, Malformed> {
         let mut take = Take::new(bytes);
         let layout = take.u64()?;
         if layout != LAYOUT {
@@ -410,7 +411,7 @@ impl SpawnRequest {
             return Err(Malformed::NotCanonical { field: "machine" });
         }
         let userland = take.id()?;
-        let program = take_tool(&mut take, "program")?;
+        let program = take_tool(&mut take, "program", alloc)?;
         let mut request = LinearGuard::new(
             Self {
                 step, personality, machine, userland, program,
@@ -419,42 +420,47 @@ impl SpawnRequest {
             },
             |request| request.drop_with(alloc),
         );
-        take.record_list(&mut request.tools, |take| with alloc = alloc { take_tool(take, "tools") })?;
-        take.record_list(&mut request.args, |take| with alloc = alloc {
+        take.record_list(&mut request.tools, |take| { take_tool(take, "tools", alloc) }, alloc)?;
+        take.record_list(&mut request.args, |take| {
             let arg = take.str("args")?;
             if arg.contains('\0') {
                 return Err(Malformed::NotCanonical { field: "args" });
             }
-            String::try_from_str(arg).map_err(Malformed::Allocation)
-        })?;
-        take.record_list(&mut request.env, |take| with alloc = alloc {
+            String::try_from_str(arg, alloc).map_err(Malformed::Allocation)
+        },
+        alloc)?;
+        take.record_list(&mut request.env, |take| {
             let name = take.str("env")?;
             let value = take.str("env")?;
             if !valid_env_entry(name, value) {
                 return Err(Malformed::NotCanonical { field: "env" });
             }
-            decode_pair(name, value)
-        })?;
-        request.cwd.try_push_str(take.str("cwd")?).map_err(Malformed::Allocation)?;
-        request.stdin.try_extend_from_slice(take.bytes()?).map_err(Malformed::Allocation)?;
-        take.record_list(&mut request.reads, |take| with alloc = alloc {
+            decode_pair(name, value, alloc)
+        },
+        alloc)?;
+        request.cwd.try_push_str(take.str("cwd")?, alloc).map_err(Malformed::Allocation)?;
+        request.stdin.try_extend_from_slice(take.bytes()?, alloc).map_err(Malformed::Allocation)?;
+        take.record_list(&mut request.reads, |take| {
             let tag = take.u8()?;
             let path = take.str("reads")?;
             let digest = take.id()?;
             match tag {
-                1 => Ok(Input::File { path: String::try_from_str(path).map_err(Malformed::Allocation)?, digest }),
-                2 => Ok(Input::Tree { path: String::try_from_str(path).map_err(Malformed::Allocation)?, digest }),
+                1 => Ok(Input::File { path: String::try_from_str(path, alloc).map_err(Malformed::Allocation)?, digest }),
+                2 => Ok(Input::Tree { path: String::try_from_str(path, alloc).map_err(Malformed::Allocation)?, digest }),
                 0 | 3..=u8::MAX => Err(Malformed::NotCanonical { field: "reads" }),
             }
-        })?;
-        take.record_list(&mut request.writes, |take| with alloc = alloc {
-            String::try_from_str(take.str("writes")?).map_err(Malformed::Allocation)
-        })?;
-        take.record_list(&mut request.present, |take| with alloc = alloc {
+        },
+        alloc)?;
+        take.record_list(&mut request.writes, |take| {
+            String::try_from_str(take.str("writes")?, alloc).map_err(Malformed::Allocation)
+        },
+        alloc)?;
+        take.record_list(&mut request.present, |take| {
             let path = take.str("present")?;
             let digest = take.id()?;
-            Ok((String::try_from_str(path).map_err(Malformed::Allocation)?, digest))
-        })?;
+            Ok((String::try_from_str(path, alloc).map_err(Malformed::Allocation)?, digest))
+        },
+        alloc)?;
         take.end()?;
 
         if !strictly_sorted(&request.tools, |tool| tool.name.as_str()) {
@@ -492,23 +498,23 @@ fn put_tool(put: &mut Put<'_, impl RecordBytes>, tool: &Tool) {
     put.str(&tool.guest_path, "tool guest path");
 }
 
-fn decode_pair(first: &str, second: &str) -> Result<(String, String), Malformed> using alloc: Alloc<'_> {
+fn decode_pair(first: &str, second: &str, alloc: Alloc<'_>) -> Result<(String, String), Malformed> {
     let first = LinearGuard::new(
-        String::try_from_str(first).map_err(Malformed::Allocation)?,
+        String::try_from_str(first, alloc).map_err(Malformed::Allocation)?,
         |text| text.drop_with(alloc),
     );
-    let second = String::try_from_str(second).map_err(Malformed::Allocation)?;
+    let second = String::try_from_str(second, alloc).map_err(Malformed::Allocation)?;
     Ok((LinearGuard::dismiss(first), second))
 }
 
-fn take_tool(take: &mut Take<'_>, field: &'static str) -> Result<Tool, Malformed> using alloc: Alloc<'_> {
+fn take_tool(take: &mut Take<'_>, field: &'static str, alloc: Alloc<'_>) -> Result<Tool, Malformed> {
     let name = take.str(field)?;
     if !valid_tool_name(name) {
         return Err(Malformed::NotCanonical { field });
     }
     let digest = take.array::<32>()?;
     let guest_path = take.str(field)?;
-    let (name, guest_path) = decode_pair(name, guest_path)?;
+    let (name, guest_path) = decode_pair(name, guest_path, alloc)?;
     Ok(Tool { name, digest, guest_path })
 }
 

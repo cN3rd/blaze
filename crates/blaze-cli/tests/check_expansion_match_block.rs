@@ -30,6 +30,8 @@
 //! Run: `cargo test -p blaze-cli --test check_expansion_match_block -- --ignored`.
 
 #![cfg(target_os = "macos")]
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
 
 pub mod support;
 

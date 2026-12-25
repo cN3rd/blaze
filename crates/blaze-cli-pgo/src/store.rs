@@ -85,12 +85,12 @@ impl<'a> WitnessSpecializationPlanner<'a> {
         budget: usize,
         alloc: Alloc<'a>,
     ) -> Self {
-        let mut selected = with alloc = alloc { Scratch::new() };
+        let mut selected = { Scratch::new(alloc) };
         let mut guard = PgoContextGuard::new(0, DEFAULT_GUARD_LAMBDA_MILLI);
         if let Some(profile) = profile.filter(|_| budget != 0) {
-            let mut candidates = with alloc = alloc {
-                let mut candidates = Scratch::new();
-                candidates.extend_from_iter(profile.contexts().filter(|&(_, weight)| weight >= threshold));
+            let mut candidates = {
+                let mut candidates = Scratch::new(alloc);
+                candidates.extend_from_iter(profile.contexts().filter(|&(_, weight)| weight >= threshold), alloc);
                 candidates
             };
             let rank = |a: &(CallContextKey, u64), b: &(CallContextKey, u64)| {
@@ -100,10 +100,11 @@ impl<'a> WitnessSpecializationPlanner<'a> {
                 candidates.as_mut_slice().select_nth_unstable_by(budget, rank);
                 candidates.truncate(budget);
             }
-            with alloc = alloc {
+            {
                 selected.extend_from_iter(candidates.iter().filter_map(|&(key, weight)| {
                     GuardPolicy::should_admit_hot(&mut guard, key, weight, threshold).then_some(key)
-                }));
+                }),
+                alloc);
             }
             selected.sort_unstable();
         }
@@ -619,16 +620,16 @@ pub fn merge_jit_call_counts<'a>(
         }
         let prev = weights.0.get(&sym).copied().unwrap_or(0);
         if w > prev {
-            with alloc = alloc { weights.0.insert(sym, w); }
+            weights.0.insert(sym, w, alloc);
         }
     }
     for &sym in hot_symbols {
-        with alloc = alloc { weights.0.insert(sym, JIT_HOT_BODY_WEIGHT); }
+        weights.0.insert(sym, JIT_HOT_BODY_WEIGHT, alloc);
     }
-    let bodies = with alloc = alloc {
-        let mut bodies = Scratch::with_capacity(weights.0.len());
+    let bodies = {
+        let mut bodies = Scratch::with_capacity(weights.0.len(), alloc);
         for (&sym, &weight) in weights.0.iter() {
-            bodies.push(BodyWeight { body: BodyId(sym), weight });
+            bodies.push(BodyWeight { body: BodyId(sym), weight }, alloc);
         }
         bodies
     };
@@ -670,9 +671,10 @@ fn encode_decayed_bodies<'a>(
 
 fn ranked_body_entries<'a>(
     weights: impl Iterator<Item = ([u8; 32], u64)>,
-) -> Scratch<'a, ([u8; 32], u64)> using alloc: Alloc<'a> {
-    let mut entries = Scratch::with_capacity(weights.size_hint().0);
-    entries.extend_from_iter(weights);
+    alloc: Alloc<'a>,
+) -> Scratch<'a, ([u8; 32], u64)> {
+    let mut entries = Scratch::with_capacity(weights.size_hint().0, alloc);
+    entries.extend_from_iter(weights, alloc);
     entries.sort_unstable_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     entries
 }
@@ -688,7 +690,7 @@ pub fn pgo_body_entries_in<'a>(
     let weights = table.body_entries().iter()
         .filter(|entry| entry.weight >= PGO_WARMUP_MIN_WEIGHT)
         .map(|entry| (entry.body.0, entry.weight));
-    with alloc = alloc { Ok(ranked_body_entries(weights)) }
+    Ok(ranked_body_entries(weights, alloc))
 }
 
 /// Decodes `bpg1_bytes` into an O(1) `symbol -> weight` map in `alloc` for startup PGO-weighted
@@ -741,8 +743,8 @@ pub fn record_jit_pgo_observations<D: Driver>(
     let existing = load_pgo_record(lent, ptr_key)?.map(|(_, profile)| profile);
     let flat = merge_jit_call_counts(existing.as_ref().map(|p| p.flat), call_counts, hot_symbols, alloc)
         .map_err(PgoStoreError::Decode)?;
-    let encoded = with alloc = alloc {
-        encode_pgo_record(flat.as_slice(), existing.as_ref(), call_contexts)
+    let encoded = {
+        encode_pgo_record(flat.as_slice(), existing.as_ref(), call_contexts, alloc)
     }.map_err(PgoStoreError::Decode)?;
     persist_pgo_record(lent, ptr_key, encoded.as_slice()).map(Some)
 }
@@ -758,7 +760,7 @@ pub fn encode_bpg3_from_sketches<'a>(
     let merged_contexts = ContextSketch::merge_all(context_sketches);
     let mut rows = [(CallContextKey::EMPTY, 0); CONTEXT_SKETCH_CAP];
     let n = merged_contexts.write_bpg3_context_rows(&mut rows);
-    with alloc = alloc { encode_pgo_record(flat.as_slice(), prior, &rows[..n]) }
+    encode_pgo_record(flat.as_slice(), prior, &rows[..n], alloc)
 }
 
 pub fn record_jit_pgo_sketches<D: Driver>(
@@ -804,11 +806,12 @@ fn encode_pgo_record<'a>(
     flat: &[u8],
     prior: Option<&PgoRecord<'_>>,
     fresh: &[(CallContextKey, u64)],
-) -> Result<Scratch<'a, u8>, PgoRecordError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Scratch<'a, u8>, PgoRecordError> {
     if flat.len() > MAX_FLAT_PROFILE_BYTES {
         return Err(PgoRecordError::LimitExceeded);
     }
-    let mut contexts = Scratch::new();
+    let mut contexts = Scratch::new(alloc);
     if fresh.len() <= CONTEXT_SKETCH_CAP {
         let mut sketch = ContextSketch::new();
         for &(key, weight) in fresh {
@@ -816,23 +819,23 @@ fn encode_pgo_record<'a>(
         }
         let mut rows = [(CallContextKey::EMPTY, 0); CONTEXT_SKETCH_CAP];
         let n = sketch.write_bpg3_context_rows(&mut rows);
-        contexts.extend_from_slice(&rows[..n]);
+        contexts.extend_from_slice(&rows[..n], alloc);
     } else {
-        contexts.extend_from_slice(fresh);
+        contexts.extend_from_slice(fresh, alloc);
     }
     if let Some(prior) = prior {
         for (key, weight) in prior.contexts() {
             let decay = weight / PGO_DECAY_DEN + u64::from(weight % PGO_DECAY_DEN != 0);
-            contexts.push((key, weight - decay));
+            contexts.push((key, weight - decay), alloc);
         }
     }
     contexts.sort_unstable_by_key(|&(key, _)| key);
-    let mut encoded = Scratch::new();
-    encoded.extend_from_slice(b"BPG3");
+    let mut encoded = Scratch::new(alloc);
+    encoded.extend_from_slice(b"BPG3", alloc);
     let flat_len = u32::try_from(flat.len()).map_err(|_| PgoRecordError::LimitExceeded)?;
-    encoded.extend_from_slice(&flat_len.to_le_bytes());
-    encoded.extend_from_slice(&0u32.to_le_bytes());
-    encoded.extend_from_slice(flat);
+    encoded.extend_from_slice(&flat_len.to_le_bytes(), alloc);
+    encoded.extend_from_slice(&0u32.to_le_bytes(), alloc);
+    encoded.extend_from_slice(flat, alloc);
     let mut count = 0u32;
     for rows in adjacent_runs(contexts.as_slice(), |a, b| a.0 == b.0) {
         let weight = rows.iter().fold(0u64, |sum, &(_, weight)| sum.saturating_add(weight));
@@ -844,10 +847,10 @@ fn encode_pgo_record<'a>(
             return Err(PgoRecordError::LimitExceeded);
         }
         let key = rows.first().ok_or(PgoRecordError::MalformedEntry)?.0;
-        encoded.extend_from_slice(&key.caller_body_digest.0);
-        encoded.extend_from_slice(&key.callee_body_digest.0);
-        encoded.extend_from_slice(&key.type_arg_shape_digest.0);
-        encoded.extend_from_slice(&weight.to_le_bytes());
+        encoded.extend_from_slice(&key.caller_body_digest.0, alloc);
+        encoded.extend_from_slice(&key.callee_body_digest.0, alloc);
+        encoded.extend_from_slice(&key.type_arg_shape_digest.0, alloc);
+        encoded.extend_from_slice(&weight.to_le_bytes(), alloc);
     }
     encoded[8..12].copy_from_slice(&count.to_le_bytes());
     Ok(encoded)
@@ -879,23 +882,25 @@ pub fn build_local_portable_pgo<'id>(
         if w == 0 {
             continue;
         }
-        with alloc = owner {
+        ({ let alloc = owner;
             raw.0.try_push(BodyObservation {
                 key: portable_body_key(sym, cfg_shape_digest),
                 source,
                 count: w,
-            })
-        }
+            },
+            alloc)
+        })
         .map_err(|_| PortablePgoError::AllocFailure)?;
     }
     for &sym in hot_symbols {
-        with alloc = owner {
+        ({ let alloc = owner;
             raw.0.try_push(BodyObservation {
                 key: portable_body_key(sym, cfg_shape_digest),
                 source,
                 count: JIT_HOT_BODY_WEIGHT,
-            })
-        }
+            },
+            alloc)
+        })
         .map_err(|_| PortablePgoError::AllocFailure)?;
     }
     PortablePgo::from_observations(raw.0.as_slice(), &[], &[], &[], alloc)
@@ -941,7 +946,7 @@ pub fn merge_portable_pgo_bytes<'a, 'id>(
     }
 
     let owner = *alloc.alloc();
-    let bytes = with alloc = owner { encode_blzpgo(&acc) }?;
+    let bytes = { let alloc = owner; encode_blzpgo(&acc, alloc) }?;
     Ok(blaze_ladder::Covariant::new(bytes, owner))
 }
 
@@ -967,10 +972,10 @@ pub fn project_blzpgo_body_weights<'a>(
             }
             let sym = row.key.item_body_digest;
             let prev = by_sym.0.get(&sym).copied().unwrap_or(0u64);
-            with alloc = alloc { by_sym.0.insert(sym, prev.saturating_add(row.weight)); }
+            by_sym.0.insert(sym, prev.saturating_add(row.weight), alloc);
         }
         let weights = by_sym.0.iter().map(|(&sym, &weight)| (sym, weight));
-        with alloc = alloc { Ok(ranked_body_entries(weights)) }
+        Ok(ranked_body_entries(weights, alloc))
     })
 }
 
@@ -1000,12 +1005,12 @@ pub fn project_blzpgo_body_weights_stale<'a>(
                 let sym = query.key.item_body_digest;
                 let prev = by_sym.0.get(&sym).copied().unwrap_or(0);
                 if m.decayed_weight > prev {
-                    with alloc = alloc { by_sym.0.insert(sym, m.decayed_weight); }
+                    by_sym.0.insert(sym, m.decayed_weight, alloc);
                 }
             }
         }
         let weights = by_sym.0.iter().map(|(&sym, &weight)| (sym, weight));
-        with alloc = alloc { Ok((ranked_body_entries(weights), stats)) }
+        Ok((ranked_body_entries(weights, alloc), stats))
     })
 }
 
@@ -1033,7 +1038,7 @@ pub fn merge_bpg1_with_blzpgo<'a>(
         identities.extend_from_slice(prev.identity_entries());
         for entry in prev.body_entries() {
             if entry.weight > 0 {
-                with alloc = alloc { weights.0.insert(entry.body.0, entry.weight); }
+                weights.0.insert(entry.body.0, entry.weight, alloc);
             }
         }
     }
@@ -1044,38 +1049,36 @@ pub fn merge_bpg1_with_blzpgo<'a>(
             project_verified_weights(&verified, bucket_weights, ba)?,
             |w: ProjectedPortableWeights<'_>| w.free(ba),
         );
-        with alloc = alloc {
-            for row in projected.bodies() {
-                if row.weight < PGO_WARMUP_MIN_WEIGHT {
-                    continue;
-                }
-                let sym = row.key.item_body_digest;
-                let prev = blzpgo_by_sym.0.get(&sym).copied().unwrap_or(0u64);
-                blzpgo_by_sym.0.insert(sym, prev.saturating_add(row.weight));
-                let id = BodyIdentity {
-                    body: BodyId(sym),
-                    item_path_hash: [0u8; 32],
-                    cfg_shape_digest: row.key.cfg_shape_digest,
-                };
-                if id.is_valid() {
-                    identities.push(id);
-                }
+        for row in projected.bodies() {
+            if row.weight < PGO_WARMUP_MIN_WEIGHT {
+                continue;
+            }
+            let sym = row.key.item_body_digest;
+            let prev = blzpgo_by_sym.0.get(&sym).copied().unwrap_or(0u64);
+            blzpgo_by_sym.0.insert(sym, prev.saturating_add(row.weight), alloc);
+            let id = BodyIdentity {
+                body: BodyId(sym),
+                item_path_hash: [0u8; 32],
+                cfg_shape_digest: row.key.cfg_shape_digest,
+            };
+            if id.is_valid() {
+                identities.push(id);
             }
         }
         Ok(())
     })
     .map_err(|e| PgoStoreError::Portable(portable_pgo_error_label(e)))?;
 
-    let bodies = with alloc = alloc {
+    let bodies = {
         for (&sym, &weight) in blzpgo_by_sym.0.iter() {
             let prev = weights.0.get(&sym).copied().unwrap_or(0);
             if weight > prev {
-                weights.0.insert(sym, weight);
+                weights.0.insert(sym, weight, alloc);
             }
         }
-        let mut bodies = Scratch::with_capacity(weights.0.len());
+        let mut bodies = Scratch::with_capacity(weights.0.len(), alloc);
         for (&sym, &weight) in weights.0.iter() {
-            bodies.push(BodyWeight { body: BodyId(sym), weight });
+            bodies.push(BodyWeight { body: BodyId(sym), weight }, alloc);
         }
         bodies
     };

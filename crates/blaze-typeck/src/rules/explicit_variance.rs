@@ -174,8 +174,8 @@ impl<'a, T: Copy + Eq + core::hash::Hash> Work<'a, T> {
 
     fn push(&mut self, ty: T, position: Variance) -> Result<(), Stop> {
         let alloc = self.alloc;
-        let fresh = with alloc = alloc {
-            self.seen.value_mut().try_insert((ty, position))
+        let fresh = {
+            self.seen.value_mut().try_insert((ty, position), alloc)
         }.map_err(|r| r.why)?;
         if fresh {
             self.stack.try_push((ty, position)).map_err(|r| r.why)?;
@@ -535,8 +535,8 @@ pub fn check_zir_explicit_variance<'a>(
                 }
             };
             let hash = view.name(name)?;
-            let previous = with alloc = alloc {
-                decl.names.value_mut().try_insert(hash, (slots.len(), occurrence))
+            let previous = {
+                decl.names.value_mut().try_insert(hash, (slots.len(), occurrence), alloc)
             }.map_err(|r| r.why)?;
             if previous.is_some() { return Err(BAD_INDEX); }
             slots.try_push(Slot::new(variance)).map_err(|r| r.why)?;

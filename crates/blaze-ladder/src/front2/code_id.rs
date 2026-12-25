@@ -40,7 +40,7 @@ use blaze_own::{Alloc, cap::Vec};
 
 use crate::guarded::{dedup_sorted, guard};
 
-pub use crate::code_records::PanicStrategy;
+pub(crate) use crate::code_records::PanicStrategy;
 
 pub(super) type CodeInputs = blaze_hash::HashMap<usize, UnitInputs, Alloc<'static>>;
 
@@ -73,20 +73,18 @@ pub(super) fn linked_code_id<'n, S: super::source::NamesSource<'n>>(
         let home = names.crate_of(owner).ok_or(At("code_id_of missing defining crate", owner))?;
         let mut roots = guard(Vec::new(), alloc);
         let roots_alloc = Allocation("code_id_of cannot allocate roots", Some(owner));
-        with alloc = alloc {
-            roots.0.try_push(home).map_err(|_| roots_alloc)?;
-            for &dependency in dependencies {
-                if dependency.0 == 0 {
-                    return Err(InvalidDependency(dependency));
-                }
-                let defining = match keys.origin(dependency) {
-                    Some(super::keys::Origin::Member { container, .. }) => *container,
-                    Some(super::keys::Origin::Item(_)) | None => dependency,
-                };
-                let lib = keys.library_in(names, defining).ok_or(InvalidDependency(dependency))?;
-                let krate = names.crate_of(lib).ok_or(At("code_id_of missing argument crate", lib))?;
-                roots.0.try_push(krate).map_err(|_| roots_alloc)?;
+        roots.0.try_push(home, alloc).map_err(|_| roots_alloc)?;
+        for &dependency in dependencies {
+            if dependency.0 == 0 {
+                return Err(InvalidDependency(dependency));
             }
+            let defining = match keys.origin(dependency) {
+                Some(super::keys::Origin::Member { container, .. }) => *container,
+                Some(super::keys::Origin::Item(_)) | None => dependency,
+            };
+            let lib = keys.library_in(names, defining).ok_or(InvalidDependency(dependency))?;
+            let krate = names.crate_of(lib).ok_or(At("code_id_of missing argument crate", lib))?;
+            roots.0.try_push(krate, alloc).map_err(|_| roots_alloc)?;
         }
         // Include the entire nameable dependency set, including proc macros and
         // sysroot units accessible via an anonymous or macro-written extern crate.
@@ -111,14 +109,12 @@ pub(super) fn linked_code_id<'n, S: super::source::NamesSource<'n>>(
         )?.map_err(DigestError::Roots)?;
         let mut crates = guard(Vec::new(), alloc);
         let mut deferred = DeferredReads::new(*inputs.allocator());
-        with alloc = alloc {
-            for krate in linked.crates() {
-                current = Some(krate);
-                let unit = inputs.get(&krate).ok_or(Unit("code_id_of missing linked unit"))?;
-                deferred.merge(&unit.reads).ok_or(Allocation("code_id_of cannot merge deferred reads", None))?;
-                let key = names.crate_key(krate).ok_or(Unit("code_id_of missing linked crate key"))?;
-                crates.0.try_push((key.0, unit.digest)).map_err(|_| Allocation("code_id_of cannot allocate linked crates", None))?;
-            }
+        for krate in linked.crates() {
+            current = Some(krate);
+            let unit = inputs.get(&krate).ok_or(Unit("code_id_of missing linked unit"))?;
+            deferred.merge(&unit.reads).ok_or(Allocation("code_id_of cannot merge deferred reads", None))?;
+            let key = names.crate_key(krate).ok_or(Unit("code_id_of missing linked crate key"))?;
+            crates.0.try_push((key.0, unit.digest), alloc).map_err(|_| Allocation("code_id_of cannot allocate linked crates", None))?;
         }
         deferred.complete().ok_or(At("code_id_of could not close the linked macros' deferred reads", owner))?;
         let key = names.crate_key(home).ok_or(At("code_id_of missing defining crate key", owner))?;
@@ -196,7 +192,7 @@ fn source_digest<'a, 'n: 'a, S: super::source::NamesSource<'n>>(
         if names.crate_key(index) != Some(dep) {
             return Err(At("code_id_of dependency crate key mismatch", target));
         }
-        with alloc = kept { deps.try_push(index) }.map_err(|_| Allocation("code_id_of cannot allocate dependency edge", Some(target)))?;
+        ({ let alloc = kept; deps.try_push(index, alloc) }).map_err(|_| Allocation("code_id_of cannot allocate dependency edge", Some(target)))?;
         inputs.external(name, dep.0);
     }
     for file in files.iter() {
@@ -268,8 +264,8 @@ fn source_digest<'a, 'n: 'a, S: super::source::NamesSource<'n>>(
                 }
             }
         }
-        with alloc = alloc {
-            rows.0.try_push((key.0, digest.finish())).map_err(|_| Allocation("code_id_of cannot allocate host read", Some(key)))?;
+        {
+            rows.0.try_push((key.0, digest.finish()), alloc).map_err(|_| Allocation("code_id_of cannot allocate host read", Some(key)))?;
         }
     }
     inputs.expansions(rows.0.as_mut_slice(), alloc)
@@ -304,19 +300,19 @@ fn macro_inputs<'a>(
 }
 
 /// BLAKE3 domain for a function's transitive code-identity closure digest.
-pub const CODE_ID_CLOSURE_DOMAIN: &str = "blaze-ladder fn code identity closure 1";
+pub(crate) const CODE_ID_CLOSURE_DOMAIN: &str = "blaze-ladder fn code identity closure 1";
 
 /// BLAKE3 domain for a single node's local semantic digest ([`hash_local_node`]).
-pub const CODE_ID_NODE_DOMAIN: &str = "blaze-ladder fn code identity node 1";
+pub(crate) const CODE_ID_NODE_DOMAIN: &str = "blaze-ladder fn code identity node 1";
 
 /// Hard upper bound on distinct nodes visited in one transitive code-identity walk (Rule 18).
-pub const MAX_REACHABLE_NODES: usize = 65_536;
+pub(crate) const MAX_REACHABLE_NODES: usize = 65_536;
 
 /// Build settings that affect a function's semantics or generated code.
 ///
 /// Every field is hashed into the transitive closure digest under [`CODE_ID_CLOSURE_DOMAIN`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BuildEnv<'a> {
+pub(crate) struct BuildEnv<'a> {
     pub target_arch: &'a str,
     pub target_os: &'a str,
     pub target_env: &'a str,
@@ -331,7 +327,7 @@ pub struct BuildEnv<'a> {
 /// symbol reachable through that trait object. `None` indicates open-world `dyn` dispatch whose
 /// target set cannot be pinned and is refused with [`CodeIdError::UnidentifiedDyn`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DynCallSite<'a> {
+pub(crate) struct DynCallSite<'a> {
     pub trait_id: [u8; 32],
     pub vtable_targets: Option<&'a [[u8; 32]]>,
 }
@@ -341,7 +337,7 @@ pub struct DynCallSite<'a> {
 /// `c_unit_digest: None` indicates an unpinned ambient host symbol and is refused with
 /// [`CodeIdError::UnpinnedFfi`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct FfiCall<'a> {
+pub(crate) struct FfiCall<'a> {
     pub abi: &'a str,
     pub symbol_name: &'a str,
     pub linked_lib: &'a str,
@@ -350,7 +346,7 @@ pub struct FfiCall<'a> {
 
 /// One canonical outgoing dependency edge from a reached [`CodeNode`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum CodeEdge {
+pub(crate) enum CodeEdge {
     /// Direct call, closure invocation, static initializer, or drop-glue edge.
     Direct { target: [u8; 32] },
     /// Closed-world `dyn Trait` vtable dispatch target for `trait_id`.
@@ -360,7 +356,7 @@ pub enum CodeEdge {
 impl CodeEdge {
     /// Returns the canonical symbol of the target node referenced by this edge.
     #[inline]
-    pub const fn target(self) -> [u8; 32] {
+    pub(crate) const fn target(self) -> [u8; 32] {
         match self {
             CodeEdge::Direct { target } => target,
             CodeEdge::DynVtable { target, .. } => target,
@@ -370,7 +366,7 @@ impl CodeEdge {
 
 /// One canonical reached function, closure, or static instance in the static call graph.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CodeNode<'a> {
+pub(crate) struct CodeNode<'a> {
     /// 100% machine-free and span-free canonical identity of this instance.
     pub canonical_symbol: [u8; 32],
     /// Digest of this node's local semantics (canonical symbol, normalized span-free body/tokens,
@@ -390,7 +386,7 @@ pub struct CodeNode<'a> {
 
 /// Typed refusal from computing a function's transitive code identity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CodeIdError {
+pub(crate) enum CodeIdError {
     /// The queried item is not a function, closure, or callable item.
     NotAFnItem,
     /// A reached node invokes a `dyn Trait` method without a closed-world vtable target list.
@@ -449,7 +445,7 @@ impl std::error::Error for CodeIdError {}
 /// Implementors map canonical 32-byte symbols to their [`CodeNode`] views (where
 /// `node.canonical_symbol == symbol`) and report whether a symbol is currently active on the
 /// const-evaluation stack.
-pub trait CodeGraphProvider {
+pub(crate) trait CodeGraphProvider {
     /// Looks up the canonical call-graph node for `symbol`.
     ///
     /// Returns:
@@ -472,7 +468,7 @@ pub trait CodeGraphProvider {
 /// - `body_reads_digest`: optional checked-body `BodyReads` digest,
 /// - `read_list_digests`: canonical `ReadList` answer digests (caller-sorted),
 /// - `const_data_digests`: canonical referenced const `DataRecord` digests (caller-sorted).
-pub fn hash_local_node(
+pub(crate) fn hash_local_node(
     canonical_symbol: [u8; 32],
     normalized_body: &[u8],
     body_reads_digest: Option<[u8; 32]>,
@@ -508,7 +504,7 @@ pub fn hash_local_node(
 /// Uses an iterative worklist over `alloc` (zero recursion, zero global heap). Refuses open-world
 /// `dyn` calls, unpinned FFI symbols, opaque indirect calls, active const self-cycles, missing
 /// nodes, non-function items, and graphs exceeding [`MAX_REACHABLE_NODES`].
-pub fn compute_fn_code_id<P: CodeGraphProvider>(
+pub(crate) fn compute_fn_code_id<P: CodeGraphProvider>(
     provider: &P,
     env: &BuildEnv<'_>,
     root_symbol: [u8; 32],
@@ -518,16 +514,14 @@ pub fn compute_fn_code_id<P: CodeGraphProvider>(
 }
 
 /// Same as [`compute_fn_code_id`], with an explicit node-count cap `max_nodes`.
-pub fn compute_fn_code_id_with_limit<P: CodeGraphProvider>(
+pub(crate) fn compute_fn_code_id_with_limit<P: CodeGraphProvider>(
     provider: &P,
     env: &BuildEnv<'_>,
     root_symbol: [u8; 32],
     max_nodes: usize,
     alloc: Alloc<'_>,
 ) -> Result<[u8; 32], CodeIdError> {
-    with alloc = alloc {
-        compute_closure_id(provider, env, root_symbol, max_nodes)
-    }
+    compute_closure_id(provider, env, root_symbol, max_nodes, alloc)
 }
 
 fn compute_closure_id<P: CodeGraphProvider>(
@@ -535,12 +529,13 @@ fn compute_closure_id<P: CodeGraphProvider>(
     env: &BuildEnv<'_>,
     root_symbol: [u8; 32],
     max_nodes: usize,
-) -> Result<[u8; 32], CodeIdError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<[u8; 32], CodeIdError> {
     let mut visited = guard(Set::new(), alloc);
     let mut worklist = guard(Vec::new(), alloc);
     let mut reached = guard(Vec::new(), alloc);
 
-    enqueue_symbol(root_symbol, max_nodes, &mut visited.0, &mut worklist.0)?;
+    enqueue_symbol(root_symbol, max_nodes, &mut visited.0, &mut worklist.0, alloc)?;
 
     while let Some(sym) = worklist.0.pop() {
         if provider.is_active_const(sym) {
@@ -563,7 +558,7 @@ fn compute_closure_id<P: CodeGraphProvider>(
                 });
             };
             for &target in targets {
-                enqueue_symbol(target, max_nodes, &mut visited.0, &mut worklist.0)?;
+                enqueue_symbol(target, max_nodes, &mut visited.0, &mut worklist.0, alloc)?;
             }
         }
         for ffi in node.ffi_calls {
@@ -575,9 +570,9 @@ fn compute_closure_id<P: CodeGraphProvider>(
             }
         }
         for &callee in node.direct_callees {
-            enqueue_symbol(callee, max_nodes, &mut visited.0, &mut worklist.0)?;
+            enqueue_symbol(callee, max_nodes, &mut visited.0, &mut worklist.0, alloc)?;
         }
-        reached.0.try_push(node).map_err(|_| CodeIdError::Alloc)?;
+        reached.0.try_push(node, alloc).map_err(|_| CodeIdError::Alloc)?;
     }
 
     reached.0.sort_unstable_by_key(|node| node.canonical_symbol);
@@ -600,11 +595,11 @@ fn compute_closure_id<P: CodeGraphProvider>(
 
         edges.clear();
         for &target in node.direct_callees {
-            edges.try_push(CodeEdge::Direct { target }).map_err(|_| CodeIdError::Alloc)?;
+            edges.try_push(CodeEdge::Direct { target }, alloc).map_err(|_| CodeIdError::Alloc)?;
         }
         dyn_traits.clear();
         for dyn_site in node.dyn_calls {
-            dyn_traits.try_push(dyn_site.trait_id).map_err(|_| CodeIdError::Alloc)?;
+            dyn_traits.try_push(dyn_site.trait_id, alloc).map_err(|_| CodeIdError::Alloc)?;
             let Some(targets) = dyn_site.vtable_targets else {
                 return Err(CodeIdError::UnidentifiedDyn {
                     caller: node.canonical_symbol,
@@ -613,7 +608,7 @@ fn compute_closure_id<P: CodeGraphProvider>(
             };
             for &target in targets {
                 edges
-                    .try_push(CodeEdge::DynVtable { trait_id: dyn_site.trait_id, target })
+                    .try_push(CodeEdge::DynVtable { trait_id: dyn_site.trait_id, target }, alloc)
                     .map_err(|_| CodeIdError::Alloc)?;
             }
         }
@@ -643,7 +638,7 @@ fn compute_closure_id<P: CodeGraphProvider>(
 
         ffis.clear();
         for &ffi in node.ffi_calls {
-            ffis.try_push(ffi).map_err(|_| CodeIdError::Alloc)?;
+            ffis.try_push(ffi, alloc).map_err(|_| CodeIdError::Alloc)?;
         }
         ffis.sort_unstable();
         dedup_sorted(ffis);
@@ -670,7 +665,8 @@ fn enqueue_symbol(
     max_nodes: usize,
     visited: &mut Set<[u8; 32]>,
     worklist: &mut Vec<[u8; 32]>,
-) -> Result<(), CodeIdError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), CodeIdError> {
     if symbol == [0; 32] {
         return Err(CodeIdError::MissingNode { symbol });
     }
@@ -680,9 +676,9 @@ fn enqueue_symbol(
     if visited.len() >= max_nodes {
         return Err(CodeIdError::NodeLimitExceeded { limit: max_nodes });
     }
-    visited.try_reserve(1).map_err(|_| CodeIdError::Alloc)?;
-    worklist.try_push(symbol).map_err(|_| CodeIdError::Alloc)?;
-    visited.try_insert(symbol).map_err(|_| CodeIdError::Alloc)?;
+    visited.try_reserve(1, alloc).map_err(|_| CodeIdError::Alloc)?;
+    worklist.try_push(symbol, alloc).map_err(|_| CodeIdError::Alloc)?;
+    visited.try_insert(symbol, alloc).map_err(|_| CodeIdError::Alloc)?;
     Ok(())
 }
 
@@ -763,20 +759,20 @@ mod tests {
         }
 
         fn insert(&mut self, node: CodeNode<'a>) {
-            with alloc = self.nodes.get().1 {
-                self.nodes.insert(node.canonical_symbol, Ok(node));
+            { let alloc = self.nodes.get().1;
+                self.nodes.insert(node.canonical_symbol, Ok(node), alloc);
             }
         }
 
         fn insert_err(&mut self, symbol: [u8; 32], err: CodeIdError) {
-            with alloc = self.nodes.get().1 {
-                self.nodes.insert(symbol, Err(err));
+            { let alloc = self.nodes.get().1;
+                self.nodes.insert(symbol, Err(err), alloc);
             }
         }
 
         fn mark_active_const(&mut self, symbol: [u8; 32]) {
-            with alloc = self.active_consts.get().1 {
-                self.active_consts.insert(symbol);
+            { let alloc = self.active_consts.get().1;
+                self.active_consts.insert(symbol, alloc);
             }
         }
     }

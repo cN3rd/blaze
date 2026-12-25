@@ -1030,7 +1030,7 @@ pub fn report(
 /// [`report`] of a case with drawn parameters (D109): `drawn` adds each drawn parameter's
 /// shrunk value and the tape, and the replay line gives the tape beside the seed.
 #[expect(clippy::too_many_arguments, reason = "report's seven and the drawn block, one call site each")]
-pub fn report_drawn(
+pub(crate) fn report_drawn(
     test: &Test,
     listed: &str,
     run: &Run,

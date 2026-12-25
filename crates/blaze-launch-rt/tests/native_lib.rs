@@ -9,6 +9,8 @@
 //! loaded: `RunModeError::NoNativeLibrary { symbol }`"; BNL1 is an old record, refused by tag.
 
 #![cfg(unix)]
+#![feature(register_tool)]
+#![register_tool(blaze)]
 
 use blaze_code::record::Symbol as CodeSymbol;
 use blaze_launch::Slot;
@@ -50,7 +52,7 @@ struct FakeMemory {
 impl Memory for FakeMemory {
     fn stub(&mut self, slot: SlotId) -> Result<(), RunModeError> {
         if self.stubbed.len() <= slot.index() {
-            with alloc = alloc() { self.stubbed.resize(slot.index() + 1, false); }
+            { let alloc = alloc(); self.stubbed.resize(slot.index() + 1, false, alloc); }
         }
         self.stubbed[slot.index()] = true;
         Ok(())
@@ -117,7 +119,7 @@ impl Natives for FakeNatives {
         self.rows[row as usize]
     }
     fn write_word(&mut self, address: u64, value: u64) {
-        with alloc = alloc() { self.writes.push((address, value)); }
+        { let alloc = alloc(); self.writes.push((address, value), alloc); }
     }
     fn lookup(&mut self, name: &str) -> Option<u64> {
         self.names.iter().find(|(it, _)| *it == name).map(|&(_, at)| at)

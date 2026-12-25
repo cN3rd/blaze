@@ -209,26 +209,28 @@ pub struct PureCheckInput<'a> {
 /// passing fast path allocates nothing.
 pub fn check_blaze_pure<'a>(
     input: &PureCheckInput<'_>,
-) -> Result<Result<PureProof, Vec<PureViolation>>, crate::AllocationCause> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Result<PureProof, Vec<PureViolation>>, crate::AllocationCause> {
     let mut violations = crate::scratch_vec::<PureViolation>(alloc);
 
     if !input.effects.is_pure() {
-        violations.try_push(PureViolation::ImpureEffect { effects: input.effects }).map_err(|r| crate::AllocationCause::from(r.why))?;
+        violations.try_push(PureViolation::ImpureEffect { effects: input.effects }, alloc).map_err(|r| crate::AllocationCause::from(r.why))?;
     }
 
     for &static_item in input.mutable_statics {
-        violations.try_push(PureViolation::ReadsMutableStatic { static_item }).map_err(|r| crate::AllocationCause::from(r.why))?;
+        violations.try_push(PureViolation::ReadsMutableStatic { static_item }, alloc).map_err(|r| crate::AllocationCause::from(r.why))?;
     }
 
     for &cap in input.capability_params {
         violations.try_push(PureViolation::TakesCapability {
             param_index: cap.param_index,
             capability: cap.capability,
-        }).map_err(|r| crate::AllocationCause::from(r.why))?;
+        },
+        alloc).map_err(|r| crate::AllocationCause::from(r.why))?;
     }
 
     for &expr in input.inline_asm_exprs {
-        violations.try_push(PureViolation::InlineAsm { expr }).map_err(|r| crate::AllocationCause::from(r.why))?;
+        violations.try_push(PureViolation::InlineAsm { expr }, alloc).map_err(|r| crate::AllocationCause::from(r.why))?;
     }
 
     let mut hasher = StableHasher::new(PURE_PROOF_DOMAIN);
@@ -247,7 +249,8 @@ pub fn check_blaze_pure<'a>(
                 violations.try_push(PureViolation::CallsNonPure {
                     callee: callee.item,
                     call_expr: callee.call_expr,
-                }).map_err(|r| crate::AllocationCause::from(r.why))?;
+                },
+                alloc).map_err(|r| crate::AllocationCause::from(r.why))?;
             }
         }
     }
@@ -281,7 +284,8 @@ pub fn check_pure_fn_with_effect_row<'a>(
     sig_is_pure: bool,
     declared_effect_row: Option<EffectSet>,
     input: &PureCheckInput<'_>,
-) -> Result<Result<Option<PureProof>, Vec<PureViolation>>, crate::AllocationCause> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Result<Option<PureProof>, Vec<PureViolation>>, crate::AllocationCause> {
     let requires_pure = sig_is_pure || declared_effect_row == Some(EffectSet::PURE);
     if !requires_pure {
         return Ok(Ok(None));
@@ -294,7 +298,7 @@ pub fn check_pure_fn_with_effect_row<'a>(
         effects: input.effects.union(declared_impure),
         ..*input
     };
-    Ok(check_blaze_pure(&effective)?.map(Some))
+    Ok(check_blaze_pure(&effective, alloc)?.map(Some))
 }
 
 /// One non-local jump site (`return`, `break`, `continue`, or `?`) inside a closure body.
@@ -399,7 +403,8 @@ impl DropWith<Alloc<'_>> for NonLocalLoweringPlan {
 /// and disallowed effects, and produces a direct-branch [`NonLocalLoweringPlan`].
 pub fn check_inline_fn_call<'a>(
     check: &InlineCallCheck<'_>,
-) -> Result<NonLocalLoweringPlan, PureInlineError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<NonLocalLoweringPlan, PureInlineError> {
     let mut instantiated = check.callee_base_effects;
     let mut branches = crate::scratch_vec::<DirectBranchEdge>(alloc);
 
@@ -438,7 +443,8 @@ pub fn check_inline_fn_call<'a>(
                         param_index: arg.param_index,
                         destination: branch_target_for(jump.target),
                         carried_ty: jump.target.carried_ty(),
-                    }).map_err(|r| PureInlineError::Allocation(r.why.into()))?;
+                    },
+                    alloc).map_err(|r| PureInlineError::Allocation(r.why.into()))?;
                 }
             }
             None => {
@@ -553,11 +559,11 @@ mod tests {
             inline_asm_exprs: &[],
             callees: &[],
         };
-        let result = with alloc = alloc { check_blaze_pure(&leaf_input) };
+        let result = { check_blaze_pure(&leaf_input, alloc) };
         let Ok(Ok(leaf_proof_a)) = result.map(|verdict| verdict.map_err(|v| v.drop_with(alloc))) else {
             panic!("pure leaf function must mint a PureProof");
         };
-        let result = with alloc = alloc { check_blaze_pure(&leaf_input) };
+        let result = { check_blaze_pure(&leaf_input, alloc) };
         let Ok(Ok(leaf_proof_b)) = result.map(|verdict| verdict.map_err(|v| v.drop_with(alloc))) else {
             panic!("pure leaf function must mint a PureProof on repeat check");
         };
@@ -584,7 +590,7 @@ mod tests {
             inline_asm_exprs: &[],
             callees: &callees,
         };
-        let result = with alloc = alloc { check_blaze_pure(&caller_input) };
+        let result = { check_blaze_pure(&caller_input, alloc) };
         let Ok(Ok(caller_proof)) = result.map(|verdict| verdict.map_err(|v| v.drop_with(alloc))) else {
             panic!("pure caller invoking PureProof-verified callee must pass");
         };
@@ -616,7 +622,7 @@ mod tests {
             inline_asm_exprs: &[],
             callees: &[],
         };
-        let result = with alloc = alloc { check_blaze_pure(&impure) };
+        let result = { check_blaze_pure(&impure, alloc) };
         let Ok(Err(v1)) = result else {
             panic!("stateful body must fail check_blaze_pure");
         };
@@ -633,7 +639,7 @@ mod tests {
             inline_asm_exprs: &[],
             callees: &[],
         };
-        let result = with alloc = alloc { check_blaze_pure(&reads_static) };
+        let result = { check_blaze_pure(&reads_static, alloc) };
         let Ok(Err(v2)) = result else {
             panic!("mutable static access must fail check_blaze_pure");
         };
@@ -641,7 +647,7 @@ mod tests {
         assert_eq!(v2.as_slice(), &[PureViolation::ReadsMutableStatic { static_item }]);
 
         // 3. CallsNonPure (both missing proof and mismatched-item proof)
-        let result = with alloc = alloc { check_blaze_pure(
+        let result = { check_blaze_pure(
             &PureCheckInput {
                 item: other_item,
                 body_hash: 99,
@@ -650,7 +656,8 @@ mod tests {
                 capability_params: &[],
                 inline_asm_exprs: &[],
                 callees: &[],
-            }) };
+            },
+            alloc) };
         let Ok(Ok(other_proof)) = result.map(|verdict| verdict.map_err(|v| v.drop_with(alloc))) else {
             panic!("helper pure item must succeed");
         };
@@ -671,7 +678,7 @@ mod tests {
             inline_asm_exprs: &[],
             callees: &bad_callees,
         };
-        let result = with alloc = alloc { check_blaze_pure(&calls_impure) };
+        let result = { check_blaze_pure(&calls_impure, alloc) };
         let Ok(Err(v3)) = result else {
             panic!("calling non-pure callee must fail check_blaze_pure");
         };
@@ -698,7 +705,7 @@ mod tests {
             inline_asm_exprs: &[],
             callees: &[],
         };
-        let result = with alloc = alloc { check_blaze_pure(&takes_cap) };
+        let result = { check_blaze_pure(&takes_cap, alloc) };
         let Ok(Err(v4)) = result else {
             panic!("capability parameter must fail check_blaze_pure");
         };
@@ -718,7 +725,7 @@ mod tests {
             inline_asm_exprs: &[asm_expr],
             callees: &[],
         };
-        let result = with alloc = alloc { check_blaze_pure(&has_asm) };
+        let result = { check_blaze_pure(&has_asm, alloc) };
         let Ok(Err(v5)) = result else {
             panic!("inline asm must fail check_blaze_pure");
         };
@@ -776,7 +783,7 @@ mod tests {
             closure_args: &args,
         };
 
-        let result = with alloc = alloc { check_inline_fn_call(&call) };
+        let result = { check_inline_fn_call(&call, alloc) };
         let Ok(plan) = result else {
             panic!("valid inline fn non-local call must produce a lowering plan");
         };
@@ -854,7 +861,7 @@ mod tests {
             closure_args: &non_inline_args,
         };
         assert_eq!(
-            with alloc = alloc { check_inline_fn_call(&non_inline_call) }.map(|plan| plan.drop_with(alloc)),
+            { check_inline_fn_call(&non_inline_call, alloc) }.map(|plan| plan.drop_with(alloc)),
             Err(PureInlineError::Inline(InlineCheckError::Closure(InlineClosureError::NonLocalFromNonInline {
                 target: NonLocalTarget::Return(i32_ty),
             })))
@@ -877,7 +884,7 @@ mod tests {
             closure_args: &escaping_args,
         };
         assert_eq!(
-            with alloc = alloc { check_inline_fn_call(&escaping_call) }.map(|plan| plan.drop_with(alloc)),
+            { check_inline_fn_call(&escaping_call, alloc) }.map(|plan| plan.drop_with(alloc)),
             Err(PureInlineError::Inline(InlineCheckError::Closure(InlineClosureError::EscapesInlineParam {
                 param_index: 0,
             })))
@@ -904,7 +911,7 @@ mod tests {
             closure_args: &bad_try_args,
         };
         assert_eq!(
-            with alloc = alloc { check_inline_fn_call(&bad_try_call) }.map(|plan| plan.drop_with(alloc)),
+            { check_inline_fn_call(&bad_try_call, alloc) }.map(|plan| plan.drop_with(alloc)),
             Err(PureInlineError::Inline(InlineCheckError::Target(NonLocalTargetError::TryErrMismatch {
                 expected: u8_ty,
                 found: u32_ty,
@@ -928,7 +935,7 @@ mod tests {
             closure_args: &stateful_args,
         };
         assert_eq!(
-            with alloc = alloc { check_inline_fn_call(&stateful_call) }.map(|plan| plan.drop_with(alloc)),
+            { check_inline_fn_call(&stateful_call, alloc) }.map(|plan| plan.drop_with(alloc)),
             Err(PureInlineError::Inline(InlineCheckError::Closure(InlineClosureError::EffectMismatch {
                 required: EffectSet::STATE,
                 allowed: EffectSet::PURE,
@@ -953,11 +960,11 @@ mod tests {
         };
 
         // 1. `pure fn` (`sig_is_pure = true`) with a pure body mints a deterministic `PureProof`.
-        let result = with alloc = alloc { super::check_pure_fn_with_effect_row(true, None, &pure_input) };
+        let result = { super::check_pure_fn_with_effect_row(true, None, &pure_input, alloc) };
         let Ok(Ok(Some(proof_a))) = result.map(|verdict| verdict.map_err(|v| v.drop_with(alloc))) else {
             panic!("unexpected purity verdict");
         };
-        let result = with alloc = alloc { super::check_pure_fn_with_effect_row(false, Some(EffectSet::PURE), &pure_input) };
+        let result = { super::check_pure_fn_with_effect_row(false, Some(EffectSet::PURE), &pure_input, alloc) };
         let Ok(Ok(Some(proof_b))) = result.map(|verdict| verdict.map_err(|v| v.drop_with(alloc))) else {
             panic!("unexpected purity verdict");
         };
@@ -967,7 +974,7 @@ mod tests {
         // 2. Every intrinsic effect invalidates strict purity.
         for (_, bad_effect) in EffectSet::INTRINSIC_WORDS {
             let impure_input = PureCheckInput { effects: bad_effect, ..pure_input };
-            let result = with alloc = alloc { super::check_pure_fn_with_effect_row(true, None, &impure_input) };
+            let result = { super::check_pure_fn_with_effect_row(true, None, &impure_input, alloc) };
             let Ok(Err(errs)) = result else { panic!("effectful pure fn must be rejected") };
             let errs = crate::zir::Guarded::new(errs, alloc);
             assert_eq!(errs.as_slice(), &[PureViolation::ImpureEffect { effects: bad_effect }]);
@@ -982,7 +989,7 @@ mod tests {
             callees: &callees,
             ..pure_input
         };
-        let result = with alloc = alloc { super::check_pure_fn_with_effect_row(true, None, &calls_blocking) };
+        let result = { super::check_pure_fn_with_effect_row(true, None, &calls_blocking, alloc) };
         let Ok(Err(errs)) = result else { panic!("pure fn calling a blocking callee must fail") };
         let errs = crate::zir::Guarded::new(errs, alloc);
         assert_eq!(
@@ -998,17 +1005,18 @@ mod tests {
             effects: EffectSet::BLOCK.union(EffectSet::SUSPEND),
             ..pure_input
         };
-        let result = with alloc = alloc { super::check_pure_fn_with_effect_row(
+        let result = { super::check_pure_fn_with_effect_row(
             false,
             Some(effectful_input.effects),
-            &effectful_input) };
+            &effectful_input,
+            alloc) };
         let Ok(Ok(skipped)) = result.map(|verdict| verdict.map_err(|v| v.drop_with(alloc))) else {
             panic!("unexpected purity verdict");
         };
         assert_eq!(skipped, None);
 
         // 5. Contradictory `pure fn ... / {block}` is rejected cleanly.
-        let result = with alloc = alloc { super::check_pure_fn_with_effect_row(true, Some(EffectSet::BLOCK), &pure_input) };
+        let result = { super::check_pure_fn_with_effect_row(true, Some(EffectSet::BLOCK), &pure_input, alloc) };
         let Ok(Err(conflict)) = result else { panic!("pure fn with block must be rejected") };
         let conflict = crate::zir::Guarded::new(conflict, alloc);
         assert_eq!(conflict.as_slice(), &[PureViolation::ImpureEffect { effects: EffectSet::BLOCK }]);

@@ -308,9 +308,10 @@ impl<'a> OwnedIndex<'a> {
         raw: Scratch<'a, u8>,
         limits: Limits,
         plant: impl Planted<GitStatusPlant>,
-    ) -> Result<OwnedIndex<'a>, GitError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<OwnedIndex<'a>, GitError> {
         let ParsedIndex { v4_paths, is_v4, entries, conflicts, cache_tree, .. } =
-            parse_index_body(&raw, limits, plant)?;
+            parse_index_body(&raw, limits, plant, alloc)?;
         Ok(OwnedIndex { raw, v4_paths, is_v4, entries, conflicts, cache_tree })
     }
 
@@ -356,7 +357,7 @@ pub fn parse_index<'i, 'a>(
     alloc: Alloc<'a>,
     plant: impl Planted<GitStatusPlant>,
 ) -> Result<ParsedIndex<'i, 'a>, GitError> {
-    with alloc = alloc { parse_index_body(bytes, limits, plant) }
+    parse_index_body(bytes, limits, plant, alloc)
 }
 
 fn index_header(bytes: &[u8], limits: Limits) -> Result<(u32, u32), GitError> {
@@ -401,14 +402,15 @@ fn parse_index_body<'i, 'a>(
     bytes: &'i [u8],
     limits: Limits,
     plant: impl Planted<GitStatusPlant>,
-) -> Result<ParsedIndex<'i, 'a>, GitError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<ParsedIndex<'i, 'a>, GitError> {
     let (version, count) = index_header(bytes, limits)?;
-    let mut entries = Scratch::with_capacity(crate::index32(count));
-    let mut conflicts = Scratch::new();
+    let mut entries = Scratch::with_capacity(crate::index32(count), alloc);
+    let mut conflicts = Scratch::new(alloc);
     let end = bytes.len() - 20;
     let is_v4 = version == 4;
-    let mut v4_paths = Scratch::new();
-    let mut prev_v4 = Scratch::new();
+    let mut v4_paths = Scratch::new(alloc);
+    let mut prev_v4 = Scratch::new(alloc);
     let mut previous: Option<(usize, usize, u8)> = None;
 
     let mut conflicted_count: u32 = 0;
@@ -478,11 +480,11 @@ fn parse_index_body<'i, 'a>(
                 return Err(err(pos, ErrorKind::BudgetExceeded));
             }
             prev_v4.truncate(kept);
-            prev_v4.extend_from_slice(suffix);
+            prev_v4.extend_from_slice(suffix, alloc);
             at = pos + suffix.len() + 1;
 
             let p_start = v4_paths.len();
-            v4_paths.extend_from_slice(&prev_v4);
+            v4_paths.extend_from_slice(&prev_v4, alloc);
             (p_start, prev_v4.len())
         } else {
             let p_start = at;
@@ -539,7 +541,7 @@ fn parse_index_body<'i, 'a>(
                     conflicted_count = conflicted_count.saturating_add(1);
                     let entry = ConflictEntry { path_start, path_len, stage_mask: stage_bit };
                     if let Some(previous) = pending_conflict.replace(entry) {
-                        conflicts.push(previous);
+                        conflicts.push(previous, alloc);
                     }
                 }
             }
@@ -564,10 +566,11 @@ fn parse_index_body<'i, 'a>(
             assume_valid,
             skip_worktree,
             intent_to_add,
-        });
+        },
+        alloc);
     }
     if let Some(entry) = pending_conflict {
-        conflicts.push(entry);
+        conflicts.push(entry, alloc);
     }
 
     // Parse extensions (TREE cache-tree; refuse split index `link`).
@@ -591,7 +594,7 @@ fn parse_index_body<'i, 'a>(
                 if cache_tree.is_some() {
                     return Err(err(at, ErrorKind::Malformed));
                 }
-                cache_tree = Some(parse_cache_tree(bytes, data_start, data_end, limits, count)?);
+                cache_tree = Some(parse_cache_tree(bytes, data_start, data_end, limits, count, alloc)?);
             }
             b"sdir" if ext_len == 0 => {}
             tag if tag.first().is_some_and(u8::is_ascii_uppercase) => {}
@@ -619,11 +622,12 @@ fn parse_cache_tree<'a>(
     end: usize,
     limits: Limits,
     count: u32,
-) -> Result<CacheTree<'a>, GitError> using alloc: Alloc<'a> {
-    let mut nodes = Scratch::<CacheTreeNode>::new();
+    alloc: Alloc<'a>,
+) -> Result<CacheTree<'a>, GitError> {
+    let mut nodes = Scratch::<CacheTreeNode>::new(alloc);
     let count = crate::narrow::<_, i32>(count, err(start, ErrorKind::BudgetExceeded))?;
     // Stack frames: (node_idx, remaining_children, last_child_idx).
-    let mut stack: Scratch<'a, (u32, u32, u32)> = Scratch::new();
+    let mut stack: Scratch<'a, (u32, u32, u32)> = Scratch::new(alloc);
     let mut pos = start;
     let most = limits.most_cache_tree_nodes.min(Limits::SHIPPED.most_cache_tree_nodes);
     let depth = limits.most_dir_depth.min(Limits::SHIPPED.most_dir_depth);
@@ -690,7 +694,8 @@ fn parse_cache_tree<'a>(
             oid,
             first_child: u32::MAX,
             next_sibling: u32::MAX,
-        });
+        },
+        alloc);
 
         // Attach to parent if stack is non-empty.
         if let Some((parent_idx, rem, last_child)) = stack.last_mut() {
@@ -709,7 +714,7 @@ fn parse_cache_tree<'a>(
             if stack.len() >= usize::from(depth) {
                 return Err(err(pos, ErrorKind::DepthExceeded { most: depth }));
             }
-            stack.push((my_idx, subtree_count, u32::MAX));
+            stack.push((my_idx, subtree_count, u32::MAX), alloc);
         } else {
             while let Some(&(_, rem, _)) = stack.last() {
                 if rem == 0 {

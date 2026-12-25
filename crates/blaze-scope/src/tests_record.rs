@@ -287,17 +287,17 @@ struct Found {
 /// `attr::find_by_name`): so a bare `test` after an earlier test marker is
 /// [`TestsSection::duplicated`], and `#[test] #[::core::prelude::v1::test]` is silent.
 pub fn encode<'b>(names: &CrateNames<'_>, alloc: Alloc<'b>) -> Result<TestsSection<'b>, TestsRecordError> {
-    with alloc = alloc { encode_in(names) }
+    encode_in(names, alloc)
 }
 
-fn encode_in<'b>(names: &CrateNames<'_>) -> Result<TestsSection<'b>, TestsRecordError> using alloc: Alloc<'b> {
+fn encode_in<'b>(names: &CrateNames<'_>, alloc: Alloc<'b>) -> Result<TestsSection<'b>, TestsRecordError> {
     if names.cfg.eval("test") != Some(true) {
         return Err(TestsRecordError::NotATestUnit { krate: names.key });
     }
     let tables = &names.tables;
     // By key: the strings' order is the items' key order, whatever the map's.
-    let mut items = guard(Vec::with_capacity(tables.texts.len()), alloc);
-    items.0.extend_from_iter(tables.texts.keys().copied());
+    let mut items = guard(Vec::with_capacity(tables.texts.len(), alloc), alloc);
+    items.0.extend_from_iter(tables.texts.keys().copied(), alloc);
     items.0.sort_unstable();
 
     let mut strings = RecordBytes::new_in(alloc);
@@ -306,9 +306,9 @@ fn encode_in<'b>(names: &CrateNames<'_>) -> Result<TestsSection<'b>, TestsRecord
     let mut duplicated = GuardedVec::new_in(alloc);
     for key in items.0.iter() {
         let mark = strings.len();
-        match test_of(names, *key, &mut strings) {
+        match test_of(names, *key, &mut strings, alloc) {
             Ok(Some((test, twice))) => {
-                found.0.push(test);
+                found.0.push(test, alloc);
                 if twice {
                     duplicated.push(*key);
                 }
@@ -355,7 +355,7 @@ fn encode_in<'b>(names: &CrateNames<'_>) -> Result<TestsSection<'b>, TestsRecord
 /// The test the item `key` is, its strings pushed onto `strings` (the caller takes them back
 /// out unless a test is returned), and whether rustc warns its markers duplicated; `None` for
 /// an item that is no test.
-fn test_of(names: &CrateNames<'_>, key: ItemKey, strings: &mut RecordBytes<'_>) -> Result<Option<(Found, bool)>, TestsRecordError> using alloc: Alloc<'_> {
+fn test_of(names: &CrateNames<'_>, key: ItemKey, strings: &mut RecordBytes<'_>, alloc: Alloc<'_>) -> Result<Option<(Found, bool)>, TestsRecordError> {
     let key = &key;
     let (it, at) = names.tables.texts.get(key).ok_or(TestsRecordError::NoOutline { item: *key })?;
     let (text, outline) = names.outline_at(*at).ok_or(TestsRecordError::NoOutline { item: *key })?;
@@ -376,7 +376,7 @@ fn test_of(names: &CrateNames<'_>, key: ItemKey, strings: &mut RecordBytes<'_>) 
             if attr.kind == AttrKind::Doc {
                 continue;
             }
-            stack.push(strip_attr(entry.text(text, attr.range)));
+            stack.push(strip_attr(entry.text(text, attr.range)), alloc);
             while let Some(content) = stack.pop() {
                 // head skips comments too. Slice the same text even if a comment contains UTF-8.
                 let content = skip_attr_trivia(content);
@@ -392,12 +392,12 @@ fn test_of(names: &CrateNames<'_>, key: ItemKey, strings: &mut RecordBytes<'_>) 
                             Some(false) => {}
                             Some(true) => {
                                 let start = stack.len();
-                                stack.extend_from_iter(parts.map(|part| part.trim()).filter(|p| !p.is_empty()));
+                                stack.extend_from_iter(parts.map(|part| part.trim()).filter(|p| !p.is_empty()), alloc);
                                 stack[start..].reverse();
                             }
                         }
                     }
-                    "unsafe" => stack.push(args(content).trim()),
+                    "unsafe" => stack.push(args(content).trim(), alloc),
                     // A bare name after a marker of its kind: rustc's duplicated attribute.
                     "test" => {
                         twice |= test && marker == "test";

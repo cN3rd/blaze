@@ -35,7 +35,7 @@
 //! [`IoFault`] is the typed failure `Done::Failed` is to carry in place of [`IoError`]'s text.
 
 #![deny(unsafe_code)]
-#![feature(allocator_api, allocator_ext)]
+#![feature(allocator_ext)]
 // `#![blaze::sans_io]` marks a sans-IO core for `blaze::sans_io_core`; inert under rustc.
 #![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
@@ -368,9 +368,9 @@ impl Confined {
         dir: std::path::PathBuf,
     ) -> Result<Self, ConfineError> {
         let mut launch = Self { program, args: cap::Vec::new(), env: cap::Vec::new(), dir };
-        with alloc = Alloc::global() {
-            launch.args.try_extend_from_iter(args).map_err(ConfineError::Allocation)?;
-            launch.env.try_extend_from_iter(env).map_err(ConfineError::Allocation)?;
+        { let alloc = Alloc::global();
+            launch.args.try_extend_from_iter(args, alloc).map_err(ConfineError::Allocation)?;
+            launch.env.try_extend_from_iter(env, alloc).map_err(ConfineError::Allocation)?;
         }
         Ok(launch)
     }
@@ -1848,11 +1848,11 @@ impl Traced {
         untraceable: impl IntoIterator<Item = Untraceable>,
     ) -> Result<Self, ConfineError> {
         let mut data = TraceData::default();
-        with alloc = Alloc::global() {
-            data.files.try_extend_from_iter(files).map_err(ConfineError::Allocation)?;
-            data.dirs.try_extend_from_iter(dirs).map_err(ConfineError::Allocation)?;
-            data.env.try_extend_from_iter(env).map_err(ConfineError::Allocation)?;
-            data.untraceable.try_extend_from_iter(untraceable).map_err(ConfineError::Allocation)?;
+        { let alloc = Alloc::global();
+            data.files.try_extend_from_iter(files, alloc).map_err(ConfineError::Allocation)?;
+            data.dirs.try_extend_from_iter(dirs, alloc).map_err(ConfineError::Allocation)?;
+            data.env.try_extend_from_iter(env, alloc).map_err(ConfineError::Allocation)?;
+            data.untraceable.try_extend_from_iter(untraceable, alloc).map_err(ConfineError::Allocation)?;
         }
         Ok(Self(std::sync::Arc::new(data)))
     }

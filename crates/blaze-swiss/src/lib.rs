@@ -19,7 +19,6 @@
 //! interner keyed by an index (`blaze_ids::Sharded`, the hash-conser, base-db's tables) uses.
 
 #![no_std]
-#![feature(allocator_ext)]
 // `core::hint::prefetch_read`: a batch's lookups start every home group's load before the
 // first probe, so their misses overlap ([`Index::find_many`], `blaze_hash`'s `get_many`).
 #![feature(hint_prefetch)]
@@ -1344,9 +1343,12 @@ mod tests {
             assert!(matches!(grow.try_build(u64::from), Err(AllocFailure::Refused { .. })));
             assert_eq!(alloc.inner().live(), live);
             assert_eq!(index.level(), 1);
-            let full = index.vacancy(5).expect_err("full first level");
-            let retry = full.grow.expect("claim released");
-            retry.try_build(u64::from).expect("retry").publish(u64::from);
+            {
+                // The refusal borrows `index` until its other fields drop here.
+                let full = index.vacancy(5).expect_err("full first level");
+                let retry = full.grow.expect("claim released");
+                retry.try_build(u64::from).expect("retry").publish(u64::from);
+            }
             for value in 0u32..5 {
                 assert_eq!(index.find(u64::from(value), |v| v == value), Some(value));
             }

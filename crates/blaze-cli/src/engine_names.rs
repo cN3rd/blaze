@@ -201,7 +201,7 @@ where
     let local = erased.handle();
     let mut in_deg = blaze_scope::GuardedVec::from_iter_in(core::iter::repeat(0u32).take(count), local);
     let mut rev_deg = blaze_scope::GuardedVec::from_iter_in(core::iter::repeat(0u32).take(count), local);
-    let mut row_buf = with alloc = local { crate::guarded::Scratch::<u32>::new() };
+    let mut row_buf = { let alloc = local; crate::guarded::Scratch::<u32>::new(alloc) };
     let mut total_edges = 0usize;
     for at in 0..count {
         deps.offsets.push(deps.items.len());
@@ -212,7 +212,7 @@ where
         for g in edges_of_crate(at) {
             if g < count {
                 if let Ok(g_u32) = u32::try_from(g) {
-                    with alloc = local { row_buf.push(g_u32); }
+                    { let alloc = local; row_buf.push(g_u32, alloc); }
                 }
             }
         }
@@ -1145,7 +1145,7 @@ impl<'f> NamesStage<'f> {
         let failed_out = self.failed_out;
         let mut exports = ReadExports { read, route: crate::engine_memory::route_now() };
         let phase_snap = store.snapshot()?;
-        let mut stack = with alloc = wave { crate::guarded::Scratch::new() };
+        let mut stack = { let alloc = wave; crate::guarded::Scratch::new(alloc) };
         let mut scratch = blaze_scope::GuardedVec::new_in(wave);
         let mut answered = blaze_scope::GuardedVec::new_in(wave);
         answered.reserve(tasks.len());
@@ -1252,7 +1252,7 @@ impl<'f> NamesStage<'f> {
                     // The first visit maps this branch for the entire wave. A worker starts
                     // only after every slot reachable from its crate has been published.
                     let current = crates.get(at).ok_or_else(|| CliError::Text { what: "invalid Names crate index" })?;
-                    if gate.is_ok() { with alloc = wave { stack.extend_from_iter(edges_of(current, all, at)); } }
+                    if gate.is_ok() { { let alloc = wave; stack.extend_from_iter(edges_of(current, all, at), alloc); } }
                     while let Some(g) = stack.pop() {
                         let invalid = || CliError::Text { what: "invalid Names dependency index" };
                         let slot = slots.get(g).ok_or_else(invalid)?;
@@ -1285,7 +1285,7 @@ impl<'f> NamesStage<'f> {
                             }
                         };
                         slot.set(bytes).map_err(|_| EngineCheckError::Twice { task: input.name })?;
-                        with alloc = wave { stack.extend_from_iter(edges_of(dependency, all, g)); }
+                        { let alloc = wave; stack.extend_from_iter(edges_of(dependency, all, g), alloc); }
                     }
                     let label = crate::engine_status::Label::of(current.input.name);
                     let env = world.texts.crate_env(at).map(EnvLent::new);
@@ -2412,15 +2412,15 @@ pub(crate) struct NamesQueue<'j, 'a> {
 impl<'j, 'a: 'j> NamesQueue<'j, 'a> {
     pub(crate) fn new(frame: &'j Frame, local: blaze_own::Alloc<'j>, slots: &'j crate::engine_scripts::PoolSlots) -> Self {
         let bump = frame.alloc(blaze_own::Erased::new(frame)).bump();
-        with alloc = bump.alloc() {
+        { let alloc = bump.alloc();
             Self {
                 frame, bump, local, slots, columns: None, walk: ProducerWalk::new(frame),
-                mapped: crate::guarded::Scratch::new(), uncommitted_snap: None,
-                uncommitted_mapped: crate::guarded::Scratch::new(), early_digests: crate::guarded::Scratch::new(),
+                mapped: crate::guarded::Scratch::new(alloc), uncommitted_snap: None,
+                uncommitted_mapped: crate::guarded::Scratch::new(alloc), early_digests: crate::guarded::Scratch::new(alloc),
                 shared_prepares: None, preparsed_outlines: None, lpt_critical_heights: Vec::new_in(local),
                 max_in_flight: 0, width: 1, order: BTreeMap::new_in(frame), waiting: Heap4::new_in(frame),
                 running: BTreeMap::new_in(frame), answered: BTreeMap::new_in(frame), scratch: BTreeMap::new_in(frame),
-                ended: crate::guarded::Scratch::new(), edges: crate::guarded::Scratch::new(), reader: None,
+                ended: crate::guarded::Scratch::new(alloc), edges: crate::guarded::Scratch::new(alloc), reader: None,
             }
         }
     }
@@ -2516,7 +2516,7 @@ impl<'j, 'a: 'j> NamesQueue<'j, 'a> {
         let run = self.running.remove(&name).ok_or(EngineCheckError::MissingEntry { task: name, table: Table::NamesRunning, key: name })?;
         // A bstd join may run unrelated jobs while the signalled closure is
         // returning. Take its published result now, join after both stages end.
-        with alloc = self.bump.alloc() { self.ended.push(run.handle); }
+        { let alloc = self.bump.alloc(); self.ended.push(run.handle, alloc); }
         self.slots.release()?;
         let timed = run.output.lock().take().ok_or_else(|| CliError::Text { what: "a Names worker ended before publishing its output (engine_names.rs)" })?;
         self.answered.insert(name, (run.task, timed));
@@ -2603,23 +2603,23 @@ impl<'j, 'a: 'j> NamesQueue<'j, 'a> {
         // each direct dependency's Names task and its crate's Scripts task.
         for g in edges_of(current, all, at) {
             let producer = *stage.crate_names.get(g).ok_or_else(invalid)?;
-            with alloc = self.bump.alloc() { self.edges.push((name, producer)); }
+            { let alloc = self.bump.alloc(); self.edges.push((name, producer), alloc); }
         }
         if let Some((input, _)) = script {
-            with alloc = self.bump.alloc() { self.edges.push((name, input.name)); }
+            { let alloc = self.bump.alloc(); self.edges.push((name, input.name), alloc); }
         }
         if let Some((input, _)) = macro_module {
-            with alloc = self.bump.alloc() { self.edges.push((name, input.name)); }
+            { let alloc = self.bump.alloc(); self.edges.push((name, input.name), alloc); }
         }
         let commits = store.commits();
         if self.uncommitted_snap.as_ref().map_or(false, |(was, _)| *was != commits) {
             self.uncommitted_snap = None;
             self.uncommitted_mapped.clear();
         }
-        with alloc = self.bump.alloc() {
-            self.mapped.resize(columns.crates.len(), None);
-            self.uncommitted_mapped.resize(columns.crates.len(), None);
-            self.early_digests.resize(columns.crates.len(), None);
+        { let alloc = self.bump.alloc();
+            self.mapped.resize(columns.crates.len(), None, alloc);
+            self.uncommitted_mapped.resize(columns.crates.len(), None, alloc);
+            self.early_digests.resize(columns.crates.len(), None, alloc);
         }
         self.walk.start(at, columns.crates.len());
         let mut deps = Vec::new_in(self.frame);
@@ -2898,7 +2898,7 @@ impl<'j, 'a: 'j> NamesQueue<'j, 'a> {
         if let Ok(finished) = &answer.result {
             if let Some(at) = stage.names.as_ref().and_then(|names| names.crate_at(name.subject)) {
                 if self.early_digests.len() <= at {
-                    with alloc = self.bump.alloc() { self.early_digests.resize(at.saturating_add(1), None); }
+                    { let alloc = self.bump.alloc(); self.early_digests.resize(at.saturating_add(1), None, alloc); }
                 }
                 if let Some(slot) = self.early_digests.get_mut(at) {
                     *slot = Some((finished.key, finished.exports_id));
@@ -3730,7 +3730,7 @@ fn finish<'a>(pool: NamesPool<'_>, task: &EngineTask, krate: &str, shown_from: &
     let mut shadowed = if non_stdlib {
         shadowed_in_names(pool, parts.names, dep_exports, bump).map_err(WorkerError::Pool)?
     } else {
-        ShadowedNames { test: false, expr_all: false, expr_modules: with alloc = bump.alloc() { crate::guarded::Scratch::new() } }
+        ShadowedNames { test: false, expr_all: false, expr_modules: { let alloc = bump.alloc(); crate::guarded::Scratch::new(alloc) } }
     };
     if record.findings.iter().any(|(rule, ..)| *rule == crate::names::failed_call::FAILED_CALL) {
         shadowed.expr_all = true;
@@ -3744,7 +3744,7 @@ fn finish<'a>(pool: NamesPool<'_>, task: &EngineTask, krate: &str, shown_from: &
         if !shadowed.expr_all && !shadowed.expr_modules.is_empty() && items_map.is_none() {
             shadowed.expr_all = true;
         }
-        let mut expr_outlines = with alloc = bump.alloc() { crate::guarded::Scratch::new() };
+        let mut expr_outlines = { let alloc = bump.alloc(); crate::guarded::Scratch::new(alloc) };
         for path in files {
             let file = Name::file(path.as_bytes());
             if let Some((file_outlined, file_record)) =
@@ -3753,8 +3753,8 @@ fn finish<'a>(pool: NamesPool<'_>, task: &EngineTask, krate: &str, shown_from: &
                 let (file_expr, expr_filter): (bool, Option<&[blaze_surface::ItemIndex]>) = if shadowed.expr_all {
                     (true, None)
                 } else if let Some(map) = items_map.as_ref() {
-                    let matched = with alloc = bump.alloc() {
-                        map.shadowed_outlines_for_path(&file_outlined.path, &shadowed, &mut expr_outlines)
+                    let matched = { let alloc = bump.alloc();
+                        map.shadowed_outlines_for_path(&file_outlined.path, &shadowed, &mut expr_outlines, alloc)
                     };
                     match matched {
                         Some(true) => (true, Some(expr_outlines.as_slice())),
@@ -3998,7 +3998,7 @@ impl<'a> ShadowedItemsMap<'a> {
         let aligned: &'a [u8] = blaze_scope::resolve::aligned(items_bytes, bump);
         let proof = blaze_scope::items_record::VerifiedItems::check_header(aligned).ok()?;
         let items = blaze_scope::items_record::ItemsRecord::from_verified(proof, bump.alloc());
-        let mut files = with alloc = bump.alloc() { crate::guarded::Scratch::with_capacity(items.files()) };
+        let mut files = { let alloc = bump.alloc(); crate::guarded::Scratch::with_capacity(items.files(), alloc) };
         for idx in 0..items.files() {
             let Ok(file_idx) = u32::try_from(idx) else { return None };
             let row = items.file_surface(file_idx).ok()??;
@@ -4007,8 +4007,8 @@ impl<'a> ShadowedItemsMap<'a> {
                 .strip_prefix("/0/")
                 .or_else(|| in_pkg.strip_prefix('/'))
                 .unwrap_or(in_pkg.as_str());
-            with alloc = bump.alloc() {
-                files.push((&*bump.alloc_str(rel), file_idx));
+            { let alloc = bump.alloc();
+                files.push((&*bump.alloc_str(rel), file_idx), alloc);
             }
         }
         files.sort_unstable();
@@ -4027,7 +4027,8 @@ impl<'a> ShadowedItemsMap<'a> {
         file_path: &[u8],
         shadowed: &ShadowedNames<'_>,
         out: &mut blaze_own::cap::Vec<blaze_surface::ItemIndex>,
-    ) -> Option<bool> using alloc: blaze_own::Alloc<'_> {
+        alloc: blaze_own::Alloc<'_>,
+    ) -> Option<bool> {
         out.clear();
         let path_str = core::str::from_utf8(file_path).ok()?;
         let path_str = path_str.strip_prefix("/0/").or_else(|| path_str.strip_prefix('/')).unwrap_or(path_str);
@@ -4047,7 +4048,7 @@ impl<'a> ShadowedItemsMap<'a> {
                 if shadowed.module_expr_shadowed(id.module)
                     || (id.kind == blaze_surface::ItemKind::Module && shadowed.module_expr_shadowed(id.key))
                 {
-                    out.push(id.outline);
+                    out.push(id.outline, alloc);
                 }
             }
             hi += 1;
@@ -4072,7 +4073,7 @@ impl<'a> ShadowedItemsMap<'a> {
 /// `definition_cell` reads.
 fn shadowed_in_names<'b>(pool: NamesPool<'_>, names_bytes: &[u8], dep_exports: &[Verified<'_>], bump: blaze_own::Bump<'b>) -> Result<ShadowedNames<'b>, bstd::task::TaskError> {
     let alloc = bump.alloc();
-    let empty = || ShadowedNames { test: false, expr_all: false, expr_modules: with alloc = alloc { crate::guarded::Scratch::new() } };
+    let empty = || ShadowedNames { test: false, expr_all: false, expr_modules: { crate::guarded::Scratch::new(alloc) } };
     if names_bytes.is_empty() {
         return Ok(empty());
     }
@@ -4222,7 +4223,7 @@ fn shadowed_in_names<'b>(pool: NamesPool<'_>, names_bytes: &[u8], dep_exports: &
         return Ok(ShadowedNames { test: true, expr_all: true, ..empty() });
     }
     let initial = (shadowed_test, expr_all);
-    let mut direct_expr = with alloc = alloc { crate::guarded::Scratch::new() };
+    let mut direct_expr = { crate::guarded::Scratch::new(alloc) };
     pool.map(
         names.modules().len(),
         || names.modules().zip(0u32..).map(|(module, item_id)| {
@@ -4475,13 +4476,11 @@ fn shadowed_in_names<'b>(pool: NamesPool<'_>, names_bytes: &[u8], dep_exports: &
         |(test, all, local)| {
             shadowed_test |= test;
             expr_all |= all;
-            with alloc = alloc {
-                direct_expr.extend_from_slice(&local);
-            }
+            direct_expr.extend_from_slice(&local, alloc);
         },
     )?;
 
-    let mut expr_modules = with alloc = alloc { crate::guarded::Scratch::new() };
+    let mut expr_modules = { crate::guarded::Scratch::new(alloc) };
     if !expr_all && !direct_expr.is_empty() {
         direct_expr.sort_unstable();
         crate::guarded::dedup_sorted(&mut direct_expr);
@@ -4492,9 +4491,7 @@ fn shadowed_in_names<'b>(pool: NamesPool<'_>, names_bytes: &[u8], dep_exports: &
             if direct_expr.binary_search(&module).is_ok()
                 || names.chain(module).map_or(false, |chain| chain.iter().any(|anc| direct_expr.binary_search(anc).is_ok()))
             {
-                with alloc = alloc {
-                    expr_modules.push(module);
-                }
+                expr_modules.push(module, alloc);
             }
         }
         expr_modules.sort_unstable();
@@ -5154,14 +5151,12 @@ pub(crate) mod schedule_test {
         assert!(shadowed.module_expr_shadowed(child_mod), "child module of defining module must be expr-shadowed");
 
         let items_map = ShadowedItemsMap::open(&rg_items, "/", bump).expect("open rg items map");
-        let mut outlines = with alloc = alloc { crate::guarded::Scratch::new() };
-        with alloc = alloc {
-            assert_eq!(items_map.shadowed_outlines_for_path(b"rg/main.rs", &shadowed, &mut outlines), Some(false), "main.rs must have zero shadowed outlines");
-            assert!(outlines.is_empty());
-            assert_eq!(items_map.shadowed_outlines_for_path(b"rg/doc/mod.rs", &shadowed, &mut outlines), Some(false), "doc/mod.rs must have zero shadowed outlines");
-            assert_eq!(items_map.shadowed_outlines_for_path(b"rg/sibling.rs", &shadowed, &mut outlines), Some(false), "sibling.rs must have zero shadowed outlines");
-            assert_eq!(items_map.shadowed_outlines_for_path(b"rg/doc/help.rs", &shadowed, &mut outlines), Some(true), "doc/help.rs must have shadowed outlines");
-        }
+        let mut outlines = { crate::guarded::Scratch::new(alloc) };
+        assert_eq!(items_map.shadowed_outlines_for_path(b"rg/main.rs", &shadowed, &mut outlines, alloc), Some(false), "main.rs must have zero shadowed outlines");
+        assert!(outlines.is_empty());
+        assert_eq!(items_map.shadowed_outlines_for_path(b"rg/doc/mod.rs", &shadowed, &mut outlines, alloc), Some(false), "doc/mod.rs must have zero shadowed outlines");
+        assert_eq!(items_map.shadowed_outlines_for_path(b"rg/sibling.rs", &shadowed, &mut outlines, alloc), Some(false), "sibling.rs must have zero shadowed outlines");
+        assert_eq!(items_map.shadowed_outlines_for_path(b"rg/doc/help.rs", &shadowed, &mut outlines, alloc), Some(true), "doc/help.rs must have shadowed outlines");
 
         let heap = blaze_own::testing::heap();
         let help_outline = blaze_zir::file_items::outline(help_src, Edition::E2021, alloc);
@@ -5172,9 +5167,7 @@ pub(crate) mod schedule_test {
         record_shadowed_definition_reads(NamesPool(None), Name::file(b"rg/doc/help.rs"), b"rg/doc/help.rs", help_view, false, true, Some(outlines.as_slice()), &mut record_reads, &mut reads).expect("Names analysis");
         assert_eq!(reads.len(), 1, "only help_fn (body_holds_items=true) in doc/help.rs must record definition_cell");
 
-        with alloc = alloc {
-            assert_eq!(items_map.shadowed_outlines_for_path(b"rg/doc/help/child.rs", &shadowed, &mut outlines), Some(true), "child.rs must have shadowed outlines");
-        }
+        assert_eq!(items_map.shadowed_outlines_for_path(b"rg/doc/help/child.rs", &shadowed, &mut outlines, alloc), Some(true), "child.rs must have shadowed outlines");
         let child_outline = blaze_zir::file_items::outline(child_src, Edition::E2021, alloc);
         let child_bytes = child_outline.to_file_items(child_src, ContentId::of(crate::sweep::FILE_DOMAIN, child_src.as_bytes()), alloc).expect("child file_items");
         let child_view = blaze_surface::FileItemsView::read(blaze_scope::resolve::aligned(&child_bytes, bump)).expect("child view");
@@ -5196,9 +5189,7 @@ pub(crate) mod schedule_test {
         assert!(inline_shadowed.module_expr_shadowed(inline_sub));
 
         let inline_map = ShadowedItemsMap::open(&inline_items, "/", bump).expect("open inline items map");
-        with alloc = alloc {
-            assert_eq!(inline_map.shadowed_outlines_for_path(b"inline/lib.rs", &inline_shadowed, &mut outlines), Some(true));
-        }
+        assert_eq!(inline_map.shadowed_outlines_for_path(b"inline/lib.rs", &inline_shadowed, &mut outlines, alloc), Some(true));
         let inline_outline = blaze_zir::file_items::outline(inline_src, Edition::E2021, alloc);
         let inline_bytes = inline_outline.to_file_items(inline_src, ContentId::of(crate::sweep::FILE_DOMAIN, inline_src.as_bytes()), alloc).expect("inline file_items");
         let inline_view = blaze_surface::FileItemsView::read(blaze_scope::resolve::aligned(&inline_bytes, bump)).expect("inline view");
@@ -5410,12 +5401,12 @@ mod proc_macro_reads_tests {
     };
     use blaze_world::crate_list::{HEADER_LEN, NONE, ROW, VERSION};
 
-    fn encode_test_list<'a>() -> crate::guarded::Scratch<'a, u8> using alloc: blaze_own::Alloc<'a> {
-        let mut str_heap = crate::guarded::Scratch::new();
+    fn encode_test_list<'a>(alloc: blaze_own::Alloc<'a>) -> crate::guarded::Scratch<'a, u8> {
+        let mut str_heap = crate::guarded::Scratch::new(alloc);
         let mut put_str = |s: &str| -> [u8; 8] {
             let off = u32::try_from(str_heap.len()).unwrap();
             let len = u32::try_from(s.len()).unwrap();
-            with alloc = alloc { str_heap.extend_from_slice(s.as_bytes()); }
+            str_heap.extend_from_slice(s.as_bytes(), alloc);
             let mut out = [0u8; 8];
             out[..4].copy_from_slice(&off.to_le_bytes());
             out[4..].copy_from_slice(&len.to_le_bytes());
@@ -5425,47 +5416,47 @@ mod proc_macro_reads_tests {
             (0x11u8, "askama_macros", "askama_macros", "0.15.6", 1u8), // PROC_MACRO = 1
             (0x22u8, "askama", "askama", "0.15.6", 0u8),
         ];
-        let mut rows = crate::guarded::Scratch::with_capacity(specs.len() * ROW);
+        let mut rows = crate::guarded::Scratch::with_capacity(specs.len() * ROW, alloc);
         for &(key_byte, name, pkg, version, flags) in &specs {
             let start = rows.len();
-            rows.extend_from_slice(&[key_byte; 32]); // key
-            rows.extend_from_slice(&put_str(name)); // name
-            rows.extend_from_slice(&put_str("/1/src/lib.rs")); // root
-            rows.extend_from_slice(&put_str("/1/")); // shown_from
-            rows.extend_from_slice(&0u32.to_le_bytes()); // deps start
-            rows.extend_from_slice(&0u32.to_le_bytes()); // deps count
-            rows.push(0); // Side::Target
-            rows.push(flags);
-            rows.extend_from_slice(&[0u8; 34]); // no script
-            rows.extend_from_slice(&put_str(name)); // crate_name
-            rows.extend_from_slice(&put_str(pkg)); // package
-            rows.extend_from_slice(&put_str(version)); // version
-            rows.extend_from_slice(&put_str("")); // bin
-            rows.extend_from_slice(&put_str("")); // member dir
-            rows.extend_from_slice(&[1u8, 0, 0, 0]); // ENV_PACKAGE
+            rows.extend_from_slice(&[key_byte; 32], alloc); // key
+            rows.extend_from_slice(&put_str(name), alloc); // name
+            rows.extend_from_slice(&put_str("/1/src/lib.rs"), alloc); // root
+            rows.extend_from_slice(&put_str("/1/"), alloc); // shown_from
+            rows.extend_from_slice(&0u32.to_le_bytes(), alloc); // deps start
+            rows.extend_from_slice(&0u32.to_le_bytes(), alloc); // deps count
+            rows.push(0, alloc); // Side::Target
+            rows.push(flags, alloc);
+            rows.extend_from_slice(&[0u8; 34], alloc); // no script
+            rows.extend_from_slice(&put_str(name), alloc); // crate_name
+            rows.extend_from_slice(&put_str(pkg), alloc); // package
+            rows.extend_from_slice(&put_str(version), alloc); // version
+            rows.extend_from_slice(&put_str(""), alloc); // bin
+            rows.extend_from_slice(&put_str(""), alloc); // member dir
+            rows.extend_from_slice(&[1u8, 0, 0, 0], alloc); // ENV_PACKAGE
             for _ in 0..8 {
-                rows.extend_from_slice(&put_str("")); // meta
+                rows.extend_from_slice(&put_str(""), alloc); // meta
             }
-            rows.extend_from_slice(&put_str("")); // bin_exes
+            rows.extend_from_slice(&put_str(""), alloc); // bin_exes
             assert_eq!(rows.len() - start, ROW);
         }
-        let mut out = crate::guarded::Scratch::with_capacity(HEADER_LEN + rows.len() + specs.len() * 4 + str_heap.len());
-        out.extend_from_slice(b"BZCL");
-        out.extend_from_slice(&VERSION.to_le_bytes());
-        out.extend_from_slice(&[0, 0]);
-        out.extend_from_slice(&u32::try_from(specs.len()).unwrap().to_le_bytes());
-        out.extend_from_slice(&0u32.to_le_bytes());
-        out.extend_from_slice(&u32::try_from(str_heap.len()).unwrap().to_le_bytes());
+        let mut out = crate::guarded::Scratch::with_capacity(HEADER_LEN + rows.len() + specs.len() * 4 + str_heap.len(), alloc);
+        out.extend_from_slice(b"BZCL", alloc);
+        out.extend_from_slice(&VERSION.to_le_bytes(), alloc);
+        out.extend_from_slice(&[0, 0], alloc);
+        out.extend_from_slice(&u32::try_from(specs.len()).unwrap().to_le_bytes(), alloc);
+        out.extend_from_slice(&0u32.to_le_bytes(), alloc);
+        out.extend_from_slice(&u32::try_from(str_heap.len()).unwrap().to_le_bytes(), alloc);
         for _ in 0..5 {
-            out.extend_from_slice(&NONE.to_le_bytes());
+            out.extend_from_slice(&NONE.to_le_bytes(), alloc);
         }
         for _ in 0..6 {
-            out.extend_from_slice(&0u32.to_le_bytes());
+            out.extend_from_slice(&0u32.to_le_bytes(), alloc);
         }
-        out.extend_from_slice(&rows);
-        out.extend_from_slice(&0u32.to_le_bytes());
-        out.extend_from_slice(&1u32.to_le_bytes());
-        out.extend_from_slice(&str_heap);
+        out.extend_from_slice(&rows, alloc);
+        out.extend_from_slice(&0u32.to_le_bytes(), alloc);
+        out.extend_from_slice(&1u32.to_le_bytes(), alloc);
+        out.extend_from_slice(&str_heap, alloc);
         out
     }
 
@@ -5476,7 +5467,7 @@ mod proc_macro_reads_tests {
     #[test]
     fn macro_module_input_and_proc_macro_source_key_cover_module_state() {
         let heap = blaze_own::testing::heap();
-        let bytes = with alloc = heap.alloc() { encode_test_list() };
+        let bytes = { let alloc = heap.alloc(); encode_test_list(alloc) };
         let list = blaze_world::crate_list::CrateList::open(bytes.as_slice()).expect("valid test CrateList");
         let mm = Name::new(Kind::MacroModule, crate::macros::subject_of("askama_macros", "0.15.6"));
         let task = Name::new(Kind::CrateScope, ContentId([0x11; 32]));

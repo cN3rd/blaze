@@ -118,7 +118,6 @@
 
 #![no_std]
 #![deny(unsafe_code)]
-#![feature(allocator_api)]
 #![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![deny(blaze::std_use)]
@@ -226,20 +225,16 @@ const MAX_INITIAL_CAPACITY: usize = 4096;
 fn scratch_capacity<'a, T>(capacity: usize, alloc: Alloc<'a>) -> Scratch<'a, T> {
     // Manifest and lock lengths are hints. Grow beyond the initial reservation
     // only as entries are inserted.
-    with alloc = alloc {
-        Scratch { values: CapVec::with_capacity(capacity.min(MAX_INITIAL_CAPACITY)), alloc }
-    }
+    Scratch { values: CapVec::with_capacity(capacity.min(MAX_INITIAL_CAPACITY), alloc), alloc }
 }
 
 fn try_scratch_capacity<'a, T>(capacity: usize, alloc: Alloc<'a>) -> Result<Scratch<'a, T>, blaze_own::AllocFailure> {
-    with alloc = alloc {
-        Ok(Scratch { values: CapVec::try_with_capacity(capacity)?, alloc })
-    }
+    Ok(Scratch { values: CapVec::try_with_capacity(capacity, alloc)?, alloc })
 }
 
 impl<'a, T> Scratch<'a, T> {
     /// Collect a column using the grant that will release it.
-    pub fn from_iter(values: impl IntoIterator<Item = T>) -> Self using alloc: Alloc<'a> {
+    pub fn from_iter(values: impl IntoIterator<Item = T>, alloc: Alloc<'a>) -> Self {
         let mut column = scratch(alloc);
         column.extend_from_iter(values);
         column
@@ -309,7 +304,7 @@ impl<'a, T> Scratch<'a, T> {
 
     /// Append a value with the column's own grant.
     pub fn push(&mut self, value: T) {
-        with alloc = self.alloc { self.values_mut().push(value); }
+        { let alloc = self.alloc; self.values_mut().push(value, alloc); }
     }
 
     /// Drop all values while retaining the column's capacity.
@@ -330,18 +325,18 @@ impl<'a, T> Scratch<'a, T> {
     where
         T: Clone,
     {
-        with alloc = self.alloc { self.values_mut().resize(len, value); }
+        { let alloc = self.alloc; self.values_mut().resize(len, value, alloc); }
     }
 
     fn extend_from_iter(&mut self, values: impl IntoIterator<Item = T>) {
-        with alloc = self.alloc { self.values_mut().extend_from_iter(values); }
+        { let alloc = self.alloc; self.values_mut().extend_from_iter(values, alloc); }
     }
 
     fn extend_from_slice(&mut self, values: &[T])
     where
         T: Clone,
     {
-        with alloc = self.alloc { self.values_mut().extend_from_slice(values); }
+        { let alloc = self.alloc; self.values_mut().extend_from_slice(values, alloc); }
     }
 
     /// Keep the first value of each consecutive run of equal values.
@@ -648,18 +643,14 @@ pub(crate) fn cycle(units: &[Unit<'_>], alloc: Alloc<'_>) -> Result<Option<UnitI
         Done,
     }
     let mut visits = try_scratch_capacity(units.len(), alloc)?;
-    with alloc = alloc {
-        visits.values_mut().try_resize(units.len(), Cell::new(Visit::Unseen))?;
-    }
+    visits.values_mut().try_resize(units.len(), Cell::new(Visit::Unseen), alloc)?;
     let mut stack = scratch(alloc);
     for (unit, root) in units.iter().zip(visits.iter()) {
         if matches!(root.get(), Visit::Done) {
             continue;
         }
         root.set(Visit::Active);
-        with alloc = alloc {
-            stack.values_mut().try_push((root, unit.deps.iter(), unit.build_script)).map_err(|refused| refused.why)?;
-        }
+        stack.values_mut().try_push((root, unit.deps.iter(), unit.build_script), alloc).map_err(|refused| refused.why)?;
         while let Some((visit, deps, script)) = stack.as_mut_slice().last_mut() {
             let edge = deps.next().map(|dep| dep.unit).or_else(|| script.take());
             let Some(child) = edge else {
@@ -677,9 +668,7 @@ pub(crate) fn cycle(units: &[Unit<'_>], alloc: Alloc<'_>) -> Result<Option<UnitI
                 Visit::Done => {}
                 Visit::Unseen => {
                     state.set(Visit::Active);
-                    with alloc = alloc {
-                        stack.values_mut().try_push((state, unit.deps.iter(), unit.build_script)).map_err(|refused| refused.why)?;
-                    }
+                    stack.values_mut().try_push((state, unit.deps.iter(), unit.build_script), alloc).map_err(|refused| refused.why)?;
                 }
             }
         }

@@ -103,7 +103,7 @@ fn pin_macro_value_lives_past_its_block() {
     {
         let mut gb = BodyBuf::new();
         let to_drop = gb.bind("to_drop");
-        with alloc = blaze_own::testing::heap().alloc() {
+        { let alloc = blaze_own::testing::heap().alloc();
             gb.params.0.push(to_drop);
         }
         let groot = gb.block(&[], None);

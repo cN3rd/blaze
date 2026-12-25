@@ -595,7 +595,8 @@ impl Ast {
         lhs: u32,
         rhs: u32,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
         let Ok(idx) = u32::try_from(self.tags.len()) else {
             return Err(AstError::TooManyNodes);
         };
@@ -618,7 +619,7 @@ impl Ast {
     }
 
     /// Appends a top-level declaration node to [`Self::roots`].
-    pub fn push_root(&mut self, node: NodeId) -> Result<(), AstError> using alloc: Alloc<'_> {
+    pub fn push_root(&mut self, node: NodeId, alloc: Alloc<'_>) -> Result<(), AstError> {
         if self.get(node).is_none() {
             return Err(AstError::InvalidNode { id: node });
         }
@@ -633,7 +634,8 @@ impl Ast {
     pub fn push_list(
         &mut self,
         items: &[NodeId],
-    ) -> Result<NodeRange, AstError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<NodeRange, AstError> {
         let Ok(start) = u32::try_from(self.node_lists.len()) else {
             return Err(AstError::TooManyNodes);
         };
@@ -651,7 +653,8 @@ impl Ast {
     pub fn push_extra(
         &mut self,
         words: &[u32],
-    ) -> Result<ExtraIdx, AstError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<ExtraIdx, AstError> {
         let Ok(start) = u32::try_from(self.extra.len()) else {
             return Err(AstError::TooManyNodes);
         };
@@ -675,8 +678,9 @@ impl Ast {
         value: u64,
         unsigned: bool,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        self.push_typed_int_lit(value, unsigned, super::lex::needs_wide_int(value, unsigned), span)
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
+        self.push_typed_int_lit(value, unsigned, super::lex::needs_wide_int(value, unsigned), span, alloc)
     }
 
     pub(super) fn push_typed_int_lit(
@@ -685,10 +689,11 @@ impl Ast {
         unsigned: bool,
         wide: bool,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
         let flags = u16::from(unsigned) | (u16::from(wide) << 1);
         let (lo, hi) = split(value);
-        self.push_node(NodeKind::ExprIntLit, flags, lo, hi, span)
+        self.push_node(NodeKind::ExprIntLit, flags, lo, hi, span, alloc)
     }
 
     /// Decodes a 64-bit integer literal node back into `(bits, unsigned)`.
@@ -707,8 +712,9 @@ impl Ast {
         &mut self,
         sym: Sym,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        self.push_node(NodeKind::ExprIdent, 0, sym.0, NONE, span)
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
+        self.push_node(NodeKind::ExprIdent, 0, sym.0, NONE, span, alloc)
     }
 
     /// Pushes a unary expression node.
@@ -717,8 +723,9 @@ impl Ast {
         op: UnaryOp,
         operand: NodeId,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        self.push_node(NodeKind::ExprUnary, op.code(), operand.0, NONE, span)
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
+        self.push_node(NodeKind::ExprUnary, op.code(), operand.0, NONE, span, alloc)
     }
 
     /// Pushes a binary expression node.
@@ -728,8 +735,9 @@ impl Ast {
         lhs: NodeId,
         rhs: NodeId,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        self.push_node(NodeKind::ExprBinary, op.code(), lhs.0, rhs.0, span)
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
+        self.push_node(NodeKind::ExprBinary, op.code(), lhs.0, rhs.0, span, alloc)
     }
 
     /// Pushes a ternary `cond ? then_e : else_e` expression (`lhs = cond`, `rhs = extra[then, else]`).
@@ -739,9 +747,10 @@ impl Ast {
         then_expr: NodeId,
         else_expr: NodeId,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        let extra = self.push_extra(&[then_expr.0, else_expr.0])?;
-        self.push_node(NodeKind::ExprTernary, 0, cond.0, extra.0, span)
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
+        let extra = self.push_extra(&[then_expr.0, else_expr.0], alloc)?;
+        self.push_node(NodeKind::ExprTernary, 0, cond.0, extra.0, span, alloc)
     }
 
     /// Pushes a builtin scalar type node (optional bit width in `lhs` for `_BitInt(N)`).
@@ -751,9 +760,10 @@ impl Ast {
         quals: u8,
         bit_width: u32,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
         let flags = ty.code() | (u16::from(quals) << 8);
-        self.push_node(NodeKind::TyBuiltin, flags, bit_width, NONE, span)
+        self.push_node(NodeKind::TyBuiltin, flags, bit_width, NONE, span, alloc)
     }
 
     /// Pushes a pointer type node (`lhs = pointee`, `flags = quals`).
@@ -762,8 +772,9 @@ impl Ast {
         pointee: NodeId,
         quals: u8,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        self.push_node(NodeKind::TyPointer, u16::from(quals), pointee.0, NONE, span)
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
+        self.push_node(NodeKind::TyPointer, u16::from(quals), pointee.0, NONE, span, alloc)
     }
 
     /// Pushes a struct/union record declaration (`lhs = name Sym`, `rhs = NodeRange` via `extra[start, len]`).
@@ -773,9 +784,10 @@ impl Ast {
         name: Sym,
         fields: NodeRange,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        let extra = self.push_extra(&[fields.start, fields.len])?;
-        self.push_node(NodeKind::RecordDecl, u16::from(is_union), name.0, extra.0, span)
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
+        let extra = self.push_extra(&[fields.start, fields.len], alloc)?;
+        self.push_node(NodeKind::RecordDecl, u16::from(is_union), name.0, extra.0, span, alloc)
     }
 
     /// Pushes a record field declaration (`lhs = name Sym`, `rhs = ty NodeId`, `flags = has_bitfield`).
@@ -785,12 +797,13 @@ impl Ast {
         ty: NodeId,
         bitfield_expr: NodeId,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
         if bitfield_expr.is_none() {
-            self.push_node(NodeKind::FieldDecl, 0, name.0, ty.0, span)
+            self.push_node(NodeKind::FieldDecl, 0, name.0, ty.0, span, alloc)
         } else {
-            let extra = self.push_extra(&[ty.0, bitfield_expr.0])?;
-            self.push_node(NodeKind::FieldDecl, 1, name.0, extra.0, span)
+            let extra = self.push_extra(&[ty.0, bitfield_expr.0], alloc)?;
+            self.push_node(NodeKind::FieldDecl, 1, name.0, extra.0, span, alloc)
         }
     }
 
@@ -799,8 +812,9 @@ impl Ast {
         &mut self,
         stmts: NodeRange,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        self.push_node(NodeKind::StmtCompound, 0, stmts.start, stmts.len, span)
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
+        self.push_node(NodeKind::StmtCompound, 0, stmts.start, stmts.len, span, alloc)
     }
 
     /// Pushes a [`NodeKind::TranslationUnit`] row.
@@ -808,8 +822,9 @@ impl Ast {
         &mut self,
         declarations: NodeRange,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        self.push_node(NodeKind::TranslationUnit, 0, declarations.start, declarations.len, span)
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
+        self.push_node(NodeKind::TranslationUnit, 0, declarations.start, declarations.len, span, alloc)
     }
 
     /// Pushes a [`NodeKind::TypedefDecl`] row.
@@ -818,8 +833,9 @@ impl Ast {
         name: Sym,
         ty: NodeId,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        self.push_node(NodeKind::TypedefDecl, 0, name.0, ty.0, span)
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
+        self.push_node(NodeKind::TypedefDecl, 0, name.0, ty.0, span, alloc)
     }
 
     /// Pushes a [`NodeKind::ParamDecl`] row.
@@ -828,16 +844,18 @@ impl Ast {
         name: Sym,
         ty: NodeId,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        self.push_node(NodeKind::ParamDecl, 0, name.0, ty.0, span)
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
+        self.push_node(NodeKind::ParamDecl, 0, name.0, ty.0, span, alloc)
     }
 
     /// Pushes a [`NodeKind::ParamDecl`] row marking an ellipsis.
     pub fn push_variadic_param(
         &mut self,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        self.push_node(NodeKind::ParamDecl, 1, NONE, NONE, span)
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
+        self.push_node(NodeKind::ParamDecl, 1, NONE, NONE, span, alloc)
     }
 
     /// Pushes a [`NodeKind::TyArray`] row.
@@ -846,8 +864,9 @@ impl Ast {
         elem: NodeId,
         len: NodeId,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        self.push_node(NodeKind::TyArray, 0, elem.0, len.0, span)
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
+        self.push_node(NodeKind::TyArray, 0, elem.0, len.0, span, alloc)
     }
 
     /// Pushes a [`NodeKind::TyRecord`] row.
@@ -857,8 +876,9 @@ impl Ast {
         name: Sym,
         decl: NodeId,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        self.push_node(NodeKind::TyRecord, u16::from(is_union), name.0, decl.0, span)
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
+        self.push_node(NodeKind::TyRecord, u16::from(is_union), name.0, decl.0, span, alloc)
     }
 
     /// Pushes a [`NodeKind::TyNamed`] row.
@@ -866,8 +886,9 @@ impl Ast {
         &mut self,
         name: Sym,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        self.push_node(NodeKind::TyNamed, 0, name.0, NONE, span)
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
+        self.push_node(NodeKind::TyNamed, 0, name.0, NONE, span, alloc)
     }
 
     /// Pushes a [`NodeKind::TyAttributed`] row.
@@ -876,8 +897,9 @@ impl Ast {
         ty: NodeId,
         quals: u8,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        self.push_node(NodeKind::TyAttributed, u16::from(quals), ty.0, NONE, span)
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
+        self.push_node(NodeKind::TyAttributed, u16::from(quals), ty.0, NONE, span, alloc)
     }
 
     /// Pushes a [`NodeKind::StmtExpr`] row.
@@ -885,8 +907,9 @@ impl Ast {
         &mut self,
         expr: NodeId,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        self.push_node(NodeKind::StmtExpr, 0, expr.0, NONE, span)
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
+        self.push_node(NodeKind::StmtExpr, 0, expr.0, NONE, span, alloc)
     }
 
     /// Pushes a [`NodeKind::StmtWhile`] row.
@@ -895,8 +918,9 @@ impl Ast {
         cond: NodeId,
         body: NodeId,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        self.push_node(NodeKind::StmtWhile, 0, cond.0, body.0, span)
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
+        self.push_node(NodeKind::StmtWhile, 0, cond.0, body.0, span, alloc)
     }
 
     /// Pushes a [`NodeKind::StmtDoWhile`] row.
@@ -905,8 +929,9 @@ impl Ast {
         body: NodeId,
         cond: NodeId,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        self.push_node(NodeKind::StmtDoWhile, 0, body.0, cond.0, span)
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
+        self.push_node(NodeKind::StmtDoWhile, 0, body.0, cond.0, span, alloc)
     }
 
     /// Pushes a [`NodeKind::StmtReturn`] row.
@@ -914,37 +939,41 @@ impl Ast {
         &mut self,
         expr: NodeId,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        self.push_node(NodeKind::StmtReturn, 0, expr.0, NONE, span)
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
+        self.push_node(NodeKind::StmtReturn, 0, expr.0, NONE, span, alloc)
     }
 
     /// Pushes a [`NodeKind::StmtBreak`] row.
     pub fn push_break_stmt(
         &mut self,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        self.push_node(NodeKind::StmtBreak, 0, NONE, NONE, span)
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
+        self.push_node(NodeKind::StmtBreak, 0, NONE, NONE, span, alloc)
     }
 
     /// Pushes a [`NodeKind::StmtContinue`] row.
     pub fn push_continue_stmt(
         &mut self,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        self.push_node(NodeKind::StmtContinue, 0, NONE, NONE, span)
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
+        self.push_node(NodeKind::StmtContinue, 0, NONE, NONE, span, alloc)
     }
 
     /// Pushes a [`NodeKind::StmtAsm`] row.
-    pub fn push_asm_stmt(&mut self, span: Span) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        self.push_node(NodeKind::StmtAsm, 0, NONE, NONE, span)
+    pub fn push_asm_stmt(&mut self, span: Span, alloc: Alloc<'_>) -> Result<NodeId, AstError> {
+        self.push_node(NodeKind::StmtAsm, 0, NONE, NONE, span, alloc)
     }
 
     /// Pushes a [`NodeKind::StmtEmpty`] row.
     pub fn push_empty_stmt(
         &mut self,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        self.push_node(NodeKind::StmtEmpty, 0, NONE, NONE, span)
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
+        self.push_node(NodeKind::StmtEmpty, 0, NONE, NONE, span, alloc)
     }
 
     /// Pushes a [`NodeKind::ExprIndex`] row.
@@ -953,8 +982,9 @@ impl Ast {
         base: NodeId,
         index: NodeId,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        self.push_node(NodeKind::ExprIndex, 0, base.0, index.0, span)
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
+        self.push_node(NodeKind::ExprIndex, 0, base.0, index.0, span, alloc)
     }
 
     /// Pushes a [`NodeKind::ExprMember`] row.
@@ -964,8 +994,9 @@ impl Ast {
         field: Sym,
         is_arrow: bool,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        self.push_node(NodeKind::ExprMember, u16::from(is_arrow), base.0, field.0, span)
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
+        self.push_node(NodeKind::ExprMember, u16::from(is_arrow), base.0, field.0, span, alloc)
     }
 
     /// Pushes a [`NodeKind::ExprCast`] row.
@@ -974,8 +1005,9 @@ impl Ast {
         target: NodeId,
         expr: NodeId,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        self.push_node(NodeKind::ExprCast, 0, target.0, expr.0, span)
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
+        self.push_node(NodeKind::ExprCast, 0, target.0, expr.0, span, alloc)
     }
 
     /// Pushes a [`NodeKind::ExprSizeofType`] row.
@@ -983,8 +1015,9 @@ impl Ast {
         &mut self,
         ty: NodeId,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        self.push_node(NodeKind::ExprSizeofType, 0, ty.0, NONE, span)
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
+        self.push_node(NodeKind::ExprSizeofType, 0, ty.0, NONE, span, alloc)
     }
 
     /// Pushes a [`NodeKind::ExprSizeofExpr`] row.
@@ -992,8 +1025,9 @@ impl Ast {
         &mut self,
         expr: NodeId,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        self.push_node(NodeKind::ExprSizeofExpr, 0, expr.0, NONE, span)
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
+        self.push_node(NodeKind::ExprSizeofExpr, 0, expr.0, NONE, span, alloc)
     }
 
     /// Pushes a [`NodeKind::ExprInitList`] row.
@@ -1001,8 +1035,9 @@ impl Ast {
         &mut self,
         items: NodeRange,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        self.push_node(NodeKind::ExprInitList, 0, items.start, items.len, span)
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
+        self.push_node(NodeKind::ExprInitList, 0, items.start, items.len, span, alloc)
     }
 
     /// Pushes a [`NodeKind::ExprCharLit`] row.
@@ -1010,8 +1045,9 @@ impl Ast {
         &mut self,
         ch: u32,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        self.push_node(NodeKind::ExprCharLit, 0, ch, NONE, span)
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
+        self.push_node(NodeKind::ExprCharLit, 0, ch, NONE, span, alloc)
     }
 
     /// Pushes a [`NodeKind::ExprBoolLit`] row.
@@ -1019,13 +1055,14 @@ impl Ast {
         &mut self,
         value: bool,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        self.push_node(NodeKind::ExprBoolLit, 0, u32::from(value), NONE, span)
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
+        self.push_node(NodeKind::ExprBoolLit, 0, u32::from(value), NONE, span, alloc)
     }
 
     /// Pushes a [`NodeKind::ExprNullptr`] row.
-    pub fn push_nullptr(&mut self, span: Span) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        self.push_node(NodeKind::ExprNullptr, 0, 0, NONE, span)
+    pub fn push_nullptr(&mut self, span: Span, alloc: Alloc<'_>) -> Result<NodeId, AstError> {
+        self.push_node(NodeKind::ExprNullptr, 0, 0, NONE, span, alloc)
     }
 
     /// Pushes a function definition or prototype (NONE body).
@@ -1037,10 +1074,11 @@ impl Ast {
         params: NodeRange,
         body: NodeId,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
         let flags = safety.map_or(0, |mode| u16::from(mode.tag_byte()) + 1);
-        let extra = self.push_extra(&[ret_ty.0, params.start, params.len, body.0])?;
-        self.push_node(NodeKind::FnDecl, flags, name.0, extra.0, span)
+        let extra = self.push_extra(&[ret_ty.0, params.start, params.len, body.0], alloc)?;
+        self.push_node(NodeKind::FnDecl, flags, name.0, extra.0, span, alloc)
     }
 
     /// Pushes a [`NodeKind::TyFunction`] row.
@@ -1050,9 +1088,10 @@ impl Ast {
         params: NodeRange,
         variadic: bool,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        let extra = self.push_extra(&[params.start, params.len])?;
-        self.push_node(NodeKind::TyFunction, u16::from(variadic), ret_ty.0, extra.0, span)
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
+        let extra = self.push_extra(&[params.start, params.len], alloc)?;
+        self.push_node(NodeKind::TyFunction, u16::from(variadic), ret_ty.0, extra.0, span, alloc)
     }
 
     /// Pushes a [`NodeKind::VarDecl`] row.
@@ -1063,9 +1102,10 @@ impl Ast {
         ty: NodeId,
         init: NodeId,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        let extra = self.push_extra(&[ty.0, init.0])?;
-        self.push_node(NodeKind::VarDecl, flags, name.0, extra.0, span)
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
+        let extra = self.push_extra(&[ty.0, init.0], alloc)?;
+        self.push_node(NodeKind::VarDecl, flags, name.0, extra.0, span, alloc)
     }
 
     /// Pushes a [`NodeKind::StmtIf`] row.
@@ -1075,9 +1115,10 @@ impl Ast {
         then_stmt: NodeId,
         else_stmt: NodeId,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        let extra = self.push_extra(&[then_stmt.0, else_stmt.0])?;
-        self.push_node(NodeKind::StmtIf, 0, cond.0, extra.0, span)
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
+        let extra = self.push_extra(&[then_stmt.0, else_stmt.0], alloc)?;
+        self.push_node(NodeKind::StmtIf, 0, cond.0, extra.0, span, alloc)
     }
 
     /// Pushes a [`NodeKind::StmtFor`] row.
@@ -1088,9 +1129,10 @@ impl Ast {
         step: NodeId,
         body: NodeId,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        let extra = self.push_extra(&[cond.0, step.0, body.0])?;
-        self.push_node(NodeKind::StmtFor, 0, init.0, extra.0, span)
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
+        let extra = self.push_extra(&[cond.0, step.0, body.0], alloc)?;
+        self.push_node(NodeKind::StmtFor, 0, init.0, extra.0, span, alloc)
     }
 
     /// Pushes a [`NodeKind::ExprCall`] row.
@@ -1099,9 +1141,10 @@ impl Ast {
         callee: NodeId,
         args: NodeRange,
         span: Span,
-    ) -> Result<NodeId, AstError> using alloc: Alloc<'_> {
-        let extra = self.push_extra(&[args.start, args.len])?;
-        self.push_node(NodeKind::ExprCall, 0, callee.0, extra.0, span)
+        alloc: Alloc<'_>,
+    ) -> Result<NodeId, AstError> {
+        let extra = self.push_extra(&[args.start, args.len], alloc)?;
+        self.push_node(NodeKind::ExprCall, 0, callee.0, extra.0, span, alloc)
     }
 
     /// Reads an exact extra payload beginning at `idx`.
@@ -1320,7 +1363,8 @@ impl Ast {
         &self,
         root: NodeId,
         mut visit: F,
-    ) -> Result<usize, AstError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<usize, AstError> {
         if self.get(root).is_none() {
             return Err(AstError::InvalidNode { id: root });
         }
@@ -1360,7 +1404,7 @@ impl Ast {
     }
 
     /// Computes the maximum nesting depth of `root` iteratively (failing past [`MOST_DEPTH`]).
-    pub fn max_depth(&self, root: NodeId) -> Result<usize, AstError> using alloc: Alloc<'_> {
+    pub fn max_depth(&self, root: NodeId, alloc: Alloc<'_>) -> Result<usize, AstError> {
         let mut max_d = 0usize;
         self.walk_preorder(root, |_row, depth| {
             if depth > max_d {
@@ -1372,7 +1416,7 @@ impl Ast {
 
     /// Releases every SoA column back to `alloc`.
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.tags.free();
         self.flags.free();
         self.lhs.free();
@@ -1388,6 +1432,6 @@ impl<'a> DropWith<Alloc<'a>> for Ast {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }

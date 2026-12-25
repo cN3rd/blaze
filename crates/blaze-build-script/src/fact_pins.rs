@@ -219,7 +219,7 @@ pub fn fact_pins<'a, 't>(
     let (version, repository, revision) = clang_header(pin)?;
     let stem = triple_stem(target).ok_or(FactPinsError::NoTriple { target })?;
 
-    let text = with alloc = alloc { clang_version_text(version, repository, revision, stem, userland.darwin_release, clang_dir) };
+    let text = { clang_version_text(version, repository, revision, stem, userland.darwin_release, clang_dir, alloc) };
     Ok(OwnedPins {
         clang_version_text: text,
         macos_product_version: GuardedString::from_str_in(userland.product_version, alloc),
@@ -235,7 +235,7 @@ pub fn linux_fact_pins<'a, 't>(pin: &'t str, target: &'t str, clang_dir: &str, a
     let (version, repository, revision) = clang_header(pin)?;
     let triple = linux_triple(target).ok_or(FactPinsError::NoTriple { target })?;
 
-    let text = with alloc = alloc { clang_version_text(version, repository, revision, triple, "", clang_dir) };
+    let text = { clang_version_text(version, repository, revision, triple, "", clang_dir, alloc) };
     Ok(OwnedPins {
         clang_version_text: text,
         macos_product_version: GuardedString::new_in(alloc),
@@ -250,8 +250,9 @@ fn clang_version_text<'a>(
     target: &str,
     release: &str,
     clang_dir: &str,
-) -> GuardedString<'a> using alloc: Alloc<'a> {
-    let mut text = GuardedString::new();
+    alloc: Alloc<'a>,
+) -> GuardedString<'a> {
+    let mut text = GuardedString::new(alloc);
     for part in [
         "clang version ", version, " (", repository, " ", revision, ")\nTarget: ", target, release,
         "\nThread model: posix\nInstalledDir: ", clang_dir, "\n",

@@ -629,14 +629,14 @@ impl BulkSliceWriter for SimSliceWriter<'_> {
 
 impl SliceOutputSink for SimSliceOutputSink<'_> {
     type Error = OutputIoWorkerError;
-    type Writer<'w> = SimSliceWriter<'w> where Self: 'w;
+    type Writer<'w> = SimSliceWriter<'w>;
 
     fn write_slices<R>(
         &mut self,
         len: usize,
         emit: impl FnOnce(&Self::Writer<'_>) -> Result<R, ExportError>,
     ) -> Result<Result<R, ExportError>, Self::Error> {
-        let mut bytes = with alloc = self.alloc { crate::guarded::Scratch::new() };
+        let mut bytes = { crate::guarded::Scratch::new(self.alloc) };
         let result = MemSliceSink::new(&mut bytes, self.alloc)
             .write_slices(len, |writer| emit(&SimSliceWriter(*writer)))
             .map_err(|_| OutputIoWorkerError::SliceRange)?;
@@ -674,8 +674,8 @@ struct PosixNativeSliceWriter<'a> {
     fd: &'a blaze_sys::posix::io::OwnedFd,
     path: &'a str,
     shared: SharedAlloc<'static>,
-    #[cfg(target_os = "linux")]
-    cx: &'a Cx,
+    // No `&Cx`: the writer is shared by the output workers (`BulkSliceWriter: Sync`), and a
+    // task context is local to its thread.
     #[cfg(target_os = "linux")]
     lanes: Vec<bstd::sync::Lock<Option<LinuxSliceLane>>, SharedAlloc<'static>>,
     #[cfg(target_os = "macos")]
@@ -731,7 +731,7 @@ impl<'a> PosixNativeSliceWriter<'a> {
             });
             let mut ring_lanes = Vec::with_capacity_in(lanes, sink.shared);
             ring_lanes.resize_with(lanes, || bstd::sync::Lock::new("export: fixed write ring", None));
-            Ok(Self { fd, path: sink.output_path, shared: sink.shared, cx: sink.cx, lanes: ring_lanes })
+            Ok(Self { fd, path: sink.output_path, shared: sink.shared, lanes: ring_lanes })
         }
         #[cfg(target_os = "macos")]
         {
@@ -775,8 +775,14 @@ impl BulkSliceWriter for PosixNativeSliceWriter<'_> {
             let stripe = offset / Cast::<usize, u64>::widen(LinuxSliceLane::SLOT_BYTES);
             let lane = stripe.checked_rem(Cast::<usize, u64>::widen(self.lanes.len())).ok_or(OutputIoWorkerError::SliceRange)?;
             let index = usize::try_from(lane).map_err(|_| OutputIoWorkerError::SliceRange)?;
-            let mut slot = self.lanes.get(index).ok_or(OutputIoWorkerError::SliceRange)?.lock(self.cx)
-                .map_err(OutputIoWorkerError::WriteRingStopped)?;
+            let ring = self.lanes.get(index).ok_or(OutputIoWorkerError::SliceRange)?;
+            // A stripe is held for one write by one other worker, so this wait is bounded.
+            let mut slot = loop {
+                match ring.try_lock() {
+                    Some(slot) => break slot,
+                    None => std::thread::yield_now(),
+                }
+            };
             let lane = match &mut *slot {
                 Some(lane) => lane,
                 vacant => vacant.insert(LinuxSliceLane::new(self.fd.fd()).map_err(error)?),
@@ -799,7 +805,7 @@ impl BulkSliceWriter for PosixNativeSliceWriter<'_> {
 ))]
 impl SliceOutputSink for HostSliceOutputSink<'_> {
     type Error = OutputIoWorkerError;
-    type Writer<'w> = PosixNativeSliceWriter<'w> where Self: 'w;
+    type Writer<'w> = PosixNativeSliceWriter<'w>;
 
     fn write_slices<R>(
         &mut self,
@@ -943,7 +949,7 @@ fn encode_slots(
     heap: &'static blaze_own::Heap,
 ) -> Result<blaze_ladder::Covariant<'static, blaze_own::cap::Vec<u8>>, CliError> {
     let alloc = heap.alloc();
-    with alloc = alloc { slots.encode() }.map(|bytes| blaze_ladder::Covariant::new(bytes, alloc)).map_err(|why| {
+    ({ slots.encode(alloc) }).map(|bytes| blaze_ladder::Covariant::new(bytes, alloc)).map_err(|why| {
         box_err(
             ExportCliError::Decode {
                 symbol: [0; 32],
@@ -976,8 +982,6 @@ pub(super) enum OutputIoWorkerError {
     SliceRange,
     #[cfg(windows)]
     WindowsExecutableIo { what: &'static str, error: std::io::Error },
-    #[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64")))]
-    WriteRingStopped(bstd::Stopped),
 }
 
 impl OutputIoWorkerError {
@@ -1020,12 +1024,6 @@ impl OutputIoWorkerError {
                 symbol: [0; 32],
                 what,
                 shown: super::error::ErrorText::format(format_args!("{error}"), heap.alloc()),
-            },
-            #[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64")))]
-            OutputIoWorkerError::WriteRingStopped(stopped) => ExportCliError::Decode {
-                symbol: [0; 32],
-                what: "export fixed write ring",
-                shown: super::error::ErrorText::format(format_args!("{stopped}"), heap.alloc()),
             },
         };
         box_err(err, heap)
@@ -1296,11 +1294,12 @@ pub(super) enum IncrementalPatchAttempt<'a> {
 fn scan_delta_changed_functions<'p>(
     functions: &[blaze_export::RecordFunction<'p>],
     prev_slots: &SlotTable<'_>,
+    alloc: blaze_own::Alloc<'static>,
 ) -> Result<crate::guarded::Scratch<'static, (CodeSymbol, RecordView<'p>)>, DeltaSkipNote>
-using alloc: blaze_own::Alloc<'static> {
-    let mut seen_slots = crate::guarded::Scratch::with_capacity(prev_slots.slots().len());
-    seen_slots.resize(prev_slots.slots().len(), false);
-    let mut changed = crate::guarded::Scratch::new();
+{
+    let mut seen_slots = crate::guarded::Scratch::with_capacity(prev_slots.slots().len(), alloc);
+    seen_slots.resize(prev_slots.slots().len(), false, alloc);
+    let mut changed = crate::guarded::Scratch::new(alloc);
     for f in functions {
         let Some(slot_idx) = prev_slots.slot_index(f.symbol) else {
             return Err(DeltaSkipNote::FunctionSetChanged);
@@ -1319,7 +1318,7 @@ using alloc: blaze_own::Alloc<'static> {
         }
         *seen = true;
         if blaze_export::raw_record_digest(f.record.bytes()) != meta.record_digest {
-            changed.push((f.symbol, f.record));
+            changed.push((f.symbol, f.record), alloc);
         }
     }
     Ok(changed)
@@ -1396,7 +1395,7 @@ pub(super) fn try_incremental_patch_link<R: ExportRunner>(
         return Ok(IncrementalPatchAttempt::NeedFullLink { reason: DeltaSkipNote::FunctionSetChanged });
     }
 
-    let scan = with alloc = alloc { scan_delta_changed_functions(program_in.functions, &prev_slots) };
+    let scan = { scan_delta_changed_functions(program_in.functions, &prev_slots, alloc) };
     let changed = match scan {
         Ok(changed) => changed,
         Err(reason) => return Ok(IncrementalPatchAttempt::NeedFullLink { reason }),
@@ -1468,10 +1467,10 @@ pub(super) fn try_incremental_patch_link<R: ExportRunner>(
         reason: DeltaSkipNote::InPlaceRefused(reason),
     };
     let fixed = SlotDirectory::new(&prev_slots).and_then(|dir| {
-        let edits = with alloc = alloc {
-            let mut edits = Scratch::with_capacity(changed_len);
+        let edits = {
+            let mut edits = Scratch::with_capacity(changed_len, alloc);
             for &(symbol, record) in changed.as_slice() {
-                edits.push(PatchEdit::from_record(symbol, record));
+                edits.push(PatchEdit::from_record(symbol, record), alloc);
             }
             edits
         };
@@ -1528,9 +1527,9 @@ pub(super) fn try_incremental_patch_link<R: ExportRunner>(
     };
 
     if simulated {
-        let mut image = with alloc = alloc {
-            let mut image = Scratch::with_capacity(mapped.bytes().len());
-            image.extend_from_slice(mapped.bytes());
+        let mut image = {
+            let mut image = Scratch::with_capacity(mapped.bytes().len(), alloc);
+            image.extend_from_slice(mapped.bytes(), alloc);
             image
         };
         drop(mapped);
@@ -1657,12 +1656,15 @@ fn syscall_path<'b>(
     buf: &'b mut [u8; 4096],
     shared: SharedAlloc<'static>,
 ) -> Result<blaze_sys::Path<'b>, OutputIoWorkerError> {
-    let cstr = (|| {
-        let bytes = path.as_bytes();
-        buf.get_mut(..bytes.len())?.copy_from_slice(bytes);
-        *buf.get_mut(bytes.len())? = 0;
-        core::ffi::CStr::from_bytes_with_nul(buf.get(..=bytes.len())?).ok()
-    })().ok_or_else(|| OutputIoWorkerError::BadOutputPath {
+    let bytes = path.as_bytes();
+    // The path and its NUL in one window of `buf`, which the returned path borrows for `'b`.
+    let filled = buf.get_mut(..=bytes.len()).map(|window| {
+        let (head, nul) = window.split_at_mut(bytes.len());
+        head.copy_from_slice(bytes);
+        nul.fill(0);
+        &*window
+    });
+    let cstr = filled.and_then(|with_nul| core::ffi::CStr::from_bytes_with_nul(with_nul).ok()).ok_or_else(|| OutputIoWorkerError::BadOutputPath {
         path: String::from_str_in(path, shared),
         why: OutputPathIssue::ContainsNulOrTooLong,
     })?;
@@ -1924,14 +1926,14 @@ pub(super) fn emit_bzov01_overlay_for_program(
     }
 
     let total_fns = program_in.functions.len();
-    let changed = with alloc = alloc {
-        scan_delta_changed_functions(program_in.functions, &slots)
+    let changed = {
+        scan_delta_changed_functions(program_in.functions, &slots, alloc)
     }
     .map_err(|note| decode_err("BZOV01 dirty function scan", format_args!("{note}")))?;
 
     // Strict ABI-hash verification for every dirty function BEFORE activating any stubs or writing.
-    let mut overlay_entries = with alloc = alloc { Scratch::with_capacity(changed.len()) };
-    let mut need_activation = with alloc = alloc { Scratch::new() };
+    let mut overlay_entries = { Scratch::with_capacity(changed.len(), alloc) };
+    let mut need_activation = { Scratch::new(alloc) };
     for &(symbol, record) in changed.as_slice() {
         let slot = slots.slot_of(symbol).ok_or_else(|| {
             decode_err("BZOV01 symbol lookup", format_args!("function {symbol} absent from `{slots_path}`"))
@@ -1945,14 +1947,15 @@ pub(super) fn emit_bzov01_overlay_for_program(
                 ),
             ));
         }
-        with alloc = alloc {
+        {
             overlay_entries.push(blaze_export::OverlayEntryIn {
                 symbol,
                 expected_abi_hash: abi_hash,
                 record,
-            });
+            },
+            alloc);
             if slot.at == slot.home_at {
-                need_activation.push(blaze_export::PatchEdit { symbol, record, abi_hash });
+                need_activation.push(blaze_export::PatchEdit { symbol, record, abi_hash }, alloc);
             }
         }
     }
@@ -2022,9 +2025,9 @@ pub(super) fn emit_bzov01_overlay_for_program(
             }
         };
         if cx.is_simulated() {
-            let mut image = with alloc = alloc {
-                let mut image = Scratch::with_capacity(mapped.bytes().len());
-                image.extend_from_slice(mapped.bytes());
+            let mut image = {
+                let mut image = Scratch::with_capacity(mapped.bytes().len(), alloc);
+                image.extend_from_slice(mapped.bytes(), alloc);
                 image
             };
             drop(mapped);
@@ -2104,8 +2107,8 @@ pub(super) fn emit_bzov01_overlay_for_program(
         slots = batch.updated_slots;
     }
 
-    let overlay_bytes = with alloc = alloc {
-        blaze_export::encode_overlay(platform, slots.binary_uuid(), slots.generation(), overlay_entries.as_slice())
+    let overlay_bytes = {
+        blaze_export::encode_overlay(platform, slots.binary_uuid(), slots.generation(), overlay_entries.as_slice(), alloc)
     }
     .map_err(|err| decode_err("BZOV01 overlay encode", format_args!("{err}")))?;
     let overlay_bytes = blaze_ladder::Covariant::new(overlay_bytes, alloc);

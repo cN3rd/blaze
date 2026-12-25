@@ -31,7 +31,7 @@
 //! answers it.
 
 #![no_std]
-#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
@@ -135,7 +135,8 @@ pub(crate) fn narrow(value: usize) -> Option<u32> {
 /// Keep scratch live across fallible steps and release it on every exit.
 fn scoped<'a, T: DropWith<Alloc<'a>>>(
     #[blaze::consumes] value: T,
-) -> LinearGuard<T, impl FnOnce(T)> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> LinearGuard<T, impl FnOnce(T)> {
     LinearGuard::new(value, move |value| value.drop_with(alloc))
 }
 
@@ -165,7 +166,7 @@ impl RecordBytes<'_> {
 
 impl Drop for RecordBytes<'_> {
     fn drop(&mut self) {
-        with alloc = self.alloc { self.bytes.clear_and_free() }
+        self.bytes.clear_and_free(self.alloc)
     }
 }
 
@@ -176,8 +177,8 @@ impl<'a> WriterIn for RecordIn<'a> {
     type Buffer = RecordBytes<'a>;
 
     fn buffer(self, capacity: usize) -> Self::Buffer {
-        with alloc = self.0 {
-            RecordBytes { bytes: Vec::with_capacity(capacity), alloc: self.0 }
+        { let alloc = self.0;
+            RecordBytes { bytes: Vec::with_capacity(capacity, alloc), alloc: self.0 }
         }
     }
 }
@@ -194,15 +195,15 @@ impl<'a> WriteBuffer for RecordBytes<'a> {
     }
 
     fn reserve(&mut self, additional: usize) {
-        with alloc = self.alloc { self.bytes.reserve(additional) }
+        self.bytes.reserve(additional, self.alloc)
     }
 
     fn extend_from_slice(&mut self, bytes: &[u8]) {
-        with alloc = self.alloc { self.bytes.extend_from_slice(bytes) }
+        self.bytes.extend_from_slice(bytes, self.alloc)
     }
 
     fn resize(&mut self, len: usize, fill: u8) {
-        with alloc = self.alloc { self.bytes.resize(len, fill) }
+        self.bytes.resize(len, fill, self.alloc)
     }
 
     fn as_mut_slice(&mut self) -> &mut [u8] {

@@ -105,20 +105,21 @@ fn write_blocks(
     values: &[u64],
     policy: IntPolicy,
     #[blaze::consumes] out: &mut Vec<u8>,
+    alloc: Alloc<'_>,
 ) -> Result<[usize; 5], EncError>
-using alloc: Alloc<'_> {
+{
     let len = len32(values.len(), "an integer column")?;
     let blocks = super::groups(values.len(), BLOCK);
-    out.put(&[KIND_BLOCKS])?;
-    out.put(&len.to_le_bytes())?;
+    out.put(&[KIND_BLOCKS], alloc)?;
+    out.put(&len.to_le_bytes(), alloc)?;
     let dir = out.len();
-    let _ = out.zeros(ENTRY * blocks)?;
+    let _ = out.zeros(ENTRY * blocks, alloc)?;
     let bodies = out.len();
     let mut counts = [0usize; 5];
     for (b, chunk) in values.chunks(BLOCK).enumerate() {
         let plan = choose(chunk, policy);
         let start = len32(out.len() - bodies, "an integer column's bytes")?;
-        plan.write_body(chunk, out.zeros(plan.size(chunk.len()) - ENTRY)?)?;
+        plan.write_body(chunk, out.zeros(plan.size(chunk.len()) - ENTRY, alloc)?)?;
         let at = dir + ENTRY * b;
         let slot = out.get_mut(at..at + ENTRY).ok_or(EncError::Corrupt {
             what: "a missing block directory entry", at,
@@ -129,26 +130,26 @@ using alloc: Alloc<'_> {
             .ok_or(EncError::Corrupt { what: "an unlisted block scheme", at })?;
         *count += 1;
     }
-    out.put(&[0; PAD])?;
+    out.put(&[0; PAD], alloc)?;
     Ok(counts)
 }
 
 /// The dictionary of `values`: its distinct values in first-use order, and each row's code
 /// widened to the `u64` a column holds.
-fn dictionary<'a>(values: &[u64]) -> Result<(
+fn dictionary<'a>(values: &[u64], alloc: Alloc<'a>) -> Result<(
     LinearGuard<Vec<u64>, impl FnOnce(Vec<u64>)>,
     LinearGuard<Vec<u64>, impl FnOnce(Vec<u64>)>,
-), EncError> using alloc: Alloc<'a> {
+), EncError> {
     let mut dict = Dict::<u32, u64, Alloc<'a>>::new_in(alloc);
     for &v in values {
         let _ = dict.try_push(v).map_err(|refused| EncError::Alloc(refused.why))?;
     }
-    let mut distinct = super::scratch(dict.distinct())?;
-    distinct.extend_from_slice(dict.values());
-    let mut codes = super::scratch(values.len())?;
+    let mut distinct = super::scratch(dict.distinct(), alloc)?;
+    distinct.extend_from_slice(dict.values(), alloc);
+    let mut codes = super::scratch(values.len(), alloc)?;
     for (row, &code) in dict.codes().iter().enumerate() {
         let code = u64::from(code);
-        codes.push(if plant::on(Plant::DictCodePlusOne) && row > 0 { code + 1 } else { code });
+        codes.push(if plant::on(Plant::DictCodePlusOne) && row > 0 { code + 1 } else { code }, alloc);
     }
     Ok((distinct, codes))
 }
@@ -159,31 +160,32 @@ pub fn encode_ints(
     values: &[u64],
     policy: IntPolicy,
     #[blaze::consumes] out: &mut Vec<u8>,
+    alloc: Alloc<'_>,
 ) -> Result<IntChoice, EncError>
-using alloc: Alloc<'_> {
+{
     let len = len32(values.len(), "an integer column")?;
     let start = out.len();
     let dict = match policy.dict {
         DictUse::Never => None,
         DictUse::Try | DictUse::Always => {
-            let (distinct, codes) = dictionary(values)?;
+            let (distinct, codes) = dictionary(values, alloc)?;
             let size = 9 + blocks_size(&distinct, policy) + blocks_size(&codes, policy);
             let keep = policy.dict == DictUse::Always || size < blocks_size(values, policy);
             keep.then_some((distinct, codes))
         }
     };
     let (is_dict, blocks) = match dict {
-        None => (false, write_blocks(values, policy, out)?),
+        None => (false, write_blocks(values, policy, out, alloc)?),
         Some((distinct, codes)) => {
-            out.put(&[KIND_DICT])?;
-            out.put(&len.to_le_bytes())?;
+            out.put(&[KIND_DICT], alloc)?;
+            out.put(&len.to_le_bytes(), alloc)?;
             let size_at = out.len();
-            out.put(&[0; 4])?;
+            out.put(&[0; 4], alloc)?;
             let values_at = out.len();
-            let _ = write_blocks(&distinct, policy, out)?;
+            let _ = write_blocks(&distinct, policy, out, alloc)?;
             let size = len32(out.len() - values_at, "a dictionary's values")?;
             patch32(out, size_at, size)?;
-            (true, write_blocks(&codes, policy, out)?)
+            (true, write_blocks(&codes, policy, out, alloc)?)
         }
     };
     Ok(IntChoice { dict: is_dict, blocks, bytes: out.len() - start })
@@ -196,7 +198,7 @@ pub fn ints_size(values: &[u64], policy: IntPolicy, alloc: Alloc<'_>) -> Result<
     let size = match policy.dict {
         DictUse::Never => plain,
         DictUse::Try | DictUse::Always => {
-            let (distinct, codes) = with alloc = alloc { dictionary(values) }?;
+            let (distinct, codes) = { dictionary(values, alloc) }?;
             let dict = 9 + blocks_size(&distinct, policy) + blocks_size(&codes, policy);
             if policy.dict == DictUse::Always || dict < plain { dict } else { plain }
         }

@@ -137,8 +137,8 @@ pub fn fmt_delta_pct(prev: u64, cur: u64) -> String {
 /// Display columns after removing CSI and OSC sequences.
 pub fn visible_width(text: &str) -> usize {
     let heap = blaze_own::Erased::new(std::alloc::Global);
-    with alloc = heap.handle() {
-        crate::frame::text::columns(text)
+    { let alloc = heap.handle();
+        crate::frame::text::columns(text, alloc)
     }
 }
 
@@ -148,12 +148,12 @@ pub fn visible_width(text: &str) -> usize {
 /// row, put the label on its own rows and omit any full-width continuation indent.
 pub fn wrap_words(text: &str, max_cols: usize, first_prefix: &str, hang_prefix: &str) -> String {
     let heap = blaze_own::Erased::new(std::alloc::Global);
-    with alloc = heap.handle() {
-        wrap_in(text, max_cols, first_prefix, hang_prefix)
+    { let alloc = heap.handle();
+        wrap_in(text, max_cols, first_prefix, hang_prefix, alloc)
     }
 }
 
-fn wrap_in(text: &str, max_cols: usize, first_prefix: &str, hang_prefix: &str) -> String using alloc: blaze_own::Alloc<'_> {
+fn wrap_in(text: &str, max_cols: usize, first_prefix: &str, hang_prefix: &str, alloc: blaze_own::Alloc<'_>) -> String {
     use crate::frame::text::{columns, styled_rows};
 
     if max_cols == 0 {
@@ -162,13 +162,13 @@ fn wrap_in(text: &str, max_cols: usize, first_prefix: &str, hang_prefix: &str) -
     let first_prefix = &*decorated(first_prefix, true);
     let hang_prefix = &*decorated(hang_prefix, true);
     let mut out = String::with_capacity(text.len().min(4096) + 32);
-    let hang_width = columns(hang_prefix);
+    let hang_width = columns(hang_prefix, alloc);
     let (hang_prefix, rest) = if hang_width >= max_cols {
         ("", max_cols)
     } else {
         (hang_prefix, max_cols - hang_width)
     };
-    let label_width = columns(first_prefix);
+    let label_width = columns(first_prefix, alloc);
     let mut initial = label_width < max_cols;
     let first = if initial {
         max_cols - label_width
@@ -178,7 +178,8 @@ fn wrap_in(text: &str, max_cols: usize, first_prefix: &str, hang_prefix: &str) -
                 out.push('\n');
             }
             out.push_str(line);
-        });
+        },
+        alloc);
         if text.is_empty() {
             return out;
         }
@@ -203,7 +204,8 @@ fn wrap_in(text: &str, max_cols: usize, first_prefix: &str, hang_prefix: &str) -
             out.push_str(hang_prefix);
         }
         out.push_str(line);
-    });
+    },
+    alloc);
     out
 }
 

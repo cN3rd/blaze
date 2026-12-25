@@ -186,22 +186,22 @@ impl<'a> RepoConfig<'a> {
             return None;
         }
         let short_branch = merge.strip_prefix("refs/heads/").unwrap_or(merge);
-        with alloc = alloc {
+        {
             let ref_path = if remote != "." && merge.starts_with("refs/heads/") {
-                let mut s = guard(String::from_str("refs/remotes/"), alloc);
-                s.0.push_str(remote);
-                s.0.push('/');
-                s.0.push_str(short_branch);
+                let mut s = guard(String::from_str("refs/remotes/", alloc), alloc);
+                s.0.push_str(remote, alloc);
+                s.0.push('/', alloc);
+                s.0.push_str(short_branch, alloc);
                 s
             } else {
-                config_string(merge)
+                config_string(merge, alloc)
             };
             if !valid_ref_name(ref_path.0.as_str().as_bytes()) {
                 return None;
             }
             Some(UpstreamRef {
-                remote: config_string(remote),
-                branch: config_string(short_branch),
+                remote: config_string(remote, alloc),
+                branch: config_string(short_branch, alloc),
                 ref_path,
             })
         }
@@ -215,18 +215,16 @@ pub struct UpstreamRef<'a> {
     pub ref_path: Guarded<'a, String>,
 }
 
-fn config_string<'a>(value: &str) -> Guarded<'a, String> using alloc: Alloc<'a> {
-    guard(String::from_str(value), alloc)
+fn config_string<'a>(value: &str, alloc: Alloc<'a>) -> Guarded<'a, String> {
+    guard(String::from_str(value, alloc), alloc)
 }
 
 /// Parse `.git/config` in a single pass, extracting `[core]` settings and `[branch "<branch>"]`.
 pub fn parse_config<'a>(bytes: &[u8], branch: Option<&str>, alloc: Alloc<'a>) -> RepoConfig<'a> {
-    with alloc = alloc {
-        parse_config_inner(bytes, branch)
-    }
+    parse_config_inner(bytes, branch, alloc)
 }
 
-fn parse_config_inner<'a>(bytes: &[u8], branch: Option<&str>) -> RepoConfig<'a> using alloc: Alloc<'a> {
+fn parse_config_inner<'a>(bytes: &[u8], branch: Option<&str>, alloc: Alloc<'a>) -> RepoConfig<'a> {
     let mut cfg = RepoConfig::default_config();
 
     #[derive(Clone, Copy, PartialEq, Eq)]
@@ -285,14 +283,14 @@ fn parse_config_inner<'a>(bytes: &[u8], branch: Option<&str>) -> RepoConfig<'a> 
                         cfg.autocrlf = if b { AutoCrlf::True } else { AutoCrlf::False };
                     }
                 } else if key.eq_ignore_ascii_case(b"excludesfile") {
-                    cfg.excludes_file = config_path(val);
+                    cfg.excludes_file = config_path(val, alloc);
                 }
             }
             Section::TargetBranch => {
                 if key.eq_ignore_ascii_case(b"remote") {
-                    cfg.branch_remote = config_path(val);
+                    cfg.branch_remote = config_path(val, alloc);
                 } else if key.eq_ignore_ascii_case(b"merge") {
-                    cfg.branch_merge = config_path(val);
+                    cfg.branch_merge = config_path(val, alloc);
                 }
             }
             Section::Other => {}
@@ -302,12 +300,12 @@ fn parse_config_inner<'a>(bytes: &[u8], branch: Option<&str>) -> RepoConfig<'a> 
     cfg
 }
 
-fn config_path<'a>(val: &[u8]) -> Option<Guarded<'a, String>> using alloc: Alloc<'a> {
+fn config_path<'a>(val: &[u8], alloc: Alloc<'a>) -> Option<Guarded<'a, String>> {
     if val.is_empty() || val.len() > crate::MAX_PATH_BYTES || val.contains(&0) {
         return None;
     }
     match core::str::from_utf8(val) {
-        Ok(s) => Some(config_string(s)),
+        Ok(s) => Some(config_string(s, alloc)),
         Err(_) => None,
     }
 }

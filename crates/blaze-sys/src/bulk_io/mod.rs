@@ -194,7 +194,7 @@ impl AtomicBulkStats {
     }
 
     fn record(counter: &AtomicU64, count: u64) {
-        let _updated = counter.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+        let _updated = counter.try_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
             Some(value.saturating_add(count))
         });
     }

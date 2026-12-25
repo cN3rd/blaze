@@ -204,7 +204,7 @@ impl fmt::Display for Unreaped {
 /// whether it already exited: a zombie whose waiter is an effect says its driver's loop
 /// stopped polling. Reads each child's state without reaping it.
 /// Release the report with the same allocator that created it.
-pub fn unreaped() -> Result<cap::Vec<Unreaped>, AllocFailure> using alloc: Alloc<'_> {
+pub fn unreaped(alloc: Alloc<'_>) -> Result<cap::Vec<Unreaped>, AllocFailure> {
     let now = Instant::now();
     let listed: Vec<(pid_t, PathBuf, Waiter, Duration)> = (CHILDREN.lock().iter())
         .map(|it| {
@@ -212,7 +212,7 @@ pub fn unreaped() -> Result<cap::Vec<Unreaped>, AllocFailure> using alloc: Alloc
         }) // clone: the program's path, out of the lock, once per report
         .collect(); // alloc: a stall report's list, once per report
     // Query the kernel and call the report allocator only after releasing the list lock.
-    let mut report = cap::Vec::try_with_capacity(listed.len())?;
+    let mut report = cap::Vec::try_with_capacity(listed.len(), alloc)?;
     for (pid, program, waiter, age) in listed {
         let state = match crate::raw::has_exited(pid) {
             Ok(true) => State::Exited,
@@ -220,7 +220,7 @@ pub fn unreaped() -> Result<cap::Vec<Unreaped>, AllocFailure> using alloc: Alloc
             Err(error) if error.raw_os_error() == Some(i32::from(Errno::Child.raw())) => State::Gone,
             Err(error) => State::Unknown(error.raw_os_error().unwrap_or(0)),
         };
-        if let Err(refused) = report.try_push(Unreaped { pid, program, waiter, age, state }) {
+        if let Err(refused) = report.try_push(Unreaped { pid, program, waiter, age, state }, alloc) {
             report.drop_with(alloc);
             return Err(refused.why);
         }

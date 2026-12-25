@@ -9,7 +9,6 @@ use std::format;
 use std::string::String;
 use std::vec::Vec;
 
-use blaze_own::Alloc;
 use blaze_sim::{Broke, Config, Tape};
 
 use super::entry::{Texts, input};

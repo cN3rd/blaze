@@ -178,12 +178,12 @@ pub fn mangle<'a>(platform: Platform, name: &str, alloc: Alloc<'a>) -> Result<Ve
             Platform::LinuxArm64 | Platform::LinuxX86_64 => (b"", name.as_bytes()),
         },
     };
-    with alloc = alloc {
+    {
         let len = prefix.len().checked_add(rest.len()).ok_or(ResolveError::Overflow { what: "mangled symbol length" })?;
-        let out = Vec::try_with_capacity(len).map_err(ResolveError::Alloc)?;
+        let out = Vec::try_with_capacity(len, alloc).map_err(ResolveError::Alloc)?;
         let mut out = LinearGuard::new(out, |v| v.drop_with(alloc));
-        out.try_extend_from_slice(prefix).map_err(ResolveError::Alloc)?;
-        out.try_extend_from_slice(rest).map_err(ResolveError::Alloc)?;
+        out.try_extend_from_slice(prefix, alloc).map_err(ResolveError::Alloc)?;
+        out.try_extend_from_slice(rest, alloc).map_err(ResolveError::Alloc)?;
         Ok(LinearGuard::dismiss(out))
     }
 }
@@ -203,7 +203,7 @@ pub fn plan<'a>(
             return Err(ResolveError::Library { name: library.library().name, resolved_for: library.platform() });
         }
     }
-    let libraries = with alloc = alloc { Vec::try_from_slice(wanted.libraries) }.map_err(ResolveError::Alloc)?;
+    let libraries = { Vec::try_from_slice(wanted.libraries, alloc) }.map_err(ResolveError::Alloc)?;
 
     // Only the plan escapes. Keep the worklist and the unpulled objects under
     // guards for every refusal as well as the successful handoff.
@@ -230,7 +230,7 @@ pub fn plan<'a>(
         queue: &mut queue,
         plan: &mut plan,
     };
-    with alloc = alloc { resolver.resolve(wanted) }?;
+    ({ resolver.resolve(wanted, alloc) })?;
     Ok(LinearGuard::dismiss(plan))
 }
 
@@ -316,14 +316,15 @@ fn name_state<'m, 'a>(
     names: &'m mut Table<'a, NameState<'a>>,
     order: &mut Vec<&'a [u8]>,
     name: &'a [u8],
-) -> Result<&'m mut NameState<'a>, ResolveError<'a>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<&'m mut NameState<'a>, ResolveError<'a>> {
     let mut fresh = false;
     let state = names.try_get_or_insert_with(&name, |n| {
         fresh = true;
         (*n, UNKNOWN)
     }).map_err(ResolveError::Alloc)?;
     if fresh {
-        order.try_push(name).map_err(|e| ResolveError::Alloc(e.why))?;
+        order.try_push(name, alloc).map_err(|e| ResolveError::Alloc(e.why))?;
     }
     Ok(state)
 }
@@ -349,52 +350,52 @@ fn merge<'a>(platform: Platform, name: &'a [u8], old: Definition<'a>, new: Defin
 }
 
 impl<'i, 'a> Resolver<'i, 'a> {
-    fn resolve(mut self, wanted: Wanted<'a>) -> Result<(), ResolveError<'a>> using alloc: Alloc<'a> {
+    fn resolve(mut self, wanted: Wanted<'a>, alloc: Alloc<'a>) -> Result<(), ResolveError<'a>> {
         for &name in wanted.rust {
             self.rust.try_get_or_insert_with(&name, |n| (*n, ())).map_err(ResolveError::Alloc)?;
         }
         let mut eager = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
-        self.read_inputs(&mut eager)?;
+        self.read_inputs(&mut eager, alloc)?;
         for &root in wanted.roots {
-            let state = name_state(&mut self.names, self.name_order, root)?;
+            let state = name_state(&mut self.names, self.name_order, root, alloc)?;
             state.root_ref = true;
             if !state.queued {
                 state.queued = true;
-                self.queue.try_push(root).map_err(|e| ResolveError::Alloc(e.why))?;
+                self.queue.try_push(root, alloc).map_err(|e| ResolveError::Alloc(e.why))?;
             }
         }
         for &slot in eager.iter() {
-            self.pull(slot)?;
+            self.pull(slot, alloc)?;
         }
-        self.drain_queue()?;
-        self.pull_nonshared_backings()?;
-        self.finish()
+        self.drain_queue(alloc)?;
+        self.pull_nonshared_backings(alloc)?;
+        self.finish(alloc)
     }
 
     /// Reads every input in link order into slots; fills the lazy table from the members of the
     /// archives that are not whole; records the slots pulled whatever the roots (plain objects
     /// and whole archives' members), in link order.
-    fn read_inputs(&mut self, eager: &mut Vec<u32>) -> Result<(), ResolveError<'a>> using alloc: Alloc<'a> {
+    fn read_inputs(&mut self, eager: &mut Vec<u32>, alloc: Alloc<'a>) -> Result<(), ResolveError<'a>> {
         let inputs = self.inputs;
         for (index, input) in inputs.iter().enumerate() {
             let limit = |what| move |cause| ResolveError::InputOverflow { from: input.from, what, cause };
             let input_index = u32::try_from(index).map_err(limit("input index"))?;
             match input.kind {
                 InputKind::Object => {
-                    let object = object::read(self.platform, input.bytes).map_err(|why| ResolveError::Read {
+                    let object = object::read(self.platform, input.bytes, alloc).map_err(|why| ResolveError::Read {
                         from: input.from,
                         member: input.from.file.as_bytes(),
                         why,
                     })?;
-                    let slot = self.add_slot(Slot { input: input_index, member: u32::MAX, name: input.from.file.as_bytes(), object: Some(object) }, input.from)?;
-                    eager.try_push(slot).map_err(|e| ResolveError::Alloc(e.why))?;
+                    let slot = self.add_slot(Slot { input: input_index, member: u32::MAX, name: input.from.file.as_bytes(), object: Some(object) }, input.from, alloc)?;
+                    eager.try_push(slot, alloc).map_err(|e| ResolveError::Alloc(e.why))?;
                 }
                 InputKind::Archive { whole } => {
-                    let archive = ar::read(input.bytes).map_err(|why| ResolveError::Ar { from: input.from, why })?;
+                    let archive = ar::read(input.bytes, alloc).map_err(|why| ResolveError::Ar { from: input.from, why })?;
                     let archive = LinearGuard::new(archive, |archive| archive.drop_with(alloc));
                     for (position, member) in archive.members.iter().enumerate() {
                         let member_index = u32::try_from(position).map_err(limit("archive member index"))?;
-                        let object = object::read(self.platform, member.bytes).map_err(|why| ResolveError::Read {
+                        let object = object::read(self.platform, member.bytes, alloc).map_err(|why| ResolveError::Read {
                             from: input.from,
                             member: member.name,
                             why,
@@ -402,7 +403,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
                         let object = LinearGuard::new(object, |object| object.drop_with(alloc));
                         let slot = u32::try_from(self.slots.len()).map_err(limit("slot index"))?;
                         if whole {
-                            eager.try_push(slot).map_err(|e| ResolveError::Alloc(e.why))?;
+                            eager.try_push(slot, alloc).map_err(|e| ResolveError::Alloc(e.why))?;
                         } else {
                             for symbol in object.symbols.iter() {
                                 let defines = matches!(symbol.def, Def::In { .. } | Def::Absolute(_));
@@ -414,7 +415,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
                                 }
                             }
                         }
-                        self.add_slot(Slot { input: input_index, member: member_index, name: member.name, object: Some(LinearGuard::dismiss(object)) }, input.from)?;
+                        self.add_slot(Slot { input: input_index, member: member_index, name: member.name, object: Some(LinearGuard::dismiss(object)) }, input.from, alloc)?;
                     }
                 }
             }
@@ -422,10 +423,10 @@ impl<'i, 'a> Resolver<'i, 'a> {
         Ok(())
     }
 
-    fn add_slot(&mut self, slot: Slot<'a>, from: Origin<'a>) -> Result<u32, ResolveError<'a>> using alloc: Alloc<'_> {
+    fn add_slot(&mut self, slot: Slot<'a>, from: Origin<'a>, alloc: Alloc<'_>) -> Result<u32, ResolveError<'a>> {
         let slot = LinearGuard::new(slot, |slot| slot.drop_with(alloc));
         let index = u32::try_from(self.slots.len()).map_err(|cause| ResolveError::InputOverflow { from, what: "slot index", cause })?;
-        self.slots.try_push(LinearGuard::dismiss(slot)).map_err(|refused| {
+        self.slots.try_push(LinearGuard::dismiss(slot), alloc).map_err(|refused| {
             refused.value.drop_with(alloc);
             ResolveError::Alloc(refused.why)
         })?;
@@ -434,7 +435,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
 
     /// Pops the worklist in FIFO order until it is empty; a name that is neither defined nor a
     /// Rust export and is lazy pulls its member.
-    fn drain_queue(&mut self) -> Result<(), ResolveError<'a>> using alloc: Alloc<'_> {
+    fn drain_queue(&mut self, alloc: Alloc<'_>) -> Result<(), ResolveError<'a>> {
         let mut head = 0;
         while let Some(&name) = self.queue.get(head) {
             head += 1;
@@ -442,7 +443,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
                 continue;
             }
             if let Some(&slot) = self.lazy.get(&name) {
-                self.pull(slot)?;
+                self.pull(slot, alloc)?;
             }
         }
         Ok(())
@@ -450,7 +451,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
 
     /// Pulls one slot (nothing when it is pulled already): its COMDAT groups first, then its
     /// global definitions, then its undefined references onto the worklist.
-    fn pull(&mut self, slot: u32) -> Result<(), ResolveError<'a>> using alloc: Alloc<'_> {
+    fn pull(&mut self, slot: u32, alloc: Alloc<'_>) -> Result<(), ResolveError<'a>> {
         let Resolver { platform, inputs, slots, rust, names, name_order, groups, queue, plan, .. } = self;
         let Plan { objects, dropped, .. } = plan;
         // `slot` came from `add_slot` (the lazy table or the eager list): always in range.
@@ -469,7 +470,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
                 return Err(ResolveError::InputOverflow { from, what: "object index", cause });
             }
         };
-        objects.try_push(Pulled { input, member, name, object }).map_err(|refused| {
+        objects.try_push(Pulled { input, member, name, object }, alloc).map_err(|refused| {
             refused.value.drop_with(alloc);
             ResolveError::Alloc(refused.why)
         })?;
@@ -486,7 +487,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
                 .map_err(ResolveError::Alloc)?;
             if !fresh {
                 for &section in group.sections.iter() {
-                    dropped.try_push((index, section)).map_err(|e| ResolveError::Alloc(e.why))?;
+                    dropped.try_push((index, section), alloc).map_err(|e| ResolveError::Alloc(e.why))?;
                 }
             }
         }
@@ -507,14 +508,14 @@ impl<'i, 'a> Resolver<'i, 'a> {
             let strength = match symbol.def {
                 Def::Undefined => {
                     let weak = weak_bind(symbol.bind);
-                    let state = name_state(names, name_order, name)?;
+                    let state = name_state(names, name_order, name, alloc)?;
                     state.member_ref = true;
                     state.strong_ref |= !weak;
                     // lld ELF: a weak undefined reference does not pull; ld64: it does.
                     let pulls = !weak || *platform == Platform::MacosArm64;
                     if pulls && !state.queued {
                         state.queued = true;
-                        queue.try_push(name).map_err(|e| ResolveError::Alloc(e.why))?;
+                        queue.try_push(name, alloc).map_err(|e| ResolveError::Alloc(e.why))?;
                     }
                     continue;
                 }
@@ -536,7 +537,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
                 why: ReadError::Integer { what: "symbol index", at: 0, cause },
             })?;
             let new = Definition { object: index, symbol: symbol_index, strength, from };
-            let state = name_state(names, name_order, name)?;
+            let state = name_state(names, name_order, name, alloc)?;
             state.def = Some(match state.def {
                 None => new,
                 Some(old) => merge(*platform, name, old, new)?,
@@ -550,7 +551,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
     /// pulled object or Rust export), records a strong undefined reference to `stub.backing()`
     /// and drains the archive pull queue so backing symbols resolve through the exact same
     /// pulled-object -> Rust-export -> dynamic-import precedence as a real archive member.
-    fn pull_nonshared_backings(&mut self) -> Result<(), ResolveError<'a>> using alloc: Alloc<'_> {
+    fn pull_nonshared_backings(&mut self, alloc: Alloc<'_>) -> Result<(), ResolveError<'a>> {
         use crate::synthetic::NonsharedStub;
 
         if !self.platform.is_linux() {
@@ -569,7 +570,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
                     let backing = stub.backing();
                     let already = matches!(self.names.get(&backing), Some(b) if b.member_ref && b.strong_ref);
                     if !already {
-                        backings.try_push(backing).map_err(|e| ResolveError::Alloc(e.why))?;
+                        backings.try_push(backing, alloc).map_err(|e| ResolveError::Alloc(e.why))?;
                     }
                 }
             }
@@ -579,21 +580,21 @@ impl<'i, 'a> Resolver<'i, 'a> {
             backings.sort_unstable();
             backings.dedup();
             for &backing in backings.iter() {
-                let state = name_state(&mut self.names, self.name_order, backing)?;
+                let state = name_state(&mut self.names, self.name_order, backing, alloc)?;
                 state.member_ref = true;
                 state.strong_ref = true;
                 if !state.queued {
                     state.queued = true;
-                    self.queue.try_push(backing).map_err(|e| ResolveError::Alloc(e.why))?;
+                    self.queue.try_push(backing, alloc).map_err(|e| ResolveError::Alloc(e.why))?;
                 }
             }
-            self.drain_queue()?;
+            self.drain_queue(alloc)?;
         }
     }
 
     /// The plan: names sorted, words and imports sorted, each name's index into them assigned by
     /// walking the sorted lists together (both are subsequences of the sorted names).
-    fn finish(self) -> Result<(), ResolveError<'a>> using alloc: Alloc<'_> {
+    fn finish(self, alloc: Alloc<'_>) -> Result<(), ResolveError<'a>> {
         use crate::synthetic::NonsharedStub;
 
         // Layout always exports the descriptor. A second definition would give
@@ -615,7 +616,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
                 && (state.strong_ref || state.root_ref)
             {
                 let Some(stub) = NonsharedStub::of(self.platform, name) else { continue };
-                active_stubs.try_push(stub).map_err(|e| ResolveError::Alloc(e.why))?;
+                active_stubs.try_push(stub, alloc).map_err(|e| ResolveError::Alloc(e.why))?;
             }
         }
         active_stubs.sort_unstable();
@@ -635,7 +636,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
                     if !state.member_ref && !overridden_alias {
                         continue;
                     }
-                    words.try_push(name).map_err(|e| ResolveError::Alloc(e.why))?;
+                    words.try_push(name, alloc).map_err(|e| ResolveError::Alloc(e.why))?;
                     Resolution::Rust { word: 0 }
                 }
                 // Linux glibc `libc_nonshared.a` stubs behave like static archive members:
@@ -682,11 +683,11 @@ impl<'i, 'a> Resolver<'i, 'a> {
                 // synthetic symbol only where the name is still undefined).
                 None if crate::synthetic::of(self.platform, name).is_some() => Resolution::Linker,
                 None => {
-                    imports.try_push(name).map_err(|e| ResolveError::Alloc(e.why))?;
+                    imports.try_push(name, alloc).map_err(|e| ResolveError::Alloc(e.why))?;
                     Resolution::Import { index: 0, weak: !state.strong_ref }
                 }
             };
-            names.try_push((name, resolution)).map_err(|e| ResolveError::Alloc(e.why))?;
+            names.try_push((name, resolution), alloc).map_err(|e| ResolveError::Alloc(e.why))?;
         }
         // Mirror pulling the full `libc_nonshared.a` archive member: record every non-overridden
         // alias of each active stub (or preserve an unreferenced Rust override so `layout::lay`
@@ -697,10 +698,10 @@ impl<'i, 'a> Resolver<'i, 'a> {
                     continue;
                 }
                 if self.rust.contains_key(&alias) {
-                    words.try_push(alias).map_err(|e| ResolveError::Alloc(e.why))?;
-                    names.try_push((alias, Resolution::Rust { word: 0 })).map_err(|e| ResolveError::Alloc(e.why))?;
+                    words.try_push(alias, alloc).map_err(|e| ResolveError::Alloc(e.why))?;
+                    names.try_push((alias, Resolution::Rust { word: 0 }), alloc).map_err(|e| ResolveError::Alloc(e.why))?;
                 } else {
-                    names.try_push((alias, Resolution::Nonshared { stub })).map_err(|e| ResolveError::Alloc(e.why))?;
+                    names.try_push((alias, Resolution::Nonshared { stub }), alloc).map_err(|e| ResolveError::Alloc(e.why))?;
                 }
             }
         }

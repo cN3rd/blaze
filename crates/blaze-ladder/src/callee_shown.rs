@@ -60,7 +60,7 @@ impl fmt::Display for CalleeGap {
 /// classed by (run.rs `filed`), so a census tells "no impl at a tuple" (a builtin impl the
 /// language gives) from "no impl at an ADT" (an impl table or bound gap) without one class per
 /// type. `"no argument"` for an empty list.
-pub fn self_form(v: PTys<'_>, args: List) -> &'static str {
+pub(crate) fn self_form(v: PTys<'_>, args: List) -> &'static str {
     let Ok(list) = v.list(args) else { return "a list past the ground table" };
     let Some(&first) = list.first() else { return "no argument" };
     let Ok(node) = v.node(first) else { return "a type past the ground table" };
@@ -95,7 +95,7 @@ pub fn self_form(v: PTys<'_>, args: List) -> &'static str {
 /// not find for THAT type, so a census classes it by the type (and the callee's path, which
 /// names the trait), never as one row of every ADT (census g054702: 1,068 instances in one
 /// class "NoImpl at an ADT", nothing to tell its causes apart).
-pub fn self_shown<P: crate::seam::FrontEnd>(program: &P, v: PTys<'_>, args: List) -> Box<str> {
+pub(crate) fn self_shown<P: crate::seam::FrontEnd>(program: &P, v: PTys<'_>, args: List) -> Box<str> {
     let form = self_form(v, args);
     let Ok(list) = v.list(args) else { return Box::from(form) };
     let Some(&first) = list.first() else { return Box::from(form) };
@@ -116,7 +116,7 @@ enum Step {
 /// `[&alloc::sync::Arc<bstd::sync::Lock<World>>]`): an ADT by `name` (its path, else its key in
 /// hex), every other node by its form. By a work list, at most [`MOST_NODES`] nodes, never by
 /// recursion. A list the table does not hold is said to be malformed, never guessed.
-pub fn args_shown(v: PTys<'_>, args: List, name: &dyn Fn(ItemKey) -> Option<Box<str>>) -> Box<str> {
+pub(crate) fn args_shown(v: PTys<'_>, args: List, name: &dyn Fn(ItemKey) -> Option<Box<str>>) -> Box<str> {
     let Ok(list) = v.list(args) else { return Box::from("[a list past the ground table]") };
     let mut out = String::new();
     let mut work: Vec<Step> = Vec::new();

@@ -80,14 +80,15 @@ pub(super) fn append<'a, V>(
     out: &mut RecordBytes<'_>,
     enums: &HashMap<ItemKey, V, Alloc<'a>>,
     total_variants: usize,
-) -> Result<(), ItemsRecordError> using alloc: Alloc<'_>
+    alloc: Alloc<'_>,
+) -> Result<(), ItemsRecordError>
 where
     V: core::ops::Deref<Target = [Variant<&'a str>]>,
 {
-    let mut rows = guard(Vec::with_capacity(total_variants), alloc);
+    let mut rows = guard(Vec::with_capacity(total_variants, alloc), alloc);
     for (owner, variants) in enums.iter() {
         for (index, v) in variants.iter().enumerate() {
-            rows.0.push((v.key, *owner, u32_of(index, "an enum's variants")?));
+            rows.0.push((v.key, *owner, u32_of(index, "an enum's variants")?), alloc);
         }
     }
     let rows = rows.0.as_mut_slice();
@@ -99,15 +100,15 @@ where
         let dir_at = out.len();
         put32(out, 0);
         put32(out, 0);
-        let mut buf = guard(Soa::<VariantCol>::with_capacity(rows.len()), alloc);
+        let mut buf = guard(Soa::<VariantCol>::with_capacity(rows.len(), alloc), alloc);
         for (variant, owner, index) in rows.iter() {
             out.extend_from_slice(&variant.0.0);
-            buf.0.push((owner.0.0, u64::from(*index)));
+            buf.0.push((owner.0.0, u64::from(*index)), alloc);
         }
         let (owners, indices) = buf.0.columns();
-        let mut scratch = guard(Vec::with_capacity(id_col_bound(rows.len())), alloc);
-        let enum_len = encode_opt_id(owners, "the variant table's enum keys", &mut scratch.0, out)?;
-        let idx_len = encode_opt_u64(indices, 0, "the variant table's indices", &mut scratch.0, out)?;
+        let mut scratch = guard(Vec::with_capacity(id_col_bound(rows.len()), alloc), alloc);
+        let enum_len = encode_opt_id(owners, "the variant table's enum keys", &mut scratch.0, out, alloc)?;
+        let idx_len = encode_opt_u64(indices, 0, "the variant table's indices", &mut scratch.0, out, alloc)?;
         patch_dir(out, dir_at, [enum_len, idx_len])?;
     }
     super::cols::patch_dir(out, 8 + 4 * F_VARIANTS_COUNT, [count, at])
@@ -181,12 +182,12 @@ mod tests {
         for i in 0..COUNT {
             distinct_ids.push(ContentId::of("distinct enum owner", &i.to_le_bytes()).0);
         }
-        let mut scratch = with alloc = alloc { guard(Vec::with_capacity(id_col_bound(COUNT)), alloc) };
+        let mut scratch = { guard(Vec::with_capacity(id_col_bound(COUNT), alloc), alloc) };
         let scratch_ptr = scratch.0.as_ptr();
         let scratch_cap = scratch.0.capacity();
         let mut col_out: RecordBytes<'_> = RecordBytes::with_capacity_in(id_col_bound(COUNT), alloc);
         let col_ptr = col_out.as_ptr();
-        let written = with alloc = alloc { encode_opt_id(&distinct_ids, "distinct owners", &mut scratch.0, &mut col_out) }.expect("encode_opt_id");
+        let written = { encode_opt_id(&distinct_ids, "distinct owners", &mut scratch.0, &mut col_out, alloc) }.expect("encode_opt_id");
         assert_eq!(scratch.0.as_ptr(), scratch_ptr, "scratch must not reallocate for distinct IDs");
         assert_eq!(scratch.0.capacity(), scratch_cap, "scratch capacity must not grow");
         assert_eq!(col_out.as_ptr(), col_ptr, "column output must not reallocate");
@@ -207,7 +208,7 @@ mod tests {
         out.resize(base_len, 0);
         let out_ptr = out.as_ptr();
         let out_cap = out.capacity();
-        with alloc = alloc { append(&mut out, &enums, COUNT) }.expect("append variants");
+        ({ append(&mut out, &enums, COUNT, alloc) }).expect("append variants");
         assert_eq!(out.as_ptr(), out_ptr, "out must not reallocate for distinct 1-variant enums");
         assert_eq!(out.capacity(), out_cap, "out capacity must stay unchanged");
         assert!(out.len() <= base_len + bound, "encoded bytes must fit within encoded_len_bound");

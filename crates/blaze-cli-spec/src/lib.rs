@@ -99,12 +99,12 @@ impl FlagSpec {
         self.long.as_deref().or(self.short.as_deref()).unwrap_or("")
     }
 
-    pub fn clone_in(&self) -> Self using alloc: Alloc<'_> {
+    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         Self {
-            long: self.long.as_deref().map(|s| String::from_str(s)),
-            short: self.short.as_deref().map(|s| String::from_str(s)),
-            value_hint: self.value_hint.as_deref().map(|s| String::from_str(s)),
-            description: String::from_str(&self.description),
+            long: self.long.as_deref().map(|s| String::from_str(s, alloc)),
+            short: self.short.as_deref().map(|s| String::from_str(s, alloc)),
+            value_hint: self.value_hint.as_deref().map(|s| String::from_str(s, alloc)),
+            description: String::from_str(&self.description, alloc),
         }
     }
 }
@@ -140,10 +140,10 @@ pub struct SubcommandSpec {
 const _: () = assert!(core::mem::size_of::<SubcommandSpec>() == 48);
 
 impl SubcommandSpec {
-    pub fn clone_in(&self) -> Self using alloc: Alloc<'_> {
+    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         Self {
-            name: String::from_str(&self.name),
-            description: String::from_str(&self.description),
+            name: String::from_str(&self.name, alloc),
+            description: String::from_str(&self.description, alloc),
         }
     }
 }
@@ -208,7 +208,7 @@ impl Drop for CliSpec<'_> {
 impl<'a> CliSpec<'a> {
     pub fn empty_in(command: &str, source: SpecSource, alloc: Alloc<'a>) -> Self {
         Self {
-            command: with alloc = alloc { String::from_str(command) },
+            command: { String::from_str(command, alloc) },
             flags: Vec::new(),
             subcommands: Vec::new(),
             source,
@@ -228,14 +228,14 @@ impl<'a> CliSpec<'a> {
         }
         // Temporary indexes use the caller's allocator. Destination rows
         // must grow in the same allocator that will drop them.
-        with alloc = alloc {
+        {
             let mut longs = BTreeMap::<&str, Option<usize>>::new();
             let mut shorts = BTreeMap::<&str, Option<usize>>::new();
             for flag in other.flags.iter() {
                 if let Some(long) = flag.long.as_deref() {
-                    let _previous = longs.insert(long, None);
+                    let _previous = longs.insert(long, None, alloc);
                 } else if let Some(short) = flag.short.as_deref() {
-                    let _previous = shorts.insert(short, None);
+                    let _previous = shorts.insert(short, None, alloc);
                 }
             }
             // Reverse iteration preserves the original first-match rule.
@@ -256,22 +256,22 @@ impl<'a> CliSpec<'a> {
                 let i = if let Some(i) = slot.as_deref().copied().flatten()
                     && let Some(existing) = self.flags.get_mut_at(i)
                 {
-                    with alloc = self.alloc {
+                    { let alloc = self.alloc;
                         if existing.description.is_empty() {
-                            existing.description.push_str(&flag.description);
+                            existing.description.push_str(&flag.description, alloc);
                         }
                         if let Some(h) = flag.value_hint.as_deref() {
-                            fill_missing(&mut existing.value_hint, || String::from_str(h));
+                            fill_missing(&mut existing.value_hint, || String::from_str(h, alloc));
                         }
                         if let Some(s) = flag.short.as_deref() {
-                            fill_missing(&mut existing.short, || String::from_str(s));
+                            fill_missing(&mut existing.short, || String::from_str(s, alloc));
                         }
                     }
                     i
                 } else {
                     let i = self.flags.len();
-                    with alloc = self.alloc {
-                        self.flags.push(flag.clone_in());
+                    { let alloc = self.alloc;
+                        self.flags.push(flag.clone_in(alloc), alloc);
                     }
                     if let Some(slot) = slot {
                         *slot = Some(i);
@@ -285,12 +285,12 @@ impl<'a> CliSpec<'a> {
                     *slot = Some(slot.map_or(i, |old| old.min(i)));
                 }
             }
-            longs.free();
-            shorts.free();
+            longs.free(alloc);
+            shorts.free(alloc);
 
             let mut names = BTreeMap::<&str, Option<usize>>::new();
             for sub in other.subcommands.iter() {
-                let _previous = names.insert(sub.name.as_str(), None);
+                let _previous = names.insert(sub.name.as_str(), None, alloc);
             }
             for (i, sub) in self.subcommands.iter().enumerate().rev() {
                 if let Some(slot) = names.get_mut(sub.name.as_str()) {
@@ -303,18 +303,18 @@ impl<'a> CliSpec<'a> {
                     .and_then(|i| self.subcommands.get_mut_at(i))
                 {
                     if existing.description.is_empty() {
-                        with alloc = self.alloc {
-                            existing.description.push_str(&sub.description);
+                        { let alloc = self.alloc;
+                            existing.description.push_str(&sub.description, alloc);
                         }
                     }
                 } else {
-                    let _previous = names.insert(key, Some(self.subcommands.len()));
-                    with alloc = self.alloc {
-                        self.subcommands.push(sub.clone_in());
+                    let _previous = names.insert(key, Some(self.subcommands.len()), alloc);
+                    { let alloc = self.alloc;
+                        self.subcommands.push(sub.clone_in(alloc), alloc);
                     }
                 }
             }
-            names.free();
+            names.free(alloc);
         }
         if self.source != other.source {
             self.source = SpecSource::Merged;

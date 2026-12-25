@@ -292,19 +292,19 @@ pub const fn encode_csel_x(rd: u8, rn: u8, rm: u8, cond: u8) -> u32 {
 
 /// Appends one 32-bit ARM64 instruction word in little-endian order into `code`.
 #[inline]
-pub fn push_word(code: &mut cap::Vec<u8>, word: u32) using alloc: Alloc<'_> {
-    code.extend_from_slice(&word.to_le_bytes());
+pub fn push_word(code: &mut cap::Vec<u8>, word: u32, alloc: Alloc<'_>) {
+    code.extend_from_slice(&word.to_le_bytes(), alloc);
 }
 
 /// Emits a zero-instruction `Uxtw4GiB` 64-bit load `ldr Xt, [x26, Wm, uxtw]` (4 bytes).
-pub fn emit_uxtw_load(code: &mut cap::Vec<u8>, rt: u8, rm: u8) -> usize using alloc: Alloc<'_> {
-    push_word(code, encode_ldr_uxtw_base(rt, rm));
+pub fn emit_uxtw_load(code: &mut cap::Vec<u8>, rt: u8, rm: u8, alloc: Alloc<'_>) -> usize {
+    push_word(code, encode_ldr_uxtw_base(rt, rm), alloc);
     4
 }
 
 /// Emits a zero-instruction `Uxtw4GiB` 64-bit store `str Xt, [x26, Wm, uxtw]` (4 bytes).
-pub fn emit_uxtw_store(code: &mut cap::Vec<u8>, rt: u8, rm: u8) -> usize using alloc: Alloc<'_> {
-    push_word(code, encode_str_uxtw_base(rt, rm));
+pub fn emit_uxtw_store(code: &mut cap::Vec<u8>, rt: u8, rm: u8, alloc: Alloc<'_>) -> usize {
+    push_word(code, encode_str_uxtw_base(rt, rm), alloc);
     4
 }
 
@@ -314,10 +314,11 @@ pub fn emit_and_mask_pht_load(
     rt: u8,
     masked_reg: u8,
     idx_reg: u8,
-) -> usize using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> usize {
     let [and_w, ldr_w] = encode_and_mask_pht_load(rt, masked_reg, idx_reg);
-    push_word(code, and_w);
-    push_word(code, ldr_w);
+    push_word(code, and_w, alloc);
+    push_word(code, ldr_w, alloc);
     8
 }
 
@@ -327,10 +328,11 @@ pub fn emit_and_mask_pht_store(
     rt: u8,
     masked_reg: u8,
     idx_reg: u8,
-) -> usize using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> usize {
     let [and_w, str_w] = encode_and_mask_pht_store(rt, masked_reg, idx_reg);
-    push_word(code, and_w);
-    push_word(code, str_w);
+    push_word(code, and_w, alloc);
+    push_word(code, str_w, alloc);
     8
 }
 
@@ -346,15 +348,16 @@ fn emit_tenant_access(
     masked_reg: u8,
     idx_reg: u8,
     oob_trap_rel_words: i32,
-) -> usize using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> usize {
     match mode {
         SpectreMitigationMode::Uxtw4GiB => match access {
-            TenantAccess::Load(rt) => emit_uxtw_load(code, rt, idx_reg),
-            TenantAccess::Store(rt) => emit_uxtw_store(code, rt, idx_reg),
+            TenantAccess::Load(rt) => emit_uxtw_load(code, rt, idx_reg, alloc),
+            TenantAccess::Store(rt) => emit_uxtw_store(code, rt, idx_reg, alloc),
         },
         SpectreMitigationMode::AndMaskPht => match access {
-            TenantAccess::Load(rt) => emit_and_mask_pht_load(code, rt, masked_reg, idx_reg),
-            TenantAccess::Store(rt) => emit_and_mask_pht_store(code, rt, masked_reg, idx_reg),
+            TenantAccess::Load(rt) => emit_and_mask_pht_load(code, rt, masked_reg, idx_reg, alloc),
+            TenantAccess::Store(rt) => emit_and_mask_pht_store(code, rt, masked_reg, idx_reg, alloc),
         },
         SpectreMitigationMode::CselSlh => {
             // `CselSlh` clamps the index in place in `masked_reg` and ignores `idx_reg`.
@@ -363,11 +366,11 @@ fn emit_tenant_access(
                 TenantAccess::Store(rt) => encode_str_reg64_base(rt, masked_reg),
             };
             let branch = encode_b_cond(COND_HS, oob_trap_rel_words);
-            push_word(code, encode_cmp_slice_len(masked_reg));
-            push_word(code, branch);
-            push_word(code, encode_csel_x(masked_reg, masked_reg, 31, COND_LO));
-            push_word(code, CSDB);
-            push_word(code, word);
+            push_word(code, encode_cmp_slice_len(masked_reg), alloc);
+            push_word(code, branch, alloc);
+            push_word(code, encode_csel_x(masked_reg, masked_reg, 31, COND_LO), alloc);
+            push_word(code, CSDB, alloc);
+            push_word(code, word, alloc);
             20
         }
     }
@@ -385,8 +388,9 @@ pub fn emit_tenant_load(
     masked_reg: u8,
     idx_reg: u8,
     oob_trap_rel_words: i32,
-) -> usize using alloc: Alloc<'_> {
-    emit_tenant_access(code, mode, TenantAccess::Load(rt), masked_reg, idx_reg, oob_trap_rel_words)
+    alloc: Alloc<'_>,
+) -> usize {
+    emit_tenant_access(code, mode, TenantAccess::Load(rt), masked_reg, idx_reg, oob_trap_rel_words, alloc)
 }
 
 /// Emits a hardened 64-bit tenant slice store under `mode`.
@@ -401,8 +405,9 @@ pub fn emit_tenant_store(
     masked_reg: u8,
     idx_reg: u8,
     oob_trap_rel_words: i32,
-) -> usize using alloc: Alloc<'_> {
-    emit_tenant_access(code, mode, TenantAccess::Store(rt), masked_reg, idx_reg, oob_trap_rel_words)
+    alloc: Alloc<'_>,
+) -> usize {
+    emit_tenant_access(code, mode, TenantAccess::Store(rt), masked_reg, idx_reg, oob_trap_rel_words, alloc)
 }
 
 #[cfg(test)]

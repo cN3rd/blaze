@@ -206,7 +206,7 @@ impl Repo {
                         *count = count.saturating_add(u32::try_from(len).unwrap_or(u32::MAX));
                     }
                     let io0 = clock.now();
-                    let got = with alloc = alloc { self.execute(cx, &scratch, want) }?;
+                    let got = { self.execute(cx, &scratch, want) }?;
                     scratch.reset();
                     *total_us = total_us.saturating_add(elapsed_us(io0));
                     let f0 = clock.now();
@@ -235,7 +235,7 @@ impl Repo {
             match machine.poll()? {
                 Step::Done(status) => return Ok(status),
                 Step::Need(want) => {
-                    let got = with alloc = alloc { self.execute(cx, &scratch, want) }?;
+                    let got = { self.execute(cx, &scratch, want) }?;
                     scratch.reset();
                     machine.feed(got)?;
                 }
@@ -256,14 +256,15 @@ impl Repo {
         cx: &Cx,
         scratch: &Frame,
         want: Want<'a>,
-    ) -> Result<Got<'a>, RepoError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Got<'a>, RepoError> {
         match want {
-            Want::ReadFiles(paths) => self.exec_read_files(cx, scratch, &paths),
-            Want::ReadWithStat(paths) => self.exec_read_with_stat(cx, &paths),
-            Want::ListDirs(dirs) => self.exec_list_dirs(cx, scratch, &dirs),
-            Want::StatPaths(paths) => self.exec_stat_paths(cx, scratch, &paths),
-            Want::ReadLinks(paths) => self.exec_read_links(cx, scratch, &paths),
-            Want::ReadRanges(reads) => self.exec_read_ranges(cx, scratch, &reads),
+            Want::ReadFiles(paths) => self.exec_read_files(cx, scratch, &paths, alloc),
+            Want::ReadWithStat(paths) => self.exec_read_with_stat(cx, &paths, alloc),
+            Want::ListDirs(dirs) => self.exec_list_dirs(cx, scratch, &dirs, alloc),
+            Want::StatPaths(paths) => self.exec_stat_paths(cx, scratch, &paths, alloc),
+            Want::ReadLinks(paths) => self.exec_read_links(cx, scratch, &paths, alloc),
+            Want::ReadRanges(reads) => self.exec_read_ranges(cx, scratch, &reads, alloc),
         }
     }
 
@@ -272,7 +273,8 @@ impl Repo {
         cx: &Cx,
         scratch: &Frame,
         paths: &[ScopedPath<'a>],
-    ) -> Result<Got<'a>, RepoError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Got<'a>, RepoError> {
         let mut out = Scratch::with_capacity_in(paths.len(), alloc);
         for _ in 0..paths.len() {
             out.push(None);
@@ -284,7 +286,7 @@ impl Repo {
             };
             let mut slot_indices = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
             let mut parsed_paths = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
-            collect_paths(paths, scope, &mut slot_indices, &mut parsed_paths);
+            collect_paths(paths, scope, &mut slot_indices, &mut parsed_paths, alloc);
             if parsed_paths.is_empty() {
                 continue;
             }
@@ -321,7 +323,8 @@ impl Repo {
         &self,
         cx: &Cx,
         paths: &[ScopedPath<'a>],
-    ) -> Result<Got<'a>, RepoError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Got<'a>, RepoError> {
         let mut out = Scratch::with_capacity_in(paths.len(), alloc);
         for _ in 0..paths.len() {
             out.push(FileData { bytes: None, stat: None });
@@ -332,7 +335,7 @@ impl Repo {
             };
             let mut slot_indices = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
             let mut parsed_paths = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
-            collect_paths(paths, scope, &mut slot_indices, &mut parsed_paths);
+            collect_paths(paths, scope, &mut slot_indices, &mut parsed_paths, alloc);
             if parsed_paths.is_empty() {
                 continue;
             }
@@ -360,7 +363,8 @@ impl Repo {
         cx: &Cx,
         scratch: &Frame,
         dirs: &[ScopedPath<'a>],
-    ) -> Result<Got<'a>, RepoError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Got<'a>, RepoError> {
         let mut out = Scratch::with_capacity_in(dirs.len(), alloc);
         for _ in 0..dirs.len() {
             out.push(None);
@@ -421,7 +425,8 @@ impl Repo {
         cx: &Cx,
         scratch: &Frame,
         paths: &[ScopedPath<'a>],
-    ) -> Result<Got<'a>, RepoError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Got<'a>, RepoError> {
         let mut out = Scratch::with_capacity_in(paths.len(), alloc);
         for _ in 0..paths.len() {
             out.push(StatEntry { stat: FileStat::GONE });
@@ -432,7 +437,7 @@ impl Repo {
             };
             let mut slot_indices = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
             let mut parsed_paths = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
-            collect_paths(paths, scope, &mut slot_indices, &mut parsed_paths);
+            collect_paths(paths, scope, &mut slot_indices, &mut parsed_paths, alloc);
             if parsed_paths.is_empty() {
                 continue;
             }
@@ -496,7 +501,8 @@ impl Repo {
         cx: &Cx,
         scratch: &Frame,
         paths: &[ScopedPath<'a>],
-    ) -> Result<Got<'a>, RepoError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Got<'a>, RepoError> {
         let mut out = Scratch::with_capacity_in(paths.len(), alloc);
         for sp in paths.iter() {
             let Some(dir) = self.dir_for(sp.scope) else {
@@ -526,7 +532,8 @@ impl Repo {
         cx: &Cx,
         scratch: &Frame,
         reads: &[RangeRead<'a>],
-    ) -> Result<Got<'a>, RepoError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Got<'a>, RepoError> {
         let mut out = Scratch::with_capacity_in(reads.len(), alloc);
         for rr in reads.iter() {
             let Some(dir) = self.dir_for(rr.scope) else {
@@ -561,7 +568,8 @@ fn collect_paths(
     scope: PathScope,
     slots: &mut Vec<usize>,
     parsed: &mut Vec<Path>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     for (i, sp) in paths.iter().enumerate() {
         if sp.scope != scope {
             continue;

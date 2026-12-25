@@ -42,7 +42,7 @@ const RUNTIME_ASSERT_DOMAIN: &str = "blaze.safety_contract.runtime_assert.v1";
 
 /// Error produced by scoped `unsafe(caps)` checking or strict safety-contract discharge.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum UnsafeContractError {
+pub(crate) enum UnsafeContractError {
     Allocation(crate::AllocationCause),
     /// An unsafe operation inside `unsafe(granted) { ... }` required capabilities outside
     /// `granted` (privilege escalation refused).
@@ -94,7 +94,7 @@ impl core::error::Error for UnsafeContractError {}
 
 /// One unsafe operation observed inside a scoped `unsafe(granted) { ... }` block.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct ScopedUnsafeOp {
+pub(crate) struct ScopedUnsafeOp {
     /// Expression id of the unsafe operation.
     pub expr: ExprId,
     /// Kind of Rust/Blaze unsafe operation.
@@ -111,27 +111,27 @@ pub struct ScopedUnsafeOp {
 impl ScopedUnsafeOp {
     /// Constructs a [`ScopedUnsafeOp`] using [`UnsafeOp::required_cap`].
     #[inline]
-    pub const fn new(expr: ExprId, op: UnsafeOp) -> Self {
+    pub(crate) const fn new(expr: ExprId, op: UnsafeOp) -> Self {
         Self { expr, op, explicit_caps: None, discharged_by_tier1: false }
     }
 
     /// Constructs a [`ScopedUnsafeOp`] with an explicit least-privilege capability requirement
     /// (e.g. a callee declaring `unsafe(bounds)` or `unsafe(init)`).
     #[inline]
-    pub const fn with_caps(expr: ExprId, op: UnsafeOp, caps: UnsafeCapSet) -> Self {
+    pub(crate) const fn with_caps(expr: ExprId, op: UnsafeOp, caps: UnsafeCapSet) -> Self {
         Self { expr, op, explicit_caps: Some(caps), discharged_by_tier1: false }
     }
 
     /// Constructs a [`ScopedUnsafeOp`] whose safety contract was already discharged at Tier 1
     /// (`TypeSystem`), requiring zero unsafe capabilities.
     #[inline]
-    pub const fn elided_by_tier1(expr: ExprId, op: UnsafeOp) -> Self {
+    pub(crate) const fn elided_by_tier1(expr: ExprId, op: UnsafeOp) -> Self {
         Self { expr, op, explicit_caps: None, discharged_by_tier1: true }
     }
 
     /// Effective [`UnsafeCapSet`] required by this operation.
     #[inline]
-    pub const fn effective_caps(self) -> UnsafeCapSet {
+    pub(crate) const fn effective_caps(self) -> UnsafeCapSet {
         if self.discharged_by_tier1 {
             UnsafeCapSet::NONE
         } else {
@@ -145,7 +145,7 @@ impl ScopedUnsafeOp {
 
 /// One scoped `unsafe(granted) { ... }` block inspected by [`check_scoped_unsafe_block`].
 #[derive(Clone, Copy, Debug)]
-pub struct ScopedUnsafeBlock<'b> {
+pub(crate) struct ScopedUnsafeBlock<'b> {
     /// Expression id of the `unsafe(granted) { ... }` block itself.
     pub block_expr: ExprId,
     /// Least-privilege capabilities granted by this block (`UnsafeCapSet::ALL` for legacy `unsafe`).
@@ -156,7 +156,7 @@ pub struct ScopedUnsafeBlock<'b> {
 
 /// Passing summary returned by [`check_scoped_unsafe_block`].
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct ScopedUnsafeOutcome {
+pub(crate) struct ScopedUnsafeOutcome {
     /// Checked `unsafe(granted) { ... }` block expression.
     pub block_expr: ExprId,
     /// Capabilities granted by the block header.
@@ -174,9 +174,10 @@ pub struct ScopedUnsafeOutcome {
 ///
 /// Refuses every privilege-escalation attempt with [`UnsafeContractError::CapabilityDenied`].
 /// The passing fast path allocates nothing. The outer error indicates incomplete collection.
-pub fn check_scoped_unsafe_block<'a>(
+pub(crate) fn check_scoped_unsafe_block<'a>(
     block: &ScopedUnsafeBlock<'_>,
-) -> Result<Result<ScopedUnsafeOutcome, Vec<UnsafeContractError>>, crate::AllocationCause> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Result<ScopedUnsafeOutcome, Vec<UnsafeContractError>>, crate::AllocationCause> {
     let mut errors = crate::scratch_vec::<UnsafeContractError>(alloc);
     let mut used = UnsafeCapSet::NONE;
     let mut zero_unsafe_elided: u32 = 0;
@@ -193,7 +194,8 @@ pub fn check_scoped_unsafe_block<'a>(
                 op: site.op,
                 needed,
                 granted: block.granted,
-            }).map_err(|r| crate::AllocationCause::from(r.why))?;
+            },
+            alloc).map_err(|r| crate::AllocationCause::from(r.why))?;
         } else {
             used = used.union(needed);
         }
@@ -214,7 +216,7 @@ pub fn check_scoped_unsafe_block<'a>(
 
 /// Tier-1 binding pairing a [`SafetyPlace`] with its length-refined index type (`T is 0..LEN`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct RefinedIdxProof {
+pub(crate) struct RefinedIdxProof {
     /// Local index place (`idx`).
     pub place: SafetyPlace,
     /// Refined index type (`base is 0..bound`) from `blaze-ty::pat_ty`.
@@ -223,7 +225,7 @@ pub struct RefinedIdxProof {
 
 /// Tier-1 proof witness certifying that `ty` satisfies `Pod` (zero padding, all bit patterns valid).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct PodProofWitness {
+pub(crate) struct PodProofWitness {
     /// Type proven plain-old-data.
     pub ty: blaze_ty::Ty,
     /// Deterministic compiler witness digest from the `Pod` proof checker.
@@ -233,7 +235,7 @@ pub struct PodProofWitness {
 impl PodProofWitness {
     /// Constructs a [`PodProofWitness`] for `ty` carrying its verified digest.
     #[inline]
-    pub const fn new(ty: blaze_ty::Ty, witness_digest: u64) -> Self {
+    pub(crate) const fn new(ty: blaze_ty::Ty, witness_digest: u64) -> Self {
         Self { ty, witness_digest }
     }
 }
@@ -241,7 +243,7 @@ impl PodProofWitness {
 /// Tier-1 proof witness certifying that `place` (`&out T` / `MaybeUninit<T>`) is definitely
 /// initialized along all control-flow paths reaching the contract site.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct InitProofWitness {
+pub(crate) struct InitProofWitness {
     /// Definitely-initialized storage place.
     pub place: SafetyPlace,
     /// Deterministic compiler witness digest from definite-initialization checking.
@@ -251,14 +253,14 @@ pub struct InitProofWitness {
 impl InitProofWitness {
     /// Constructs an [`InitProofWitness`] for `place` carrying its verified digest.
     #[inline]
-    pub const fn new(place: SafetyPlace, witness_digest: u64) -> Self {
+    pub(crate) const fn new(place: SafetyPlace, witness_digest: u64) -> Self {
         Self { place, witness_digest }
     }
 }
 
 /// Tier-1 static proof facts available from Blaze's type checker at a contract site.
 #[derive(Clone, Copy, Debug)]
-pub struct TypeProofFacts<'p> {
+pub(crate) struct TypeProofFacts<'p> {
     /// Active length-refined index proofs (`u32 is 0..soa.len`).
     pub len_refined: &'p [RefinedIdxProof],
     /// Verified `Pod` type witnesses.
@@ -279,7 +281,7 @@ pub struct TypeProofFacts<'p> {
 
 impl TypeProofFacts<'static> {
     /// Empty Tier-1 proof environment (no static type proofs in scope).
-    pub const EMPTY: TypeProofFacts<'static> = TypeProofFacts {
+    pub(crate) const EMPTY: TypeProofFacts<'static> = TypeProofFacts {
         len_refined: &[],
         pod_proofs: &[],
         init_proofs: &[],
@@ -293,12 +295,12 @@ impl TypeProofFacts<'static> {
 
 impl TypeProofFacts<'_> {
     /// Returns `true` iff a verified [`PureProof`] for `item` is present in scope.
-    pub fn has_pure_proof_for(&self, item: ItemKey) -> bool {
+    pub(crate) fn has_pure_proof_for(&self, item: ItemKey) -> bool {
         self.pure_proofs.iter().any(|proof| proof.item() == item)
     }
 
     /// Attempts to discharge `predicate` purely at Tier 1 (`DischargeTier::TypeSystem`).
-    pub fn discharges(&self, predicate: SafetyPredicate) -> bool {
+    pub(crate) fn discharges(&self, predicate: SafetyPredicate) -> bool {
         match predicate {
             SafetyPredicate::InBounds { idx, len } => self
                 .len_refined
@@ -334,7 +336,7 @@ impl TypeProofFacts<'_> {
 
 /// Tier-2 bounded SMT solver proof witness discharging one [`SafetyPredicate`].
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct SmtWitness {
+pub(crate) struct SmtWitness {
     /// Predicate statically proven valid by the fast SMT / linear-arithmetic solver.
     pub predicate: SafetyPredicate,
     /// Deterministic solver certificate digest (Rule 21).
@@ -343,7 +345,7 @@ pub struct SmtWitness {
 
 /// Tier-3 verified `#[blaze::theorem]` Lean 4 kernel proof witness.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct LeanWitness {
+pub(crate) struct LeanWitness {
     /// Verified Lean theorem identifier recorded in [`DischargeTier::LeanTheorem`].
     pub theorem_id: u64,
     /// Predicate attested by this theorem.
@@ -354,7 +356,7 @@ pub struct LeanWitness {
 
 /// All proof witnesses available across Tiers 1, 2, and 3 when discharging a [`SafetyContract`].
 #[derive(Clone, Copy, Debug)]
-pub struct ContractProofEnv<'p> {
+pub(crate) struct ContractProofEnv<'p> {
     /// Tier-1 type-system proofs (checked first — highest priority).
     pub tier1: TypeProofFacts<'p>,
     /// Tier-2 fast SMT witnesses (checked second).
@@ -365,7 +367,7 @@ pub struct ContractProofEnv<'p> {
 
 impl ContractProofEnv<'static> {
     /// Empty proof environment with no Tier-1, Tier-2, or Tier-3 witnesses.
-    pub const EMPTY: ContractProofEnv<'static> = ContractProofEnv {
+    pub(crate) const EMPTY: ContractProofEnv<'static> = ContractProofEnv {
         tier1: TypeProofFacts::EMPTY,
         smt_witnesses: &[],
         lean_witnesses: &[],
@@ -374,7 +376,7 @@ impl ContractProofEnv<'static> {
 
 /// Build profile governing how undischarged Tier-4 obligations are handled.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum BuildProfile {
+pub(crate) enum BuildProfile {
     /// Debug and deterministic simulation test (DST) builds: emits explicit [`RuntimeAssertSite`]
     /// entries for every undischarged obligation.
     DebugOrDst,
@@ -384,7 +386,7 @@ pub enum BuildProfile {
 
 /// Execution mode for a generated [`RuntimeAssertSite`].
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum RuntimeAssertKind {
+pub(crate) enum RuntimeAssertKind {
     /// Active in debug builds and under deterministic simulation testing (`blaze-sim` / DST).
     DebugAndDst,
     /// Always enforced at runtime (even when optimizations are enabled).
@@ -394,7 +396,7 @@ pub enum RuntimeAssertKind {
 /// Explicit runtime assertion site emitted for an undischarged safety obligation in debug/DST
 /// builds, replacing silent UB from unchecked `// SAFETY:` comments.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct RuntimeAssertSite {
+pub(crate) struct RuntimeAssertSite {
     /// Expression id where the safety contract check must be lowered.
     pub expr: ExprId,
     /// Undischarged [`SafetyPredicate`] checked by this assertion.
@@ -407,7 +409,7 @@ pub struct RuntimeAssertSite {
 
 /// Recorded discharge tier for one individual obligation in a [`SafetyContract`].
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct ObligationDischarge {
+pub(crate) struct ObligationDischarge {
     /// Checked safety predicate.
     pub predicate: SafetyPredicate,
     /// Winning discharge tier chosen in strict priority order (`TypeSystem > FastSmt > LeanTheorem > RuntimeAssert`).
@@ -417,7 +419,7 @@ pub struct ObligationDischarge {
 /// Complete discharge report returned by [`discharge_safety_contract`].
 #[derive(Debug, PartialEq, Eq)]
 #[blaze::linear]
-pub struct ContractDischargeReport {
+pub(crate) struct ContractDischargeReport {
     /// Expression id of the contract site.
     pub expr: ExprId,
     /// Final contract verdict (`DischargedStatically`, `NeedsRuntimeAssert`, or `CapabilityDenied`).
@@ -445,7 +447,7 @@ impl DropWith<Alloc<'_>> for ContractDischargeReport {
 
 /// Discharges `predicate` against `proofs` in strict tier priority:
 /// `TypeSystem > FastSmt > LeanTheorem(id) > RuntimeAssert`.
-pub fn discharge_predicate(
+pub(crate) fn discharge_predicate(
     predicate: SafetyPredicate,
     proofs: &ContractProofEnv<'_>,
 ) -> DischargeTier {
@@ -496,16 +498,17 @@ pub fn discharge_predicate(
 /// 4. Any undischarged Tier-4 obligation produces explicit [`RuntimeAssertSite`] entries under
 ///    [`BuildProfile::DebugOrDst`] (with [`ContractVerdict::NeedsRuntimeAssert`]), or returns
 ///    [`UnsafeContractError::UndischargedObligation`] under [`BuildProfile::ReleaseStrict`].
-pub fn discharge_safety_contract<'a, A: Allocator>(
+pub(crate) fn discharge_safety_contract<'a, A: Allocator>(
     expr: ExprId,
     contract: &SafetyContract<A>,
     granted: UnsafeCapSet,
     proofs: &ContractProofEnv<'_>,
     profile: BuildProfile,
-) -> Result<ContractDischargeReport, UnsafeContractError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<ContractDischargeReport, UnsafeContractError> {
     let obligations = contract.obligations();
     let mut discharges = crate::scratch_vec::<ObligationDischarge>(alloc);
-    discharges.try_reserve(obligations.len().min(64))
+    discharges.try_reserve(obligations.len().min(64), alloc)
         .map_err(|cause| UnsafeContractError::Allocation(cause.into()))?;
     let mut tier1_caps = UnsafeCapSet::NONE;
     let mut non_tier1_caps = UnsafeCapSet::NONE;
@@ -514,7 +517,7 @@ pub fn discharge_safety_contract<'a, A: Allocator>(
 
     for &predicate in obligations {
         let tier = discharge_predicate(predicate, proofs);
-        discharges.try_push(ObligationDischarge { predicate, tier })
+        discharges.try_push(ObligationDischarge { predicate, tier }, alloc)
             .map_err(|r| UnsafeContractError::Allocation(r.why.into()))?;
         overall_tier = DischargeTier::combine_weakest(overall_tier, tier);
 
@@ -566,7 +569,8 @@ pub fn discharge_safety_contract<'a, A: Allocator>(
                             predicate: entry.predicate,
                             kind: RuntimeAssertKind::DebugAndDst,
                             deterministic_tag: runtime_assert_tag(expr, entry.predicate),
-                        }).map_err(|r| UnsafeContractError::Allocation(r.why.into()))?;
+                        },
+                        alloc).map_err(|r| UnsafeContractError::Allocation(r.why.into()))?;
                     }
                 }
                 return Ok(ContractDischargeReport {
@@ -687,7 +691,7 @@ mod tests {
             ops: &ops,
         };
 
-        let result = with alloc = alloc { check_scoped_unsafe_block(&block) };
+        let result = { check_scoped_unsafe_block(&block, alloc) };
         let Ok(Err(errs)) = result else {
             panic!("unsafe(bounds) must refuse FFI, TRANSMUTE, and ASM privilege escalation");
         };
@@ -726,7 +730,7 @@ mod tests {
             granted: UnsafeCapSet::BOUNDS.union(UnsafeCapSet::INIT),
             ops: &valid_ops,
         };
-        let result = with alloc = alloc { check_scoped_unsafe_block(&ok_block) };
+        let result = { check_scoped_unsafe_block(&ok_block, alloc) };
         let Ok(Ok(outcome)) = result.map(|verdict| verdict.map_err(|v| v.drop_with(alloc))) else {
             panic!("scoped block covering all exercised capabilities must pass");
         };
@@ -765,7 +769,7 @@ mod tests {
 
         // Mint a real `PureProof` witness to verify PureProof integration in Tier 1.
         let pure_item = ItemKey(0x7000_0001);
-        let result = with alloc = alloc { check_blaze_pure(
+        let result = { check_blaze_pure(
             &PureCheckInput {
                 item: pure_item,
                 body_hash: 0xABCD_1234,
@@ -774,7 +778,8 @@ mod tests {
                 capability_params: &[],
                 inline_asm_exprs: &[],
                 callees: &[],
-            }) };
+            },
+            alloc) };
         let Ok(Ok(pure_proof)) = result.map(|verdict| verdict.map_err(|v| v.drop_with(alloc))) else {
             panic!("pure item must mint PureProof");
         };
@@ -832,13 +837,14 @@ mod tests {
         assert!(proofs.tier1.has_pure_proof_for(pure_item));
 
         // Safe code (`granted = UnsafeCapSet::NONE`): 0 unsafe needed!
-        let result = with alloc = alloc {
+        let result = {
             discharge_safety_contract(
                 ExprId(42),
                 &contract,
                 UnsafeCapSet::NONE,
                 &proofs,
                 BuildProfile::ReleaseStrict,
+                alloc,
             )
         };
         let Ok(report) = result else {
@@ -892,13 +898,14 @@ mod tests {
         };
 
         // Without granting `BOUNDS | ALIAS`, Tier-2/3 proofs do NOT bypass capability grants!
-        let result = with alloc = alloc {
+        let result = {
             discharge_safety_contract(
                 ExprId(50),
                 &contract,
                 UnsafeCapSet::BOUNDS,
                 &proofs,
                 BuildProfile::ReleaseStrict,
+                alloc,
             )
         };
         let Ok(denied) = result else {
@@ -918,13 +925,14 @@ mod tests {
         // With `unsafe(bounds, alias)`, all obligations discharge statically; `p_bounds` chooses
         // Tier-2 `FastSmt` over the lower-priority Tier-3 Lean witness, and the overall contract
         // tier reflects the weakest static tier (`LeanTheorem(theorem_id)`).
-        let result = with alloc = alloc {
+        let result = {
             discharge_safety_contract(
                 ExprId(51),
                 &contract,
                 UnsafeCapSet::BOUNDS.union(UnsafeCapSet::ALIAS),
                 &proofs,
                 BuildProfile::ReleaseStrict,
+                alloc,
             )
         };
         let Ok(ok) = result else {
@@ -974,26 +982,28 @@ mod tests {
 
         // Debug / DST build: emits deterministic `RuntimeAssertSite`s for every undischarged
         // obligation and returns `ContractVerdict::NeedsRuntimeAssert`.
-        let result = with alloc = alloc {
+        let result = {
             discharge_safety_contract(
                 ExprId(77),
                 &contract,
                 granted,
                 &ContractProofEnv::EMPTY,
                 BuildProfile::DebugOrDst,
+                alloc,
             )
         };
         let Ok(debug_report_a) = result else {
             panic!("DebugOrDst must emit RuntimeAssertSite entries rather than hard-failing");
         };
         let debug_report_a = crate::zir::Guarded::new(debug_report_a, alloc);
-        let result = with alloc = alloc {
+        let result = {
             discharge_safety_contract(
                 ExprId(77),
                 &contract,
                 granted,
                 &ContractProofEnv::EMPTY,
                 BuildProfile::DebugOrDst,
+                alloc,
             )
         };
         let Ok(debug_report_b) = result else {
@@ -1017,13 +1027,14 @@ mod tests {
         );
 
         // Strict release build refuses undischarged obligations with typed error.
-        let strict = with alloc = alloc {
+        let strict = {
             discharge_safety_contract(
                 ExprId(77),
                 &contract,
                 granted,
                 &ContractProofEnv::EMPTY,
                 BuildProfile::ReleaseStrict,
+                alloc,
             )
         }.map(|report| report.drop_with(alloc));
         assert_eq!(

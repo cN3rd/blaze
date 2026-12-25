@@ -1626,7 +1626,7 @@ impl<'b> VerifiedPage<'b> {
                 };
                 if let Some(name) = reader {
                     let pair = (id, name);
-                    with alloc = alloc.local() { pairs.try_push(pair) }
+                    ({ let alloc = alloc.local(); pairs.try_push(pair, alloc) })
                         .map_err(|refused| PagesError::allocation(page, "reader pair", refused.why))?;
                     if let Some(filter) = bloom {
                         let _old = kept.answer.reader_blooms.try_insert(pair, filter)
@@ -2529,7 +2529,8 @@ impl<'b> VerifiedPage<'b> {
         delta: CellDelta,
         tasks: Option<&TaskTable<'_>>,
         out: &mut CapVec<Name>,
-    ) -> Result<(), blaze_own::AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), blaze_own::AllocFailure> {
         let Some(entry) = self.find_cell_with_tasks(READERS, &delta.id, tasks) else {
             return Ok(());
         };
@@ -2547,7 +2548,7 @@ impl<'b> VerifiedPage<'b> {
             let filter = blooms.as_mut().and_then(|column| column.next()).filter(|b| *b != ModBloom::ALL);
             if delta.wakes_bloom(filter) {
                 if let Some(name) = resolve(raw_id) {
-                    if let Err(refused) = out.try_push(name) {
+                    if let Err(refused) = out.try_push(name, alloc) {
                         out.truncate(before);
                         return Err(refused.why);
                     }
@@ -2781,8 +2782,8 @@ mod field_tests {
         let mut sections: [&[bep7::EntrySource<'_, '_>]; SECTIONS] = [&[]; SECTIONS];
         sections[CELLS] = core::slice::from_ref(&entry);
         let shared = alloc;
-        let (bytes, _) = with alloc = shared.local() {
-            bep7::encode_page_from_sources(1, index, bep7::PAGE_FLAG_COMPACT, Some(&tasks), sections, shared)
+        let (bytes, _) = { let alloc = shared.local();
+            bep7::encode_page_from_sources(1, index, bep7::PAGE_FLAG_COMPACT, Some(&tasks), sections, shared, alloc)
                 .require("compact page")
         };
         tasks.tombstone(owner).require("retire owner");
@@ -2804,8 +2805,8 @@ mod field_tests {
         let entry = bep7::EntrySource::CellVal { id, digest, moved: Gen(2) };
         let mut sections: [&[bep7::EntrySource<'_, '_>]; SECTIONS] = [&[]; SECTIONS];
         sections[CELLS] = core::slice::from_ref(&entry);
-        let (bytes, _) = with alloc = shared.local() {
-            bep7::encode_page_from_sources(1, 0, 0, None, sections, shared).require("cell page")
+        let (bytes, _) = { let alloc = shared.local();
+            bep7::encode_page_from_sources(1, 0, 0, None, sections, shared, alloc).require("cell page")
         };
         let sealed = Sealed::hashed(content_key(&bytes), &bytes).require("sealed");
         let page = VerifiedPage::open(sealed, 0, 1).require("valid");
@@ -2831,8 +2832,8 @@ mod field_tests {
         let entry = bep7::EntrySource::CauseVal { name, serial: Gen(1), cause: Cause::New };
         let mut sections: [&[bep7::EntrySource<'_, '_>]; SECTIONS] = [&[]; SECTIONS];
         sections[CAUSES] = core::slice::from_ref(&entry);
-        let (mut bytes, _) = with alloc = shared.local() {
-            bep7::encode_page_from_sources(1, 0, 0, None, sections, shared).require("cause page")
+        let (mut bytes, _) = { let alloc = shared.local();
+            bep7::encode_page_from_sources(1, 0, 0, None, sections, shared, alloc).require("cause page")
         };
         bytes.push(7);
         let len = u32::try_from(bytes.len()).require("small page");
@@ -2852,8 +2853,8 @@ mod field_tests {
         let entry = bep7::EntrySource::ReadersNames { id, names: &names, blooms: Some(&blooms) };
         let mut sections: [&[bep7::EntrySource<'_, '_>]; SECTIONS] = [&[]; SECTIONS];
         sections[READERS] = core::slice::from_ref(&entry);
-        let (bytes, _) = with alloc = shared.local() {
-            bep7::encode_page_from_sources(1, 1, 0, None, sections, shared).require("reader page")
+        let (bytes, _) = { let alloc = shared.local();
+            bep7::encode_page_from_sources(1, 1, 0, None, sections, shared, alloc).require("reader page")
         };
         let sealed = Sealed::hashed(content_key(&bytes), &bytes).require("sealed");
         let page = VerifiedPage::open(sealed, 1, 1).require("valid");
@@ -2861,13 +2862,13 @@ mod field_tests {
         let erased = blaze_own::Erased::new(&fail);
         let cap = erased.handle();
         let mut out = guarded_column(2, cap);
-        with alloc = cap {
-            page.wake_with_mask(CellDelta::masked(id, 0), None, &mut out).require("unfiltered reader");
+        { let alloc = cap;
+            page.wake_with_mask(CellDelta::masked(id, 0), None, &mut out, alloc).require("unfiltered reader");
             assert_eq!(out.as_slice(), &[names[0]]);
             fail.fail_at(fail.seen());
-            assert!(page.wake_with_mask(CellDelta::all(id), None, &mut out).is_err());
+            assert!(page.wake_with_mask(CellDelta::all(id), None, &mut out, alloc).is_err());
             assert_eq!(out.as_slice(), &[names[0]]);
-            page.wake_with_mask(CellDelta::all(id), None, &mut out).require("retry");
+            page.wake_with_mask(CellDelta::all(id), None, &mut out, alloc).require("retry");
             assert_eq!(out.as_slice(), &[names[0], names[0], names[1]]);
         }
         let arena = erased.shared();
@@ -2910,8 +2911,8 @@ mod field_tests {
         let entry = bep7::EntrySource::FileFlat(&flat);
         let mut sections: [&[bep7::EntrySource<'_, '_>]; SECTIONS] = [&[]; SECTIONS];
         sections[FILES] = core::slice::from_ref(&entry);
-        let (mut bytes, _) = with alloc = shared.local() {
-            bep7::encode_page_from_sources(1, 0, bep7::PAGE_FLAG_COMPACT, Some(&tasks), sections, shared).require("file page")
+        let (mut bytes, _) = { let alloc = shared.local();
+            bep7::encode_page_from_sources(1, 0, bep7::PAGE_FLAG_COMPACT, Some(&tasks), sections, shared, alloc).require("file page")
         };
         let sealed = Sealed::hashed(content_key(&bytes), &bytes).require("sealed");
         let page = VerifiedPage::open(sealed, 0, 1).require("valid");

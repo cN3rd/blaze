@@ -329,7 +329,7 @@ impl States {
 
 /// What one build holds of the program's coroutines: the facts, the states made so far, and
 /// the library's items, each looked up once.
-pub struct Coroutines {
+pub(crate) struct Coroutines {
     pub(crate) table: CoroutineTable,
     pub(crate) states: States,
     pub(crate) items: Option<AsyncItems>,

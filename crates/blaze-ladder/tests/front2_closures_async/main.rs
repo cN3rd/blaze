@@ -1,5 +1,8 @@
 //! Consolidated closures, async/futures, coroutines, `dyn`, and fn-pointer integration tests.
 
+#![feature(register_tool)]
+#![register_tool(blaze)]
+
 #[path = "../support/assertions.rs"]
 mod assertions;
 use assertions::{must_err, must_ok, must_some};

@@ -30,7 +30,7 @@ use blaze_sys::posix::types::{clockid_t, mode_t, pid_t, socklen_t};
 
 /// Opaque C `FILE` (`stdio.h`): only passed through as `*mut FILE` by `fopen`/`popen` shims.
 #[repr(C)]
-pub struct FILE {
+pub(crate) struct FILE {
     _private: [u8; 0],
 }
 
@@ -49,28 +49,28 @@ pub struct dirent {
 /// Opaque Linux `struct stat64` (`sys/stat.h`): only passed through as `*mut stat64` by `stat64`/`lstat64`/`fstatat64` shims.
 #[cfg(target_os = "linux")]
 #[repr(C)]
-pub struct stat64 {
+pub(crate) struct stat64 {
     _private: [u8; 0],
 }
 
 /// Opaque Linux `struct statx` (`linux/stat.h`): only passed through as `*mut statx` by `statx` shims.
 #[cfg(target_os = "linux")]
 #[repr(C)]
-pub struct statx {
+pub(crate) struct statx {
     _private: [u8; 0],
 }
 
 /// Opaque Linux `posix_spawn_file_actions_t` (`spawn.h`): only passed through as a pointer by `posix_spawn*` shims.
 #[cfg(target_os = "linux")]
 #[repr(C)]
-pub struct posix_spawn_file_actions_t {
+pub(crate) struct posix_spawn_file_actions_t {
     _private: [u8; 0],
 }
 
 /// Opaque Linux `posix_spawnattr_t` (`spawn.h`): only passed through as a pointer by `posix_spawn*` shims.
 #[cfg(target_os = "linux")]
 #[repr(C)]
-pub struct posix_spawnattr_t {
+pub(crate) struct posix_spawnattr_t {
     _private: [u8; 0],
 }
 
@@ -125,53 +125,53 @@ const _: () = {
 // with their associated context for the full registration and all in-flight calls.
 unsafe extern "C" {
     // -- Heap allocators (`bind.rs` traced allocators, `bin_remap.rs` `MallocBuf`) --
-    pub fn malloc(size: usize) -> *mut c_void;
-    pub fn calloc(nmemb: usize, size: usize) -> *mut c_void;
-    pub fn realloc(ptr: *mut c_void, size: usize) -> *mut c_void;
-    pub fn free(ptr: *mut c_void);
-    pub fn posix_memalign(memptr: *mut *mut c_void, alignment: usize, size: usize) -> c_int;
+    pub(crate) fn malloc(size: usize) -> *mut c_void;
+    pub(crate) fn calloc(nmemb: usize, size: usize) -> *mut c_void;
+    pub(crate) fn realloc(ptr: *mut c_void, size: usize) -> *mut c_void;
+    pub(crate) fn free(ptr: *mut c_void);
+    pub(crate) fn posix_memalign(memptr: *mut *mut c_void, alignment: usize, size: usize) -> c_int;
 
     // -- Raw POSIX I/O, filesystem, net, and clock forwarding (exact C ABI + `errno`) --
-    pub fn open(path: *const c_char, oflag: c_int, ...) -> c_int;
-    pub fn openat(dirfd: c_int, path: *const c_char, oflag: c_int, ...) -> c_int;
-    pub fn read(fd: c_int, buf: *mut c_void, count: usize) -> isize;
-    pub fn write(fd: c_int, buf: *const c_void, count: usize) -> isize;
-    pub fn close(fd: c_int) -> c_int;
-    pub fn connect(fd: c_int, addr: *const sockaddr, len: socklen_t) -> c_int;
+    pub(crate) fn open(path: *const c_char, oflag: c_int, ...) -> c_int;
+    pub(crate) fn openat(dirfd: c_int, path: *const c_char, oflag: c_int, ...) -> c_int;
+    pub(crate) fn read(fd: c_int, buf: *mut c_void, count: usize) -> isize;
+    pub(crate) fn write(fd: c_int, buf: *const c_void, count: usize) -> isize;
+    pub(crate) fn close(fd: c_int) -> c_int;
+    pub(crate) fn connect(fd: c_int, addr: *const sockaddr, len: socklen_t) -> c_int;
     // Note: on macOS arm64 (the only Darwin arch `blaze-launch-rt` builds on), `stat`, `lstat`,
     // `fstatat`, `opendir`, and `readdir` use 64-bit inodes under their plain symbol names (no
     // `$INODE64` suffix). Only `realpath` uses `$DARWIN_EXTSN`.
-    pub fn stat(path: *const c_char, buf: *mut stat) -> c_int;
-    pub fn lstat(path: *const c_char, buf: *mut stat) -> c_int;
-    pub fn fstatat(dirfd: c_int, path: *const c_char, buf: *mut stat, flags: c_int) -> c_int;
-    pub fn access(path: *const c_char, amode: c_int) -> c_int;
-    pub fn faccessat(dirfd: c_int, path: *const c_char, amode: c_int, flags: c_int) -> c_int;
-    pub fn readlink(path: *const c_char, buf: *mut c_char, bufsiz: usize) -> isize;
-    pub fn readlinkat(dirfd: c_int, path: *const c_char, buf: *mut c_char, bufsiz: usize) -> isize;
+    pub(crate) fn stat(path: *const c_char, buf: *mut stat) -> c_int;
+    pub(crate) fn lstat(path: *const c_char, buf: *mut stat) -> c_int;
+    pub(crate) fn fstatat(dirfd: c_int, path: *const c_char, buf: *mut stat, flags: c_int) -> c_int;
+    pub(crate) fn access(path: *const c_char, amode: c_int) -> c_int;
+    pub(crate) fn faccessat(dirfd: c_int, path: *const c_char, amode: c_int, flags: c_int) -> c_int;
+    pub(crate) fn readlink(path: *const c_char, buf: *mut c_char, bufsiz: usize) -> isize;
+    pub(crate) fn readlinkat(dirfd: c_int, path: *const c_char, buf: *mut c_char, bufsiz: usize) -> isize;
     #[cfg_attr(target_os = "macos", link_name = "realpath$DARWIN_EXTSN")]
-    pub fn realpath(path: *const c_char, resolved: *mut c_char) -> *mut c_char;
-    pub fn chdir(path: *const c_char) -> c_int;
-    pub fn getcwd(buf: *mut c_char, size: usize) -> *mut c_char;
-    pub fn clock_gettime(clk_id: clockid_t, tp: *mut Timespec) -> c_int;
+    pub(crate) fn realpath(path: *const c_char, resolved: *mut c_char) -> *mut c_char;
+    pub(crate) fn chdir(path: *const c_char) -> c_int;
+    pub(crate) fn getcwd(buf: *mut c_char, size: usize) -> *mut c_char;
+    pub(crate) fn clock_gettime(clk_id: clockid_t, tp: *mut Timespec) -> c_int;
 
     // -- Stdio & directory streams (`bin_remap.rs`, `observe.rs`) --
-    pub fn fopen(path: *const c_char, mode: *const c_char) -> *mut FILE;
-    pub fn popen(cmd: *const c_char, mode: *const c_char) -> *mut FILE;
-    pub fn system(cmd: *const c_char) -> c_int;
-    pub fn opendir(name: *const c_char) -> *mut DIR;
-    pub fn readdir(dirp: *mut DIR) -> *mut dirent;
-    pub fn closedir(dirp: *mut DIR) -> c_int;
+    pub(crate) fn fopen(path: *const c_char, mode: *const c_char) -> *mut FILE;
+    pub(crate) fn popen(cmd: *const c_char, mode: *const c_char) -> *mut FILE;
+    pub(crate) fn system(cmd: *const c_char) -> c_int;
+    pub(crate) fn opendir(name: *const c_char) -> *mut DIR;
+    pub(crate) fn readdir(dirp: *mut DIR) -> *mut dirent;
+    pub(crate) fn closedir(dirp: *mut DIR) -> c_int;
 
     // -- Process exec & spawn (`bin_remap.rs`) --
-    pub fn execve(path: *const c_char, argv: *const *const c_char, envp: *const *const c_char) -> c_int;
-    pub fn execv(path: *const c_char, argv: *const *const c_char) -> c_int;
-    pub fn execvp(file: *const c_char, argv: *const *const c_char) -> c_int;
+    pub(crate) fn execve(path: *const c_char, argv: *const *const c_char, envp: *const *const c_char) -> c_int;
+    pub(crate) fn execv(path: *const c_char, argv: *const *const c_char) -> c_int;
+    pub(crate) fn execvp(file: *const c_char, argv: *const *const c_char) -> c_int;
     #[cfg(target_os = "linux")]
-    pub fn execvpe(file: *const c_char, argv: *const *const c_char, envp: *const *const c_char) -> c_int;
+    pub(crate) fn execvpe(file: *const c_char, argv: *const *const c_char, envp: *const *const c_char) -> c_int;
     #[cfg(target_os = "macos")]
     #[link_name = "execvP"]
     pub(crate) fn execv_p(file: *const c_char, search_path: *const c_char, argv: *const *mut c_char) -> c_int;
-    pub fn posix_spawn(
+    pub(crate) fn posix_spawn(
         pid: *mut pid_t,
         path: *const c_char,
         file_actions: *const posix_spawn_file_actions_t,
@@ -179,7 +179,7 @@ unsafe extern "C" {
         argv: *const *mut c_char,
         envp: *const *mut c_char,
     ) -> c_int;
-    pub fn posix_spawnp(
+    pub(crate) fn posix_spawnp(
         pid: *mut pid_t,
         file: *const c_char,
         file_actions: *const posix_spawn_file_actions_t,
@@ -187,7 +187,7 @@ unsafe extern "C" {
         argv: *const *mut c_char,
         envp: *const *mut c_char,
     ) -> c_int;
-    pub fn posix_spawn_file_actions_addopen(
+    pub(crate) fn posix_spawn_file_actions_addopen(
         file_actions: *mut posix_spawn_file_actions_t,
         fildes: c_int,
         path: *const c_char,
@@ -202,13 +202,13 @@ unsafe extern "C" {
 
     // -- Linux glibc 64-bit stat & signal interposition targets --
     #[cfg(target_os = "linux")]
-    pub fn stat64(path: *const c_char, buf: *mut stat64) -> c_int;
+    pub(crate) fn stat64(path: *const c_char, buf: *mut stat64) -> c_int;
     #[cfg(target_os = "linux")]
-    pub fn lstat64(path: *const c_char, buf: *mut stat64) -> c_int;
+    pub(crate) fn lstat64(path: *const c_char, buf: *mut stat64) -> c_int;
     #[cfg(target_os = "linux")]
-    pub fn fstatat64(dirfd: c_int, path: *const c_char, buf: *mut stat64, flags: c_int) -> c_int;
+    pub(crate) fn fstatat64(dirfd: c_int, path: *const c_char, buf: *mut stat64, flags: c_int) -> c_int;
     #[cfg(target_os = "linux")]
-    pub fn statx(
+    pub(crate) fn statx(
         dirfd: c_int,
         pathname: *const c_char,
         flags: c_int,
@@ -216,9 +216,9 @@ unsafe extern "C" {
         statxbuf: *mut statx,
     ) -> c_int;
     #[cfg(target_os = "linux")]
-    pub fn sigaction(signum: c_int, act: *const LibcSigaction, oldact: *mut LibcSigaction) -> c_int;
+    pub(crate) fn sigaction(signum: c_int, act: *const LibcSigaction, oldact: *mut LibcSigaction) -> c_int;
     #[cfg(target_os = "linux")]
-    pub fn signal(signum: c_int, handler: sighandler_t) -> sighandler_t;
+    pub(crate) fn signal(signum: c_int, handler: sighandler_t) -> sighandler_t;
     #[cfg(target_os = "linux")]
     pub(crate) fn __cxa_atexit(
         func: Option<unsafe extern "C" fn(*mut c_void)>,

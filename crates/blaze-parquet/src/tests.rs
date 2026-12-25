@@ -432,7 +432,7 @@ fn streaming_output_and_named_projection_match_the_whole_file() -> Result<(), Pa
     assert_eq!(bytes.as_slice(), expected.as_slice());
     let file = File::open(bytes.as_slice(), TestHeap)?;
     let storage = Erased::new(TestHeap);
-    let projection = with alloc = storage.handle() { file.read_named(&["build_id"]) };
+    let projection = { let alloc = storage.handle(); file.read_named(&["build_id"], alloc) };
     let projection = match projection {
         Ok(batches) => LinearGuard::new(batches, |v| v.drop_with(storage.handle())),
         Err(error) => return Err(error),
@@ -1042,7 +1042,7 @@ fn lz4_round_trips_and_refuses_what_lies() -> Result<(), blaze_own::AllocFailure
     let cases: [&[u8]; 7] = [b"", b"a", b"abcdefghijkl", &sevens, &patterned, &repeated, &random];
     for case in cases {
         let mut packed = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(storage.handle()));
-        with alloc = storage.handle() { lz4::compress(case, &mut packed)?; }
+        { let alloc = storage.handle(); lz4::compress(case, &mut packed, alloc)?; }
         assert!(packed.len() <= lz4::bound(case.len()));
         let mut back = vec_in![TestHeap; 0; case.len()];
         assert_eq!(lz4::decompress(&packed, &mut back), Ok(()));
@@ -1054,7 +1054,7 @@ fn lz4_round_trips_and_refuses_what_lies() -> Result<(), blaze_own::AllocFailure
         }
     }
     let mut repeat = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(storage.handle()));
-    with alloc = storage.handle() { lz4::compress(&sevens, &mut repeat)?; }
+    { let alloc = storage.handle(); lz4::compress(&sevens, &mut repeat, alloc)?; }
     assert!(repeat.len() < 500, "{} bytes for 100 000 sevens", repeat.len());
     // An offset before the start.
     assert!(lz4::decompress(&[0x10, b'a', 0x05, 0x00], &mut [0; 5]).is_err());
@@ -1128,7 +1128,7 @@ fn many(n: u32) -> Result<Batch<TestHeap>, ParquetError> {
     }
     let columns = [
         Column::values((0..n).map(|i| i % 3 == 0 || i % 50 > 40), TestHeap),
-        Column::options((0..n).map(|i| (i % 5 != 0).then(|| (i * 7919 % 1000).truncate_to::<i32>() - 500)), TestHeap),
+        Column::options((0..n).map(|i| (i % 5 != 0).then(|| i32::from((i * 7919 % 1000).truncate_to::<u16>()) - 500)), TestHeap),
         Column::values((0..n).map(|i| 1_700_000_000_000_000_000i64 + i64::from(i) * 1_000 + i64::from(i % 13)), TestHeap),
         Column::values((0..n).map(|i| (i % 7).truncate_to::<u16>()), TestHeap),
         Column::options((0..n).map(|i| (i % 9 != 0).then_some(4242u32)), TestHeap),

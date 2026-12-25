@@ -366,7 +366,7 @@ impl TransitionSystem for BorrowRegionMachine {
 
 /// Coinductively prove Blaze's ownership, XOR-mutability, zero-UAF, zero-double-free, and
 /// frame-lifetime non-dangling invariant over all unbounded traces.
-pub fn prove_memory_and_borrow_safety<'a>() -> LangPropertyReport<'a> using alloc: Alloc<'a> {
+pub fn prove_memory_and_borrow_safety<'a>(alloc: Alloc<'a>) -> LangPropertyReport<'a> {
     let machine = BorrowRegionMachine { allow_shared_while_mut: false };
     prove_invariant(
         &machine,
@@ -380,18 +380,20 @@ pub fn prove_memory_and_borrow_safety<'a>() -> LangPropertyReport<'a> using allo
         ),
         |phase, ce| format_scratch(alloc, format_args!("{phase} violated borrow invariant: {}", ce)),
         |phase, conflicts| format_scratch(alloc, format_args!("coind budget exceeded in `{phase}` after {conflicts} conflicts")),
+        alloc,
     )
 }
 
 /// Control 1: dropping the `mut_active == 0` exclusivity guard from `BorrowShared` MUST be
 /// caught as `CoindVerdict::StepViolated` with an exact aliasing counterexample.
-pub fn verify_planted_mut_aliasing_control<'a>() -> LangPropertyReport<'a> using alloc: Alloc<'a> {
+pub fn verify_planted_mut_aliasing_control<'a>(alloc: Alloc<'a>) -> LangPropertyReport<'a> {
     let broken = BorrowRegionMachine { allow_shared_while_mut: true };
     expect_step_violation(
         &broken,
         LangPropertyKind::PlantedSoundnessControl,
         "planted &mut + & aliasing hole refuted at consecution step",
         "expected StepViolated for planted mut aliasing hole",
+        alloc,
     )
 }
 
@@ -558,7 +560,7 @@ impl TransitionSystem for LinearResourceMachine {
 }
 
 /// Coinductively prove `#[blaze::linear]` zero-leak and exact-once consumption safety.
-pub fn prove_linear_resource_safety<'a>() -> LangPropertyReport<'a> using alloc: Alloc<'a> {
+pub fn prove_linear_resource_safety<'a>(alloc: Alloc<'a>) -> LangPropertyReport<'a> {
     let machine = LinearResourceMachine { allow_leak_on_scope_exit: false };
     prove_invariant(
         &machine,
@@ -572,18 +574,20 @@ pub fn prove_linear_resource_safety<'a>() -> LangPropertyReport<'a> using alloc:
         ),
         |phase, ce| format_scratch(alloc, format_args!("{phase} violated linear invariant: {}", ce)),
         |phase, conflicts| format_scratch(alloc, format_args!("coind budget exceeded in `{phase}` after {conflicts} conflicts")),
+        alloc,
     )
 }
 
 /// Control 2: removing the `state != Live` guard on `ScopeExit` MUST be refuted as
 /// `CoindVerdict::StepViolated` (catches linear resource leak on early return).
-pub fn verify_planted_linear_leak_control<'a>() -> LangPropertyReport<'a> using alloc: Alloc<'a> {
+pub fn verify_planted_linear_leak_control<'a>(alloc: Alloc<'a>) -> LangPropertyReport<'a> {
     let broken = LinearResourceMachine { allow_leak_on_scope_exit: true };
     expect_step_violation(
         &broken,
         LangPropertyKind::PlantedSoundnessControl,
         "planted linear-resource early-return leak refuted at consecution step",
         "expected StepViolated for planted linear leak hole",
+        alloc,
     )
 }
 
@@ -603,7 +607,7 @@ fn eff_sub(b: &mut BvBuilder<'_>, lhs: BvId, rhs: BvId) -> PredId {
 
 /// Universally prove all 8-bit effect row lattice laws (reflexivity, antisymmetry, transitivity,
 /// join LUB) plus `#[blaze::pure]` and `#![blaze::sans_io]` capability confinement.
-pub fn prove_effect_and_capability_soundness<'a>() -> LangPropertyReport<'a> using alloc: Alloc<'a> {
+pub fn prove_effect_and_capability_soundness<'a>(alloc: Alloc<'a>) -> LangPropertyReport<'a> {
     let name = "lang_safety::effect_and_capability_soundness";
     let mut b = BvBuilder::new_in(alloc);
 
@@ -681,7 +685,7 @@ pub fn prove_effect_and_capability_soundness<'a>() -> LangPropertyReport<'a> usi
             );
             match verify_pcc_envelope(&env, &manifest, alloc) {
                 Ok(verified) => {
-                    let wire = serialize_envelope(&env);
+                    let wire = serialize_envelope(&env, alloc);
                     let summary = format_scratch(
                         alloc,
                         format_args!(
@@ -690,7 +694,7 @@ pub fn prove_effect_and_capability_soundness<'a>() -> LangPropertyReport<'a> usi
                         ),
                     );
                     LangPropertyReport {
-                        name: Guarded::from_str(name),
+                        name: Guarded::from_str(name, alloc),
                         kind: LangPropertyKind::EffectAndCapabilitySoundness,
                         passed: true,
                         summary,
@@ -704,16 +708,18 @@ pub fn prove_effect_and_capability_soundness<'a>() -> LangPropertyReport<'a> usi
                     LangPropertyKind::EffectAndCapabilitySoundness,
                     format_scratch(alloc, format_args!("effect lattice PCC audit failed: {}", err.as_str())),
                     None,
+                    alloc,
                 ),
             }
         }
         BvVerdict::Refuted(ce) => {
-            let ce_str = format_counterexample(&ce);
+            let ce_str = format_counterexample(&ce, alloc);
             failed_report(
                 name,
                 LangPropertyKind::EffectAndCapabilitySoundness,
                 format_scratch(alloc, format_args!("effect lattice law refuted: {}", ce_str.as_str())),
                 Some(ce_str),
+                alloc,
             )
         }
         BvVerdict::BudgetExceeded { conflicts } => failed_report(
@@ -721,12 +727,14 @@ pub fn prove_effect_and_capability_soundness<'a>() -> LangPropertyReport<'a> usi
             LangPropertyKind::EffectAndCapabilitySoundness,
             format_scratch(alloc, format_args!("effect lattice proof exceeded budget ({conflicts} conflicts)")),
             None,
+            alloc,
         ),
         BvVerdict::Refused { reason } => failed_report(
             name,
             LangPropertyKind::EffectAndCapabilitySoundness,
             reason,
             None,
+            alloc,
         ),
     }
 }
@@ -1971,7 +1979,7 @@ fn build_core_blaze_cic_env<'a>(
 /// Constructively prove Core-Blaze Type Preservation (`CoreBlaze.preservation`) and Progress
 /// (`CoreBlaze.progress`) inside [`KernelEnv`] with **zero axioms**, export the self-contained
 /// Lean 4 `.export` certificate, and audit it through `BLAZE-PCC-V1`.
-pub fn prove_core_blaze_type_soundness_cic<'a>() -> LangPropertyReport<'a> using alloc: Alloc<'a> {
+pub fn prove_core_blaze_type_soundness_cic<'a>(alloc: Alloc<'a>) -> LangPropertyReport<'a> {
     let name = "lang_safety::core_blaze_type_soundness";
     let (mut env, handles) = match build_core_blaze_cic_env(alloc) {
         Ok(res) => res,
@@ -1981,6 +1989,7 @@ pub fn prove_core_blaze_type_soundness_cic<'a>() -> LangPropertyReport<'a> using
                 LangPropertyKind::CoreTypeSoundness,
                 format_scratch(alloc, format_args!("Core-Blaze CIC kernel construction failed: {err}")),
                 None,
+                alloc,
             );
         }
     };
@@ -1992,6 +2001,7 @@ pub fn prove_core_blaze_type_soundness_cic<'a>() -> LangPropertyReport<'a> using
             LangPropertyKind::CoreTypeSoundness,
             format_scratch(alloc, format_args!("CoreBlaze.preservation zero-axiom check failed: {err}")),
             None,
+            alloc,
         );
     }
     if let Err(err) = env.verify_theorem(handles.progress, &[]) {
@@ -2000,6 +2010,7 @@ pub fn prove_core_blaze_type_soundness_cic<'a>() -> LangPropertyReport<'a> using
             LangPropertyKind::CoreTypeSoundness,
             format_scratch(alloc, format_args!("CoreBlaze.progress zero-axiom check failed: {err}")),
             None,
+            alloc,
         );
     }
     if let Err(err) = env.verify_theorem(handles.type_soundness, &[]) {
@@ -2008,6 +2019,7 @@ pub fn prove_core_blaze_type_soundness_cic<'a>() -> LangPropertyReport<'a> using
             LangPropertyKind::CoreTypeSoundness,
             format_scratch(alloc, format_args!("CoreBlaze.type_soundness zero-axiom check failed: {err}")),
             None,
+            alloc,
         );
     }
 
@@ -2019,6 +2031,7 @@ pub fn prove_core_blaze_type_soundness_cic<'a>() -> LangPropertyReport<'a> using
                 LangPropertyKind::CoreTypeSoundness,
                 format_scratch(alloc, format_args!("CoreBlaze .export serialization failed: {err}")),
                 None,
+                alloc,
             );
         }
     };
@@ -2036,7 +2049,7 @@ pub fn prove_core_blaze_type_soundness_cic<'a>() -> LangPropertyReport<'a> using
 
     match verify_pcc_envelope(&pcc_env, &manifest, alloc) {
         Ok(verified) => {
-            let wire = serialize_envelope(&pcc_env);
+            let wire = serialize_envelope(&pcc_env, alloc);
             let summary = format_scratch(
                 alloc,
                 format_args!(
@@ -2045,7 +2058,7 @@ pub fn prove_core_blaze_type_soundness_cic<'a>() -> LangPropertyReport<'a> using
                 ),
             );
             LangPropertyReport {
-                name: Guarded::from_str(name),
+                name: Guarded::from_str(name, alloc),
                 kind: LangPropertyKind::CoreTypeSoundness,
                 passed: true,
                 summary,
@@ -2059,6 +2072,7 @@ pub fn prove_core_blaze_type_soundness_cic<'a>() -> LangPropertyReport<'a> using
             LangPropertyKind::CoreTypeSoundness,
             format_scratch(alloc, format_args!("CoreBlaze PCC envelope audit failed: {}", err.as_str())),
             None,
+            alloc,
         ),
     }
 }
@@ -2096,7 +2110,7 @@ fn build_ct_eq_mask(b: &mut BvBuilder<'_>, x: BvId, y: BvId) -> (BvId, PredId) {
 
 /// Self-composition 2-safety proof of constant-time `ct_select` and `ct_eq_mask` non-interference
 /// plus exact 32-bit functional correctness.
-pub fn prove_constant_time_non_interference<'a>() -> LangPropertyReport<'a> using alloc: Alloc<'a> {
+pub fn prove_constant_time_non_interference<'a>(alloc: Alloc<'a>) -> LangPropertyReport<'a> {
     let name = "lang_safety::constant_time_non_interference";
     let mut b = BvBuilder::new_in(alloc);
 
@@ -2149,7 +2163,7 @@ pub fn prove_constant_time_non_interference<'a>() -> LangPropertyReport<'a> usin
             );
             match verify_pcc_envelope(&env, &manifest, alloc) {
                 Ok(verified) => {
-                    let wire = serialize_envelope(&env);
+                    let wire = serialize_envelope(&env, alloc);
                     let summary = format_scratch(
                         alloc,
                         format_args!(
@@ -2158,7 +2172,7 @@ pub fn prove_constant_time_non_interference<'a>() -> LangPropertyReport<'a> usin
                         ),
                     );
                     LangPropertyReport {
-                        name: Guarded::from_str(name),
+                        name: Guarded::from_str(name, alloc),
                         kind: LangPropertyKind::ConstantTimeNonInterference,
                         passed: true,
                         summary,
@@ -2172,16 +2186,18 @@ pub fn prove_constant_time_non_interference<'a>() -> LangPropertyReport<'a> usin
                     LangPropertyKind::ConstantTimeNonInterference,
                     format_scratch(alloc, format_args!("constant-time PCC audit failed: {}", err.as_str())),
                     None,
+                    alloc,
                 ),
             }
         }
         BvVerdict::Refuted(ce) => {
-            let ce_str = format_counterexample(&ce);
+            let ce_str = format_counterexample(&ce, alloc);
             failed_report(
                 name,
                 LangPropertyKind::ConstantTimeNonInterference,
                 format_scratch(alloc, format_args!("constant-time proof refuted: {}", ce_str.as_str())),
                 Some(ce_str),
+                alloc,
             )
         }
         BvVerdict::BudgetExceeded { conflicts } => failed_report(
@@ -2189,19 +2205,21 @@ pub fn prove_constant_time_non_interference<'a>() -> LangPropertyReport<'a> usin
             LangPropertyKind::ConstantTimeNonInterference,
             format_scratch(alloc, format_args!("constant-time proof exceeded budget ({conflicts} conflicts)")),
             None,
+            alloc,
         ),
         BvVerdict::Refused { reason } => failed_report(
             name,
             LangPropertyKind::ConstantTimeNonInterference,
             reason,
             None,
+            alloc,
         ),
     }
 }
 
 /// Control 3: a secret-dependent branch `obs = (secret < 10)` MUST be refuted by self-composition
 /// with an exact diverging pair `(secret_1, secret_2)`.
-pub fn verify_planted_secret_timing_control<'a>() -> LangPropertyReport<'a> using alloc: Alloc<'a> {
+pub fn verify_planted_secret_timing_control<'a>(alloc: Alloc<'a>) -> LangPropertyReport<'a> {
     let name = "planted::secret_timing_leak";
     let mut b = BvBuilder::new_in(alloc);
     let s1 = b.add_bv_var("secret_1", 32);
@@ -2214,7 +2232,7 @@ pub fn verify_planted_secret_timing_control<'a>() -> LangPropertyReport<'a> usin
 
     match prove_bv(&b, BvOpts::default_fast(), alloc) {
         BvVerdict::Refuted(ce) => {
-            let ce_str = format_counterexample(&ce);
+            let ce_str = format_counterexample(&ce, alloc);
             let summary = format_scratch(
                 alloc,
                 format_args!(
@@ -2223,7 +2241,7 @@ pub fn verify_planted_secret_timing_control<'a>() -> LangPropertyReport<'a> usin
                 ),
             );
             LangPropertyReport {
-                name: Guarded::from_str(name),
+                name: Guarded::from_str(name, alloc),
                 kind: LangPropertyKind::PlantedSoundnessControl,
                 passed: true,
                 summary,
@@ -2237,6 +2255,7 @@ pub fn verify_planted_secret_timing_control<'a>() -> LangPropertyReport<'a> usin
             LangPropertyKind::PlantedSoundnessControl,
             format_scratch(alloc, format_args!("expected Refuted for planted secret timing leak, got {other:?}")),
             None,
+            alloc,
         ),
     }
 }
@@ -2259,7 +2278,7 @@ fn build_pure_query(b: &mut BvBuilder<'_>, body: BvId, dep_sig: BvId, cfg: BvId)
 ///    `VerifiedArtifact`).
 /// 2. Omitting `cfg` from `K_bad = (body, dep_sig)` is refuted with an exact colliding pair
 ///    producing `TwoValues`.
-pub fn prove_incremental_key_soundness<'a>() -> LangPropertyReport<'a> using alloc: Alloc<'a> {
+pub fn prove_incremental_key_soundness<'a>(alloc: Alloc<'a>) -> LangPropertyReport<'a> {
     let name = "lang_safety::incremental_key_soundness";
 
     // Part A: Complete key determinism.
@@ -2285,12 +2304,13 @@ pub fn prove_incremental_key_soundness<'a>() -> LangPropertyReport<'a> using all
     let cert = match prove_bv(&b_ok, BvOpts::default_fast(), alloc) {
         BvVerdict::Proved(c) => c,
         BvVerdict::Refuted(ce) => {
-            let ce_str = format_counterexample(&ce);
+            let ce_str = format_counterexample(&ce, alloc);
             return failed_report(
                 name,
                 LangPropertyKind::IncrementalKeySoundness,
                 format_scratch(alloc, format_args!("complete incremental key determinism refuted: {}", ce_str.as_str())),
                 Some(ce_str),
+                alloc,
             );
         }
         BvVerdict::BudgetExceeded { conflicts } => {
@@ -2299,6 +2319,7 @@ pub fn prove_incremental_key_soundness<'a>() -> LangPropertyReport<'a> using all
                 LangPropertyKind::IncrementalKeySoundness,
                 format_scratch(alloc, format_args!("complete key proof exceeded budget ({conflicts} conflicts)")),
                 None,
+                alloc,
             );
         }
         BvVerdict::Refused { reason } => {
@@ -2307,6 +2328,7 @@ pub fn prove_incremental_key_soundness<'a>() -> LangPropertyReport<'a> using all
                 LangPropertyKind::IncrementalKeySoundness,
                 reason,
                 None,
+                alloc,
             );
         }
     };
@@ -2329,10 +2351,11 @@ pub fn prove_incremental_key_soundness<'a>() -> LangPropertyReport<'a> using all
                 LangPropertyKind::IncrementalKeySoundness,
                 format_scratch(alloc, format_args!("incremental key PCC audit failed: {}", err.as_str())),
                 None,
+                alloc,
             );
         }
     };
-    let wire = serialize_envelope(&pcc_env);
+    let wire = serialize_envelope(&pcc_env, alloc);
 
     // Part B: Planted missing-input Rule-21 bug (`K_bad = (body, dep_sig)` omits `cfg`).
     let mut b_bad = BvBuilder::new_in(alloc);
@@ -2355,7 +2378,7 @@ pub fn prove_incremental_key_soundness<'a>() -> LangPropertyReport<'a> using all
 
     match prove_bv(&b_bad, BvOpts::default_fast(), alloc) {
         BvVerdict::Refuted(ce) => {
-            let ce_str = format_counterexample(&ce);
+            let ce_str = format_counterexample(&ce, alloc);
             let summary = format_scratch(
                 alloc,
                 format_args!(
@@ -2365,7 +2388,7 @@ pub fn prove_incremental_key_soundness<'a>() -> LangPropertyReport<'a> using all
                 ),
             );
             LangPropertyReport {
-                name: Guarded::from_str(name),
+                name: Guarded::from_str(name, alloc),
                 kind: LangPropertyKind::IncrementalKeySoundness,
                 passed: true,
                 summary,
@@ -2379,6 +2402,7 @@ pub fn prove_incremental_key_soundness<'a>() -> LangPropertyReport<'a> using all
             LangPropertyKind::IncrementalKeySoundness,
             format_scratch(alloc, format_args!("expected missing-cfg key to be refuted with TwoValues, got {other:?}")),
             None,
+            alloc,
         ),
     }
 }
@@ -2389,17 +2413,17 @@ pub fn prove_incremental_key_soundness<'a>() -> LangPropertyReport<'a> using all
 
 /// Execute all 6 machine-checked language metatheorems and all 3 causal planted-soundness-hole
 /// controls, returning a structured [`LangPropertyReport`] for each item.
-pub fn verify_language_safety_suite<'a>() -> Guarded<'a, Vec<LangPropertyReport<'a>>> using alloc: Alloc<'a> {
-    let mut reports = guard(Vec::with_capacity(9), alloc);
-    reports.get_mut().push(prove_memory_and_borrow_safety());
-    reports.get_mut().push(prove_linear_resource_safety());
-    reports.get_mut().push(prove_effect_and_capability_soundness());
-    reports.get_mut().push(prove_core_blaze_type_soundness_cic());
-    reports.get_mut().push(prove_constant_time_non_interference());
-    reports.get_mut().push(prove_incremental_key_soundness());
-    reports.get_mut().push(verify_planted_mut_aliasing_control());
-    reports.get_mut().push(verify_planted_linear_leak_control());
-    reports.get_mut().push(verify_planted_secret_timing_control());
+pub fn verify_language_safety_suite<'a>(alloc: Alloc<'a>) -> Guarded<'a, Vec<LangPropertyReport<'a>>> {
+    let mut reports = guard(Vec::with_capacity(9, alloc), alloc);
+    reports.get_mut().push(prove_memory_and_borrow_safety(alloc), alloc);
+    reports.get_mut().push(prove_linear_resource_safety(alloc), alloc);
+    reports.get_mut().push(prove_effect_and_capability_soundness(alloc), alloc);
+    reports.get_mut().push(prove_core_blaze_type_soundness_cic(alloc), alloc);
+    reports.get_mut().push(prove_constant_time_non_interference(alloc), alloc);
+    reports.get_mut().push(prove_incremental_key_soundness(alloc), alloc);
+    reports.get_mut().push(verify_planted_mut_aliasing_control(alloc), alloc);
+    reports.get_mut().push(verify_planted_linear_leak_control(alloc), alloc);
+    reports.get_mut().push(verify_planted_secret_timing_control(alloc), alloc);
     reports
 }
 
@@ -2424,7 +2448,7 @@ mod tests {
     #[test]
     fn language_safety_suite_all_metatheorems_and_controls_pass() {
         let alloc = test_alloc();
-        let reports = with alloc = alloc { verify_language_safety_suite() };
+        let reports = { verify_language_safety_suite(alloc) };
         assert_eq!(reports.len(), 9, "expected 6 positive metatheorems + 3 planted controls");
 
         let manifest = EffectManifest::pure_total();

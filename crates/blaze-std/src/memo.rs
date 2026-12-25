@@ -15,9 +15,9 @@ use crate::digest::{BLAKE3_LEN, Blake3};
 use crate::reflect::{CodeDigest, ReflectFn};
 
 /// The empty effect row excludes computations with observable side effects.
-pub type PureCompute<In, Out> = pure fn(&In) -> Out;
+pub type PureCompute<In, Out> = fn(&In) -> Out;
 /// Arguments follow the order of the node's declared dependencies.
-pub type PureNodeCompute<V> = pure fn(&[&V]) -> V;
+pub type PureNodeCompute<V> = fn(&[&V]) -> V;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub struct Fingerprint([u8; BLAKE3_LEN]);
@@ -91,11 +91,10 @@ impl ReadRecorder {
         Self { keys: Vec::new(), recomputations: 0 }
     }
 
-    pub fn record(&mut self, key: QueryKey, grain: GrainHint) -> Result<(), AllocFailure>
-    using alloc: Alloc<'_>
+    pub fn record(&mut self, key: QueryKey, grain: GrainHint, alloc: Alloc<'_>) -> Result<(), AllocFailure>
     {
         match grain {
-            GrainHint::Item => self.keys.try_push(key).map_err(|refused| refused.why),
+            GrainHint::Item => self.keys.try_push(key, alloc).map_err(|refused| refused.why),
         }
     }
 
@@ -134,8 +133,8 @@ impl<'a> DropWith<Alloc<'a>> for ReadRecorder {
 pub trait QueryStore<V> {
     fn get(&self, key: QueryKey) -> Option<&V>;
 
-    fn put(&mut self, key: QueryKey, value: V, reads: &[QueryKey]) -> Result<(), AllocFailure>
-    using alloc: Alloc<'_>;
+    fn put(&mut self, key: QueryKey, value: V, reads: &[QueryKey], alloc: Alloc<'_>) -> Result<(), AllocFailure>
+;
 }
 
 /// Keep the input alongside the result so a lookup can verify equality.
@@ -173,21 +172,20 @@ impl<V> QueryStore<V> for ArenaQueryStore<V> {
         self.entries.get(&key).map(|entry| &entry.value)
     }
 
-    fn put(&mut self, key: QueryKey, value: V, reads: &[QueryKey]) -> Result<(), AllocFailure>
-    using alloc: Alloc<'_>
+    fn put(&mut self, key: QueryKey, value: V, reads: &[QueryKey], alloc: Alloc<'_>) -> Result<(), AllocFailure>
     {
         // Reserve the slot before allocating reads so insertion is infallible.
-        match self.entries.try_entry(key).map_err(|refused| refused.why)? {
+        match self.entries.try_entry(key, alloc).map_err(|refused| refused.why)? {
             Entry::Occupied(entry) => {
                 let previous = entry.into_mut();
                 // Growth reserves before changing the length. Shrinking retains
                 // capacity even when the new list is empty.
-                previous.reads.try_resize(reads.len(), key)?;
+                previous.reads.try_resize(reads.len(), key, alloc)?;
                 previous.reads.as_mut_slice().copy_from_slice(reads);
                 previous.value = value;
             }
             Entry::Vacant(entry) => {
-                let reads = Vec::try_from_slice(reads)?;
+                let reads = Vec::try_from_slice(reads, alloc)?;
                 let _ = entry.insert(QueryEntry { value, reads });
             }
         }
@@ -224,8 +222,8 @@ pub fn eval_pure_query<F, In, Out, S>(
     store: &mut S,
     caller: &mut ReadRecorder,
     input: &In,
+    alloc: Alloc<'_>,
 ) -> Result<Out, AllocFailure>
-using alloc: Alloc<'_>
 where
     F: PureQuery<In, Out>,
     In: Hash + Eq + Clone,
@@ -235,18 +233,18 @@ where
     let () = const { assert!(F::INFO.is_pure, "query requires a pure function") };
     let key = QueryKey::derive(F::INFO.code_digest, fingerprint(input));
     // A completed put must always have room for its edge in the caller.
-    caller.keys.try_reserve(1)?;
+    caller.keys.try_reserve(1, alloc)?;
     let value = match store.get(key).filter(|record| record.input == *input) {
         Some(record) => record.output.clone(),
         None => {
             let value = (F::COMPUTE)(input);
             caller.recomputations = caller.recomputations.saturating_add(1);
             let record = QueryRecord { input: input.clone(), output: value.clone() };
-            store.put(key, record, F::reads(input))?;
+            store.put(key, record, F::reads(input), alloc)?;
             value
         }
     };
-    caller.record(key, GrainHint::Item)?;
+    caller.record(key, GrainHint::Item, alloc)?;
     Ok(value)
 }
 
@@ -377,18 +375,17 @@ impl<K, V> MemoCell<K, V> {
     }
 
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 }
 
 impl<K: Eq + Hash, V> MemoCell<K, V> {
-    pub fn eval(&mut self, key: K) -> Result<&V, MemoError>
-    using alloc: Alloc<'_>
+    pub fn eval(&mut self, key: K, alloc: Alloc<'_>) -> Result<&V, MemoError>
     where
         V: Hash,
     {
-        match self.entries.try_entry(key).map_err(|refused| refused.why)? {
+        match self.entries.try_entry(key, alloc).map_err(|refused| refused.why)? {
             Entry::Occupied(entry) => {
                 self.hits = self.hits.saturating_add(1);
                 Ok(&entry.into_mut().value)
@@ -538,7 +535,7 @@ impl<K, V> MemoGraph<K, V> {
     }
 
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 }
@@ -579,14 +576,14 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
         #[blaze::consumes] kind: NodeKind<K, V>,
         input: Option<(V, Fingerprint)>,
         revision: Revision,
+        alloc: Alloc<'_>,
     ) -> Result<(), MemoError>
-    using alloc: Alloc<'_>
     {
         let (value, value_fp, stamp) = match input {
             Some((value, fp)) => (Some(value), Some(fp), revision),
             None => (None, None, Revision(0)),
         };
-        match self.index.try_entry(key) {
+        match self.index.try_entry(key, alloc) {
             Err(refused) => {
                 kind.drop_with(alloc);
                 return Err(refused.why.into());
@@ -615,7 +612,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
                     recomputations: 0,
                     state: EvalState::Idle,
                 };
-                if let Err(refused) = self.nodes.try_push(node) {
+                if let Err(refused) = self.nodes.try_push(node, alloc) {
                     refused.value.drop_with(alloc);
                     return Err(refused.why.into());
                 }
@@ -627,8 +624,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
     }
 
     /// Returns false for a repeated input without advancing the graph revision.
-    pub fn set_input(&mut self, key: K, value: V) -> Result<bool, MemoError>
-    using alloc: Alloc<'_>
+    pub fn set_input(&mut self, key: K, value: V, alloc: Alloc<'_>) -> Result<bool, MemoError>
     where
         V: PartialEq + Hash,
     {
@@ -642,7 +638,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
             }
         }
         let revision = self.next_revision()?;
-        self.install(key, NodeKind::Input, Some((value, fp)), revision)?;
+        self.install(key, NodeKind::Input, Some((value, fp)), revision, alloc)?;
         Ok(true)
     }
 
@@ -652,18 +648,17 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
         key: K,
         deps: &[K],
         compute: PureNodeCompute<V>,
+        alloc: Alloc<'_>,
     ) -> Result<(), MemoError>
-    using alloc: Alloc<'_>
     where
         K: Clone,
     {
         let revision = self.next_revision()?;
-        let owned = Vec::try_from_slice(deps)?;
-        self.install(key, NodeKind::Derived { deps: owned, compute }, None, revision)
+        let owned = Vec::try_from_slice(deps, alloc)?;
+        self.install(key, NodeKind::Derived { deps: owned, compute }, None, revision, alloc)
     }
 
-    fn enter(&mut self, index: usize, stack: &mut Vec<Frame>) -> Result<(), MemoError>
-    using alloc: Alloc<'_>
+    fn enter(&mut self, index: usize, stack: &mut Vec<Frame>, alloc: Alloc<'_>) -> Result<(), MemoError>
     {
         let node = self.nodes.get_mut_at(index).ok_or(MemoError::MissingNode)?;
         if node.state == EvalState::Active {
@@ -671,13 +666,12 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
         }
         // A replacement compute function must run even with no dependencies.
         let dirty = node.verified_at == Revision(0) || node.value.is_none();
-        stack.try_push(Frame { index, next_dep: 0, dirty }).map_err(|e| e.why)?;
+        stack.try_push(Frame { index, next_dep: 0, dirty }, alloc).map_err(|e| e.why)?;
         node.state = EvalState::Active;
         Ok(())
     }
 
-    fn compute_node(&self, deps: &[K], compute: PureNodeCompute<V>) -> Result<V, MemoError>
-    using alloc: Alloc<'_>
+    fn compute_node(&self, deps: &[K], compute: PureNodeCompute<V>, alloc: Alloc<'_>) -> Result<V, MemoError>
     {
         let mut args = Vec::new();
         for dep in deps {
@@ -685,7 +679,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
                 args.drop_with(alloc);
                 return Err(MemoError::MissingNode);
             };
-            if let Err(refused) = args.try_push(value) {
+            if let Err(refused) = args.try_push(value, alloc) {
                 args.drop_with(alloc);
                 return Err(refused.why.into());
             }
@@ -696,12 +690,11 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
     }
 
     // The caller owns the stack and unwinds every still-active node on error.
-    fn verify(&mut self, root: usize, stack: &mut Vec<Frame>) -> Result<(), MemoError>
-    using alloc: Alloc<'_>
+    fn verify(&mut self, root: usize, stack: &mut Vec<Frame>, alloc: Alloc<'_>) -> Result<(), MemoError>
     where
         V: PartialEq + Hash,
     {
-        self.enter(root, stack)?;
+        self.enter(root, stack, alloc)?;
         while let Some(frame) = stack.as_mut_slice().last_mut() {
             let index = frame.index;
             let node = self.nodes.as_slice().get(index).ok_or(MemoError::MissingNode)?;
@@ -711,7 +704,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
                     let dependency = self.nodes.as_slice().get(child).ok_or(MemoError::MissingNode)?;
                     if dependency.verified_at != self.revision || dependency.value.is_none() {
                         // Revisit this edge after the child has established changed_at.
-                        self.enter(child, stack)?;
+                        self.enter(child, stack, alloc)?;
                     } else {
                         frame.dirty |= dependency.changed_at > node.verified_at;
                         frame.next_dep = frame.next_dep.saturating_add(1);
@@ -719,7 +712,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
                     continue;
                 }
                 if frame.dirty {
-                    let next = self.compute_node(deps.as_slice(), *compute)?;
+                    let next = self.compute_node(deps.as_slice(), *compute, alloc)?;
                     let next_fp = fingerprint(&next);
                     let target = self.nodes.get_mut_at(index).ok_or(MemoError::MissingNode)?;
                     target.recomputations = target.recomputations.saturating_add(1);
@@ -742,8 +735,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
     /// Within a revision, caching pure child results is monotonic. Completed
     /// children stay valid even if a parent cannot allocate temporary storage.
     /// Every error clears all active traversal marks before returning.
-    pub fn eval(&mut self, key: &K) -> Result<&V, MemoError>
-    using alloc: Alloc<'_>
+    pub fn eval(&mut self, key: &K, alloc: Alloc<'_>) -> Result<&V, MemoError>
     where
         V: PartialEq + Hash,
     {
@@ -751,7 +743,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
         let node = self.nodes.as_slice().get(root).ok_or(MemoError::MissingNode)?;
         if node.verified_at != self.revision || node.value.is_none() {
             let mut stack = Vec::new();
-            let result = self.verify(root, &mut stack);
+            let result = self.verify(root, &mut stack, alloc);
             while let Some(frame) = stack.pop() {
                 if let Some(active) = self.nodes.get_mut_at(frame.index) {
                     active.state = EvalState::Idle;
@@ -774,7 +766,7 @@ mod tests {
     use blaze_own::DropWith;
     use core::hash::{Hash, Hasher};
 
-    pure fn parity(value: &i64) -> i64 {
+    fn parity(value: &i64) -> i64 {
         *value % 2
     }
 
@@ -802,7 +794,7 @@ mod tests {
         };
     }
 
-    pure fn revised_parity(value: &i64) -> i64 {
+    fn revised_parity(value: &i64) -> i64 {
         *value & 1
     }
 
@@ -815,7 +807,7 @@ mod tests {
         let scratch = blaze_own::Inline::<4096>::new();
         let erased = crate::cap::Erased::new(&scratch);
         let handle = erased.handle();
-        with alloc = handle {
+        {
             let mut store = ArenaQueryStore::<QueryRecord<i64, i64>>::new();
             let mut reads = ReadRecorder::new();
             let input = -3_i64;
@@ -824,15 +816,15 @@ mod tests {
             assert_ne!(old, new);
             assert_eq!(old, QueryKey::from_bytes(*old.as_bytes()));
             assert_ne!(old, QueryKey::derive(Original::INFO.code_digest, fingerprint(&3_i64)));
-            assert_eq!(eval_pure_query::<Original, _, _, _>(&mut store, &mut reads, &input), Ok(-1));
-            assert_eq!(eval_pure_query::<Original, _, _, _>(&mut store, &mut reads, &input), Ok(-1));
+            assert_eq!(eval_pure_query::<Original, _, _, _>(&mut store, &mut reads, &input, handle), Ok(-1));
+            assert_eq!(eval_pure_query::<Original, _, _, _>(&mut store, &mut reads, &input, handle), Ok(-1));
             assert_eq!(reads.recomputations(), 1);
             // Neither parity implementation can produce this cached result.
             let sentinel = QueryRecord { input, output: 999 };
-            assert_eq!(store.put(old, sentinel, &[]), Ok(()));
-            assert_eq!(eval_pure_query::<Original, _, _, _>(&mut store, &mut reads, &input), Ok(999));
+            assert_eq!(store.put(old, sentinel, &[], handle), Ok(()));
+            assert_eq!(eval_pure_query::<Original, _, _, _>(&mut store, &mut reads, &input, handle), Ok(999));
             assert_eq!(reads.recomputations(), 1);
-            assert_eq!(eval_pure_query::<Revised, _, _, _>(&mut store, &mut reads, &input), Ok(1));
+            assert_eq!(eval_pure_query::<Revised, _, _, _>(&mut store, &mut reads, &input, handle), Ok(1));
             assert_eq!(reads.recomputations(), 2);
             assert_eq!(reads.as_slice(), &[old, old, old, new]);
             assert_eq!(store.reads_of(old), Some([].as_slice()));
@@ -859,7 +851,7 @@ mod tests {
         };
     }
 
-    pure fn double(input: &ParentInput) -> i64 {
+    fn double(input: &ParentInput) -> i64 {
         input.child.wrapping_mul(2)
     }
 
@@ -876,19 +868,20 @@ mod tests {
         let scratch = blaze_own::Inline::<4096>::new();
         let erased = crate::cap::Erased::new(&scratch);
         let handle = erased.handle();
-        with alloc = handle {
+        {
             let mut child_store = ArenaQueryStore::<QueryRecord<i64, i64>>::new();
             let mut store = ArenaQueryStore::<QueryRecord<ParentInput, i64>>::new();
             let mut children = ReadRecorder::new();
             let mut caller = ReadRecorder::new();
             let child = crate::test::expect_ok(eval_pure_query::<Original, _, _, _>(
                 &mut child_store, &mut children, &3_i64,
+                handle,
             ));
             let child_key = QueryKey::derive(Original::INFO.code_digest, fingerprint(&3_i64));
             let keys = crate::test::expect_ok(children.as_slice().try_into());
             let input = ParentInput { child, keys };
             let parent = QueryKey::derive(Parent::INFO.code_digest, fingerprint(&input));
-            assert_eq!(eval_pure_query::<Parent, _, _, _>(&mut store, &mut caller, &input), Ok(2));
+            assert_eq!(eval_pure_query::<Parent, _, _, _>(&mut store, &mut caller, &input, handle), Ok(2));
             assert_eq!(children.len(), 1);
             children.clear();
             assert!(children.is_empty());
@@ -906,25 +899,25 @@ mod tests {
         let scratch = blaze_own::Inline::<4096>::new();
         let erased = crate::cap::Erased::new(&scratch);
         let handle = erased.handle();
-        with alloc = handle {
+        {
             let mut store = ArenaQueryStore::<i64>::new();
             let parent = QueryKey::from_bytes([1; 32]);
             let child = QueryKey::from_bytes([2; 32]);
             let changed = QueryKey::from_bytes([3; 32]);
-            assert!(store.put(parent, 4, &[child; 256]).is_err());
+            assert!(store.put(parent, 4, &[child; 256], handle).is_err());
             assert_eq!(store.get(parent), None);
             assert_eq!(store.reads_of(parent), None);
-            assert_eq!(store.put(parent, 2, &[child]), Ok(()));
-            assert!(store.put(parent, 4, &[child; 256]).is_err());
+            assert_eq!(store.put(parent, 2, &[child], handle), Ok(()));
+            assert!(store.put(parent, 4, &[child; 256], handle).is_err());
             assert_eq!(store.get(parent), Some(&2));
             assert_eq!(store.reads_of(parent), Some([child].as_slice()));
-            assert_eq!(store.put(parent, 3, &[changed, child]), Ok(()));
+            assert_eq!(store.put(parent, 3, &[changed, child], handle), Ok(()));
             let used = scratch.used();
             for _ in 0..256 {
-                assert_eq!(store.put(parent, 4, &[]), Ok(()));
+                assert_eq!(store.put(parent, 4, &[], handle), Ok(()));
                 assert_eq!(store.get(parent), Some(&4));
                 assert_eq!(store.reads_of(parent), Some([].as_slice()));
-                assert_eq!(store.put(parent, 3, &[child, changed]), Ok(()));
+                assert_eq!(store.put(parent, 3, &[child, changed], handle), Ok(()));
                 assert_eq!(store.get(parent), Some(&3));
                 assert_eq!(store.reads_of(parent), Some([child, changed].as_slice()));
             }
@@ -933,15 +926,15 @@ mod tests {
         }
     }
 
-    pure fn node_parity(args: &[&i64]) -> i64 {
+    fn node_parity(args: &[&i64]) -> i64 {
         parity(&sum(args))
     }
 
-    pure fn scale(args: &[&i64]) -> i64 {
+    fn scale(args: &[&i64]) -> i64 {
         sum(args).wrapping_mul(100)
     }
 
-    pure fn sum(args: &[&i64]) -> i64 {
+    fn sum(args: &[&i64]) -> i64 {
         args.iter().fold(0_i64, |total, value| total.wrapping_add(**value))
     }
 
@@ -973,7 +966,7 @@ mod tests {
         }
     }
 
-    pure fn key_parity(key: &Key) -> i64 {
+    fn key_parity(key: &Key) -> i64 {
         parity(&key.0)
     }
 
@@ -997,14 +990,14 @@ mod tests {
         let scratch = blaze_own::Inline::<4096>::new();
         let erased = crate::cap::Erased::new(&scratch);
         let handle = erased.handle();
-        with alloc = handle {
+        {
             let mut store = ArenaQueryStore::<QueryRecord<Key, i64>>::new();
             let mut reads = ReadRecorder::new();
             assert_eq!(fingerprint(&Key(1)), fingerprint(&Key(2)));
             let key = QueryKey::derive(KeyParity::INFO.code_digest, fingerprint(&Key(1)));
             for (input, expected) in [(1, 1), (2, 0), (1, 1), (1, 1)] {
                 let result =
-                    eval_pure_query::<KeyParity, _, _, _>(&mut store, &mut reads, &Key(input));
+                    eval_pure_query::<KeyParity, _, _, _>(&mut store, &mut reads, &Key(input), handle);
                 assert_eq!(result, Ok(expected));
             }
             assert_eq!(reads.recomputations(), 3);
@@ -1032,13 +1025,13 @@ mod tests {
         let scratch = blaze_own::Inline::<4096>::new();
         let erased = crate::cap::Erased::new(&scratch);
         let handle = erased.handle();
-        with alloc = handle {
+        {
             let mut cell = MemoCell::new(parity);
             assert!(cell.is_empty());
-            assert_eq!(cell.eval(10), Ok(&0));
-            assert_eq!(cell.eval(11), Ok(&1));
+            assert_eq!(cell.eval(10, handle), Ok(&0));
+            assert_eq!(cell.eval(11, handle), Ok(&1));
             assert_eq!(cell.fingerprints(&11), Some((fingerprint(&11_i64), fingerprint(&1_i64))));
-            assert_eq!(cell.eval(10), Ok(&0));
+            assert_eq!(cell.eval(10, handle), Ok(&0));
             assert_eq!(cell.len(), 2);
             assert_eq!(cell.hits(), 1);
             assert_eq!(cell.recomputations(), 2);
@@ -1046,7 +1039,7 @@ mod tests {
             assert!(!cell.invalidate(&10));
             assert_eq!(cell.get(&10), None);
             assert_eq!(cell.get(&11), Some(&1));
-            assert_eq!(cell.eval(10), Ok(&0));
+            assert_eq!(cell.eval(10, handle), Ok(&0));
             assert_eq!(cell.recomputations(), 3);
             cell.clear();
             assert!(cell.is_empty());
@@ -1059,21 +1052,21 @@ mod tests {
         let scratch = blaze_own::Inline::<4096>::new();
         let erased = crate::cap::Erased::new(&scratch);
         let handle = erased.handle();
-        with alloc = handle {
+        {
             let mut graph = MemoGraph::new();
-            assert_eq!(graph.set_input("A", 10), Ok(true));
-            assert_eq!(graph.define_derived("B", &["A"], node_parity), Ok(()));
-            assert_eq!(graph.define_derived("C", &["B"], scale), Ok(()));
-            assert_eq!(graph.eval(&"C"), Ok(&0));
+            assert_eq!(graph.set_input("A", 10, handle), Ok(true));
+            assert_eq!(graph.define_derived("B", &["A"], node_parity, handle), Ok(()));
+            assert_eq!(graph.define_derived("C", &["B"], scale, handle), Ok(()));
+            assert_eq!(graph.eval(&"C", handle), Ok(&0));
             let first = graph.revision();
-            assert_eq!(graph.set_input("A", 12), Ok(true));
-            assert_eq!(graph.eval(&"C"), Ok(&0));
+            assert_eq!(graph.set_input("A", 12, handle), Ok(true));
+            assert_eq!(graph.eval(&"C", handle), Ok(&0));
             assert_eq!(graph.recomputations(&"B"), Some(2));
             assert_eq!(graph.changed_at(&"B"), Some(first));
             assert_eq!(graph.recomputations(&"C"), Some(1));
             assert_eq!(graph.verified_at(&"C"), Some(graph.revision()));
-            assert_eq!(graph.set_input("A", 13), Ok(true));
-            assert_eq!(graph.eval(&"C"), Ok(&100));
+            assert_eq!(graph.set_input("A", 13, handle), Ok(true));
+            assert_eq!(graph.eval(&"C", handle), Ok(&100));
             assert_eq!(graph.recomputations(&"B"), Some(3));
             assert_eq!(graph.recomputations(&"C"), Some(2));
             assert_eq!(graph.changed_at(&"C"), Some(graph.revision()));
@@ -1086,15 +1079,15 @@ mod tests {
         let scratch = blaze_own::Inline::<4096>::new();
         let erased = crate::cap::Erased::new(&scratch);
         let handle = erased.handle();
-        with alloc = handle {
+        {
             let mut graph = MemoGraph::new();
-            assert_eq!(graph.set_input("input", 3), Ok(true));
-            assert_eq!(graph.define_derived("A", &["input"], sum), Ok(()));
-            assert_eq!(graph.define_derived("B", &["A"], node_parity), Ok(()));
-            assert_eq!(graph.define_derived("C", &["A"], scale), Ok(()));
-            assert_eq!(graph.define_derived("D", &["B", "C"], sum), Ok(()));
-            assert_eq!(graph.eval(&"D"), Ok(&301));
-            assert_eq!(graph.eval(&"D"), Ok(&301));
+            assert_eq!(graph.set_input("input", 3, handle), Ok(true));
+            assert_eq!(graph.define_derived("A", &["input"], sum, handle), Ok(()));
+            assert_eq!(graph.define_derived("B", &["A"], node_parity, handle), Ok(()));
+            assert_eq!(graph.define_derived("C", &["A"], scale, handle), Ok(()));
+            assert_eq!(graph.define_derived("D", &["B", "C"], sum, handle), Ok(()));
+            assert_eq!(graph.eval(&"D", handle), Ok(&301));
+            assert_eq!(graph.eval(&"D", handle), Ok(&301));
             assert_eq!(graph.recomputations(&"A"), Some(1));
             assert_eq!(graph.recomputations(&"D"), Some(1));
             graph.drop_with(handle);
@@ -1106,18 +1099,18 @@ mod tests {
         let scratch = blaze_own::Inline::<4096>::new();
         let erased = crate::cap::Erased::new(&scratch);
         let handle = erased.handle();
-        with alloc = handle {
+        {
             let mut graph = MemoGraph::new();
-            assert_eq!(graph.define_derived("A", &["A"], sum), Ok(()));
-            assert_eq!(graph.eval(&"A"), Err(MemoError::Cycle));
-            assert_eq!(graph.define_derived("A", &["B"], sum), Ok(()));
-            assert_eq!(graph.define_derived("B", &["C"], sum), Ok(()));
-            assert_eq!(graph.define_derived("C", &["A"], sum), Ok(()));
-            assert_eq!(graph.define_derived("D", &[], sum), Ok(()));
-            assert_eq!(graph.eval(&"A"), Err(MemoError::Cycle));
-            assert_eq!(graph.eval(&"D"), Ok(&0));
-            assert_eq!(graph.set_input("C", 7), Ok(true));
-            assert_eq!(graph.eval(&"A"), Ok(&7));
+            assert_eq!(graph.define_derived("A", &["A"], sum, handle), Ok(()));
+            assert_eq!(graph.eval(&"A", handle), Err(MemoError::Cycle));
+            assert_eq!(graph.define_derived("A", &["B"], sum, handle), Ok(()));
+            assert_eq!(graph.define_derived("B", &["C"], sum, handle), Ok(()));
+            assert_eq!(graph.define_derived("C", &["A"], sum, handle), Ok(()));
+            assert_eq!(graph.define_derived("D", &[], sum, handle), Ok(()));
+            assert_eq!(graph.eval(&"A", handle), Err(MemoError::Cycle));
+            assert_eq!(graph.eval(&"D", handle), Ok(&0));
+            assert_eq!(graph.set_input("C", 7, handle), Ok(true));
+            assert_eq!(graph.eval(&"A", handle), Ok(&7));
             graph.drop_with(handle);
         }
     }
@@ -1127,14 +1120,14 @@ mod tests {
         let scratch = blaze_own::Inline::<4096>::new();
         let erased = crate::cap::Erased::new(&scratch);
         let handle = erased.handle();
-        with alloc = handle {
+        {
             let mut graph = MemoGraph::new();
-            assert_eq!(graph.define_derived("A", &["B"], sum), Ok(()));
-            assert_eq!(graph.define_derived("B", &["C"], sum), Ok(()));
-            assert_eq!(graph.eval(&"C"), Err(MemoError::MissingNode));
-            assert_eq!(graph.eval(&"A"), Err(MemoError::MissingNode));
-            assert_eq!(graph.set_input("C", 5), Ok(true));
-            assert_eq!(graph.eval(&"A"), Ok(&5));
+            assert_eq!(graph.define_derived("A", &["B"], sum, handle), Ok(()));
+            assert_eq!(graph.define_derived("B", &["C"], sum, handle), Ok(()));
+            assert_eq!(graph.eval(&"C", handle), Err(MemoError::MissingNode));
+            assert_eq!(graph.eval(&"A", handle), Err(MemoError::MissingNode));
+            assert_eq!(graph.set_input("C", 5, handle), Ok(true));
+            assert_eq!(graph.eval(&"A", handle), Ok(&5));
             graph.drop_with(handle);
         }
     }
@@ -1144,12 +1137,12 @@ mod tests {
         let scratch = blaze_own::Inline::<4096>::new();
         let erased = crate::cap::Erased::new(&scratch);
         let handle = erased.handle();
-        with alloc = handle {
+        {
             let mut graph = MemoGraph::new();
             assert!(graph.is_empty());
-            assert_eq!(graph.set_input("A", 10_i64), Ok(true));
+            assert_eq!(graph.set_input("A", 10_i64, handle), Ok(true));
             let first = graph.revision();
-            assert_eq!(graph.set_input("A", 10), Ok(false));
+            assert_eq!(graph.set_input("A", 10, handle), Ok(false));
             assert_eq!(graph.revision(), first);
             assert_eq!(graph.len(), 1);
             assert_eq!(graph.changed_at(&"A"), Some(first));
@@ -1162,13 +1155,13 @@ mod tests {
         let scratch = blaze_own::Inline::<4096>::new();
         let erased = crate::cap::Erased::new(&scratch);
         let handle = erased.handle();
-        with alloc = handle {
+        {
             let mut graph = MemoGraph::new();
             graph.revision = Revision(u64::MAX - 1);
-            assert_eq!(graph.set_input("A", 1_i64), Ok(true));
-            assert_eq!(graph.set_input("A", 2), Err(MemoError::RevisionOverflow));
+            assert_eq!(graph.set_input("A", 1_i64, handle), Ok(true));
+            assert_eq!(graph.set_input("A", 2, handle), Err(MemoError::RevisionOverflow));
             assert_eq!(graph.revision(), Revision(u64::MAX));
-            assert_eq!(graph.eval(&"A"), Ok(&1));
+            assert_eq!(graph.eval(&"A", handle), Ok(&1));
             graph.drop_with(handle);
         }
     }
@@ -1178,23 +1171,23 @@ mod tests {
         let scratch = blaze_own::Inline::<8192>::new();
         let erased = crate::cap::Erased::new(&scratch);
         let handle = erased.handle();
-        with alloc = handle {
+        {
             let mut graph = MemoGraph::new();
-            assert_eq!(graph.define_derived(0_u8, &[], sum), Ok(()));
-            assert_eq!(graph.define_derived(1, &[0; 128], sum), Ok(()));
-            assert_eq!(graph.define_derived(2, &[1], sum), Ok(()));
+            assert_eq!(graph.define_derived(0_u8, &[], sum, handle), Ok(()));
+            assert_eq!(graph.define_derived(1, &[0; 128], sum, handle), Ok(()));
+            assert_eq!(graph.define_derived(2, &[1], sum, handle), Ok(()));
 
             // Leave room for the DFS stack but not 128 argument references.
             let mut pressure = crate::cap::Vec::<u8>::new();
-            assert_eq!(pressure.try_reserve_exact(scratch.remaining().saturating_sub(256)), Ok(()));
-            assert!(matches!(graph.eval(&2), Err(MemoError::Alloc(_))));
+            assert_eq!(pressure.try_reserve_exact(scratch.remaining().saturating_sub(256), handle), Ok(()));
+            assert!(matches!(graph.eval(&2, handle), Err(MemoError::Alloc(_))));
             assert_eq!(graph.recomputations(&0), Some(1));
             assert_eq!(graph.recomputations(&1), Some(0));
             assert!(graph.nodes.as_slice().iter().all(|node| node.state == EvalState::Idle));
-            assert_eq!(graph.eval(&0), Ok(&0));
+            assert_eq!(graph.eval(&0, handle), Ok(&0));
 
             pressure.drop_with(handle);
-            assert_eq!(graph.eval(&2), Ok(&0));
+            assert_eq!(graph.eval(&2, handle), Ok(&0));
             assert_eq!(graph.recomputations(&0), Some(1));
             graph.drop_with(handle);
         }
@@ -1205,25 +1198,25 @@ mod tests {
         let scratch = blaze_own::Inline::<4096>::new();
         let erased = crate::cap::Erased::new(&scratch);
         let handle = erased.handle();
-        with alloc = handle {
+        {
             let mut graph = MemoGraph::new();
-            assert_eq!(graph.set_input("A", 3), Ok(true));
-            assert_eq!(graph.define_derived("B", &["A"], scale), Ok(()));
-            assert_eq!(graph.eval(&"B"), Ok(&300));
+            assert_eq!(graph.set_input("A", 3, handle), Ok(true));
+            assert_eq!(graph.define_derived("B", &["A"], scale, handle), Ok(()));
+            assert_eq!(graph.eval(&"B", handle), Ok(&300));
             let first = graph.revision();
             assert!(matches!(
-                graph.define_derived("B", &["A"; 1024], sum),
+                graph.define_derived("B", &["A"; 1024], sum, handle),
                 Err(MemoError::Alloc(_))
             ));
             assert_eq!(graph.revision(), first);
-            assert_eq!(graph.eval(&"B"), Ok(&300));
+            assert_eq!(graph.eval(&"B", handle), Ok(&300));
 
-            assert_eq!(graph.set_input("A", 4), Ok(true));
+            assert_eq!(graph.set_input("A", 4, handle), Ok(true));
             let mut pressure = crate::cap::Vec::<u8>::new();
-            assert_eq!(pressure.try_reserve_exact(scratch.remaining()), Ok(()));
-            assert!(matches!(graph.eval(&"B"), Err(MemoError::Alloc(_))));
+            assert_eq!(pressure.try_reserve_exact(scratch.remaining(), handle), Ok(()));
+            assert!(matches!(graph.eval(&"B", handle), Err(MemoError::Alloc(_))));
             pressure.drop_with(handle);
-            assert_eq!(graph.eval(&"B"), Ok(&400));
+            assert_eq!(graph.eval(&"B", handle), Ok(&400));
             graph.drop_with(handle);
         }
     }
@@ -1233,20 +1226,20 @@ mod tests {
         let scratch = blaze_own::Inline::<4096>::new();
         let erased = crate::cap::Erased::new(&scratch);
         let handle = erased.handle();
-        with alloc = handle {
+        {
             let mut graph = MemoGraph::new();
-            assert_eq!(graph.set_input("A", 10), Ok(true));
-            assert_eq!(graph.define_derived("B", &["A"], node_parity), Ok(()));
-            assert_eq!(graph.define_derived("C", &["B"], scale), Ok(()));
-            assert_eq!(graph.eval(&"C"), Ok(&0));
+            assert_eq!(graph.set_input("A", 10, handle), Ok(true));
+            assert_eq!(graph.define_derived("B", &["A"], node_parity, handle), Ok(()));
+            assert_eq!(graph.define_derived("C", &["B"], scale, handle), Ok(()));
+            assert_eq!(graph.eval(&"C", handle), Ok(&0));
             let first = graph.revision();
-            assert_eq!(graph.define_derived("B", &[], sum), Ok(()));
-            assert_eq!(graph.eval(&"C"), Ok(&0));
+            assert_eq!(graph.define_derived("B", &[], sum, handle), Ok(()));
+            assert_eq!(graph.eval(&"C", handle), Ok(&0));
             assert_eq!(graph.recomputations(&"B"), Some(2));
             assert_eq!(graph.changed_at(&"B"), Some(first));
             assert_eq!(graph.recomputations(&"C"), Some(1));
-            assert_eq!(graph.define_derived("B", &["A"], sum), Ok(()));
-            assert_eq!(graph.eval(&"C"), Ok(&1000));
+            assert_eq!(graph.define_derived("B", &["A"], sum, handle), Ok(()));
+            assert_eq!(graph.eval(&"C", handle), Ok(&1000));
             assert_eq!(graph.recomputations(&"C"), Some(2));
             graph.drop_with(handle);
         }

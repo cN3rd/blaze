@@ -153,7 +153,7 @@ fn item(key: u128) -> ItemId {
     ItemId(fixture_index(index))
 }
 
-fn fixture(inst: u128) -> AirBody using alloc: Alloc<'_> {
+fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
     let mut tys = PortableTys::new();
     for ty in [
         PortableTy::Unit,
@@ -188,7 +188,7 @@ fn fixture(inst: u128) -> AirBody using alloc: Alloc<'_> {
         PortableTy::Adt { item: item(0x07), args: Range::EMPTY },
         PortableTy::Adt { item: item(0x08), args: Range::EMPTY },
     ] {
-        tys.push(ty);
+        tys.push(ty, alloc);
     }
     let mut f = Fixture { body: AirBodyBuilder::new(tys), block_start: 0 };
     for &key in KEYS {
@@ -199,19 +199,19 @@ fn fixture(inst: u128) -> AirBody using alloc: Alloc<'_> {
             0x60 | INTRINSIC_SELF => ref_kind::INTRINSIC,
             _ => ref_kind::FN,
         };
-        f.body.refs.push(RefEntry::new(Fingerprint(key), Range::EMPTY, 0, kind, 0));
+        f.body.refs.push(RefEntry::new(Fingerprint(key), Range::EMPTY, 0, kind, 0), alloc);
     }
     let ret_ty = if matches!(inst, 0x14 | 0x15 | 0x16 | 0x31) { WORD } else { UNIT };
-    let ret = f.local(ret_ty, LocalKind::Return);
+    let ret = f.local(ret_ty, LocalKind::Return, alloc);
     match inst {
         // Cell::set mutates through a writable pointer made from a shared reference.
         0x10 => {
-            let this = f.local(SHARED_CELL, LocalKind::Param(0));
-            let value = f.local(WORD, LocalKind::Param(1));
-            let raw = f.local(CONST_CELL_PTR, LocalKind::Temp(0));
-            let writable = f.local(MUT_WORD_PTR, LocalKind::Temp(1));
-            let data = f.project(this, Proj::Deref, CELL);
-            f.assign(raw, Value::RawAddress { place: data, mutable: false }, (0, 4));
+            let this = f.local(SHARED_CELL, LocalKind::Param(0), alloc);
+            let value = f.local(WORD, LocalKind::Param(1), alloc);
+            let raw = f.local(CONST_CELL_PTR, LocalKind::Temp(0), alloc);
+            let writable = f.local(MUT_WORD_PTR, LocalKind::Temp(1), alloc);
+            let data = f.project(this, Proj::Deref, CELL, alloc);
+            f.assign(raw, Value::RawAddress { place: data, mutable: false }, (0, 4), alloc);
             f.assign(
                 writable,
                 Value::Cast {
@@ -220,118 +220,120 @@ fn fixture(inst: u128) -> AirBody using alloc: Alloc<'_> {
                     ty: MUT_WORD_PTR,
                 },
                 (5, 9),
+                alloc,
             );
-            let dst = f.project(writable, Proj::Deref, WORD);
-            f.stmt(StmtKind::StorePlace { place: dst, value: Operand::Copy(value) }, (10, 14));
+            let dst = f.project(writable, Proj::Deref, WORD, alloc);
+            f.stmt(StmtKind::StorePlace { place: dst, value: Operand::Copy(value) }, (10, 14), alloc);
         }
         // Shared cell, shared reborrow of an exclusive cell, or a wholly local cell.
         0x11 | 0x13 | 0x34 => {
             let cell = match inst {
-                0x11 => f.local(SHARED_CELL, LocalKind::Param(0)),
+                0x11 => f.local(SHARED_CELL, LocalKind::Param(0), alloc),
                 0x34 => {
-                    let exclusive = f.local(EXCL_CELL, LocalKind::Param(0));
-                    let place = f.project(exclusive, Proj::Deref, CELL);
-                    f.borrow_shared(place, SHARED_CELL)
+                    let exclusive = f.local(EXCL_CELL, LocalKind::Param(0), alloc);
+                    let place = f.project(exclusive, Proj::Deref, CELL, alloc);
+                    f.borrow_shared(place, SHARED_CELL, alloc)
                 }
                 _ => {
-                    let place = f.local(CELL, LocalKind::Temp(0));
-                    f.borrow_shared(place, SHARED_CELL)
+                    let place = f.local(CELL, LocalKind::Temp(0), alloc);
+                    f.borrow_shared(place, SHARED_CELL, alloc)
                 }
             };
-            let one = f.constant(WORD, ConstKind::Scalar { bits: 1 });
-            f.call(0x10, &[Operand::Copy(cell), one], (4, 16));
+            let one = f.constant(WORD, ConstKind::Scalar { bits: 1 }, alloc);
+            f.call(0x10, &[Operand::Copy(cell), one], (4, 16), alloc);
         }
         0x12 => {
-            let cell = f.local(SHARED_CELL, LocalKind::Param(0));
-            f.call(0x11, &[Operand::Copy(cell)], (0, 8));
+            let cell = f.local(SHARED_CELL, LocalKind::Param(0), alloc);
+            f.call(0x11, &[Operand::Copy(cell)], (0, 8), alloc);
         }
         0x14 => {
-            let a = f.local(WORD, LocalKind::Param(0));
-            let b = f.local(WORD, LocalKind::Param(1));
+            let a = f.local(WORD, LocalKind::Param(0), alloc);
+            let b = f.local(WORD, LocalKind::Param(1), alloc);
             f.assign(
                 ret,
                 Value::Binary { op: BinOp::Add, lhs: Operand::Copy(a), rhs: Operand::Copy(b) },
                 (0, 5),
+                alloc,
             );
         }
         0x15 | 0x16 | 0x1b => {
             let (ty, key) = if inst == 0x16 { (SHARED_WORD, 0x21) } else { (SHARED_ATOMIC, 0x20) };
-            let ptr = f.local(ty, LocalKind::Temp(0));
-            let addr = f.constant(ty, ConstKind::StaticAddr(item(key)));
-            f.assign(ptr, Value::Use(addr), (0, 1));
+            let ptr = f.local(ty, LocalKind::Temp(0), alloc);
+            let addr = f.constant(ty, ConstKind::StaticAddr(item(key)), alloc);
+            f.assign(ptr, Value::Use(addr), (0, 1), alloc);
             if inst == 0x16 {
-                let value = f.project(ptr, Proj::Deref, WORD);
-                f.stmt(StmtKind::LoadPlace { dest: ret, place: value }, (2, 3));
+                let value = f.project(ptr, Proj::Deref, WORD, alloc);
+                f.stmt(StmtKind::LoadPlace { dest: ret, place: value }, (2, 3), alloc);
             } else if inst == 0x1b {
-                f.call(0x1a, &[], (2, 6));
+                f.call(0x1a, &[], (2, 6), alloc);
             }
         }
         0x17 => {
-            let size = f.constant(WORD, ConstKind::Scalar { bits: 8 });
-            f.call(0x50, &[size, size], (0, 9));
+            let size = f.constant(WORD, ConstKind::Scalar { bits: 8 }, alloc);
+            f.call(0x50, &[size, size], (0, 9), alloc);
         }
-        0x18 => f.call(0x19, &[], (0, 3)),
-        0x19 => f.call(0x18, &[], (0, 3)),
-        0x1a => f.call(0x1b, &[], (0, 4)),
+        0x18 => f.call(0x19, &[], (0, 3), alloc),
+        0x19 => f.call(0x18, &[], (0, 3), alloc),
+        0x1a => f.call(0x1b, &[], (0, 4), alloc),
         0x30 => {
-            let env = f.local(SHARED_CAPTURING, LocalKind::Param(0));
-            let closure = f.project(env, Proj::Deref, CAPTURING);
-            let field = f.project(closure, Proj::Field(0), SHARED_CELL);
-            let cell = f.local(SHARED_CELL, LocalKind::Temp(0));
-            f.assign(cell, Value::Use(Operand::Copy(field)), (0, 1));
-            let one = f.constant(WORD, ConstKind::Scalar { bits: 1 });
-            f.call(0x10, &[Operand::Copy(cell), one], (2, 10));
+            let env = f.local(SHARED_CAPTURING, LocalKind::Param(0), alloc);
+            let closure = f.project(env, Proj::Deref, CAPTURING, alloc);
+            let field = f.project(closure, Proj::Field(0), SHARED_CELL, alloc);
+            let cell = f.local(SHARED_CELL, LocalKind::Temp(0), alloc);
+            f.assign(cell, Value::Use(Operand::Copy(field)), (0, 1), alloc);
+            let one = f.constant(WORD, ConstKind::Scalar { bits: 1 }, alloc);
+            f.call(0x10, &[Operand::Copy(cell), one], (2, 10), alloc);
         }
         0x31 => {
-            f.local(SHARED_NONCAPTURING, LocalKind::Param(0));
-            let seven = f.constant(WORD, ConstKind::Scalar { bits: 7 });
-            f.assign(ret, Value::Use(seven), (0, 1));
+            f.local(SHARED_NONCAPTURING, LocalKind::Param(0), alloc);
+            let seven = f.constant(WORD, ConstKind::Scalar { bits: 7 }, alloc);
+            f.assign(ret, Value::Use(seven), (0, 1), alloc);
         }
         0x32 | 0x33 | 0x82 | 0x90 => {
             let (ty, owner, captures) = if inst != 0x33 {
-                let cell = f.local(SHARED_CELL, LocalKind::Param(0));
-                (CAPTURING, 0x30, f.operands(&[Operand::Copy(cell)]))
+                let cell = f.local(SHARED_CELL, LocalKind::Param(0), alloc);
+                (CAPTURING, 0x30, f.operands(&[Operand::Copy(cell)], alloc))
             } else {
                 (NONCAPTURING, 0x31, Range::EMPTY)
             };
-            let dest = f.local(ty, LocalKind::Temp(0));
-            let callee = f.callee(owner);
-            f.stmt(StmtKind::MakeClosure { dest, callee, captures, kind: ClosureKind::Fn }, (0, 4));
+            let dest = f.local(ty, LocalKind::Temp(0), alloc);
+            let callee = f.callee(owner, alloc);
+            f.stmt(StmtKind::MakeClosure { dest, callee, captures, kind: ClosureKind::Fn }, (0, 4), alloc);
             if inst == 0x90 {
-                let local = f.local(MEMO_FN, LocalKind::Temp(1));
-                let value = f.constant(MEMO_FN, ConstKind::FnItem { item: item(0x40), args: Range::EMPTY });
-                f.assign(local, Value::Use(value), (4, 5));
+                let local = f.local(MEMO_FN, LocalKind::Temp(1), alloc);
+                let value = f.constant(MEMO_FN, ConstKind::FnItem { item: item(0x40), args: Range::EMPTY }, alloc);
+                f.assign(local, Value::Use(value), (4, 5), alloc);
                 let id = CalleeId(fixture_index(f.body.callees.len()));
-                f.body.callees.push(Callee::Value(Operand::Copy(local)));
-                let args = f.operands(&[Operand::Move(dest)]);
-                f.stmt(StmtKind::TailCall { callee: id, args }, (5, 25));
+                f.body.callees.push(Callee::Value(Operand::Copy(local)), alloc);
+                let args = f.operands(&[Operand::Move(dest)], alloc);
+                f.stmt(StmtKind::TailCall { callee: id, args }, (5, 25), alloc);
             } else if inst == 0x82 {
                 let id = CalleeId(fixture_index(f.body.callees.len()));
-                f.body.callees.push(Callee::Value(Operand::Move(dest)));
-                f.stmt(StmtKind::TailCall { callee: id, args: Range::EMPTY }, (5, 25));
+                f.body.callees.push(Callee::Value(Operand::Move(dest)), alloc);
+                f.stmt(StmtKind::TailCall { callee: id, args: Range::EMPTY }, (5, 25), alloc);
             } else {
-                f.call(0x40, &[Operand::Move(dest)], (5, 25));
+                f.call(0x40, &[Operand::Move(dest)], (5, 25), alloc);
             }
         }
-        0x61 => f.call(0x60, &[], (0, 13)),
-        0x62 => f.call(0x61, &[], (0, 10)),
+        0x61 => f.call(0x60, &[], (0, 13), alloc),
+        0x62 => f.call(0x61, &[], (0, 10), alloc),
         0x63 => {
-            f.call(0x61, &[], (0, 10));
-            f.call(0x50, &[], (12, 24));
+            f.call(0x61, &[], (0, 10), alloc);
+            f.call(0x50, &[], (12, 24), alloc);
         }
         // A trusted blocking operation and a barrier, each local or behind a call.
         0x64..=0x67 | 0x6a => {
             let block = if inst <= 0x65 { 0x51 } else { 0x68 };
             let barrier = if matches!(inst, 0x64 | 0x6a) { 0x60 } else { 0x61 };
             let (first, second) = if inst == 0x67 { (barrier, block) } else { (block, barrier) };
-            f.call(first, &[], (0, 10));
-            f.call(second, &[], (12, 24));
+            f.call(first, &[], (0, 10), alloc);
+            f.call(second, &[], (12, 24), alloc);
         }
-        0x68 | 0x69 => f.call(0x51, &[], (0, 10)),
-        0x70 => f.call(0x99, &[], (0, 8)),
+        0x68 | 0x69 => f.call(0x51, &[], (0, 10), alloc),
+        0x70 => f.call(0x99, &[], (0, 8), alloc),
         0x71 | 0x73 => {
-            let context = f.local(SHARED_CELL, LocalKind::Param(0));
-            let place = f.local(CELL, LocalKind::Param(1));
+            let context = f.local(SHARED_CELL, LocalKind::Param(0), alloc);
+            let place = f.local(CELL, LocalKind::Param(1), alloc);
             let is_bump_alloc = inst == 0x73;
             f.stmt(
                 StmtKind::DropWith {
@@ -343,37 +345,38 @@ fn fixture(inst: u128) -> AirBody using alloc: Alloc<'_> {
                     unwind: Unwind::Continue,
                 },
                 (0, 10),
+                alloc,
             );
         }
         0x72 => {
-            f.local(EXCL_CELL, LocalKind::Param(0));
-            let ctx = f.local(SHARED_CELL, LocalKind::Param(1));
-            let one = f.constant(WORD, ConstKind::Scalar { bits: 1 });
-            f.call(0x10, &[Operand::Copy(ctx), one], (0, 10));
+            f.local(EXCL_CELL, LocalKind::Param(0), alloc);
+            let ctx = f.local(SHARED_CELL, LocalKind::Param(1), alloc);
+            let one = f.constant(WORD, ConstKind::Scalar { bits: 1 }, alloc);
+            f.call(0x10, &[Operand::Copy(ctx), one], (0, 10), alloc);
         }
         0x74 => {
-            let zero = f.constant(WORD, ConstKind::Scalar { bits: 0 });
-            f.body.cases.push(SwitchCase { value: 0, target: Block(1) });
+            let zero = f.constant(WORD, ConstKind::Scalar { bits: 0 }, alloc);
+            f.body.cases.push(SwitchCase { value: 0, target: Block(1) }, alloc);
             let cases = Range { start: 0, end: 1 };
-            f.stmt(StmtKind::SwitchInt { on: zero, cases, otherwise: Block(0) }, (0, 10));
+            f.stmt(StmtKind::SwitchInt { on: zero, cases, otherwise: Block(0) }, (0, 10), alloc);
         }
         0x75 => {
-            let one = f.constant(WORD, ConstKind::Scalar { bits: 1 });
-            let dest = f.local(WORD, LocalKind::Temp(0));
+            let one = f.constant(WORD, ConstKind::Scalar { bits: 1 }, alloc);
+            let dest = f.local(WORD, LocalKind::Temp(0), alloc);
             let kind = SuspendKind::Do { operand: one, dest };
-            f.stmt(StmtKind::Suspend { kind, resume: Block(1), drop: Block(2) }, (0, 10));
-            f.stmt(StmtKind::Return, (0, 0));
-            f.stmt(StmtKind::Cancelled, (0, 0));
+            f.stmt(StmtKind::Suspend { kind, resume: Block(1), drop: Block(2) }, (0, 10), alloc);
+            f.stmt(StmtKind::Return, (0, 0), alloc);
+            f.stmt(StmtKind::Cancelled, (0, 0), alloc);
         }
         0x76 | 0x77 => {
-            let input = f.local(BOOL, LocalKind::Param(0));
-            let cond = f.local(BOOL, LocalKind::Temp(0));
+            let input = f.local(BOOL, LocalKind::Param(0), alloc);
+            let cond = f.local(BOOL, LocalKind::Temp(0), alloc);
             let value = if inst == 0x76 {
-                f.constant(BOOL, ConstKind::Scalar { bits: 1 })
+                f.constant(BOOL, ConstKind::Scalar { bits: 1 }, alloc)
             } else {
                 Operand::Copy(input)
             };
-            f.assign(cond, Value::Use(value), (0, 1));
+            f.assign(cond, Value::Use(value), (0, 1), alloc);
             f.stmt(StmtKind::Assert {
                 cond: Operand::Copy(cond),
                 expected: true,
@@ -381,12 +384,14 @@ fn fixture(inst: u128) -> AirBody using alloc: Alloc<'_> {
                 msg: Range::EMPTY,
                 next: Block(1),
                 unwind: Unwind::Unreachable,
-            }, (1, 2));
+            }, (1, 2),
+            alloc);
             f.stmt(StmtKind::DropPlace {
                 place: cond,
                 next: Block(2),
                 unwind: Unwind::Unreachable,
-            }, (2, 3));
+            }, (2, 3),
+            alloc);
         }
         0x78 | 0x79 => {
             // Both comparisons are true, but comparing the encodings gives false.
@@ -395,68 +400,69 @@ fn fixture(inst: u128) -> AirBody using alloc: Alloc<'_> {
             } else {
                 (BinOp::Ne, 0x7fc0_0000, 0x7fc0_0000) // NaN != NaN
             };
-            let lhs = f.constant(FLOAT, ConstKind::Scalar { bits: a });
-            let rhs = f.constant(FLOAT, ConstKind::Scalar { bits: b });
-            let cond = f.local(BOOL, LocalKind::Temp(0));
-            f.assign(cond, Value::Binary { op, lhs, rhs }, (0, 1));
-            f.body.cases.push(SwitchCase { value: 1, target: Block(1) });
+            let lhs = f.constant(FLOAT, ConstKind::Scalar { bits: a }, alloc);
+            let rhs = f.constant(FLOAT, ConstKind::Scalar { bits: b }, alloc);
+            let cond = f.local(BOOL, LocalKind::Temp(0), alloc);
+            f.assign(cond, Value::Binary { op, lhs, rhs }, (0, 1), alloc);
+            f.body.cases.push(SwitchCase { value: 1, target: Block(1) }, alloc);
             let cases = Range { start: 0, end: 1 };
             f.stmt(
                 StmtKind::SwitchInt { on: Operand::Copy(cond), cases, otherwise: Block(2) },
                 (1, 2),
+                alloc,
             );
-            f.call(0x50, &[], (2, 3));
+            f.call(0x50, &[], (2, 3), alloc);
         }
         0x7a => {
             let mut params = guard(blaze_own::cap::Vec::new(), alloc);
             for j in 0..SUB_ROOTS {
-                params.push(f.local(SHARED_WORD, LocalKind::Param(j)));
+                params.push(f.local(SHARED_WORD, LocalKind::Param(j), alloc), alloc);
             }
             // Whole facts in reverse parameter order, then an Exact reborrow of the same roots.
-            let input = f.local(SHARED_WORD, LocalKind::Temp(0));
+            let input = f.local(SHARED_WORD, LocalKind::Temp(0), alloc);
             for &param in params.iter().rev() {
-                f.assign(input, Value::Use(Operand::Copy(param)), (0, 1));
+                f.assign(input, Value::Use(Operand::Copy(param)), (0, 1), alloc);
             }
             // Reborrow from the original input so call feedback cannot weaken the Exact facts.
-            let merged = f.local(SHARED_WORD, LocalKind::Temp(2));
-            f.assign(merged, Value::Use(Operand::Copy(input)), (0, 1));
-            let global = f.constant(SHARED_WORD, ConstKind::StaticAddr(item(0x21)));
-            f.assign(merged, Value::Use(global), (0, 1));
-            let word = f.project(input, Proj::Deref, WORD);
-            let reborrow = f.borrow_shared(word, SHARED_WORD);
-            f.assign(merged, Value::Use(Operand::Copy(reborrow)), (1, 2));
+            let merged = f.local(SHARED_WORD, LocalKind::Temp(2), alloc);
+            f.assign(merged, Value::Use(Operand::Copy(input)), (0, 1), alloc);
+            let global = f.constant(SHARED_WORD, ConstKind::StaticAddr(item(0x21)), alloc);
+            f.assign(merged, Value::Use(global), (0, 1), alloc);
+            let word = f.project(input, Proj::Deref, WORD, alloc);
+            let reborrow = f.borrow_shared(word, SHARED_WORD, alloc);
+            f.assign(merged, Value::Use(Operand::Copy(reborrow)), (1, 2), alloc);
             let first = Operand::Copy(params[0]);
-            f.call(0x11, &[Operand::Copy(merged), first], (2, 3));
+            f.call(0x11, &[Operand::Copy(merged), first], (2, 3), alloc);
             // Passing the slot also flows Opaque facts back into it during settlement.
-            let slot = f.borrow_shared(merged, SHARED_WORD_REF);
-            f.call(0x12, &[first, Operand::Copy(slot)], (3, 4));
+            let slot = f.borrow_shared(merged, SHARED_WORD_REF, alloc);
+            f.call(0x12, &[first, Operand::Copy(slot)], (3, 4), alloc);
         }
         0x7b | 0x7c | 0x7d | 0x84 | 0x85 => {
             // The slot initially points at our own cell. Only the destructor writes
             // the shared parameter into it, either from self or from the context.
-            let shared = f.local(SHARED_CELL, LocalKind::Param(0));
+            let shared = f.local(SHARED_CELL, LocalKind::Param(0), alloc);
             let writer = if inst == 0x85 {
                 // The slot address escapes through memory supplied by the caller.
-                let ptr = f.local(WRITER_PTR, LocalKind::Param(1));
-                f.project(ptr, Proj::Deref, WRITER)
+                let ptr = f.local(WRITER_PTR, LocalKind::Param(1), alloc);
+                f.project(ptr, Proj::Deref, WRITER, alloc)
             } else {
-                f.local(WRITER, LocalKind::Temp(2))
+                f.local(WRITER, LocalKind::Temp(2), alloc)
             };
-            let own = f.local(CELL, LocalKind::Temp(0));
-            let slot = f.borrow_shared(own, SHARED_CELL);
-            let address = f.project(writer, Proj::Field(0), SLOT_PTR);
+            let own = f.local(CELL, LocalKind::Temp(0), alloc);
+            let slot = f.borrow_shared(own, SHARED_CELL, alloc);
+            let address = f.project(writer, Proj::Field(0), SLOT_PTR, alloc);
             if inst == 0x84 {
                 // Many possible targets of one field, with the observed slot last.
                 for i in 0..SUB_ROOTS {
-                    let other = f.local(SHARED_CELL, LocalKind::Temp(3 + i));
-                    f.assign(other, Value::Use(Operand::Copy(slot)), (3, 4));
-                    f.assign(address, Value::RawAddress { place: other, mutable: true }, (4, 5));
+                    let other = f.local(SHARED_CELL, LocalKind::Temp(3 + i), alloc);
+                    f.assign(other, Value::Use(Operand::Copy(slot)), (3, 4), alloc);
+                    f.assign(address, Value::RawAddress { place: other, mutable: true }, (4, 5), alloc);
                 }
             }
-            f.assign(address, Value::RawAddress { place: slot, mutable: true }, (4, 5));
-            let source = f.project(writer, Proj::Field(1), SHARED_CELL);
+            f.assign(address, Value::RawAddress { place: slot, mutable: true }, (4, 5), alloc);
+            let source = f.project(writer, Proj::Field(1), SHARED_CELL, alloc);
             let input = if matches!(inst, 0x7b | 0x84 | 0x85) { shared } else { slot };
-            f.assign(source, Value::Use(Operand::Copy(input)), (5, 6));
+            f.assign(source, Value::Use(Operand::Copy(input)), (5, 6), alloc);
             let drop = if inst == 0x7c {
                 StmtKind::DropWith {
                     place: writer,
@@ -467,93 +473,94 @@ fn fixture(inst: u128) -> AirBody using alloc: Alloc<'_> {
                     unwind: Unwind::Continue,
                 }
             } else if inst == 0x84 {
-                let ptr = f.local(WRITER_PTR, LocalKind::Temp(3 + SUB_ROOTS));
-                f.assign(ptr, Value::RawAddress { place: writer, mutable: true }, (5, 6));
-                let place = f.project(ptr, Proj::Deref, WRITER);
+                let ptr = f.local(WRITER_PTR, LocalKind::Temp(3 + SUB_ROOTS), alloc);
+                f.assign(ptr, Value::RawAddress { place: writer, mutable: true }, (5, 6), alloc);
+                let place = f.project(ptr, Proj::Deref, WRITER, alloc);
                 StmtKind::DropPlace { place, next: Block(1), unwind: Unwind::Continue }
             } else {
                 StmtKind::DropPlace { place: writer, next: Block(1), unwind: Unwind::Continue }
             };
-            f.stmt(drop, (6, 7));
-            let one = f.constant(WORD, ConstKind::Scalar { bits: 1 });
-            f.call(0x10, &[Operand::Copy(slot), one], (8, 9));
+            f.stmt(drop, (6, 7), alloc);
+            let one = f.constant(WORD, ConstKind::Scalar { bits: 1 }, alloc);
+            f.call(0x10, &[Operand::Copy(slot), one], (8, 9), alloc);
         }
         0x7e | 0x7f => {
-            let this = f.local(WRITER_REF, LocalKind::Param(0));
-            let writer = f.project(this, Proj::Deref, WRITER);
-            let address = f.project(writer, Proj::Field(0), SLOT_PTR);
-            let slot = f.project(address, Proj::Deref, SHARED_CELL);
+            let this = f.local(WRITER_REF, LocalKind::Param(0), alloc);
+            let writer = f.project(this, Proj::Deref, WRITER, alloc);
+            let address = f.project(writer, Proj::Field(0), SLOT_PTR, alloc);
+            let slot = f.project(address, Proj::Deref, SHARED_CELL, alloc);
             let input = if inst == 0x7e {
-                f.project(writer, Proj::Field(1), SHARED_CELL)
+                f.project(writer, Proj::Field(1), SHARED_CELL, alloc)
             } else {
-                f.local(SHARED_CELL, LocalKind::Param(1))
+                f.local(SHARED_CELL, LocalKind::Param(1), alloc)
             };
-            f.stmt(StmtKind::StorePlace { place: slot, value: Operand::Copy(input) }, (0, 1));
+            f.stmt(StmtKind::StorePlace { place: slot, value: Operand::Copy(input) }, (0, 1), alloc);
         }
         0x80 => {
             // Each block depends on the next in storage order. Execution visits
             // them backwards, so every read is initialized.
-            let shared = f.local(SHARED_CELL, LocalKind::Param(0));
-            let result = f.local(SHARED_CELL, LocalKind::Temp(0));
-            f.stmt(StmtKind::Goto(Block(SUB_ROOTS + 1)), (0, 1));
+            let shared = f.local(SHARED_CELL, LocalKind::Param(0), alloc);
+            let result = f.local(SHARED_CELL, LocalKind::Temp(0), alloc);
+            f.stmt(StmtKind::Goto(Block(SUB_ROOTS + 1)), (0, 1), alloc);
             let mut dest = result;
             for i in 1..=SUB_ROOTS {
-                let src = f.local(SHARED_CELL, LocalKind::Temp(i));
-                f.assign(dest, Value::Use(Operand::Copy(src)), (1, 2));
+                let src = f.local(SHARED_CELL, LocalKind::Temp(i), alloc);
+                f.assign(dest, Value::Use(Operand::Copy(src)), (1, 2), alloc);
                 let next = if i == 1 { SUB_ROOTS + 2 } else { i - 1 };
-                f.stmt(StmtKind::Goto(Block(next)), (2, 3));
+                f.stmt(StmtKind::Goto(Block(next)), (2, 3), alloc);
                 dest = src;
             }
-            f.assign(dest, Value::Use(Operand::Copy(shared)), (3, 4));
-            f.stmt(StmtKind::Goto(Block(SUB_ROOTS)), (4, 5));
-            let one = f.constant(WORD, ConstKind::Scalar { bits: 1 });
-            f.call(0x10, &[Operand::Copy(result), one], (5, 6));
+            f.assign(dest, Value::Use(Operand::Copy(shared)), (3, 4), alloc);
+            f.stmt(StmtKind::Goto(Block(SUB_ROOTS)), (4, 5), alloc);
+            let one = f.constant(WORD, ConstKind::Scalar { bits: 1 }, alloc);
+            f.call(0x10, &[Operand::Copy(result), one], (5, 6), alloc);
         }
         0x81 => {
             let mut inputs = guard(blaze_own::cap::Vec::new(), alloc);
             for i in 0..SUB_ROOTS {
-                inputs.push(f.local(CONST_CELL_PTR, LocalKind::Param(i)));
+                inputs.push(f.local(CONST_CELL_PTR, LocalKind::Param(i), alloc), alloc);
             }
-            let dest = f.local(MUT_WORD_PTR, LocalKind::Temp(0));
+            let dest = f.local(MUT_WORD_PTR, LocalKind::Temp(0), alloc);
             for &place in inputs.iter().rev().chain(inputs.iter()) {
                 let cast = Value::Cast {
                     kind: CastKind::PtrToPtr,
                     operand: Operand::Copy(place),
                     ty: MUT_WORD_PTR,
                 };
-                f.assign(dest, cast, (0, 1));
+                f.assign(dest, cast, (0, 1), alloc);
             }
         }
         0x86 => {
             let mut inputs = guard(blaze_own::cap::Vec::new(), alloc);
             for i in 0..SUB_ROOTS {
-                inputs.push(f.local(SHARED_CELL, LocalKind::Param(i)));
+                inputs.push(f.local(SHARED_CELL, LocalKind::Param(i), alloc), alloc);
             }
-            let merged = f.local(SHARED_CELL, LocalKind::Temp(0));
+            let merged = f.local(SHARED_CELL, LocalKind::Temp(0), alloc);
             for &input in inputs.iter() {
-                f.assign(merged, Value::Use(Operand::Copy(input)), (0, 1));
+                f.assign(merged, Value::Use(Operand::Copy(input)), (0, 1), alloc);
             }
             for _ in 0..SUB_ROOTS {
-                f.call(0x11, &[Operand::Copy(merged)], (1, 2));
+                f.call(0x11, &[Operand::Copy(merged)], (1, 2), alloc);
             }
         }
         0x83 | 0x87 => {
-            let zero = f.constant(WORD, ConstKind::Scalar { bits: 0 });
-            let cond = f.local(BOOL, LocalKind::Temp(0));
-            f.assign(cond, Value::Binary { op: BinOp::Lt, lhs: zero, rhs: zero }, (0, 1));
-            f.body.cases.push(SwitchCase { value: 1, target: Block(1) });
+            let zero = f.constant(WORD, ConstKind::Scalar { bits: 0 }, alloc);
+            let cond = f.local(BOOL, LocalKind::Temp(0), alloc);
+            f.assign(cond, Value::Binary { op: BinOp::Lt, lhs: zero, rhs: zero }, (0, 1), alloc);
+            f.body.cases.push(SwitchCase { value: 1, target: Block(1) }, alloc);
             let cases = Range { start: 0, end: 1 };
             f.stmt(
                 StmtKind::SwitchInt { on: Operand::Copy(cond), cases, otherwise: Block(2) },
                 (1, 2),
+                alloc,
             );
-            f.call(0x50, &[], (2, 3));
+            f.call(0x50, &[], (2, 3), alloc);
         }
         0x88 | 0x89 | 0x8a | 0x8b => {
             let cond = if inst == 0x8b {
-                f.constant(BOOL, ConstKind::Scalar { bits: 1 })
+                f.constant(BOOL, ConstKind::Scalar { bits: 1 }, alloc)
             } else {
-                Operand::Copy(f.local(BOOL, LocalKind::Param(0)))
+                Operand::Copy(f.local(BOOL, LocalKind::Param(0), alloc))
             };
             f.stmt(StmtKind::Assert {
                 cond,
@@ -562,7 +569,8 @@ fn fixture(inst: u128) -> AirBody using alloc: Alloc<'_> {
                 msg: Range::EMPTY,
                 next: Block(2),
                 unwind: Unwind::Cleanup(Block(1)),
-            }, (1, 2));
+            }, (1, 2),
+            alloc);
             let (kind, term) = if inst == 0x88 {
                 (BlockKind::Cleanup, StmtKind::Goto(Block(1)))
             } else if inst == 0x89 || inst == 0x8b {
@@ -570,174 +578,178 @@ fn fixture(inst: u128) -> AirBody using alloc: Alloc<'_> {
             } else {
                 (BlockKind::Cleanup, StmtKind::Resume)
             };
-            f.stmt(term, (2, 3));
+            f.stmt(term, (2, 3), alloc);
             f.body.blocks[1].kind = kind;
         }
         0x8c | 0x8d => {
-            f.stmt(StmtKind::Defer(Block(1)), (1, 2));
-            f.stmt(StmtKind::Return, (2, 3));
+            f.stmt(StmtKind::Defer(Block(1)), (1, 2), alloc);
+            f.stmt(StmtKind::Return, (2, 3), alloc);
             if inst == 0x8c {
-                f.stmt(StmtKind::Goto(Block(0)), (3, 4));
+                f.stmt(StmtKind::Goto(Block(0)), (3, 4), alloc);
             }
         }
         0x8e | 0x8f => {
-            let lhs = f.constant(WORD, ConstKind::Scalar { bits: 0x8000_0000 });
-            let rhs = f.constant(WORD, ConstKind::Scalar { bits: 0xffff_ffff });
+            let lhs = f.constant(WORD, ConstKind::Scalar { bits: 0x8000_0000 }, alloc);
+            let rhs = f.constant(WORD, ConstKind::Scalar { bits: 0xffff_ffff }, alloc);
             let op = if inst == 0x8e { BinOp::Div } else { BinOp::Rem };
-            let result = f.local(WORD, LocalKind::Temp(0));
-            f.assign(result, Value::Binary { op, lhs, rhs }, (0, 1));
+            let result = f.local(WORD, LocalKind::Temp(0), alloc);
+            f.assign(result, Value::Binary { op, lhs, rhs }, (0, 1), alloc);
             // Neither overflowing operation can prove that the default edge is dead.
             let value = if inst == 0x8e { 0x8000_0000 } else { 0 };
-            f.body.cases.push(SwitchCase { value, target: Block(2) });
+            f.body.cases.push(SwitchCase { value, target: Block(2) }, alloc);
             let cases = Range { start: 0, end: 1 };
             f.stmt(
                 StmtKind::SwitchInt { on: Operand::Copy(result), cases, otherwise: Block(1) },
                 (1, 2),
+                alloc,
             );
-            f.call(0x50, &[], (2, 3));
+            f.call(0x50, &[], (2, 3), alloc);
         }
         ASCENDING | CHECKED_ASCENT | DESCENDING | HALVING | STATIONARY | SKIPPED_STEP
         | WRONG_DIRECTION | WRAPPING | CHECKED_WRAP | TWICE | ALIASED => {
-            let i = f.local(WORD, LocalKind::Param(0));
-            let n = f.local(WORD, LocalKind::Param(1));
-            let skip = f.local(BOOL, LocalKind::Param(2));
+            let i = f.local(WORD, LocalKind::Param(0), alloc);
+            let n = f.local(WORD, LocalKind::Param(1), alloc);
+            let skip = f.local(BOOL, LocalKind::Param(2), alloc);
             let (cmp, bound) = match inst {
-                CHECKED_ASCENT => (BinOp::Lt, f.word(100)),
-                DESCENDING => (BinOp::Gt, f.word(0)),
-                HALVING => (BinOp::Ne, f.word(0)),
+                CHECKED_ASCENT => (BinOp::Lt, f.word(100, alloc)),
+                DESCENDING => (BinOp::Gt, f.word(0, alloc)),
+                HALVING => (BinOp::Ne, f.word(0, alloc)),
                 WRAPPING | CHECKED_WRAP => (BinOp::Le, Operand::Copy(n)),
                 _ => (BinOp::Lt, Operand::Copy(n)),
             };
             let checked = matches!(inst, CHECKED_ASCENT | CHECKED_WRAP);
             let exit = if checked || inst == SKIPPED_STEP { Block(3) } else { Block(2) };
-            f.branch(i, cmp, bound, exit, Block(1));
+            f.branch(i, cmp, bound, exit, Block(1), alloc);
             if inst == SKIPPED_STEP {
-                f.switch(Operand::Copy(skip), Block(2), Block(0));
+                f.switch(Operand::Copy(skip), Block(2), Block(0), alloc);
             }
             if inst == ALIASED {
-                let ptr = f.local(MUT_WORD_PTR, LocalKind::Temp(0));
-                f.assign(ptr, Value::RawAddress { place: i, mutable: true }, (2, 3));
+                let ptr = f.local(MUT_WORD_PTR, LocalKind::Temp(0), alloc);
+                f.assign(ptr, Value::RawAddress { place: i, mutable: true }, (2, 3), alloc);
             }
             if checked {
-                let result = f.checked(i, BinOp::Add, 2);
-                f.assign(i, Value::Use(result), (4, 5));
+                let result = f.checked(i, BinOp::Add, 2, alloc);
+                f.assign(i, Value::Use(result), (4, 5), alloc);
             } else if inst != STATIONARY {
                 let op = match inst {
                     DESCENDING | WRONG_DIRECTION => BinOp::Sub,
                     HALVING => BinOp::Shr,
                     _ => BinOp::Add,
                 };
-                let rhs = f.word(if inst == WRAPPING { 2 } else { 1 });
-                f.assign(i, Value::Binary { op, lhs: Operand::Copy(i), rhs }, (4, 5));
+                let rhs = f.word(if inst == WRAPPING { 2 } else { 1 }, alloc);
+                f.assign(i, Value::Binary { op, lhs: Operand::Copy(i), rhs }, (4, 5), alloc);
                 if inst == TWICE {
-                    f.assign(i, Value::Binary { op, lhs: Operand::Copy(i), rhs }, (5, 6));
+                    f.assign(i, Value::Binary { op, lhs: Operand::Copy(i), rhs }, (5, 6), alloc);
                 }
             }
-            f.stmt(StmtKind::Goto(Block(0)), (5, 6));
+            f.stmt(StmtKind::Goto(Block(0)), (5, 6), alloc);
         }
         TWO_LATCHES | RESET => {
-            let n = f.local(WORD, LocalKind::Param(0));
-            let choose = f.local(BOOL, LocalKind::Param(1));
-            let positive = f.local(BOOL, LocalKind::Temp(0));
-            let copy = f.local(BOOL, LocalKind::Temp(1));
-            let exit = f.local(BOOL, LocalKind::Temp(2));
-            let zero = f.word(0);
+            let n = f.local(WORD, LocalKind::Param(0), alloc);
+            let choose = f.local(BOOL, LocalKind::Param(1), alloc);
+            let positive = f.local(BOOL, LocalKind::Temp(0), alloc);
+            let copy = f.local(BOOL, LocalKind::Temp(1), alloc);
+            let exit = f.local(BOOL, LocalKind::Temp(2), alloc);
+            let zero = f.word(0, alloc);
             f.assign(positive, Value::Binary {
                 op: BinOp::Lt, lhs: zero, rhs: Operand::Copy(n),
-            }, (0, 1));
-            f.assign(copy, Value::Use(Operand::Copy(positive)), (1, 2));
-            f.assign(exit, Value::Unary { op: UnOp::Not, operand: Operand::Copy(copy) }, (2, 3));
-            f.switch(Operand::Copy(exit), Block(1), Block(4));
-            f.switch(Operand::Copy(choose), Block(2), Block(3));
+            }, (0, 1),
+            alloc);
+            f.assign(copy, Value::Use(Operand::Copy(positive)), (1, 2), alloc);
+            f.assign(exit, Value::Unary { op: UnOp::Not, operand: Operand::Copy(copy) }, (2, 3), alloc);
+            f.switch(Operand::Copy(exit), Block(1), Block(4), alloc);
+            f.switch(Operand::Copy(choose), Block(2), Block(3), alloc);
             for op in [BinOp::Sub, BinOp::Div] {
-                let rhs = f.word(if op == BinOp::Div { 2 } else { 1 });
-                f.assign(n, Value::Binary { op, lhs: Operand::Copy(n), rhs }, (3, 4));
+                let rhs = f.word(if op == BinOp::Div { 2 } else { 1 }, alloc);
+                f.assign(n, Value::Binary { op, lhs: Operand::Copy(n), rhs }, (3, 4), alloc);
                 if inst == RESET && op == BinOp::Div {
-                    f.assign(n, Value::Use(rhs), (4, 5));
+                    f.assign(n, Value::Use(rhs), (4, 5), alloc);
                 }
-                f.stmt(StmtKind::Goto(Block(0)), (5, 6));
+                f.stmt(StmtKind::Goto(Block(0)), (5, 6), alloc);
             }
         }
         MEASURED_LOOP => {
-            let n = f.local(WORD, LocalKind::Param(0));
-            let zero = f.word(0);
-            f.branch(n, BinOp::Gt, zero, Block(2), Block(1));
-            f.assign(n, Value::Use(zero), (2, 3));
-            f.stmt(StmtKind::Goto(Block(0)), (3, 4));
+            let n = f.local(WORD, LocalKind::Param(0), alloc);
+            let zero = f.word(0, alloc);
+            f.branch(n, BinOp::Gt, zero, Block(2), Block(1), alloc);
+            f.assign(n, Value::Use(zero), (2, 3), alloc);
+            f.stmt(StmtKind::Goto(Block(0)), (3, 4), alloc);
         }
-        SPIN => f.stmt(StmtKind::Goto(Block(0)), (0, 1)),
+        SPIN => f.stmt(StmtKind::Goto(Block(0)), (0, 1), alloc),
         IRREDUCIBLE => {
-            let choose = f.local(BOOL, LocalKind::Param(0));
-            f.switch(Operand::Copy(choose), Block(1), Block(2));
-            f.stmt(StmtKind::Goto(Block(2)), (1, 2));
-            f.stmt(StmtKind::Goto(Block(1)), (2, 3));
+            let choose = f.local(BOOL, LocalKind::Param(0), alloc);
+            f.switch(Operand::Copy(choose), Block(1), Block(2), alloc);
+            f.stmt(StmtKind::Goto(Block(2)), (1, 2), alloc);
+            f.stmt(StmtKind::Goto(Block(1)), (2, 3), alloc);
         }
         NESTED | INNER_SPIN => {
-            let i = f.local(WORD, LocalKind::Param(0));
-            let n = f.local(WORD, LocalKind::Param(1));
-            let j = f.local(WORD, LocalKind::Temp(0));
-            let one = f.word(1);
-            let zero = f.word(0);
-            f.branch(i, BinOp::Lt, Operand::Copy(n), Block(5), Block(1));
-            f.assign(j, Value::Use(zero), (2, 3));
-            f.stmt(StmtKind::Goto(Block(2)), (3, 4));
-            f.branch(j, BinOp::Lt, Operand::Copy(i), Block(4), Block(3));
+            let i = f.local(WORD, LocalKind::Param(0), alloc);
+            let n = f.local(WORD, LocalKind::Param(1), alloc);
+            let j = f.local(WORD, LocalKind::Temp(0), alloc);
+            let one = f.word(1, alloc);
+            let zero = f.word(0, alloc);
+            f.branch(i, BinOp::Lt, Operand::Copy(n), Block(5), Block(1), alloc);
+            f.assign(j, Value::Use(zero), (2, 3), alloc);
+            f.stmt(StmtKind::Goto(Block(2)), (3, 4), alloc);
+            f.branch(j, BinOp::Lt, Operand::Copy(i), Block(4), Block(3), alloc);
             if inst == NESTED {
-                f.assign(j, Value::Binary { op: BinOp::Add, lhs: Operand::Copy(j), rhs: one }, (4, 5));
+                f.assign(j, Value::Binary { op: BinOp::Add, lhs: Operand::Copy(j), rhs: one }, (4, 5), alloc);
             }
-            f.stmt(StmtKind::Goto(Block(2)), (5, 6));
-            f.assign(i, Value::Binary { op: BinOp::Add, lhs: Operand::Copy(i), rhs: one }, (6, 7));
-            f.stmt(StmtKind::Goto(Block(0)), (7, 8));
+            f.stmt(StmtKind::Goto(Block(2)), (5, 6), alloc);
+            f.assign(i, Value::Binary { op: BinOp::Add, lhs: Operand::Copy(i), rhs: one }, (6, 7), alloc);
+            f.stmt(StmtKind::Goto(Block(0)), (7, 8), alloc);
         }
         SHIFT_LOOP_31 | SHIFT_LOOP_32 | SHIFT_RECUR_31 | SHIFT_RECUR_32
         | PATTERN_LOOP_1 | PATTERN_LOOP_32 | PATTERN_RECUR_1 | PATTERN_RECUR_32 => {
             let ty = if matches!(
                 inst, PATTERN_LOOP_1 | PATTERN_LOOP_32 | PATTERN_RECUR_1 | PATTERN_RECUR_32
             ) {
-                f.body.tys.push(PortableTy::Pattern { base: WORD, members: Range::EMPTY })
+                f.body.tys.push(PortableTy::Pattern { base: WORD, members: Range::EMPTY }, alloc)
             } else {
                 WORD
             };
-            let n = f.local(ty, LocalKind::Param(0));
-            let zero = f.word(0);
-            f.branch(n, BinOp::Gt, zero, Block(2), Block(1));
+            let n = f.local(ty, LocalKind::Param(0), alloc);
+            let zero = f.word(0, alloc);
+            f.branch(n, BinOp::Gt, zero, Block(2), Block(1), alloc);
             let rhs = f.word(match inst {
                 PATTERN_LOOP_1 | PATTERN_RECUR_1 => 1,
                 SHIFT_LOOP_31 | SHIFT_RECUR_31 => 31,
                 _ => 32,
-            });
+            },
+            alloc);
             let shifted = Value::Binary { op: BinOp::Shr, lhs: Operand::Copy(n), rhs };
             if matches!(inst, SHIFT_LOOP_31 | SHIFT_LOOP_32 | PATTERN_LOOP_1 | PATTERN_LOOP_32) {
-                f.assign(n, shifted, (2, 3));
-                f.stmt(StmtKind::Goto(Block(0)), (3, 4));
+                f.assign(n, shifted, (2, 3), alloc);
+                f.stmt(StmtKind::Goto(Block(0)), (3, 4), alloc);
             } else {
-                let tmp = f.local(ty, LocalKind::Temp(0));
-                f.assign(tmp, shifted, (2, 3));
-                f.call(inst, &[Operand::Copy(tmp)], (3, 4));
+                let tmp = f.local(ty, LocalKind::Temp(0), alloc);
+                f.assign(tmp, shifted, (2, 3), alloc);
+                f.call(inst, &[Operand::Copy(tmp)], (3, 4), alloc);
             }
         }
         SHRINK | SHRINK_TWO_WEAK | SHRINK_TWO | CHECKED_SHRINK_TWO => {
-            let slice = f.body.tys.push(PortableTy::Slice(WORD));
-            let shared = f.body.tys.push(PortableTy::SharedRef(slice));
-            let rem = f.local(shared, LocalKind::Param(0));
-            let data = f.project(rem, Proj::Deref, slice);
-            let len = f.local(WORD, LocalKind::Temp(0));
+            let slice = f.body.tys.push(PortableTy::Slice(WORD), alloc);
+            let shared = f.body.tys.push(PortableTy::SharedRef(slice), alloc);
+            let rem = f.local(shared, LocalKind::Param(0), alloc);
+            let data = f.project(rem, Proj::Deref, slice, alloc);
+            let len = f.local(WORD, LocalKind::Temp(0), alloc);
             let (op, bound) = if inst == SHRINK_TWO {
-                (BinOp::Ge, f.word(2))
+                (BinOp::Ge, f.word(2, alloc))
             } else {
-                (BinOp::Gt, f.word(0))
+                (BinOp::Gt, f.word(0, alloc))
             };
-            f.assign(len, Value::Len(data), (0, 1));
+            f.assign(len, Value::Len(data), (0, 1), alloc);
             let exit = if inst == CHECKED_SHRINK_TWO { Block(3) } else { Block(2) };
-            f.branch(len, op, bound, exit, Block(1));
+            f.branch(len, op, bound, exit, Block(1), alloc);
             if inst == CHECKED_SHRINK_TWO {
-                let current = f.local(WORD, LocalKind::Temp(1));
-                let cond = f.local(BOOL, LocalKind::Temp(2));
-                let rhs = f.word(2);
-                f.assign(current, Value::Len(data), (2, 3));
+                let current = f.local(WORD, LocalKind::Temp(1), alloc);
+                let cond = f.local(BOOL, LocalKind::Temp(2), alloc);
+                let rhs = f.word(2, alloc);
+                f.assign(current, Value::Len(data), (2, 3), alloc);
                 f.assign(cond, Value::Binary {
                     op: BinOp::Ge, lhs: Operand::Copy(current), rhs,
-                }, (3, 4));
+                }, (3, 4),
+                alloc);
                 f.stmt(StmtKind::Assert {
                     cond: Operand::Copy(cond),
                     expected: true,
@@ -745,31 +757,32 @@ fn fixture(inst: u128) -> AirBody using alloc: Alloc<'_> {
                     msg: Range::EMPTY,
                     next: Block(2),
                     unwind: Unwind::Unreachable,
-                }, (4, 5));
+                }, (4, 5),
+                alloc);
             }
             let to = u32::from(inst != SHRINK);
-            let tail = f.project(data, Proj::Subslice { from: 1, to, from_end: true }, slice);
-            f.borrow(rem, tail, BorrowKind::Shared);
-            f.stmt(StmtKind::Goto(Block(0)), (4, 5));
+            let tail = f.project(data, Proj::Subslice { from: 1, to, from_end: true }, slice, alloc);
+            f.borrow(rem, tail, BorrowKind::Shared, alloc);
+            f.stmt(StmtKind::Goto(Block(0)), (4, 5), alloc);
         }
         ITERATE | RESET_ITER | NOT_NEXT | ALIASED_ITER | MUTATING_ITER_LOOP => {
-            let iter = f.local(ITER, LocalKind::Param(0));
-            let initial = f.local(ITER, LocalKind::Param(1));
-            let shared = f.local(CONST_CELL_PTR, LocalKind::Param(2));
-            let receiver = f.local(ITER_REF, LocalKind::Temp(0));
-            let option = f.local(OPTION, LocalKind::Temp(1));
-            let tag = f.local(WORD, LocalKind::Temp(2));
+            let iter = f.local(ITER, LocalKind::Param(0), alloc);
+            let initial = f.local(ITER, LocalKind::Param(1), alloc);
+            let shared = f.local(CONST_CELL_PTR, LocalKind::Param(2), alloc);
+            let receiver = f.local(ITER_REF, LocalKind::Temp(0), alloc);
+            let option = f.local(OPTION, LocalKind::Temp(1), alloc);
+            let tag = f.local(WORD, LocalKind::Temp(2), alloc);
             let header = u32::from(inst == ALIASED_ITER);
             if inst == ALIASED_ITER {
                 // A preheader address escapes the loop-local use checks.
-                let ptr_ty = f.body.tys.push(PortableTy::RawMut(ITER));
-                let ptr = f.local(ptr_ty, LocalKind::Temp(3));
-                f.assign(ptr, Value::RawAddress { place: iter, mutable: true }, (0, 1));
-                f.stmt(StmtKind::Goto(Block(header)), (0, 1));
+                let ptr_ty = f.body.tys.push(PortableTy::RawMut(ITER), alloc);
+                let ptr = f.local(ptr_ty, LocalKind::Temp(3), alloc);
+                f.assign(ptr, Value::RawAddress { place: iter, mutable: true }, (0, 1), alloc);
+                f.stmt(StmtKind::Goto(Block(header)), (0, 1), alloc);
             }
-            f.borrow(receiver, iter, BorrowKind::Mut);
-            let callee = f.callee(if inst == NOT_NEXT { NOT_NEXT } else { NEXT });
-            let args = f.operands(&[Operand::Move(receiver)]);
+            f.borrow(receiver, iter, BorrowKind::Mut, alloc);
+            let callee = f.callee(if inst == NOT_NEXT { NOT_NEXT } else { NEXT }, alloc);
+            let args = f.operands(&[Operand::Move(receiver)], alloc);
             f.stmt(StmtKind::CallPoly {
                 callee,
                 witness_args: Range::EMPTY,
@@ -778,31 +791,33 @@ fn fixture(inst: u128) -> AirBody using alloc: Alloc<'_> {
                 dest: Some(option),
                 next: Some(Block(header + 1)),
                 unwind: Unwind::Continue,
-            }, (1, 2));
-            f.assign(tag, Value::Discriminant(option), (2, 3));
-            f.switch(Operand::Copy(tag), Block(header + 3), Block(header + 2));
+            }, (1, 2),
+            alloc);
+            f.assign(tag, Value::Discriminant(option), (2, 3), alloc);
+            f.switch(Operand::Copy(tag), Block(header + 3), Block(header + 2), alloc);
             if inst == RESET_ITER {
-                f.assign(iter, Value::Use(Operand::Copy(initial)), (4, 5));
+                f.assign(iter, Value::Use(Operand::Copy(initial)), (4, 5), alloc);
             } else if inst == MUTATING_ITER_LOOP {
-                let writable = f.local(MUT_WORD_PTR, LocalKind::Temp(3));
+                let writable = f.local(MUT_WORD_PTR, LocalKind::Temp(3), alloc);
                 f.assign(writable, Value::Cast {
                     kind: CastKind::PtrToPtr, operand: Operand::Copy(shared), ty: MUT_WORD_PTR,
-                }, (4, 5));
+                }, (4, 5),
+                alloc);
             }
-            f.stmt(StmtKind::Goto(Block(header)), (5, 6));
+            f.stmt(StmtKind::Goto(Block(header)), (5, 6), alloc);
         }
         BARE_DOWNCAST => {
-            let value = f.local(OPTION, LocalKind::Param(0));
-            let variant = f.project(value, Proj::Downcast(1), OPTION);
-            f.call(inst, &[Operand::Move(variant)], (0, 1));
+            let value = f.local(OPTION, LocalKind::Param(0), alloc);
+            let variant = f.project(value, Proj::Downcast(1), OPTION, alloc);
+            f.call(inst, &[Operand::Move(variant)], (0, 1), alloc);
         }
         INDIRECT_SELF => {
             let args = Range::EMPTY;
-            let ty = f.body.tys.push(PortableTy::FnDef { item: item(inst), args });
-            let function = f.constant(ty, ConstKind::FnItem { item: item(inst), args });
+            let ty = f.body.tys.push(PortableTy::FnDef { item: item(inst), args }, alloc);
+            let function = f.constant(ty, ConstKind::FnItem { item: item(inst), args }, alloc);
             let callee = CalleeId(fixture_index(f.body.callees.len()));
-            f.body.callees.push(Callee::Value(function));
-            f.stmt(StmtKind::TailCall { callee, args }, (0, 1));
+            f.body.callees.push(Callee::Value(function), alloc);
+            f.stmt(StmtKind::TailCall { callee, args }, (0, 1), alloc);
         }
         SHARED_NEXT | OWNED_NEXT => {
             // The recursive link is either &Node (possibly cyclic) or Box<Node>.
@@ -811,84 +826,85 @@ fn fixture(inst: u128) -> AirBody using alloc: Alloc<'_> {
             } else {
                 (BOXED_CELL, Proj::DerefBox)
             };
-            let node = f.local(link, LocalKind::Param(0));
-            let data = f.project(node, hop, CELL);
-            let has_next = f.project(data, Proj::Field(1), BOOL);
-            f.switch(Operand::Copy(has_next), Block(2), Block(1));
-            let next = f.project(data, Proj::Field(0), link);
+            let node = f.local(link, LocalKind::Param(0), alloc);
+            let data = f.project(node, hop, CELL, alloc);
+            let has_next = f.project(data, Proj::Field(1), BOOL, alloc);
+            f.switch(Operand::Copy(has_next), Block(2), Block(1), alloc);
+            let next = f.project(data, Proj::Field(0), link, alloc);
             let arg = if inst == SHARED_NEXT { Operand::Copy(next) } else { Operand::Move(next) };
-            f.call(inst, &[arg], (0, 1));
+            f.call(inst, &[arg], (0, 1), alloc);
         }
         WHOLE_SLICE | SLICE_TAIL | RAW_TAIL | TRIM_END | ABSOLUTE_END | RAW_TWO_WEAK | RAW_TWO => {
-            let slice = f.body.tys.push(PortableTy::Slice(WORD));
+            let slice = f.body.tys.push(PortableTy::Slice(WORD), alloc);
             let raw = matches!(inst, RAW_TAIL | RAW_TWO_WEAK | RAW_TWO);
             let pointer = f.body.tys.push(if raw {
                 PortableTy::RawConst(slice)
             } else {
                 PortableTy::SharedRef(slice)
-            });
-            let param = f.local(pointer, LocalKind::Param(0));
-            let data = f.project(param, Proj::Deref, slice);
-            let len = f.local(WORD, LocalKind::Temp(0));
+            },
+            alloc);
+            let param = f.local(pointer, LocalKind::Param(0), alloc);
+            let data = f.project(param, Proj::Deref, slice, alloc);
+            let len = f.local(WORD, LocalKind::Temp(0), alloc);
             let (op, bound) = if inst == RAW_TWO {
-                (BinOp::Ge, f.word(2))
+                (BinOp::Ge, f.word(2, alloc))
             } else {
-                (BinOp::Gt, f.word(0))
+                (BinOp::Gt, f.word(0, alloc))
             };
-            f.assign(len, Value::Len(data), (0, 1));
-            f.branch(len, op, bound, Block(2), Block(1));
+            f.assign(len, Value::Len(data), (0, 1), alloc);
+            f.branch(len, op, bound, Block(2), Block(1), alloc);
             let from = u32::from(inst == SLICE_TAIL || raw);
             let to = u32::from(matches!(inst, TRIM_END | ABSOLUTE_END | RAW_TWO_WEAK | RAW_TWO));
             let from_end = inst != ABSOLUTE_END;
-            let part = f.project(data, Proj::Subslice { from, to, from_end }, slice);
+            let part = f.project(data, Proj::Subslice { from, to, from_end }, slice, alloc);
             let arg = if raw {
-                let dest = f.local(pointer, LocalKind::Temp(1));
-                f.assign(dest, Value::RawAddress { place: part, mutable: false }, (2, 3));
+                let dest = f.local(pointer, LocalKind::Temp(1), alloc);
+                f.assign(dest, Value::RawAddress { place: part, mutable: false }, (2, 3), alloc);
                 dest
             } else {
-                f.borrow_shared(part, pointer)
+                f.borrow_shared(part, pointer, alloc)
             };
-            f.call(inst, &[Operand::Copy(arg)], (3, 4));
+            f.call(inst, &[Operand::Copy(arg)], (3, 4), alloc);
         }
         COMMON_SECOND => {
-            let a = f.local(WORD, LocalKind::Param(0));
-            let b = f.local(WORD, LocalKind::Param(1));
-            let x = f.local(WORD, LocalKind::Temp(0));
-            let y = f.local(WORD, LocalKind::Temp(1));
-            let zero = f.word(0);
-            let one = f.word(1);
-            f.branch(b, BinOp::Gt, zero, Block(5), Block(1));
-            f.assign(y, Value::Binary { op: BinOp::Sub, lhs: Operand::Copy(b), rhs: one }, (2, 3));
-            f.branch(a, BinOp::Gt, zero, Block(4), Block(2));
-            f.assign(x, Value::Binary { op: BinOp::Sub, lhs: Operand::Copy(a), rhs: one }, (3, 4));
-            f.call(inst, &[Operand::Copy(x), Operand::Copy(y)], (4, 5));
-            f.stmt(StmtKind::Return, (5, 6));
-            f.call(inst, &[one, Operand::Copy(y)], (6, 7));
+            let a = f.local(WORD, LocalKind::Param(0), alloc);
+            let b = f.local(WORD, LocalKind::Param(1), alloc);
+            let x = f.local(WORD, LocalKind::Temp(0), alloc);
+            let y = f.local(WORD, LocalKind::Temp(1), alloc);
+            let zero = f.word(0, alloc);
+            let one = f.word(1, alloc);
+            f.branch(b, BinOp::Gt, zero, Block(5), Block(1), alloc);
+            f.assign(y, Value::Binary { op: BinOp::Sub, lhs: Operand::Copy(b), rhs: one }, (2, 3), alloc);
+            f.branch(a, BinOp::Gt, zero, Block(4), Block(2), alloc);
+            f.assign(x, Value::Binary { op: BinOp::Sub, lhs: Operand::Copy(a), rhs: one }, (3, 4), alloc);
+            f.call(inst, &[Operand::Copy(x), Operand::Copy(y)], (4, 5), alloc);
+            f.stmt(StmtKind::Return, (5, 6), alloc);
+            f.call(inst, &[one, Operand::Copy(y)], (6, 7), alloc);
         }
         ALTERNATING => {
             // (1, 0) -> (0, 1) -> (1, 0), despite a strict decrease on each edge.
-            let a = f.local(WORD, LocalKind::Param(0));
-            let b = f.local(WORD, LocalKind::Param(1));
-            let x = f.local(WORD, LocalKind::Temp(0));
-            let y = f.local(WORD, LocalKind::Temp(1));
-            let zero = f.word(0);
-            let one = f.word(1);
-            f.branch(a, BinOp::Gt, zero, Block(3), Block(1));
-            f.assign(x, Value::Binary { op: BinOp::Sub, lhs: Operand::Copy(a), rhs: one }, (2, 3));
-            f.call(inst, &[Operand::Copy(x), one], (3, 4));
-            f.stmt(StmtKind::Return, (4, 5));
-            f.branch(b, BinOp::Gt, zero, Block(5), Block(4));
-            f.assign(y, Value::Binary { op: BinOp::Sub, lhs: Operand::Copy(b), rhs: one }, (6, 7));
-            f.call(inst, &[one, Operand::Copy(y)], (7, 8));
+            let a = f.local(WORD, LocalKind::Param(0), alloc);
+            let b = f.local(WORD, LocalKind::Param(1), alloc);
+            let x = f.local(WORD, LocalKind::Temp(0), alloc);
+            let y = f.local(WORD, LocalKind::Temp(1), alloc);
+            let zero = f.word(0, alloc);
+            let one = f.word(1, alloc);
+            f.branch(a, BinOp::Gt, zero, Block(3), Block(1), alloc);
+            f.assign(x, Value::Binary { op: BinOp::Sub, lhs: Operand::Copy(a), rhs: one }, (2, 3), alloc);
+            f.call(inst, &[Operand::Copy(x), one], (3, 4), alloc);
+            f.stmt(StmtKind::Return, (4, 5), alloc);
+            f.branch(b, BinOp::Gt, zero, Block(5), Block(4), alloc);
+            f.assign(y, Value::Binary { op: BinOp::Sub, lhs: Operand::Copy(b), rhs: one }, (6, 7), alloc);
+            f.call(inst, &[one, Operand::Copy(y)], (7, 8), alloc);
         }
-        RECUR | INTRINSIC_SELF => f.call(inst, &[], (0, 1)),
+        RECUR | INTRINSIC_SELF => f.call(inst, &[], (0, 1), alloc),
         DECREASES | CERTIFIED_CALL | UNRANKED_CALL | UNCERTIFIED_CALL | LOCAL_LEFT | LOCAL_RIGHT
         | SHARED_LEFT | SHARED_RIGHT | MISMATCH_LEFT | MISMATCH_RIGHT => {
             // f(n) calls f(0) only for positive n. The supplied proof covers
             // this decrease, which isn't a subtraction, shift or division.
-            let n = f.local(WORD, LocalKind::Param(0));
-            let zero = f.word(0);
-            f.branch(n, BinOp::Gt, zero, Block(2), Block(1));
+            let n = f.local(WORD, LocalKind::Param(0), alloc);
+            let zero = f.word(0, alloc);
+            f.branch(n, BinOp::Gt, zero, Block(2), Block(1), alloc);
             let target = match inst {
                 LOCAL_LEFT => LOCAL_RIGHT,
                 LOCAL_RIGHT => LOCAL_LEFT,
@@ -898,33 +914,33 @@ fn fixture(inst: u128) -> AirBody using alloc: Alloc<'_> {
                 MISMATCH_RIGHT => MISMATCH_LEFT,
                 direct => direct,
             };
-            f.call(target, &[zero], (2, 3));
+            f.call(target, &[zero], (2, 3), alloc);
         }
         CHECKED_RECUR | TRAPPING_RECUR | UNGUARDED => {
-            let n = f.local(WORD, LocalKind::Param(0));
+            let n = f.local(WORD, LocalKind::Param(0), alloc);
             if inst == CHECKED_RECUR {
-                let zero = f.word(0);
-                f.branch(n, BinOp::Gt, zero, Block(3), Block(1));
+                let zero = f.word(0, alloc);
+                f.branch(n, BinOp::Gt, zero, Block(3), Block(1), alloc);
             }
             let smaller = if inst == UNGUARDED {
-                let tmp = f.local(WORD, LocalKind::Temp(0));
-                let rhs = f.word(1);
-                f.assign(tmp, Value::Binary { op: BinOp::Sub, lhs: Operand::Copy(n), rhs }, (1, 2));
+                let tmp = f.local(WORD, LocalKind::Temp(0), alloc);
+                let rhs = f.word(1, alloc);
+                f.assign(tmp, Value::Binary { op: BinOp::Sub, lhs: Operand::Copy(n), rhs }, (1, 2), alloc);
                 Operand::Copy(tmp)
             } else {
-                f.checked(n, BinOp::Sub, 1)
+                f.checked(n, BinOp::Sub, 1, alloc)
             };
-            f.call(inst, &[smaller], (4, 5));
+            f.call(inst, &[smaller], (4, 5), alloc);
         }
         EVEN | ODD | FIRST | SECOND => {
-            let a = f.local(WORD, LocalKind::Param(0));
-            let b = f.local(WORD, LocalKind::Param(1));
+            let a = f.local(WORD, LocalKind::Param(0), alloc);
+            let b = f.local(WORD, LocalKind::Param(1), alloc);
             let n = if inst == SECOND { b } else { a };
-            let tmp = f.local(WORD, LocalKind::Temp(0));
-            let zero = f.word(0);
-            let rhs = f.word(1);
-            f.branch(n, BinOp::Gt, zero, Block(2), Block(1));
-            f.assign(tmp, Value::Binary { op: BinOp::Sub, lhs: Operand::Copy(n), rhs }, (2, 3));
+            let tmp = f.local(WORD, LocalKind::Temp(0), alloc);
+            let zero = f.word(0, alloc);
+            let rhs = f.word(1, alloc);
+            f.branch(n, BinOp::Gt, zero, Block(2), Block(1), alloc);
+            f.assign(tmp, Value::Binary { op: BinOp::Sub, lhs: Operand::Copy(n), rhs }, (2, 3), alloc);
             let args = if inst == SECOND { [a, tmp] } else { [tmp, b] };
             let target = match inst {
                 EVEN => ODD,
@@ -932,12 +948,12 @@ fn fixture(inst: u128) -> AirBody using alloc: Alloc<'_> {
                 FIRST => SECOND,
                 _ => FIRST,
             };
-            f.call(target, &args.map(Operand::Copy), (3, 4));
+            f.call(target, &args.map(Operand::Copy), (3, 4), alloc);
         }
         _ => panic!("no body k{inst:x}"),
     }
     if !matches!(inst, 0x75 | 0x82 | 0x8c | 0x90 | INDIRECT_SELF) {
-        f.stmt(StmtKind::Return, (0, 0));
+        f.stmt(StmtKind::Return, (0, 0), alloc);
     }
     let Fixture { body, .. } = f;
     body.finish()
@@ -950,7 +966,7 @@ struct Fixture {
 }
 
 impl Fixture {
-    fn local(&mut self, ty: AirTy, kind: LocalKind) -> PlaceId using alloc: Alloc<'_> {
+    fn local(&mut self, ty: AirTy, kind: LocalKind, alloc: Alloc<'_>) -> PlaceId {
         let local = Local(fixture_index(self.body.locals.len()));
         let place = PlaceId(fixture_index(self.body.places.len()));
         self.body.locals.push(LocalDecl {
@@ -959,12 +975,13 @@ impl Fixture {
             mutable: true,
             drop_context: None,
             region_alloc: false,
-        });
-        self.body.places.push(Place { local, ty, parent: None, projection: None });
+        },
+        alloc);
+        self.body.places.push(Place { local, ty, parent: None, projection: None }, alloc);
         place
     }
 
-    fn project(&mut self, base: PlaceId, projection: Proj, ty: AirTy) -> PlaceId using alloc: Alloc<'_>
+    fn project(&mut self, base: PlaceId, projection: Proj, ty: AirTy, alloc: Alloc<'_>) -> PlaceId
     {
         let place = PlaceId(fixture_index(self.body.places.len()));
         let local = self.body.places[base.index()].local;
@@ -973,23 +990,24 @@ impl Fixture {
             ty,
             parent: Some(base),
             projection: Some(projection),
-        });
+        },
+        alloc);
         place
     }
 
-    fn constant(&mut self, ty: AirTy, kind: ConstKind) -> Operand using alloc: Alloc<'_> {
+    fn constant(&mut self, ty: AirTy, kind: ConstKind, alloc: Alloc<'_>) -> Operand {
         let id = ConstId(fixture_index(self.body.consts.len()));
-        self.body.consts.push(ConstDecl { ty, kind });
+        self.body.consts.push(ConstDecl { ty, kind }, alloc);
         Operand::Const(id)
     }
 
-    fn operands(&mut self, ops: &[Operand]) -> Range using alloc: Alloc<'_> {
+    fn operands(&mut self, ops: &[Operand], alloc: Alloc<'_>) -> Range {
         let start = fixture_index(self.body.operands.len());
-        self.body.operands.extend_from_slice(ops);
+        self.body.operands.extend_from_slice(ops, alloc);
         Range { start, end: fixture_index(self.body.operands.len()) }
     }
 
-    fn callee(&mut self, key: u128) -> CalleeId using alloc: Alloc<'_> {
+    fn callee(&mut self, key: u128, alloc: Alloc<'_>) -> CalleeId {
         let id = CalleeId(fixture_index(self.body.callees.len()));
         let item = item(key);
         let args = Range::EMPTY;
@@ -998,14 +1016,14 @@ impl Fixture {
         } else {
             Callee::FnItem { item, args }
         };
-        self.body.callees.push(callee);
+        self.body.callees.push(callee, alloc);
         id
     }
 
-    fn call(&mut self, key: u128, args: &[Operand], span: (u32, u32)) using alloc: Alloc<'_>
+    fn call(&mut self, key: u128, args: &[Operand], span: (u32, u32), alloc: Alloc<'_>)
     {
-        let callee = self.callee(key);
-        let args = self.operands(args);
+        let callee = self.callee(key, alloc);
+        let args = self.operands(args, alloc);
         let next = Some(Block(fixture_index(self.body.blocks.len() + 1)));
         let dest = Some(PlaceId(0));
         let unwind = Unwind::Continue;
@@ -1022,50 +1040,50 @@ impl Fixture {
                 unwind,
             }
         };
-        self.stmt(stmt, span);
+        self.stmt(stmt, span, alloc);
     }
 
-    fn borrow_shared(&mut self, place: PlaceId, ty: AirTy) -> PlaceId using alloc: Alloc<'_> {
-        let dest = self.local(ty, LocalKind::Temp(1));
-        self.borrow(dest, place, BorrowKind::Shared);
+    fn borrow_shared(&mut self, place: PlaceId, ty: AirTy, alloc: Alloc<'_>) -> PlaceId {
+        let dest = self.local(ty, LocalKind::Temp(1), alloc);
+        self.borrow(dest, place, BorrowKind::Shared, alloc);
         dest
     }
 
-    fn borrow(&mut self, dest: PlaceId, place: PlaceId, kind: BorrowKind) using alloc: Alloc<'_> {
+    fn borrow(&mut self, dest: PlaceId, place: PlaceId, kind: BorrowKind, alloc: Alloc<'_>) {
         let statement = fixture_index(self.body.statements.len());
         let loan = fixture_index(self.body.loans.len());
         let origin = self.body.origins;
         self.body.origins += 1;
-        self.body.loans.push(LoanDecl { place, kind, origin, statement });
-        self.stmt(StmtKind::BorrowPlace { dest, place, kind, loan }, (0, 3));
+        self.body.loans.push(LoanDecl { place, kind, origin, statement }, alloc);
+        self.stmt(StmtKind::BorrowPlace { dest, place, kind, loan }, (0, 3), alloc);
     }
 
-    fn word(&mut self, bits: u128) -> Operand using alloc: Alloc<'_> {
-        self.constant(WORD, ConstKind::Scalar { bits })
+    fn word(&mut self, bits: u128, alloc: Alloc<'_>) -> Operand {
+        self.constant(WORD, ConstKind::Scalar { bits }, alloc)
     }
 
-    fn switch(&mut self, on: Operand, zero: Block, otherwise: Block) using alloc: Alloc<'_> {
+    fn switch(&mut self, on: Operand, zero: Block, otherwise: Block, alloc: Alloc<'_>) {
         let start = fixture_index(self.body.cases.len());
-        self.body.cases.push(SwitchCase { value: 0, target: zero });
+        self.body.cases.push(SwitchCase { value: 0, target: zero }, alloc);
         let cases = Range { start, end: start + 1 };
-        self.stmt(StmtKind::SwitchInt { on, cases, otherwise }, (1, 2));
+        self.stmt(StmtKind::SwitchInt { on, cases, otherwise }, (1, 2), alloc);
     }
 
-    fn branch(&mut self, input: PlaceId, op: BinOp, rhs: Operand, no: Block, yes: Block)
-    using alloc: Alloc<'_> {
-        let cond = self.local(BOOL, LocalKind::Temp(fixture_index(self.body.locals.len())));
-        self.assign(cond, Value::Binary { op, lhs: Operand::Copy(input), rhs }, (0, 1));
-        self.switch(Operand::Copy(cond), no, yes);
+    fn branch(&mut self, input: PlaceId, op: BinOp, rhs: Operand, no: Block, yes: Block, alloc: Alloc<'_>)
+{
+        let cond = self.local(BOOL, LocalKind::Temp(fixture_index(self.body.locals.len())), alloc);
+        self.assign(cond, Value::Binary { op, lhs: Operand::Copy(input), rhs }, (0, 1), alloc);
+        self.switch(Operand::Copy(cond), no, yes, alloc);
     }
 
-    fn checked(&mut self, input: PlaceId, op: BinOp, step: u128) -> Operand using alloc: Alloc<'_> {
-        let fields = self.body.tys.push_list(&[WORD, BOOL]);
-        let ty = self.body.tys.push(PortableTy::Tuple(fields));
-        let pair = self.local(ty, LocalKind::Temp(fixture_index(self.body.locals.len())));
-        let result = self.project(pair, Proj::Field(0), WORD);
-        let overflow = self.project(pair, Proj::Field(1), BOOL);
-        let rhs = self.word(step);
-        self.assign(pair, Value::CheckedBinary { op, lhs: Operand::Copy(input), rhs }, (2, 3));
+    fn checked(&mut self, input: PlaceId, op: BinOp, step: u128, alloc: Alloc<'_>) -> Operand {
+        let fields = self.body.tys.push_list(&[WORD, BOOL], alloc);
+        let ty = self.body.tys.push(PortableTy::Tuple(fields), alloc);
+        let pair = self.local(ty, LocalKind::Temp(fixture_index(self.body.locals.len())), alloc);
+        let result = self.project(pair, Proj::Field(0), WORD, alloc);
+        let overflow = self.project(pair, Proj::Field(1), BOOL, alloc);
+        let rhs = self.word(step, alloc);
+        self.assign(pair, Value::CheckedBinary { op, lhs: Operand::Copy(input), rhs }, (2, 3), alloc);
         let next = Block(fixture_index(self.body.blocks.len() + 1));
         self.stmt(StmtKind::Assert {
             cond: Operand::Copy(overflow),
@@ -1074,24 +1092,26 @@ impl Fixture {
             msg: Range::EMPTY,
             next,
             unwind: Unwind::Unreachable,
-        }, (3, 4));
+        }, (3, 4),
+        alloc);
         Operand::Copy(result)
     }
 
-    fn assign(&mut self, dest: PlaceId, value: Value, span: (u32, u32)) using alloc: Alloc<'_>
+    fn assign(&mut self, dest: PlaceId, value: Value, span: (u32, u32), alloc: Alloc<'_>)
     {
-        self.stmt(StmtKind::Assign { dest, value }, span);
+        self.stmt(StmtKind::Assign { dest, value }, span, alloc);
     }
 
-    fn stmt(&mut self, kind: StmtKind, (lo, hi): (u32, u32)) using alloc: Alloc<'_>
+    fn stmt(&mut self, kind: StmtKind, (lo, hi): (u32, u32), alloc: Alloc<'_>)
     {
-        self.body.statements.push(Statement { kind, span: Span { lo, hi } });
+        self.body.statements.push(Statement { kind, span: Span { lo, hi } }, alloc);
         if kind.is_terminator() {
             let end = fixture_index(self.body.statements.len());
             self.body.blocks.push(BlockDecl {
                 stmts: Range { start: self.block_start, end },
                 kind: BlockKind::Normal,
-            });
+            },
+            alloc);
             self.block_start = end;
         }
     }
@@ -1277,11 +1297,12 @@ impl<'w> Source for Src<'w> {
     fn ask(
         &mut self,
         inst: u128,
-    ) -> Result<Answer<Known<u128>, u128>, ScanError<Infallible>> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Answer<Known<u128>, u128>, ScanError<Infallible>> {
         if self.world.pending.contains(&inst) {
             return Ok(Answer::Need(inst));
         }
-        let body = guard(fixture(inst), alloc);
+        let body = guard(fixture(inst, alloc), alloc);
         let verified =
             body.verify().unwrap_or_else(|e| panic!("k{inst:x} AIR verification failed: {e:?}"));
         let facts = Facts {
@@ -1294,7 +1315,7 @@ impl<'w> Source for Src<'w> {
             },
             inst,
         };
-        Ok(match scan(verified, &facts)? {
+        Ok(match scan(verified, &facts, alloc)? {
             Answer::Have(mut s) => {
                 if matches!(inst, 0x64..=0x67 | 0x69 | 0x6a) {
                     s.trusted = EffectSet::BLOCK;
@@ -1306,11 +1327,11 @@ impl<'w> Source for Src<'w> {
     }
 }
 
-fn solved(world: &World, roots: &[u128]) -> Solver<u128> using alloc: Alloc<'_> {
+fn solved(world: &World, roots: &[u128], alloc: Alloc<'_>) -> Solver<u128> {
     let mut solver = guard(Solver::new(), alloc);
     let mut src = Src { world };
     for &root in roots {
-        match solver.solve(root, &mut src) {
+        match solver.solve(root, &mut src, alloc) {
             Ok(Answer::Have(())) => {}
             Ok(Answer::Need(n)) => panic!("needs k{n:x}"),
             Err(e) => panic!("{e:?}"),
@@ -1321,8 +1342,8 @@ fn solved(world: &World, roots: &[u128]) -> Solver<u128> using alloc: Alloc<'_> 
 
 fn judged(root: u128) -> Judged<u128> {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
-        let solver = guard(solved(&WORLD, &[root]), alloc);
+    {
+        let solver = guard(solved(&WORLD, &[root], alloc), alloc);
         match solver.summary(root) {
             Some(s) => judge(s),
             None => panic!("k{root:x} not settled"),
@@ -1339,11 +1360,11 @@ fn substitutions_join_in_argument_and_root_order() {
     use crate::{Mode, Root, Sub};
 
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
-        let body = guard(fixture(0x7a), alloc);
+    {
+        let body = guard(fixture(0x7a, alloc), alloc);
         let Ok(verified) = body.verify() else { panic!("expected substitution fixture") };
         let facts = Facts { body: verified.view(), width: None, inst: 0x7a };
-        let Ok(Answer::Have(result)) = scan(verified, &facts) else {
+        let Ok(Answer::Have(result)) = scan(verified, &facts, alloc) else {
             panic!("expected a completed substitution scan");
         };
         let result = guard(result, alloc);
@@ -1465,10 +1486,10 @@ fn self_calls_need_a_common_decreasing_parameter() {
     use crate::RecursionMeasure::StrictlySmallerParams;
 
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let mut src = Src { world: &WORLD };
         for (inst, mask) in [(ALTERNATING, 0b01), (COMMON_SECOND, 0b11)] {
-            let Ok(Answer::Have(known)) = src.ask(inst) else { panic!("expected a body") };
+            let Ok(Answer::Have(known)) = src.ask(inst, alloc) else { panic!("expected a body") };
             let known = guard(known, alloc);
             let Known::Scan(scan) = &*known else { panic!("expected a scan") };
             let [first, second] = scan.calls.as_slice() else { panic!("expected two branches") };
@@ -1507,12 +1528,12 @@ fn float_comparisons_keep_reachable_allocation_effects() {
 /// The bodies a refusal's chain walks for `word` (index into `EffectSet::WORDS`).
 fn assert_chain(root: u128, word: usize, expected: &[u128]) {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
-        let solver = guard(solved(&WORLD, &[root]), alloc);
+    {
+        let solver = guard(solved(&WORLD, &[root], alloc), alloc);
         let Some(s) = solver.summary(root) else { panic!("not settled") };
         let j = judge(s);
         let Some(first) = j.witness[word] else { panic!("k{root:x} has no word {word}") };
-        let steps = guard(chain(root, first, word, |i| solver.summary(i)), alloc);
+        let steps = guard(chain(root, first, word, |i| solver.summary(i), alloc), alloc);
         assert!(steps.iter().map(|s| s.body).eq(expected.iter().copied()));
     }
 }
@@ -1556,11 +1577,11 @@ fn a_frozen_static_is_not_state() {
 #[test]
 fn a_no_capture_closure_passes_a_pure_bound() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
-        let solver = guard(solved(&WORLD, &[0x31, 0x33]), alloc);
+    {
+        let solver = guard(solved(&WORLD, &[0x31, 0x33], alloc), alloc);
         let Some(caller) = solver.summary(0x33) else { panic!("not settled") };
         assert_eq!(caller.row, EffectSet::ALLOC);
-        let bad = check_bound_args(solver.bound_args(0x33), |i| solver.summary(i))
+        let bad = check_bound_args(solver.bound_args(0x33), |i| solver.summary(i), alloc)
             .unwrap_or_else(|i| panic!("k{i:x} unsolved"));
         let bad = guard(bad, alloc);
         assert!(bad.is_empty());
@@ -1580,10 +1601,10 @@ fn a_pure_fn_writing_a_cell() {
 #[test]
 fn a_pure_fn_writing_a_cell_two_levels_down() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         assert!(pure(0x12).is_err());
         assert_chain(0x12, STATE, &[0x12, 0x11, 0x10]);
-        let solver = guard(solved(&WORLD, &[0x12]), alloc);
+        let solver = guard(solved(&WORLD, &[0x12], alloc), alloc);
         let Some(leaf) = solver.summary(0x10) else { panic!("not settled") };
         let Some(via) = leaf.via.first() else { panic!("k10 has no via") };
         assert_eq!(via.witness.cause, Cause::Op(Op::SharedToMut));
@@ -1599,9 +1620,9 @@ fn a_pure_fn_reading_a_static_atomic() {
 #[test]
 fn function_item_local_keeps_the_pure_callback_bound() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
-        let solver = guard(solved(&WORLD, &[0x30, 0x90]), alloc);
-        let Ok(bad) = check_bound_args(solver.bound_args(0x90), |i| solver.summary(i)) else {
+    {
+        let solver = guard(solved(&WORLD, &[0x30, 0x90], alloc), alloc);
+        let Ok(bad) = check_bound_args(solver.bound_args(0x90), |i| solver.summary(i), alloc) else {
             panic!("callback was not settled");
         };
         let bad = guard(bad, alloc);
@@ -1613,9 +1634,9 @@ fn function_item_local_keeps_the_pure_callback_bound() {
 #[test]
 fn a_closure_capturing_a_cell_fails_a_pure_bound() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
-        let solver = guard(solved(&WORLD, &[0x30, 0x32]), alloc);
-        let bad = check_bound_args(solver.bound_args(0x32), |i| solver.summary(i))
+    {
+        let solver = guard(solved(&WORLD, &[0x30, 0x32], alloc), alloc);
+        let bad = check_bound_args(solver.bound_args(0x32), |i| solver.summary(i), alloc)
             .unwrap_or_else(|i| panic!("k{i:x} unsolved"));
         let bad = guard(bad, alloc);
         assert_eq!(bad.len(), 1);
@@ -1654,15 +1675,15 @@ fn mutual_recursion_one_impure_rejects_both() {
 #[test]
 fn a_missing_callee_is_a_need_then_resumes() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         // The dependency can arrive after the initial solve.
         let waiting = World { pending: &[0x11] };
         let mut solver = guard(Solver::new(), alloc);
-        let got = solver.solve(0x12, &mut Src { world: &waiting });
+        let got = solver.solve(0x12, &mut Src { world: &waiting }, alloc);
         assert!(matches!(got, Ok(Answer::Need(0x11))));
         assert!(solver.summary(0x12).is_none());
         // Made: the same solver resumes on top of what it kept.
-        let got = solver.solve(0x12, &mut Src { world: &WORLD });
+        let got = solver.solve(0x12, &mut Src { world: &WORLD }, alloc);
         assert!(matches!(got, Ok(Answer::Have(()))));
         let Some(s) = solver.summary(0x12) else { panic!("not settled") };
         assert!(judge(s).row.contains(EffectSet::STATE));
@@ -1681,8 +1702,8 @@ fn destructor_alias_writes_reach_later_shared_mutations() {
 #[test]
 fn repeated_shared_casts_emit_one_via_per_parameter_in_parameter_order() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
-        let solver = guard(solved(&WORLD, &[0x81]), alloc);
+    {
+        let solver = guard(solved(&WORLD, &[0x81], alloc), alloc);
         let Some(summary) = solver.summary(0x81) else { panic!("expected settled shared casts") };
         assert!(summary.via.iter().map(|v| v.param).eq(0..SUB_ROOTS));
     }
@@ -1755,8 +1776,8 @@ fn device_keeps_trusted_block_and_its_original_witness() {
     use crate::Witness;
 
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
-        let solver = guard(solved(&WORLD, &[0x64, 0x65, 0x66, 0x67, 0x69, 0x6a]), alloc);
+    {
+        let solver = guard(solved(&WORLD, &[0x64, 0x65, 0x66, 0x67, 0x69, 0x6a], alloc), alloc);
         let Some(index) = EffectSet::BLOCK.first() else { panic!("empty block effect") };
         let Some(host) = solver.summary(0x69) else { panic!("missing host summary") };
         assert_eq!(host.row, EffectSet::PURE);
@@ -1782,7 +1803,7 @@ fn device_keeps_trusted_block_and_its_original_witness() {
 #[test]
 fn host_unseen_and_bound_marks_do_not_inject_device_effect() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         // Host bound marks (`noalloc`, `nopanic`, `nonblocking`) start from `HOST_ALL`, never `DEVICE`.
         let Some(noalloc_nopanic) = Declared::from_marks(false, true, true, false) else {
             panic!("expected bound");
@@ -1800,7 +1821,7 @@ fn host_unseen_and_bound_marks_do_not_inject_device_effect() {
         // A body calling an unseen foreign function acquires `HOST_ALL` (NOT `DEVICE`), so a host
         // function declaring `nonblocking` fails ONLY on `block`, never on spurious `device_violations`.
         let mut solver = guard(Solver::new(), alloc);
-        assert!(matches!(solver.solve(0x70, &mut Src { world: &WORLD }), Ok(Answer::Have(()))));
+        assert!(matches!(solver.solve(0x70, &mut Src { world: &WORLD }, alloc), Ok(Answer::Have(()))));
         let Some(summary) = solver.summary(0x70) else { panic!("missing host summary") };
         let j = judge(summary);
         assert_eq!(j.row, EffectSet::HOST_ALL);
@@ -2039,8 +2060,8 @@ fn recorded_summary_keeps_the_first_strongest_witness_per_parameter() {
         type Need = u32;
         type Error = Infallible;
 
-        fn ask(&mut self, _: u32) -> Result<Answer<Known<u32>, u32>, Infallible>
-        using alloc: Alloc<'_> {
+        fn ask(&mut self, _: u32, alloc: Alloc<'_>) -> Result<Answer<Known<u32>, u32>, Infallible>
+{
             let via = |param, mode, lo| Via {
                 param,
                 mode,
@@ -2054,16 +2075,17 @@ fn recorded_summary_keeps_the_first_strongest_witness_per_parameter() {
                     via(0, Mode::Shared, 7),
                     via(0, Mode::Excl, 1),
                     via(0, Mode::Shared, 4),
-                ]),
-                hops: Vec::from_slice(&[None, None]),
+                ],
+                alloc),
+                hops: Vec::from_slice(&[None, None], alloc),
             })))
         }
     }
 
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let mut solver = guard(Solver::new(), alloc);
-        assert!(matches!(solver.solve(0, &mut Recorded), Ok(Answer::Have(()))));
+        assert!(matches!(solver.solve(0, &mut Recorded, alloc), Ok(Answer::Have(()))));
         let Some(summary) = solver.summary(0) else { panic!("expected recorded summary") };
         assert!(summary.via.iter().map(|v| (v.param, v.witness.at.lo)).eq([(0, 4), (1, 2)]));
         assert!(judge(summary).row.contains(EffectSet::STATE));
@@ -2088,7 +2110,8 @@ impl Source for Ring {
     fn ask(
         &mut self,
         inst: u32,
-    ) -> Result<Answer<Known<u32>, u32>, Infallible> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Answer<Known<u32>, u32>, Infallible> {
         use blaze_own::cap::Vec;
         use crate::{Call, Mode, Root, Scan, Sub, Via, Witness};
 
@@ -2097,14 +2120,14 @@ impl Source for Ring {
         let mut via = Vec::new();
         if inst == 0 {
             let witness = Witness { at, cause: Cause::Op(Op::SharedToMut) };
-            via.push(Via { param: 0, mode: Mode::Shared, witness });
+            via.push(Via { param: 0, mode: Mode::Shared, witness }, alloc);
         }
         let mut subs = Vec::new();
         let mut hops = Vec::new();
         for arg in (0..self.width).rev() {
-            hops.push(Some(Mode::Shared));
+            hops.push(Some(Mode::Shared), alloc);
             let root = Root::Param((arg + 1) % self.width);
-            subs.push(Sub { arg, root, floor: Mode::Excl });
+            subs.push(Sub { arg, root, floor: Mode::Excl }, alloc);
         }
         assert!(inst < self.bodies);
         let target = if inst == 0 { self.bodies - 1 } else { inst - 1 };
@@ -2121,7 +2144,7 @@ impl Source for Ring {
             witness: [None; crate::EFFECT_BITS],
             via,
             hops,
-            calls: Vec::from_slice(&[call]),
+            calls: Vec::from_slice(&[call], alloc),
             subs,
             bound_args: Vec::new(),
             trusted: EffectSet::PURE,
@@ -2132,24 +2155,22 @@ impl Source for Ring {
 #[test]
 fn recursive_summaries_propagate_across_long_cycles_and_wide_substitutions() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
-        for (bodies, width) in [(2048, 1), (1, 2048)] {
-            let mut source = Ring { bodies, width, subs_end: width, asks: 0 };
-            let mut solver = guard(Solver::new(), alloc);
-            assert!(matches!(solver.solve(0, &mut source), Ok(Answer::Have(()))));
-            assert_eq!(source.asks, bodies);
-            for i in 0..bodies {
-                let Some(summary) = solver.summary(i) else { panic!("expected settled ring member") };
-                assert_eq!(usize::try_from(width), Ok(summary.via.len()));
-                assert!(judge(summary).row.contains(EffectSet::STATE.union(EffectSet::DIVERGE)));
-            }
-            if bodies > 1 {
-                let start = bodies - 1;
-                let Some(summary) = solver.summary(start) else { panic!("missing ring start") };
-                let Some(first) = judge(summary).witness[STATE] else { panic!("missing state witness") };
-                let steps = guard(chain(start, first, STATE, |i| solver.summary(i)), alloc);
-                assert!(steps.iter().map(|s| s.body).eq((0..bodies).rev()));
-            }
+    for (bodies, width) in [(2048, 1), (1, 2048)] {
+        let mut source = Ring { bodies, width, subs_end: width, asks: 0 };
+        let mut solver = guard(Solver::new(), alloc);
+        assert!(matches!(solver.solve(0, &mut source, alloc), Ok(Answer::Have(()))));
+        assert_eq!(source.asks, bodies);
+        for i in 0..bodies {
+            let Some(summary) = solver.summary(i) else { panic!("expected settled ring member") };
+            assert_eq!(usize::try_from(width), Ok(summary.via.len()));
+            assert!(judge(summary).row.contains(EffectSet::STATE.union(EffectSet::DIVERGE)));
+        }
+        if bodies > 1 {
+            let start = bodies - 1;
+            let Some(summary) = solver.summary(start) else { panic!("missing ring start") };
+            let Some(first) = judge(summary).witness[STATE] else { panic!("missing state witness") };
+            let steps = guard(chain(start, first, STATE, |i| solver.summary(i), alloc), alloc);
+            assert!(steps.iter().map(|s| s.body).eq((0..bodies).rev()));
         }
     }
 }
@@ -2157,9 +2178,9 @@ fn recursive_summaries_propagate_across_long_cycles_and_wide_substitutions() {
 #[test]
 fn overlapping_substitutions_cannot_hide_a_missing_root() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let mut source = Ring { bodies: 1, width: 2, subs_end: 1, asks: 0 };
-        let Ok(Answer::Have(known)) = source.ask(0) else { panic!("expected a completed ring scan") };
+        let Ok(Answer::Have(known)) = source.ask(0, alloc) else { panic!("expected a completed ring scan") };
         let mut known = guard(known, alloc);
         let scan = match &mut *known {
             Known::Scan(scan) => scan,
@@ -2169,7 +2190,7 @@ fn overlapping_substitutions_cannot_hide_a_missing_root() {
         let call = *first;
         // A full range and an empty range inside it form a valid partition.
         first.subs_end = 2;
-        scan.calls.push(crate::Call { subs_start: 1, ..call });
+        scan.calls.push(crate::Call { subs_start: 1, ..call }, alloc);
         scan.normalize_calls();
         assert_eq!(scan.row, EffectSet::PURE);
         assert_eq!(scan.subs.len(), 2);
@@ -2186,10 +2207,10 @@ fn overlapping_substitutions_cannot_hide_a_missing_root() {
 #[test]
 fn malformed_substitution_range_charges_unconditional_state() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let mut source = Ring { bodies: 1, width: 1, subs_end: 2, asks: 0 };
         let mut solver = guard(Solver::new(), alloc);
-        assert!(matches!(solver.solve(0, &mut source), Ok(Answer::Have(()))));
+        assert!(matches!(solver.solve(0, &mut source, alloc), Ok(Answer::Have(()))));
         // Judging the shared parameter alone would hide a missing global charge.
         let Some(summary) = solver.summary(0) else { panic!("missing settled ring") };
         assert!(summary.row.contains(EffectSet::STATE));
@@ -2199,12 +2220,12 @@ fn malformed_substitution_range_charges_unconditional_state() {
 #[test]
 fn dense_call_substitutions_exhaust_the_scan_budget() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         // 1024 roots at each of 1024 calls exceed 128 visits per AIR row.
-        let body = guard(fixture(0x86), alloc);
+        let body = guard(fixture(0x86, alloc), alloc);
         let Ok(verified) = body.verify() else { panic!("expected dense call fixture") };
         let facts = Facts { body: verified.view(), width: None, inst: 0x86 };
-        match scan(verified, &facts) {
+        match scan(verified, &facts, alloc) {
             Err(error) => assert_eq!(error, ScanError::TooManySubs),
             Ok(Answer::Need(_)) => panic!("unexpected pending fixture"),
             Ok(Answer::Have(result)) => {
@@ -2221,8 +2242,8 @@ fn bound_argument_refusals_release_ordering_cache_and_violations() {
     use crate::{BoundArg, BoundArgError, try_check_bound_args};
 
     let heap = blaze_own::testing::heap().alloc();
-    with alloc = heap {
-        let solver = guard(solved(&WORLD, &[0x11]), heap);
+    { let alloc = heap;
+        let solver = guard(solved(&WORLD, &[0x11], alloc), heap);
         let arg = BoundArg {
             at: Span { lo: 0, hi: 1 },
             arg: 0,
@@ -2232,8 +2253,8 @@ fn bound_argument_refusals_release_ordering_cache_and_violations() {
         let events = every_failure(&TestHeap, |failing| {
             let erased = blaze_own::Erased::new(failing);
             let alloc = erased.handle();
-            with alloc = alloc {
-                let bad = try_check_bound_args(&[arg], |i| solver.summary(i))?;
+            {
+                let bad = try_check_bound_args(&[arg], |i| solver.summary(i), alloc)?;
                 let bad = guard(bad, alloc);
                 assert_eq!(bad.len(), 1);
                 Ok::<(), BoundArgError<u128>>(())
@@ -2249,8 +2270,8 @@ fn repeated_bound_arguments_share_one_judgment_and_keep_each_violation() {
     use crate::BoundArg;
 
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
-        let solver = guard(solved(&WORLD, &[0x11]), alloc);
+    {
+        let solver = guard(solved(&WORLD, &[0x11], alloc), alloc);
         let lookups = Cell::new(0usize);
         let mut args = guard(blaze_own::cap::Vec::new(), alloc);
         for arg in (0..SUB_ROOTS).rev() {
@@ -2259,12 +2280,14 @@ fn repeated_bound_arguments_share_one_judgment_and_keep_each_violation() {
                 arg,
                 bound: EffectSet::PURE_BOUND,
                 value: Target::Body(0x11),
-            });
+            },
+            alloc);
         }
         let Ok(failures) = check_bound_args(&args, |inst| {
             lookups.set(lookups.get() + 1);
             solver.summary(inst)
-        }) else {
+        },
+        alloc) else {
             panic!("callable was not settled");
         };
         let failures = guard(failures, alloc);
@@ -2281,35 +2304,31 @@ fn indirect_closure_calls_substitute_the_captured_shared_cell() {
 #[test]
 fn signed_division_and_remainder_overflow_cannot_prune_effects() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
-        for inst in [0x8e, 0x8f] {
-            let body = guard(fixture(inst), alloc);
-            let Ok(verified) = body.verify() else { panic!("expected signed overflow") };
-            let facts = Facts { body: verified.view(), width: Some(32), inst };
-            let Ok(Answer::Have(result)) = scan(verified, &facts) else {
-                panic!("expected a completed overflow scan");
-            };
-            let result = guard(result, alloc);
-            assert!(result.row.contains(EffectSet::ALLOC));
-        }
+    for inst in [0x8e, 0x8f] {
+        let body = guard(fixture(inst, alloc), alloc);
+        let Ok(verified) = body.verify() else { panic!("expected signed overflow") };
+        let facts = Facts { body: verified.view(), width: Some(32), inst };
+        let Ok(Answer::Have(result)) = scan(verified, &facts, alloc) else {
+            panic!("expected a completed overflow scan");
+        };
+        let result = guard(result, alloc);
+        assert!(result.row.contains(EffectSet::ALLOC));
     }
 }
 
 #[test]
 fn unsupported_integer_widths_keep_both_switch_arms() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
-        for inst in [0x83, 0x87] {
-            let body = guard(fixture(inst), alloc);
-            for width in [0, 32, 128, 129] {
-                let Ok(verified) = body.verify() else { panic!("expected integer comparison") };
-                let facts = Facts { body: verified.view(), width: Some(width), inst };
-                let Ok(Answer::Have(result)) = scan(verified, &facts) else {
-                    panic!("expected a completed comparison scan");
-                };
-                let result = guard(result, alloc);
-                assert_eq!(result.row.contains(EffectSet::ALLOC), width == 0 || width > 128);
-            }
+    for inst in [0x83, 0x87] {
+        let body = guard(fixture(inst, alloc), alloc);
+        for width in [0, 32, 128, 129] {
+            let Ok(verified) = body.verify() else { panic!("expected integer comparison") };
+            let facts = Facts { body: verified.view(), width: Some(width), inst };
+            let Ok(Answer::Have(result)) = scan(verified, &facts, alloc) else {
+                panic!("expected a completed comparison scan");
+            };
+            let result = guard(result, alloc);
+            assert_eq!(result.row.contains(EffectSet::ALLOC), width == 0 || width > 128);
         }
     }
 }
@@ -2317,7 +2336,7 @@ fn unsupported_integer_widths_keep_both_switch_arms() {
 #[test]
 fn a_broad_callable_bound_cannot_authorize_device_io() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let arg = crate::BoundArg::<u32> {
             at: Span { lo: 0, hi: 1 },
             arg: 0,
@@ -2327,7 +2346,7 @@ fn a_broad_callable_bound_cannot_authorize_device_io() {
                 from: RowFrom::FnPtrType,
             },
         };
-        let Ok(bad) = check_bound_args(&[arg], |_| None) else { panic!("expected explicit row") };
+        let Ok(bad) = check_bound_args(&[arg], |_| None, alloc) else { panic!("expected explicit row") };
         let bad = guard(bad, alloc);
         assert_eq!(bad.len(), 1);
         assert_eq!(bad[0].extra, EffectSet::NET);
@@ -2445,8 +2464,8 @@ fn block_bound_reports_the_undeclared_device_site() {
             let fix = RowFixAction::ForbidHostInDevice(EffectSet::BLOCK);
             assert_eq!(err.suggested_fix(), Some(fix));
             assert_eq!(err.primary_witness(), Some((index, site)));
-            with alloc = alloc {
-                let Ok(Some(diag)) = diagnose_edition_error(0, err, edition, |_| None)
+            {
+                let Ok(Some(diag)) = diagnose_edition_error(0, err, edition, |_| None, alloc)
                 else { panic!("missing edition diagnostic") };
                 let diag = guard(diag, alloc);
                 assert_eq!(diag.fix, fix);
@@ -2454,7 +2473,7 @@ fn block_bound_reports_the_undeclared_device_site() {
                 let [step] = diag.steps() else { panic!("unexpected device path") };
                 assert_eq!((step.body, step.span), (0, site.at));
                 assert_eq!(step.kind, WitnessStepKind::DeclaredRow(RowFrom::Foreign));
-                let Ok(diag) = diagnose_violation_for_declared(0, violation, declared, body.row, edition, |_| None)
+                let Ok(diag) = diagnose_violation_for_declared(0, violation, declared, body.row, edition, |_| None, alloc)
                 else { panic!("missing device diagnostic") };
                 let diag = guard(diag, alloc);
                 assert_eq!(diag.fix, fix);
@@ -2501,8 +2520,8 @@ fn block_bound_conflict_points_to_device_even_when_panic_is_also_undeclared() {
             },
         });
         assert_eq!(err.primary_witness(), Some((index, device_site)));
-        with alloc = alloc {
-            let Ok(diag) = diagnose_violation_for_declared(0, violation, declared, row, edition, |_| None)
+        {
+            let Ok(diag) = diagnose_violation_for_declared(0, violation, declared, row, edition, |_| None, alloc)
             else { panic!("missing device diagnostic") };
             let diag = guard(diag, alloc);
             assert_eq!(diag.word, EffectSet::DEVICE);
@@ -2510,6 +2529,7 @@ fn block_bound_conflict_points_to_device_even_when_panic_is_also_undeclared() {
 
             let Ok(diag) = diagnose_violation_for_declared(
                 0, violation, declared, row, edition, |_| Some(&summary),
+                alloc,
             )
             else { panic!("missing device diagnostic with summary") };
             let diag = guard(diag, alloc);
@@ -2517,7 +2537,7 @@ fn block_bound_conflict_points_to_device_even_when_panic_is_also_undeclared() {
             let [step] = diag.steps() else { panic!("unexpected device path") };
             assert_eq!(step.span, device_site.at);
 
-            let Ok(Some(diag)) = diagnose_edition_error(0, err, edition, |_| None)
+            let Ok(Some(diag)) = diagnose_edition_error(0, err, edition, |_| None, alloc)
             else { panic!("missing edition diagnostic") };
             let diag = guard(diag, alloc);
             assert_eq!(diag.word, EffectSet::DEVICE);
@@ -2637,12 +2657,12 @@ fn device_block_repair_removes_the_host_effect() {
     use crate::{EffectEdition, ItemRow, check_item_for_edition, diagnose_edition_error};
 
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let edition = EffectEdition::Blaze2026_11;
         let item = ItemRow::Declared(Declared::Exact(EffectSet::DEVICE));
         let body = Judged::<u32> { row: EffectSet::BLOCK, witness: [None; crate::EFFECT_BITS] };
         let Err(err) = check_item_for_edition(&body, item, edition) else { panic!("block accepted") };
-        let Ok(Some(diag)) = diagnose_edition_error(1, err, edition, |_| None) else {
+        let Ok(Some(diag)) = diagnose_edition_error(1, err, edition, |_| None, alloc) else {
             panic!("missing device diagnostic");
         };
         let diag = guard(diag, alloc);
@@ -2658,13 +2678,14 @@ fn legacy_device_repair_preserves_the_allocator_site() {
     use crate::{EffectEdition, RowFixAction, WitnessStepKind, diagnose_violation_for_declared};
 
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let declared = Declared::Exact(EffectSet::DEVICE);
         let body = judged(0x17);
         let Err(v) = check_declared(&body, declared) else { panic!("device allocation accepted") };
         let Some(site) = v.witness else { panic!("missing allocator witness") };
         let Ok(diag) = diagnose_violation_for_declared(
             0x17, v, declared, body.row, EffectEdition::LegacyRust, |_| None,
+            alloc,
         )
         else { panic!("missing device diagnostic") };
         let diag = guard(diag, alloc);
@@ -2685,7 +2706,7 @@ fn legacy_device_repair_recognizes_device_in_the_body_alone() {
     use crate::{EffectEdition, RowFixAction, diagnose_violation_for_declared};
 
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let declared = Declared::Bound(EffectSet::PURE);
         let body = Judged::<u32> {
             row: EffectSet::DEVICE.union(EffectSet::BLOCK),
@@ -2694,6 +2715,7 @@ fn legacy_device_repair_recognizes_device_in_the_body_alone() {
         let Err(v) = check_declared(&body, declared) else { panic!("device blocking accepted") };
         let Ok(diag) = diagnose_violation_for_declared(
             0, v, declared, body.row, EffectEdition::LegacyRust, |_| None,
+            alloc,
         )
         else { panic!("missing device diagnostic") };
         let diag = guard(diag, alloc);
@@ -2706,7 +2728,7 @@ fn legacy_diagnostic_preserves_the_full_row_and_allocator_site() {
     use crate::{EffectEdition, ItemRow, RowFixAction, WitnessStepKind, check_item_for_edition, diagnose_edition_error};
 
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let edition = EffectEdition::LegacyRust;
         let item = ItemRow::Declared(Declared::Bound(EffectSet::PURE));
         let mut body = judged(0x17);
@@ -2714,7 +2736,7 @@ fn legacy_diagnostic_preserves_the_full_row_and_allocator_site() {
         let Err(err) = check_item_for_edition(&body, item, edition) else { panic!("mixed row accepted") };
         let Some((index, site)) = err.primary_witness() else { panic!("missing allocator witness") };
         assert_eq!(Some(index), EffectSet::ALLOC.first());
-        let Ok(Some(diag)) = diagnose_edition_error(0x17, err, edition, |_| None) else {
+        let Ok(Some(diag)) = diagnose_edition_error(0x17, err, edition, |_| None, alloc) else {
             panic!("missing legacy diagnostic");
         };
         let diag = guard(diag, alloc);
@@ -2762,8 +2784,8 @@ fn one_shot_state_fix_follows_parameter_witnesses() {
     use crate::{EffectEdition, WitnessStepKind, diagnose_violation};
 
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
-        let solver = guard(solved(&WORLD, &[0x12]), alloc);
+    {
+        let solver = guard(solved(&WORLD, &[0x12], alloc), alloc);
         for (root, expected) in [
             (0x11, "add / {state} — reached via Foo::bar -> Baz::cell_mut"),
             (0x12, "add / {state} — reached via outer -> Foo::bar -> Baz::cell_mut"),
@@ -2782,7 +2804,7 @@ fn one_shot_state_fix_follows_parameter_witnesses() {
                 panic!("expected a row violation");
             };
             assert_eq!(v.word, first);
-            let Ok(diag) = diagnose_violation(root, v, EffectEdition::Blaze2026_11, |i| solver.summary(i))
+            let Ok(diag) = diagnose_violation(root, v, EffectEdition::Blaze2026_11, |i| solver.summary(i), alloc)
             else { panic!("diagnostic allocation failed") };
             let diag = guard(diag, alloc);
             assert_eq!(diag.word, EffectSet::STATE);
@@ -2811,7 +2833,7 @@ fn one_shot_using_and_stale_fixes_distinguish_absent_sites() {
     use crate::{EffectEdition, ItemRow, WitnessStepKind, check_item_for_edition, diagnose_edition_error};
 
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let blaze = EffectEdition::Blaze2026_11;
         let mut body = judged(0x17);
         body.row = body.row.union(EffectSet::FS);
@@ -2821,7 +2843,7 @@ fn one_shot_using_and_stale_fixes_distinguish_absent_sites() {
         let Some((index, site)) = err.primary_witness() else { panic!("missing allocator site") };
         assert_eq!(Some(index), EffectSet::ALLOC.first());
         assert_eq!(site.cause, Cause::Row(RowFrom::Foreign));
-        let Ok(Some(diag)) = diagnose_edition_error(0x17, err, blaze, |_| None) else {
+        let Ok(Some(diag)) = diagnose_edition_error(0x17, err, blaze, |_| None, alloc) else {
             panic!("expected using diagnostic");
         };
         let diag = guard(diag, alloc);
@@ -2836,7 +2858,7 @@ fn one_shot_using_and_stale_fixes_distinguish_absent_sites() {
             panic!("expected stale row");
         };
         assert_eq!(err.primary_witness(), None);
-        let Ok(Some(stale)) = diagnose_edition_error(0x14, err, blaze, |_| None) else {
+        let Ok(Some(stale)) = diagnose_edition_error(0x14, err, blaze, |_| None, alloc) else {
             panic!("expected stale diagnostic");
         };
         let stale = guard(stale, alloc);
@@ -2852,13 +2874,13 @@ fn recursive_witness_ends_at_the_cycle_edge() {
     use crate::{EffectEdition, ItemRow, WitnessStepKind, check_item_for_edition, diagnose_edition_error};
 
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
-        let solver = guard(solved(&WORLD, &[0x18]), alloc);
+    {
+        let solver = guard(solved(&WORLD, &[0x18], alloc), alloc);
         let Some(s) = solver.summary(0x18) else { panic!("missing recursive root") };
         let blaze = EffectEdition::Blaze2026_11;
         let Err(err) = check_item_for_edition(&judge(s), ItemRow::Unmarked, blaze)
         else { panic!("expected divergence") };
-        let Ok(Some(diag)) = diagnose_edition_error(0x18, err, blaze, |i| solver.summary(i)) else {
+        let Ok(Some(diag)) = diagnose_edition_error(0x18, err, blaze, |i| solver.summary(i), alloc) else {
             panic!("missing cycle diagnostic");
         };
         let diag = guard(diag, alloc);
@@ -2877,8 +2899,8 @@ fn witness_builder_releases_visited_bodies_and_steps_on_allocation_failure() {
     let events = every_failure(&TestHeap, |failing| {
         let erased = blaze_own::Erased::new(failing);
         let alloc = erased.handle();
-        with alloc = alloc {
-            let diag = diagnose_violation(0x11, v, EffectEdition::Blaze2026_11, |_| None)?;
+        {
+            let diag = diagnose_violation(0x11, v, EffectEdition::Blaze2026_11, |_| None, alloc)?;
             let diag = guard(diag, alloc);
             assert_eq!(diag.steps().len(), 1);
             Ok::<(), WitnessAllocError>(())

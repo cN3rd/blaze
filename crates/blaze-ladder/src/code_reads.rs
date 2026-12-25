@@ -394,10 +394,8 @@ impl<'a> ReadLog<'a> {
             drop(buf);
             return self.stop(ReadsError::TooMany);
         };
-        with alloc = self.alloc {
-            buf.args.extend_from_slice(args);
-            buf.asked.push(Asked { kind, item, extra, args_start, args_len, answer });
-        }
+        buf.args.extend_from_slice(args, self.alloc);
+        buf.asked.push(Asked { kind, item, extra, args_start, args_len, answer }, self.alloc);
     }
 
     /// The instance call `called` runs, as the front end's `resolve` answered it, its instance
@@ -415,8 +413,8 @@ impl<'a> ReadLog<'a> {
         let answer = match resolved {
             Ok((item, list)) => {
                 let mut name = guard(CapVec::new(), scratch);
-                with alloc = scratch {
-                    if let Err(why) = encode_instance_into(item, list, ground, &mut name.0) {
+                {
+                    if let Err(why) = encode_instance_into(item, list, ground, &mut name.0, scratch) {
                         return self.stop(ReadsError::Symbol { kind, item, why });
                     }
                 }
@@ -496,28 +494,28 @@ impl<'a> ReadLog<'a> {
         }
         let buf = self.buf.borrow();
         let mut bytes = Covariant::new(CapVec::new(), scratch);
-        let mut rows = with alloc = scratch {
-            guard(CapVec::with_capacity(buf.asked.len()), scratch)
+        let mut rows = {
+            guard(CapVec::with_capacity(buf.asked.len(), scratch), scratch)
         };
         for a in buf.asked.iter() {
             let args = slice_range(buf.args.as_slice(), (a.args_start, a.args_len))
                 .ok_or(ReadsError::Malformed { kind: a.kind, item: a.item })?;
             let list = ground.intern_list(args).map_err(|_| ReadsError::Full { kind: a.kind, item: a.item })?;
             let question_start = bytes.len();
-            with alloc = scratch {
-                bytes.push(a.kind.wire_byte());
-                bytes.extend_from_slice(&a.extra.to_le_bytes());
-                encode_instance_into(a.item, list, ground.view(), &mut bytes)
+            {
+                bytes.push(a.kind.wire_byte(), scratch);
+                bytes.extend_from_slice(&a.extra.to_le_bytes(), scratch);
+                encode_instance_into(a.item, list, ground.view(), &mut bytes, scratch)
                     .map_err(|why| ReadsError::Symbol { kind: a.kind, item: a.item, why })?;
                 let q_start = u32::try_from(question_start).map_err(|_| ReadsError::TooMany)?;
                 let q_len = u32::try_from(bytes.len() - question_start).map_err(|_| ReadsError::TooMany)?;
-                rows.0.push((q_start, q_len, a.answer, a.kind, a.item));
+                rows.0.push((q_start, q_len, a.answer, a.kind, a.item), scratch);
             }
         }
         let question = |start, len| slice_range(bytes.as_slice(), (start, len));
         rows.0.sort_unstable_by(|x, y| question(x.0, x.1).cmp(&question(y.0, y.1)));
-        let mut out = with alloc = scratch {
-            Covariant::new(CapVec::with_capacity(rows.0.len()), scratch)
+        let mut out = {
+            Covariant::new(CapVec::with_capacity(rows.0.len(), scratch), scratch)
         };
         let mut previous: Option<(&[u8], ContentId)> = None;
         for &(q_start, q_len, answer, kind, item) in rows.0.iter() {
@@ -528,9 +526,7 @@ impl<'a> ReadLog<'a> {
                 }
             } else {
                 previous = Some((q, answer));
-                with alloc = scratch {
-                    out.push((q_start, q_len, answer));
-                }
+                out.push((q_start, q_len, answer), scratch);
             }
         }
         Ok(ReadList { bytes, rows: out })
@@ -764,15 +760,13 @@ pub(crate) fn term(out: &mut impl TermOut, t: PTy, types: PTys<'_>, scratch: All
     if remaining == TERM_EDGES {
         term_head(out, root);
     } else {
-        with alloc = scratch {
-            term_nodes(out, t, types, children, remaining)?;
-        }
+        term_nodes(out, t, types, children, remaining, scratch)?;
     }
     out.node(TERM_END);
     Ok(())
 }
 
-fn term_nodes<'a>(out: &mut impl TermOut, root: PTy, types: PTys<'a>, children: TermChildren<'a>, mut remaining: usize) -> Result<(), Stop> using alloc: Alloc<'_> {
+fn term_nodes<'a>(out: &mut impl TermOut, root: PTy, types: PTys<'a>, children: TermChildren<'a>, mut remaining: usize, alloc: Alloc<'_>) -> Result<(), Stop> {
     // Charge each handle's entire arity before descent. Every non-root handle,
     // child ordinal and sequence insertion consumes an already charged edge.
     let mut frames = guard(CapVec::new(), alloc);
@@ -780,13 +774,13 @@ fn term_nodes<'a>(out: &mut impl TermOut, root: PTy, types: PTys<'a>, children: 
     let mut seen = guard(Map::<PTy, Option<u32>>::new(), alloc);
     let mut sequences = guard(OrderSet::new(), alloc);
     let mut definitions = guard(OrderSet::new(), alloc);
-    seen.0.insert(root, None);
-    frames.0.push((root, children, 0usize));
+    seen.0.insert(root, None, alloc);
+    frames.0.push((root, children, 0usize), alloc);
     while let Some(&(t, children, first_id)) = frames.0.last() {
         let child_ids = ordinals.0.as_slice().get(first_id..).ok_or(Stop::Malformed)?;
         if let Some(child) = children.get(child_ids.len()) {
             match seen.0.get(&child).copied() {
-                Some(Some(id)) => ordinals.0.push(id),
+                Some(Some(id)) => ordinals.0.push(id, alloc),
                 Some(None) => return Err(Stop::Malformed), // edge to an active ancestor
                 None => {
                     // A proper subtree of a finite term differs from every ancestor.
@@ -795,8 +789,8 @@ fn term_nodes<'a>(out: &mut impl TermOut, root: PTy, types: PTys<'a>, children: 
                     }
                     let node = types.node(child).map_err(|_| Stop::Malformed)?;
                     let children = TermChildren::new(types, node, &mut remaining)?;
-                    seen.0.insert(child, None);
-                    frames.0.push((child, children, ordinals.0.len()));
+                    seen.0.insert(child, None, alloc);
+                    frames.0.push((child, children, ordinals.0.len()), alloc);
                 }
             }
             continue;
@@ -807,10 +801,10 @@ fn term_nodes<'a>(out: &mut impl TermOut, root: PTy, types: PTys<'a>, children: 
         // ordinals, never these internal sequence numbers, reach the stream.
         let mut sequence = 0usize;
         for &id in child_ids {
-            sequence = sequences.0.insert_full((sequence, id)).0 + 1;
+            sequence = sequences.0.insert_full((sequence, id), alloc).0 + 1;
         }
         let shape = blaze_typeck::node_shape(types.node(t).map_err(|_| Stop::Malformed)?);
-        let (index, fresh) = definitions.0.insert_full((shape, sequence));
+        let (index, fresh) = definitions.0.insert_full((shape, sequence), alloc);
         let id = u32::try_from(index).map_err(|_| Stop::TooLarge)?;
         if fresh {
             if index >= TERM_NODES {
@@ -821,10 +815,10 @@ fn term_nodes<'a>(out: &mut impl TermOut, root: PTy, types: PTys<'a>, children: 
                 out.node(child);
             }
         }
-        seen.0.insert(t, Some(id));
+        seen.0.insert(t, Some(id), alloc);
         let _ = frames.0.pop();
         ordinals.0.truncate(first_id);
-        ordinals.0.push(id);
+        ordinals.0.push(id, alloc);
     }
     Ok(())
 }
@@ -1418,8 +1412,8 @@ impl Adts for Recorded<'_, '_> {
         let mut name = guard(CapVec::new(), self.log.alloc);
         let read: Read<&[u8], Refused> = match &result {
             Ok(instance) => {
-                with alloc = self.log.alloc {
-                    if let Err(why) = encode_instance_into(instance.item, instance.args, ground.view(), &mut name.0) {
+                { let alloc = self.log.alloc;
+                    if let Err(why) = encode_instance_into(instance.item, instance.args, ground.view(), &mut name.0, alloc) {
                         self.log.stop(ReadsError::Symbol { kind, item: instance.item, why });
                         return result;
                     }
@@ -1648,9 +1642,9 @@ impl<'a> Answers<'a> {
     pub fn keep(&mut self, question: &[u8], answer: ContentId) {
         if !self.rows.contains_key(question) {
             let alloc = self.rows.get().1;
-            with alloc = alloc {
-                let key = AnswerQuestion(Covariant::new(CapVec::from_slice(question), alloc));
-                self.rows.insert(key, answer);
+            {
+                let key = AnswerQuestion(Covariant::new(CapVec::from_slice(question, alloc), alloc));
+                self.rows.insert(key, answer, alloc);
             }
         }
     }
@@ -1740,9 +1734,7 @@ pub fn verify_today<'r>(
         }
         let (item, list) = decode_instance(name, ground, scratch).map_err(|why| ReadsError::Symbol { kind, item: ItemKey(0), why })?;
         args.clear();
-        with alloc = scratch {
-            args.extend_from_slice(ground.view().list(list).map_err(|_| ReadsError::Malformed { kind, item })?);
-        }
+        args.extend_from_slice(ground.view().list(list).map_err(|_| ReadsError::Malformed { kind, item })?, scratch);
         log.clear();
         out.asked += 1;
         match kind {
@@ -1896,9 +1888,7 @@ pub fn verify_today<'r>(
             Err(e) => return Err(e),
         };
         if today == answer {
-            with alloc = scratch {
-                held.0.push((kind, question, today));
-            }
+            held.0.push((kind, question, today), scratch);
         } else {
             stale(item, &mut out);
             if !each {

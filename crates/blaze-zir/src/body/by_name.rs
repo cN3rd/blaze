@@ -235,7 +235,7 @@ fn diagnostic_name(d: &blaze_expand::Diagnostic) -> &'static str {
 }
 
 /// The text a diagnostic names, from its expansion's `notes`.
-fn diagnostic_text<'a>(d: &blaze_expand::Diagnostic, notes: &[u8]) -> crate::Guarded<'a, cap::String> using alloc: Alloc<'a> {
+fn diagnostic_text<'a>(d: &blaze_expand::Diagnostic, notes: &[u8], alloc: Alloc<'a>) -> crate::Guarded<'a, cap::String> {
     use blaze_expand::Diagnostic as D;
     let t = match *d {
         D::NoRuleMatched { expected, .. } => expected,
@@ -259,7 +259,7 @@ fn diagnostic_text<'a>(d: &blaze_expand::Diagnostic, notes: &[u8]) -> crate::Gua
         Some(Ok(text)) => text,
         Some(Err(_)) | None => "(a range off the expansion's notes)",
     };
-    crate::Guarded::from_str(text)
+    crate::Guarded::from_str(text, alloc)
 }
 
 /// The bound a body's read list met.
@@ -538,19 +538,19 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
     fn note_reads(&mut self, at: Option<blaze_surface::Range>, path: &str, shape: blaze_surface::CallShape, before: usize) {
         let after = self.reads.list().len();
         if after > before {
-            with alloc = self.alloc {
-                self.buffers.call_reads.reserve(1);
-                let path = crate::Guarded::from_str(path);
-                self.buffers.call_reads.push(crate::body::call_reads::CallReads { at, path, shape, reads: before..after });
+            { let alloc = self.alloc;
+                self.buffers.call_reads.reserve(1, alloc);
+                let path = crate::Guarded::from_str(path, alloc);
+                self.buffers.call_reads.push(crate::body::call_reads::CallReads { at, path, shape, reads: before..after }, alloc);
             }
         }
     }
 
     fn note_finding(&mut self, at: blaze_surface::Range, path: &str, why: NotExpanded<'a>) {
-        with alloc = self.alloc {
-            self.buffers.findings.reserve(1);
-            let path = crate::Guarded::from_str(path);
-            self.buffers.findings.push(MacroFinding { at, path, why });
+        { let alloc = self.alloc;
+            self.buffers.findings.reserve(1, alloc);
+            let path = crate::Guarded::from_str(path, alloc);
+            self.buffers.findings.push(MacroFinding { at, path, why }, alloc);
         }
     }
 
@@ -739,7 +739,7 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
                     .filter(|path| !path.is_empty()).ok_or(Refused::Unknown(NoMacro::NotAPath))?;
                 let (path_start, path_end) = (path.start, path.end);
                 let mut child_path = string(alloc);
-                with alloc = alloc { push_path_text(&current.input, path_start, path_end, &mut child_path) };
+                push_path_text(&current.input, path_start, path_end, &mut child_path, alloc);
                 let inner = token_range(&current.input, crate::wide(n.args.start), crate::wide(n.args.end), true)
                     .ok_or(Refused::Failed(Failure::NoDelimiters))?;
                 let mut args = current
@@ -763,10 +763,8 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
                     &scope,
                     current.written,
                 )?;
-                with alloc = alloc {
-                    parents.reserve(1);
-                    parents.push(current);
-                }
+                parents.reserve(1, alloc);
+                parents.push(current, alloc);
                 current = child;
                 continue;
             }
@@ -778,10 +776,8 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
                     Resolved::Failed { error, .. } => return Err(Refused::Failed(Failure::Expand(*error))),
                 };
                 let mut refs = vector::<&TokenStream<'a>>(alloc);
-                with alloc = alloc {
-                    for answer in current.answers.iter() {
-                        refs.push(answer);
-                    }
+                for answer in current.answers.iter() {
+                    refs.push(answer, alloc);
                 }
                 let call = Call {
                     kind: blaze_expand::CallKind::FnLike { args: &current.input },
@@ -805,7 +801,7 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
                 Ok(Expanded::Expansion(exp)) => {
                     self.join_reads(&exp.reads).map_err(Refused::ReadList)?;
                     if let Some(diagnostic) = exp.diagnostics.iter().find(|d| d.is_error()) {
-                        let text = with alloc = alloc { diagnostic_text(diagnostic, &exp.notes) };
+                        let text = { diagnostic_text(diagnostic, &exp.notes, alloc) };
                         return Err(Refused::Failed(Failure::Diagnostic { diagnostic: *diagnostic, text }));
                     }
                     let tokens = if exp.holes.is_empty() {
@@ -826,7 +822,7 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
                                 return Err(Refused::Failed(Failure::EagerAgain { depth: current.depth }));
                             }
                             let mut next_path = string(alloc);
-                            with alloc = alloc { push_path_text(&tokens, next_call.path.0, next_call.path.1, &mut next_path) };
+                            push_path_text(&tokens, next_call.path.0, next_call.path.1, &mut next_path, alloc);
                             let mut next_args = tokens
                                 .copy_in(next_call.open + 1..next_call.close, self.alloc)
                                 .map_err(|e| Refused::Failed(Failure::Stream(e)))?;
@@ -850,10 +846,8 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
                             continue;
                         }
                         if let Some(mut parent) = parents.pop() {
-                            with alloc = alloc {
-                                parent.answers.reserve(1);
-                                parent.answers.push(tokens);
-                            }
+                            parent.answers.reserve(1, alloc);
+                            parent.answers.push(tokens, alloc);
                             current = parent;
                         }
                     } else {
@@ -923,21 +917,21 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
                     // `TokenStream` stores the unquoted body of `LitKind::Str` and wraps it in
                     // `"` quotes on print (matching `blaze_expand::builtin::push_str_literal`).
                     let mut text = string(self.alloc);
-                    with alloc = self.alloc {
+                    { let alloc = self.alloc;
                         for ch in value.chars() {
                             match ch {
-                                '\\' => text.push_str("\\\\"),
-                                '"' => text.push_str("\\\""),
-                                '\n' => text.push_str("\\n"),
-                                '\r' => text.push_str("\\r"),
-                                '\t' => text.push_str("\\t"),
-                                '\0' => text.push_str("\\0"),
+                                '\\' => text.push_str("\\\\", alloc),
+                                '"' => text.push_str("\\\"", alloc),
+                                '\n' => text.push_str("\\n", alloc),
+                                '\r' => text.push_str("\\r", alloc),
+                                '\t' => text.push_str("\\t", alloc),
+                                '\0' => text.push_str("\\0", alloc),
                                 c if c.is_control() => {
                                     for escaped in c.escape_unicode() {
-                                        text.push(escaped);
+                                        text.push(escaped, alloc);
                                     }
                                 }
-                                c => text.push(c),
+                                c => text.push(c, alloc),
                             }
                         }
                     }
@@ -1196,12 +1190,12 @@ fn one_call(stream: &TokenStream<'_>) -> Option<EagerCall> {
 
 /// Appends the path `stream`'s tokens `start..end` write (`a::b`, `$crate::b`, `::core::concat`)
 /// to `out`, skipping `Delim::Invisible` wrappers.
-fn push_path_text(stream: &TokenStream<'_>, start: usize, end: usize, out: &mut cap::String) using alloc: Alloc<'_> {
+fn push_path_text(stream: &TokenStream<'_>, start: usize, end: usize, out: &mut cap::String, alloc: Alloc<'_>) {
     for at in start..end {
         match stream.tokens().get(at).map(|t| t.kind) {
-            Some(TokenKind::Ident { .. }) => out.push_str(stream.text_at(at)),
-            Some(TokenKind::Punct { char: ':', .. }) => out.push(':'),
-            Some(TokenKind::Punct { char: '$', .. }) => out.push('$'),
+            Some(TokenKind::Ident { .. }) => out.push_str(stream.text_at(at), alloc),
+            Some(TokenKind::Punct { char: ':', .. }) => out.push(':', alloc),
+            Some(TokenKind::Punct { char: '$', .. }) => out.push('$', alloc),
             None | Some(TokenKind::Punct { .. } | TokenKind::Literal { .. } | TokenKind::Open(_) | TokenKind::Close(_)) => {}
         }
     }
@@ -1216,7 +1210,8 @@ impl<'d: 'a, 'a, C: ExpandCx> Expand for ByName<'d, 'a, C> {
 
     fn expand_body<'out>(
         &mut self, call: BodyCall<'_>, cfg: &mut dyn crate::body::Cfg, out: &mut BodyOut<'out>,
-    ) -> Expansion using alloc: Alloc<'out> {
+        alloc: Alloc<'out>,
+    ) -> Expansion {
         let at = self.path_at(&call);
         let before = self.reads.list().len();
         let result = self
@@ -1240,9 +1235,9 @@ impl<'d: 'a, 'a, C: ExpandCx> Expand for ByName<'d, 'a, C> {
                 out.key = key;
                 out.words = blaze_expand::body_words(&tokens, hygiene, alloc);
                 out.non_local = non_local;
-                with alloc = self.alloc {
-                    self.buffers.expansions.reserve(1);
-                    self.buffers.expansions.push((hygiene, tokens));
+                { let alloc = self.alloc;
+                    self.buffers.expansions.reserve(1, alloc);
+                    self.buffers.expansions.push((hygiene, tokens), alloc);
                 }
                 Expansion::Expanded
             }

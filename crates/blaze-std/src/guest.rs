@@ -527,35 +527,35 @@ pub(crate) mod codec {
     use blaze_core::{Done, Effect, FileName, IoError, RANDOM_MOST, Tag};
     use crate::int::Int;
 
-    pub const TIMER: u64 = 1;
-    pub const RANDOM: u64 = 2;
-    pub const READ_ALL: u64 = 3;
-    pub const WRITE: u64 = 4;
-    pub const APPEND: u64 = 5;
-    pub const REMOVE: u64 = 6;
-    pub const RENAME: u64 = 7;
-    pub const MAKE_DIR: u64 = 8;
+    pub(crate) const TIMER: u64 = 1;
+    pub(crate) const RANDOM: u64 = 2;
+    pub(crate) const READ_ALL: u64 = 3;
+    pub(crate) const WRITE: u64 = 4;
+    pub(crate) const APPEND: u64 = 5;
+    pub(crate) const REMOVE: u64 = 6;
+    pub(crate) const RENAME: u64 = 7;
+    pub(crate) const MAKE_DIR: u64 = 8;
 
-    pub const FIRED: u64 = 0;
-    pub const DRAWN: u64 = 1;
-    pub const FAILED: u64 = 2;
-    pub const READ: u64 = 3;
-    pub const WRITTEN: u64 = 4;
-    pub const APPENDED: u64 = 5;
-    pub const REMOVED: u64 = 6;
-    pub const RENAMED: u64 = 7;
-    pub const MADE_DIR: u64 = 8;
+    pub(crate) const FIRED: u64 = 0;
+    pub(crate) const DRAWN: u64 = 1;
+    pub(crate) const FAILED: u64 = 2;
+    pub(crate) const READ: u64 = 3;
+    pub(crate) const WRITTEN: u64 = 4;
+    pub(crate) const APPENDED: u64 = 5;
+    pub(crate) const REMOVED: u64 = 6;
+    pub(crate) const RENAMED: u64 = 7;
+    pub(crate) const MADE_DIR: u64 = 8;
 
     /// The most bytes of a failure's words.
     const WORDS_MOST: usize = 4096;
     /// The most bytes of a file's name.
-    pub const NAME_MOST: usize = 4096;
+    pub(crate) const NAME_MOST: usize = 4096;
     /// The most bytes of a file's contents one effect carries.
-    pub const FILE_MOST: usize = 1 << 24;
+    pub(crate) const FILE_MOST: usize = 1 << 24;
 
     /// `effect` written to `out`, with its tag and how long the host may wait for it; `None`
     /// for an effect this version does not carry.
-    pub fn effect<A: core::alloc::Allocator>(out: &mut blaze_own::Vec<u8, A>, effect: &Effect) -> Option<(Tag, u64)> {
+    pub(crate) fn effect<A: core::alloc::Allocator>(out: &mut blaze_own::Vec<u8, A>, effect: &Effect) -> Option<(Tag, u64)> {
         match effect {
             Effect::Timer { after, tag } => {
                 blaze_cbor::array(out, 2);
@@ -657,25 +657,25 @@ pub(crate) mod codec {
     /// An effect the escape carries, read from the program's bytes before the host has a tag
     /// for it: only [`read_effect`] makes one, so each is an effect this wire has.
     #[derive(Clone, PartialEq, Eq, Debug)]
-    pub struct Escaped(Effect);
+    pub(crate) struct Escaped(Effect);
 
     impl Escaped {
         /// The effect, under `tag`.
-        pub fn under(self, tag: Tag) -> Effect {
+        pub(crate) fn under(self, tag: Tag) -> Effect {
             let mut effect = self.0;
             *effect.tag_mut() = tag;
             effect
         }
 
         /// The effect, as its placeholder-tagged view: what the layers judge.
-        pub fn effect(&self) -> &Effect {
+        pub(crate) fn effect(&self) -> &Effect {
             &self.0
         }
     }
 
     /// The effect `bytes` encode: the host's read of the program's bytes, every length
     /// bounded, every name one a driver takes ([`FileName::new`]).
-    pub fn read_effect(bytes: &[u8]) -> Result<Escaped, blaze_cbor::Error> {
+    pub(crate) fn read_effect(bytes: &[u8]) -> Result<Escaped, blaze_cbor::Error> {
         let tag = Tag(0);
         let mut reader = Reader::new(bytes);
         let len = reader.array(4, "an escaped effect")?;
@@ -713,7 +713,7 @@ pub(crate) mod codec {
     }
 
     /// `done` written to `out`; `None` for a completion this version does not carry.
-    pub fn write_done<A: core::alloc::Allocator>(out: &mut blaze_own::Vec<u8, A>, done: &Done) -> Option<()> {
+    pub(crate) fn write_done<A: core::alloc::Allocator>(out: &mut blaze_own::Vec<u8, A>, done: &Done) -> Option<()> {
         let kind = match done {
             Done::Fired => FIRED,
             Done::Random(bytes) => {
@@ -797,7 +797,7 @@ pub(crate) mod codec {
     }
 
     /// The completion `bytes` encode: the program's read of the host's answer.
-    pub fn done(bytes: &[u8]) -> Result<Done, blaze_cbor::Error> {
+    pub(crate) fn done(bytes: &[u8]) -> Result<Done, blaze_cbor::Error> {
         let mut reader = Reader::new(bytes);
         let len = reader.array(2, "an escaped completion")?;
         let done = match (reader.uint_most(MADE_DIR, "an escaped completion's kind")?, len) {

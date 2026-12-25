@@ -109,13 +109,13 @@ impl<'a> BodyLocations<'a> {
         let copies = expansion.made.and_then(|made| {
             let scratch = blaze_own::HeapArena::new();
             let alloc = scratch.alloc();
-            let nested = with alloc = alloc { blaze_zir::nested::scan(text) };
+            let nested = { blaze_zir::nested::scan(text, alloc) };
             let mut copies = blaze_own::LinearGuard::new(
                 blaze_own::cap::Vec::<Copied>::new(),
                 move |items| blaze_own::DropWith::drop_with(items, alloc),
             );
             let rendered = blaze_scope::blocks::module_text(
-                text, &nested, &mut |copy| with alloc = alloc { copies.push(copy) }, alloc,
+                text, &nested, &mut |copy| { copies.push(copy, alloc) }, alloc,
             );
             if rendered.as_str() == made.text {
                 Some(Buffer::from_slice_in(copies.as_slice(), self.names.alloc()))
@@ -199,7 +199,7 @@ impl<'a> BodyLocations<'a> {
 /// Two representations of the same textual cut. Scope's cells/write.rs
 /// records a mark for each outer block using the same textual_cuts query
 /// that supplies HeldBody::cut in a separate body solve.
-pub(crate) enum OwnerScope<'d, 'p: 'd> {
+pub(crate) enum OwnerScope<'d, 'p> {
     Held(BodyScoped<'d, 'p>),
     Head(Scoped<'d, 'p>),
 }

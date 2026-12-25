@@ -60,21 +60,19 @@ pub fn runner(graph: &UnitGraph<'_>, script: UnitId, alloc: Alloc<'_>) -> Runner
 /// [`TOOLCHAIN_CLASS`] or [`NO_WASM_CLASS`] is in it, else wasm; and its least
 /// [`NO_WASM_CLASS`] unit. The walk keeps its own stack (no recursion) and visits each unit once.
 pub fn closure(graph: &UnitGraph<'_>, script: UnitId, alloc: Alloc<'_>) -> Closure {
-    with alloc = alloc {
-        classify_closure(graph, script)
-    }
+    classify_closure(graph, script, alloc)
 }
 
-fn classify_closure(graph: &UnitGraph<'_>, script: UnitId) -> Closure using alloc: Alloc<'_> {
+fn classify_closure(graph: &UnitGraph<'_>, script: UnitId, alloc: Alloc<'_>) -> Closure {
     let Some(root) = graph.units.get(script.index()) else {
         return Closure { runner: Runner::Native { because: script }, no_wasm: None };
     };
     let count = graph.units.len();
-    let mut seen = Scratch::with_capacity(count);
-    seen.resize(count, false);
-    let mut stack = Scratch::new();
+    let mut seen = Scratch::with_capacity(count, alloc);
+    seen.resize(count, false, alloc);
+    let mut stack = Scratch::new(alloc);
     for dep in root.deps.iter() {
-        stack.push(dep.unit);
+        stack.push(dep.unit, alloc);
     }
     let least = |held: Option<UnitId>, at: UnitId| {
         Some(match held {
@@ -102,7 +100,7 @@ fn classify_closure(graph: &UnitGraph<'_>, script: UnitId) -> Closure using allo
             because = least(because, at);
         }
         for dep in unit.deps.iter() {
-            stack.push(dep.unit);
+            stack.push(dep.unit, alloc);
         }
     }
     let runner = Runner::Native { because: because.unwrap_or(script) };
@@ -112,21 +110,19 @@ fn classify_closure(graph: &UnitGraph<'_>, script: UnitId) -> Closure using allo
 /// Whether `script`'s transitive dependency closure contains a unit of package `target_name`
 /// (e.g. `"cmake"`). Iterative walk with a visited set; sans-IO.
 pub fn closure_has_crate(graph: &UnitGraph<'_>, script: UnitId, target_name: &str, alloc: Alloc<'_>) -> bool {
-    with alloc = alloc {
-        contains_crate(graph, script, target_name)
-    }
+    contains_crate(graph, script, target_name, alloc)
 }
 
-fn contains_crate(graph: &UnitGraph<'_>, script: UnitId, target_name: &str) -> bool using alloc: Alloc<'_> {
+fn contains_crate(graph: &UnitGraph<'_>, script: UnitId, target_name: &str, alloc: Alloc<'_>) -> bool {
     let Some(root) = graph.units.get(script.index()) else {
         return false;
     };
     let count = graph.units.len();
-    let mut seen = Scratch::with_capacity(count);
-    seen.resize(count, false);
-    let mut stack = Scratch::new();
+    let mut seen = Scratch::with_capacity(count, alloc);
+    seen.resize(count, false, alloc);
+    let mut stack = Scratch::new(alloc);
     for dep in root.deps.iter() {
-        stack.push(dep.unit);
+        stack.push(dep.unit, alloc);
     }
     while let Some(at) = stack.pop() {
         let index = at.index();
@@ -144,7 +140,7 @@ fn contains_crate(graph: &UnitGraph<'_>, script: UnitId, target_name: &str) -> b
             return true;
         }
         for dep in unit.deps.iter() {
-            stack.push(dep.unit);
+            stack.push(dep.unit, alloc);
         }
     }
     false

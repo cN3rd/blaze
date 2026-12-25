@@ -42,10 +42,10 @@ impl<'u> Stream<'u> {
         rules::Stream::enabled(set) || set.runs(Rule::EagerOkOrConstruct) || set.runs(Rule::LargeResultErr)
     }
 
-    pub(crate) fn new(saw: u64, active: Option<&RuleSet>) -> Self using alloc: Alloc<'_> {
+    pub(crate) fn new(saw: u64, active: Option<&RuleSet>, alloc: Alloc<'_>) -> Self {
         Self {
             // A result-only walk needs no module finding buckets.
-            modules: if active.is_some_and(rules::Stream::enabled) { Some(rules::Stream::new(saw)) } else { None },
+            modules: if active.is_some_and(rules::Stream::enabled) { Some(rules::Stream::new(saw, alloc)) } else { None },
             scopes: Vec::new(),
             definitions: BTreeMap::new(),
             errors: Vec::new(),
@@ -64,9 +64,10 @@ impl<'u> Stream<'u> {
 
     pub(crate) fn token(
         &mut self, set: &RuleSet, v: &View<'u, '_>, cands: &mut Vec<Cand>, i: usize, in_use: bool,
-    ) -> Result<(), LintError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), LintError> {
         if let Some(modules) = &mut self.modules {
-            modules.token(set, v, cands, i, in_use)?;
+            modules.token(set, v, cands, i, in_use, alloc)?;
         }
         if !set.runs(Rule::LargeResultErr) && !set.runs(Rule::EagerOkOrConstruct) {
             return Ok(());
@@ -86,12 +87,12 @@ impl<'u> Stream<'u> {
                 let piped = v.after_pipe(i) || (i >= 3 && v.colons(i - 2)
                     && v.is_ident(i - 3, "Option") && crate::rules::scope_track::piped_path(v, i - 3));
                 if (t.after_dot() || piped) && eager_argument(v, i + 1, piped) {
-                    report(v, cands, i, Template::EagerOkOrConstruct)?;
+                    report(v, cands, i, Template::EagerOkOrConstruct, alloc)?;
                 }
             }
             if set.runs(Rule::LargeResultErr) {
                 if t.k == K::P(b'{') {
-                    self.scopes.try_push(i + 1)?;
+                    self.scopes.try_push(i + 1, alloc)?;
                 } else if t.k == K::P(b'}') {
                     let _ = self.scopes.pop();
                 } else if t.k == K::Ident && matches!(t.word(), W_ENUM | W_STRUCT) {
@@ -102,10 +103,10 @@ impl<'u> Stream<'u> {
                             // Duplicate names (e.g. cfg alternatives) cannot be resolved reliably.
                             def.set(Definition::Unknown);
                         } else {
-                            let _previous = self.definitions.try_insert(key, Cell::new(Definition::At(i)))?;
+                            let _previous = self.definitions.try_insert(key, Cell::new(Definition::At(i)), alloc)?;
                         }
                         if t.word() == W_ENUM && error_name(name) {
-                            self.errors.try_push((scope, i))?;
+                            self.errors.try_push((scope, i), alloc)?;
                         }
                     }
                 }
@@ -119,19 +120,19 @@ impl<'u> Stream<'u> {
                 if layout.definition(at, MAX_TYPE_DEPTH).is_ok_and(|payload| {
                     payload.bytes > PAYLOAD_LIMIT || payload.errors >= 2 || payload.opaque_cause
                 }) {
-                    report(v, cands, at + 1, Template::LargeResultErr)?;
+                    report(v, cands, at + 1, Template::LargeResultErr, alloc)?;
                 }
             }
         }
         Ok(())
     }
 
-    pub(crate) fn finish(self, cands: &mut Vec<Cand>) -> Result<(), LintError> using alloc: Alloc<'_> {
-        self.scopes.free();
-        self.definitions.free();
-        self.errors.free();
+    pub(crate) fn finish(self, cands: &mut Vec<Cand>, alloc: Alloc<'_>) -> Result<(), LintError> {
+        self.scopes.free(alloc);
+        self.definitions.free(alloc);
+        self.errors.free(alloc);
         if let Some(modules) = self.modules {
-            modules.finish(cands)?;
+            modules.finish(cands, alloc)?;
         }
         Ok(())
     }
@@ -139,9 +140,10 @@ impl<'u> Stream<'u> {
 
 fn report(
     v: &View<'_, '_>, cands: &mut Vec<Cand>, at: usize, template: Template,
-) -> Result<(), LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LintError> {
     if !template.rule().lint().is_some_and(|name| is_locally_allowed(v, at, name)) {
-        cands.try_push(Cand { template, range: v.span(at, at), arg: None, plan: Plan::None })?;
+        cands.try_push(Cand { template, range: v.span(at, at), arg: None, plan: Plan::None }, alloc)?;
     }
     Ok(())
 }

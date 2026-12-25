@@ -1,5 +1,8 @@
 //! Consolidated records, queries, tables, surveys, solver, and diagnostics integration tests.
 
+#![feature(allocator_ext, register_tool)]
+#![register_tool(blaze)]
+
 #[path = "../proc_macro_fixture/mod.rs"]
 mod proc_macro_fixture;
 

@@ -126,21 +126,21 @@ impl<'v, A: Allocator, S: Allocator + Clone> Walk<'v, A, S> {
         let storage = Erased::new(&self.scratch);
         match value {
             Value::List(list) => {
-                with alloc = storage.handle() {
-                    self.stack.push(Frame { container: Container::List(list.as_slice()), next: 0 });
+                { let alloc = storage.handle();
+                    self.stack.push(Frame { container: Container::List(list.as_slice()), next: 0 }, alloc);
                 }
                 Visit::StartList(list.as_slice())
             }
             Value::Map(map) => {
                 let perm = self.indices.len();
-                with alloc = storage.handle() {
+                { let alloc = storage.handle();
                     if self.order == Order::LengthFirst {
-                        self.indices.extend_from_iter(0..map.len());
+                        self.indices.extend_from_iter(0..map.len(), alloc);
                         // Sort only the newly appended indices, preserving the parent maps.
                         let (_, indices) = self.indices.as_mut_slice().split_at_mut(perm);
                         indices.sort_unstable_by_key(|&i| map.entry_at(i).map(|(key, _)| (key.len(), key)));
                     }
-                    self.stack.push(Frame { container: Container::Map(map), next: 0 });
+                    self.stack.push(Frame { container: Container::Map(map), next: 0 }, alloc);
                 }
                 Visit::StartMap(map)
             }
@@ -302,7 +302,7 @@ impl<A: Allocator + Clone, S: Allocator> Build<A, S> {
     fn start(&mut self, frame: Result<Open<A>, blaze_own::AllocFailure>) {
         let storage = Erased::new(&self.scratch);
         let pushed = frame.and_then(|frame| {
-            with alloc = storage.handle() { self.open.try_push(frame).map_err(|r| r.why) }
+            { let alloc = storage.handle(); self.open.try_push(frame, alloc).map_err(|r| r.why) }
         });
         if pushed.is_err() {
             self.root = Root::AllocFailed;

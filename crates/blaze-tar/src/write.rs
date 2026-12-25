@@ -155,7 +155,7 @@ impl<P: Planted<TarPlant>> PlantedWriter<P> {
         out: &mut Vec<u8, B>,
     ) -> Result<(), WriteError> {
         let erased = Erased::new(out.allocator().clone());
-        with alloc = erased.handle() { self.begin_into(path, make, size, out) }
+        { let alloc = erased.handle(); self.begin_into(path, make, size, out, alloc) }
     }
 
     pub(crate) fn begin_into(
@@ -164,8 +164,9 @@ impl<P: Planted<TarPlant>> PlantedWriter<P> {
         make: Make<'_>,
         size: u64,
         out: &mut impl Output,
-    ) -> Result<(), WriteError> using alloc: Alloc<'_> {
-        self.publish(path, make, Payload::Stream(size), out)
+        alloc: Alloc<'_>,
+    ) -> Result<(), WriteError> {
+        self.publish(path, make, Payload::Stream(size), out, alloc)
     }
 
     /// Stage and output commit together. All fallible work ends at room().
@@ -175,7 +176,8 @@ impl<P: Planted<TarPlant>> PlantedWriter<P> {
         make: Make<'_>,
         payload: Payload<'_>,
         out: &mut impl Output,
-    ) -> Result<(), WriteError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), WriteError> {
         let size = match &payload {
             Payload::Stream(size) => *size,
             Payload::Complete(bytes) => bytes.len().widen_to::<u64>(),
@@ -188,6 +190,7 @@ impl<P: Planted<TarPlant>> PlantedWriter<P> {
         let mut full = cap::Vec::new();
         let verified = normalize(
             path.as_bytes(), u32::MAX, &mut full, self.plant, WriteWhy::Path, WriteWhy::Alloc,
+            alloc,
         ).map_err(fail)?;
         if verified.bytes().is_empty() {
             return Err(fail(WriteWhy::Path(PathWhy::Empty)));
@@ -207,7 +210,7 @@ impl<P: Planted<TarPlant>> PlantedWriter<P> {
         };
         // The name as written: a directory's ends in `/`.
         if make == Make::Dir {
-            full.try_push(b'/').map_err(|e| fail(WriteWhy::Alloc(e.why)))?;
+            full.try_push(b'/', alloc).map_err(|e| fail(WriteWhy::Alloc(e.why)))?;
         }
         let split = split(&full);
         let long_link = target.len() > 100;
@@ -243,15 +246,15 @@ impl<P: Planted<TarPlant>> PlantedWriter<P> {
         let next = if split.is_none() || long_link || big {
             let mut records = cap::Vec::new();
             if split.is_none() {
-                pax_record(b"path", &full, &mut records).map_err(fail)?;
+                pax_record(b"path", &full, &mut records, alloc).map_err(fail)?;
             }
             if long_link {
-                pax_record(b"linkpath", target, &mut records).map_err(fail)?;
+                pax_record(b"linkpath", target, &mut records, alloc).map_err(fail)?;
             }
             if big {
                 let mut digits = [0u8; 20];
                 let text = decimal(size, &mut digits);
-                pax_record(b"size", text, &mut records).map_err(fail)?;
+                pax_record(b"size", text, &mut records, alloc).map_err(fail)?;
             }
             let records_len = records.len().widen_to::<u64>();
             let pax = header(b"", PAX_NAME, b'x', 0o644, records_len, b"").map_err(fail)?;
@@ -343,7 +346,7 @@ impl<P: Planted<TarPlant>> PlantedWriter<P> {
         out: &mut Vec<u8, B>,
     ) -> Result<(), WriteError> {
         let erased = Erased::new(out.allocator().clone());
-        with alloc = erased.handle() { self.entry_into(path, make, bytes, out) }
+        { let alloc = erased.handle(); self.entry_into(path, make, bytes, out, alloc) }
     }
 
     pub(crate) fn entry_into(
@@ -352,8 +355,9 @@ impl<P: Planted<TarPlant>> PlantedWriter<P> {
         make: Make<'_>,
         bytes: &[u8],
         out: &mut impl Output,
-    ) -> Result<(), WriteError> using alloc: Alloc<'_> {
-        self.publish(path, make, Payload::Complete(bytes), out)
+        alloc: Alloc<'_>,
+    ) -> Result<(), WriteError> {
+        self.publish(path, make, Payload::Complete(bytes), out, alloc)
     }
 }
 
@@ -437,7 +441,7 @@ fn decimal(mut value: u64, buf: &mut [u8; 20]) -> &[u8] {
 }
 
 /// A pax record `<len> <key>=<value>\n`, whose length counts its own digits.
-fn pax_record(key: &[u8], value: &[u8], out: &mut cap::Vec<u8>) -> Result<(), WriteWhy> using alloc: Alloc<'_> {
+fn pax_record(key: &[u8], value: &[u8], out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), WriteWhy> {
     let limit = u64::from(u32::MAX);
     let over = |written| WriteWhy::Size { declared: limit, written };
     let rest = 3u64
@@ -456,12 +460,12 @@ fn pax_record(key: &[u8], value: &[u8], out: &mut cap::Vec<u8>) -> Result<(), Wr
         return Err(over(written));
     }
     let len = usize::try_from(len_u64).map_err(|_| over(written))?;
-    out.try_reserve(len).map_err(WriteWhy::Alloc)?;
-    out.extend_from_slice(decimal(len_u64, &mut digits));
-    out.push(b' ');
-    out.extend_from_slice(key);
-    out.push(b'=');
-    out.extend_from_slice(value);
-    out.push(b'\n');
+    out.try_reserve(len, alloc).map_err(WriteWhy::Alloc)?;
+    out.extend_from_slice(decimal(len_u64, &mut digits), alloc);
+    out.push(b' ', alloc);
+    out.extend_from_slice(key, alloc);
+    out.push(b'=', alloc);
+    out.extend_from_slice(value, alloc);
+    out.push(b'\n', alloc);
     Ok(())
 }

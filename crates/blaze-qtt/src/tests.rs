@@ -1496,7 +1496,7 @@ fn flattened_assumptions_must_fit_without_truncation() {
     }
     let extra = arena.ge(x, LinExpr::zero()).unwrap();
     assumptions[0] = arena.and(assumptions[0], extra).unwrap();
-    let goal = arena.eq(x, x).unwrap();
+    let goal = PredArena::eq(&mut arena, x, x).unwrap();
     assert_eq!(discharge(&arena, &assumptions, goal, &names), Err(RefineError::ArenaFull));
 }
 
@@ -1512,7 +1512,7 @@ fn exhausted_disjunction_splits_cannot_prove_a_goal() {
         let right = arena.gt(x, bound).unwrap();
         *id = arena.or(left, right).unwrap();
     }
-    let goal = arena.eq(x, x).unwrap();
+    let goal = PredArena::eq(&mut arena, x, x).unwrap();
     let result = discharge(&arena, &assumptions, goal, &names).unwrap();
     let DischargeResult::NeedsLeanObligation(lean) = result else {
         panic!("expected a case split limit");
@@ -1582,7 +1582,7 @@ fn implication_chain_flattens_consequents_without_assuming_the_premise() {
     let mut arena = PredArena::new();
     let x = LinExpr::var(VarId(1));
     let y = LinExpr::var(VarId(2));
-    let p = arena.ne(x, y).unwrap();
+    let p = PredArena::ne(&mut arena, x, y).unwrap();
     let q = arena.mul_eq(x, y, x).unwrap();
     let r = arena.le(x, y).unwrap();
     let qr = arena.and(q, r).unwrap();
@@ -1611,8 +1611,8 @@ fn disequality_strengthens_bounds_and_excludes_forced_equality() {
     let le = arena.le(x, y).unwrap();
     let ge = arena.ge(x, y).unwrap();
     let lt = arena.lt(x, y).unwrap();
-    let ne = arena.ne(x, y).unwrap();
-    let eq = arena.eq(x, y).unwrap();
+    let ne = PredArena::ne(&mut arena, x, y).unwrap();
+    let eq = PredArena::eq(&mut arena, x, y).unwrap();
     let not_eq = arena.not(eq).unwrap();
     let impossible = arena.alloc(&RefPred::False).unwrap();
     for premise in [ne, not_eq] {

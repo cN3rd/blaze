@@ -98,7 +98,7 @@ impl<'n, K: core::hash::Hash + Eq, V: Copy> BoundedMemo<'n, K, V> {
         if map.len() >= self.most {
             return Err(BoundedMemoTryError::Memo);
         }
-        let inserted = with alloc = self.alloc { map.try_insert(key, value) };
+        let inserted = { let alloc = self.alloc; map.try_insert(key, value, alloc) };
         if inserted.is_err() {
             return Err(BoundedMemoTryError::Memo);
         }
@@ -885,11 +885,11 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
             for (lib, _, place) in self.items(krate) {
                 let (_, outline) = self.outline_at(krate, place.at).ok_or(PositionGap::NoItem)?;
                 if holds(outline.item(place.item).detail) {
-                    with alloc = alloc { keys.push(lib) };
+                    keys.push(lib, alloc);
                 }
             }
             for members in c.tables.members.values() {
-                with alloc = alloc { keys.extend_from_iter(members.iter().filter(|m| holds(m.detail)).map(|m| m.key)) };
+                keys.extend_from_iter(members.iter().filter(|m| holds(m.detail)).map(|m| m.key), alloc);
             }
             keys.sort_unstable();
             for &key in keys.iter() {
@@ -1076,7 +1076,7 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
             let scratch = blaze_own::Erased::new(frame);
             let alloc = scratch.handle();
             let mut rows = Covariant::new(Vec::new(), alloc);
-            with alloc = alloc { rows.extend_from_iter(self.items(krate).map(|(key, module, _)| (key, module))) };
+            rows.extend_from_iter(self.items(krate).map(|(key, module, _)| (key, module)), alloc);
             rows.sort_unstable_by_key(|&(key, _)| key);
             for &(key, module) in rows.iter() {
                 each(key, module);
@@ -1107,7 +1107,7 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
             let no_mangle = head.contains("no_mangle");
             let export_name = head.contains("export_name");
             if no_mangle || export_name {
-                with alloc = alloc { rows.push((key, self.name_of(key), no_mangle, export_name)) };
+                rows.push((key, self.name_of(key), no_mangle, export_name), alloc);
             }
         }
         rows.sort_unstable_by_key(|&(key, ..)| key);
@@ -1241,7 +1241,7 @@ pub struct Log<'n> {
 
 impl<'n> Log<'n> {
     pub fn new(crate_names: &'n [&'n str], alloc: Alloc<'n>) -> Log<'n> {
-        let errors = with alloc = alloc { Covariant::new(Vec::with_capacity(8), alloc) };
+        let errors = { Covariant::new(Vec::with_capacity(8, alloc), alloc) };
         Log { crate_names, errors: RefCell::new(errors), dropped: Cell::new(0) }
     }
 
@@ -1252,8 +1252,8 @@ impl<'n> Log<'n> {
     fn put(&self, error: SourceError<'n>) {
         let mut errors = self.errors.borrow_mut();
         if errors.len() < MOST_ERRORS {
-            with alloc = errors.get().1 {
-                errors.push(error);
+            { let alloc = errors.get().1;
+                errors.push(error, alloc);
             }
         } else {
             // Keep the first changed file even if secondary errors filled the log.
@@ -1517,7 +1517,7 @@ impl<'n> LoadItems<'n> for Loader<'n> {
         let read = self.load.expansion(krate, call)?;
         let mut origins = self.origins.borrow_mut();
         let alloc = origins.get().1;
-        with alloc = alloc { origins.insert((krate, call), read.origins) };
+        origins.insert((krate, call), read.origins, alloc);
         Some(read.text)
     }
 
@@ -2363,11 +2363,11 @@ impl<'n> Records<'n> {
         let crates: &'n [usize] = frame.alloc_slice_fill_with(count, |_| each.next().unwrap_or(usize::MAX));
         // The fact's digest: each crate asked, by key, with its answer.
         let mut bytes = Covariant::new(Vec::new(), self.alloc);
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             for krate in lang_crates.iter() {
                 if let Some(key) = self.keys.get(*krate) {
-                    bytes.extend_from_slice(&key.0.0);
-                    bytes.push(u8::from(marked(*krate)));
+                    bytes.extend_from_slice(&key.0.0, alloc);
+                    bytes.push(u8::from(marked(*krate)), alloc);
                 }
             }
         };
@@ -2893,14 +2893,14 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         }
         if !self.local_starts.borrow().contains_key(&krate) {
             let alloc = self.alloc;
-            let built = self.scan_local_starts(krate, alloc).map(|starts| with alloc = alloc {
-                let mut kept = Covariant::new(Map::with_capacity(starts.len()), alloc);
+            let built = self.scan_local_starts(krate, alloc).map(|starts| {
+                let mut kept = Covariant::new(Map::with_capacity(starts.len(), alloc), alloc);
                 for (key, start) in starts {
-                    kept.insert(key, start);
+                    kept.insert(key, start, alloc);
                 }
                 kept
             });
-            with alloc = alloc { self.local_starts.borrow_mut().insert(krate, built) };
+            self.local_starts.borrow_mut().insert(krate, built, alloc);
         }
         let guard = self.local_starts.borrow();
         let entry = guard.get().0.get(&krate)?;
@@ -3019,7 +3019,7 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
                 }
             }
         })();
-        with alloc = self.alloc { self.marks.borrow_mut().insert((krate, call), answer) };
+        { let alloc = self.alloc; self.marks.borrow_mut().insert((krate, call), answer, alloc) };
         answer
     }
 
@@ -3729,9 +3729,9 @@ mod tests {
             assert_eq!(fast.opened().items.crates, 0, "no ItemsRecord decoded for proc_macro");
             assert!(NamesSource::binds(&*fast, root0, Namespace::Types, "Alpha"));
             let names = crate::must_some(fast.names_of(0), "first names view");
-            assert!(core::ptr::eq(names, crate::must_some(fast.names_for_key(root0), "same names view")));
+            assert!(core::ptr::eq(names, &*crate::must_some(fast.names_for_key(root0), "same names view")));
             let scope = crate::must_some(fast.scope_of(root0), "first module view");
-            assert!(core::ptr::eq(scope, crate::must_some(fast.scope_of(root0), "same module view")));
+            assert!(core::ptr::eq(scope, &*crate::must_some(fast.scope_of(root0), "same module view")));
             assert_eq!(fast.opened().names, Decoded { crates: 1, bytes: n0.len() });
             assert_eq!(fast_load.names_calls.get(), 0, "names_verified fast-path must not call Load::names");
             assert!(fast_log.errors().is_empty(), "zero source errors on fast path");

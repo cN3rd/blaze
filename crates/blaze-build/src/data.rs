@@ -271,10 +271,10 @@ impl<A: Allocator + Copy> StaticImage<A> {
         let erased = Erased::new(alloc);
         let scratch = erased.handle();
         let mut order = crate::guarded::scratch(CapVec::new(), scratch);
-        with alloc = scratch {
-            order.try_reserve_exact(statics.len()).map_err(DataError::Memory)?;
+        { let alloc = scratch;
+            order.try_reserve_exact(statics.len(), alloc).map_err(DataError::Memory)?;
             for row in statics {
-                order.push(row);
+                order.push(row, alloc);
             }
         }
         order.sort_unstable_by_key(|row| row.0);
@@ -304,8 +304,8 @@ impl<A: Allocator + Copy> StaticImage<A> {
                 }
                 align = align.max(a.align);
                 let offset = u32::try_from(at).map_err(|_| DataError::TooLarge)?;
-                with alloc = scratch {
-                    at_of.try_push(offset).map_err(|err| DataError::Memory(err.why))?;
+                { let alloc = scratch;
+                    at_of.try_push(offset, alloc).map_err(|err| DataError::Memory(err.why))?;
                 }
             }
             roots.push((key, *at_of.get(first).ok_or(DataError::Empty)?));

@@ -16,7 +16,7 @@
 //! sans-IO cores over `&str` paths and capability-allocated strings and vectors.
 
 #![no_std]
-#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
@@ -83,19 +83,19 @@ impl core::error::Error for PatternError {}
 // Standalone patterns preserve their syntax-only error contract. A walk can
 // also report allocator refusal, including while parsing each component.
 trait ParseError: From<PatternError> {
-    fn push<T>(out: &mut cap::Vec<T>, value: T) -> Result<(), Self> using alloc: Alloc<'_>;
+    fn push<T>(out: &mut cap::Vec<T>, value: T, alloc: Alloc<'_>) -> Result<(), Self>;
 }
 
 impl ParseError for PatternError {
-    fn push<T>(out: &mut cap::Vec<T>, value: T) -> Result<(), Self> using alloc: Alloc<'_> {
-        out.push(value);
+    fn push<T>(out: &mut cap::Vec<T>, value: T, alloc: Alloc<'_>) -> Result<(), Self> {
+        out.push(value, alloc);
         Ok(())
     }
 }
 
 impl ParseError for WalkError {
-    fn push<T>(out: &mut cap::Vec<T>, value: T) -> Result<(), Self> using alloc: Alloc<'_> {
-        out.try_push(value).map_err(|failure| Self::Alloc(failure.why))
+    fn push<T>(out: &mut cap::Vec<T>, value: T, alloc: Alloc<'_>) -> Result<(), Self> {
+        out.try_push(value, alloc).map_err(|failure| Self::Alloc(failure.why))
     }
 }
 
@@ -144,7 +144,8 @@ impl Class {
     fn parse<E: ParseError>(
         inside: &[char],
         out: &mut cap::Vec<Class>,
-    ) -> Result<Range<usize>, E> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Range<usize>, E> {
         let start = out.len();
         let mut remaining = inside;
         while let Some((&first, tail)) = remaining.split_first() {
@@ -155,7 +156,7 @@ impl Class {
                 remaining = tail;
                 Class::One(first)
             };
-            E::push(out, class)?;
+            E::push(out, class, alloc)?;
         }
         Ok(start..out.len())
     }
@@ -184,11 +185,11 @@ impl<A: Allocator + Clone> Clone for Pattern<'_, A> {
     fn clone(&self) -> Self {
         let mut copy = Self::empty(self.original, self.storage.clone());
         let erased = Erased::new(&copy.storage);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             for token in self.tokens.as_slice() {
-                copy.tokens.push(token.clone());
+                copy.tokens.push(token.clone(), alloc);
             }
-            copy.classes.extend_from_slice(self.classes.as_slice());
+            copy.classes.extend_from_slice(self.classes.as_slice(), alloc);
         };
         copy.meta = self.meta;
         copy
@@ -218,8 +219,8 @@ impl<'a, A: Allocator + Clone> Pattern<'a, A> {
     fn parse_in<E: ParseError>(pattern: &'a str, alloc: A) -> Result<Self, E> {
         let mut parsed = Self::empty(pattern, alloc);
         let erased = Erased::new(&parsed.storage);
-        parsed.meta = with alloc = erased.handle() {
-            Self::parse::<E>(pattern, &mut parsed.tokens, &mut parsed.classes)?
+        parsed.meta = { let alloc = erased.handle();
+            Self::parse::<E>(pattern, &mut parsed.tokens, &mut parsed.classes, alloc)?
         };
         Ok(parsed)
     }
@@ -228,10 +229,11 @@ impl<'a, A: Allocator + Clone> Pattern<'a, A> {
         pattern: &str,
         tokens: &mut cap::Vec<Token>,
         classes: &mut cap::Vec<Class>,
-    ) -> Result<bool, E> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<bool, E> {
         let mut chars = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
         for ch in pattern.chars() {
-            E::push(&mut chars, ch)?;
+            E::push(&mut chars, ch, alloc)?;
         }
         let chars = chars.as_slice();
         let mut meta = false;
@@ -280,7 +282,7 @@ impl<'a, A: Allocator + Clone> Pattern<'a, A> {
                     let invalid = PatternError { pos: at, refusal: Refusal::InvalidRange };
                     let tail = chars.get(from + 1..).ok_or(invalid)?;
                     let close = from + 1 + tail.iter().position(|it| *it == ']').ok_or(invalid)?;
-                    let range = Class::parse::<E>(chars.get(from..close).ok_or(invalid)?, classes)?;
+                    let range = Class::parse::<E>(chars.get(from..close).ok_or(invalid)?, classes, alloc)?;
                     at = close + 1;
                     if negated { Token::AnyExcept(range) } else { Token::AnyWithin(range) }
                 }
@@ -289,7 +291,7 @@ impl<'a, A: Allocator + Clone> Pattern<'a, A> {
                     Token::Char(c)
                 }
             };
-            E::push(tokens, token)?;
+            E::push(tokens, token, alloc)?;
         }
         Ok(meta)
     }
@@ -307,7 +309,7 @@ impl<'a, A: Allocator + Clone> Pattern<'a, A> {
     /// Fixed ends and patterns with at most one star token need no scratch allocation.
     pub fn matches(&self, text: &str) -> bool {
         match self.match_with(text, |a, n, value| {
-            Ok::<_, core::convert::Infallible>(with alloc = a { cap::Vec::from_elem(value, n) })
+            Ok::<_, core::convert::Infallible>({ let alloc = a; cap::Vec::from_elem(value, n, alloc) })
         }) {
             Ok(found) => found,
             Err(never) => match never {},
@@ -315,7 +317,7 @@ impl<'a, A: Allocator + Clone> Pattern<'a, A> {
     }
 
     fn try_matches(&self, text: &str) -> Result<bool, AllocFailure> {
-        self.match_with(text, |a, n, value| with alloc = a { cap::Vec::try_from_elem(value, n) })
+        self.match_with(text, |a, n, value| { let alloc = a; cap::Vec::try_from_elem(value, n, alloc) })
     }
 
     fn match_with<E>(
@@ -423,7 +425,7 @@ pub trait Tree {
     /// link); names that are not UTF-8 are left out.
     /// Allocate the listing and its names in the supplied capability. The walker
     /// consumes the entries from the back to preserve sorted DFS order.
-    fn list(&self, path: &str) -> Result<cap::Vec<DirEntry>, Self::Error> using alloc: Alloc<'_>;
+    fn list(&self, path: &str, alloc: Alloc<'_>) -> Result<cap::Vec<DirEntry>, Self::Error>;
 }
 
 /// A directory entry, with directory status determined without following links.
@@ -551,11 +553,11 @@ impl<'a> DropWith<Alloc<'a>> for WalkPath {
     fn drop_with(self, cx: Alloc<'a>) {
         self.text.drop_with(cx);
         if let Some(mut edges) = self.edges {
-            with alloc = cx {
-                while let Some(((_, name), _)) = edges.pop_last() {
-                    name.free();
+            { let alloc = cx;
+                while let Some(((_, name), _)) = edges.pop_last(alloc) {
+                    name.free(alloc);
                 }
-                edges.free();
+                edges.free(alloc);
             };
         }
     }
@@ -566,25 +568,25 @@ impl WalkPath {
         Prefix { len: self.text.len(), id: self.id }
     }
 
-    fn descend(&mut self, parent: Prefix, name: &str) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+    fn descend(&mut self, parent: Prefix, name: &str, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
         self.text.truncate(parent.len);
         // A bare drive selects that drive's working directory. Adding a
         // separator here would silently change C:foo into C:/foo.
         // A component named "C:" under a relative root is still a directory.
         if parent.len > self.drive_len && !self.text.ends_with(is_separator) {
-            self.text.try_push('/')?;
+            self.text.try_push('/', alloc)?;
         }
-        self.text.try_push_str(name)?;
+        self.text.try_push_str(name, alloc)?;
         if let Some(edges) = &mut self.edges {
-            let key = (parent.id, cap::String::try_from_str(name)?);
+            let key = (parent.id, cap::String::try_from_str(name, alloc)?);
             if let Some(id) = edges.get(&key) {
                 self.id = *id;
-                key.1.free();
+                key.1.free(alloc);
             } else {
                 self.id = edges.len() + 1;
-                if let Err(refused) = edges.try_insert(key, self.id) {
+                if let Err(refused) = edges.try_insert(key, self.id, alloc) {
                     let ((_, name), _) = refused.value;
-                    name.free();
+                    name.free(alloc);
                     return Err(refused.why);
                 }
             }
@@ -603,7 +605,8 @@ impl WalkPath {
 pub fn glob_in<T: Tree>(
     tree: &T,
     pattern: &str,
-) -> Result<cap::Vec<GlobEntry<T::Error>>, WalkError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<cap::Vec<GlobEntry<T::Error>>, WalkError> {
     let (scope_str, rest, has_root) = split_root(pattern);
     // In C:**/file the globstar starts a component. Keep syntax error
     // positions relative to the original pattern, including the drive.
@@ -632,16 +635,16 @@ pub fn glob_in<T: Tree>(
             first_recursive = first_recursive.min(parts.len());
         }
         let part = Pattern::parse_in::<WalkError>(component, alloc)?;
-        parts.try_push(part).map_err(|refused| refused.why)?;
+        parts.try_push(part, alloc).map_err(|refused| refused.why)?;
     }
     if has_root && rest.is_empty() {
         let root = Pattern::parse_in::<WalkError>("", alloc)?;
-        parts.try_push(root).map_err(|refused| refused.why)?;
+        parts.try_push(root, alloc).map_err(|refused| refused.why)?;
     }
     let require_dir = pattern.chars().next_back().is_some_and(is_separator);
 
     let path = WalkPath {
-        text: cap::String::try_from_str(scope_str)?,
+        text: cap::String::try_from_str(scope_str, alloc)?,
         drive_len,
         id: 0,
         edges: overlapping.then(cap::BTreeMap::new),
@@ -655,14 +658,14 @@ pub fn glob_in<T: Tree>(
         if let Some((at, dir)) = step.take() {
             if at == parts.len() {
                 if !require_dir || dir {
-                    out.try_reserve(1)?;
-                    out.push(GlobEntry { path: cap::String::try_from_str(&path.text)?, status: Ok(()) });
+                    out.try_reserve(1, alloc)?;
+                    out.push(GlobEntry { path: cap::String::try_from_str(&path.text, alloc)?, status: Ok(()) }, alloc);
                 }
             } else if let Some(part) = parts.get(at) {
                 let parent = if path.text.as_str() == "." { Prefix { len: 0, id: 0 } } else { path.prefix() };
                 if !part.meta {
                     let s = part.as_str();
-                    path.descend(parent, s)?;
+                    path.descend(parent, s, alloc)?;
                     let special = s == "." || s == "..";
                     if (special && dir) || (!special && tree.exists(path.text.as_str())) {
                         step = Some((at + 1, special || tree.is_dir(path.text.as_str())));
@@ -672,18 +675,18 @@ pub fn glob_in<T: Tree>(
                     // Only a second ** can reach the same directory at the same
                     // pattern position through different partitions of a path.
                     let overlap = at > first_recursive && part.recursive();
-                    if !overlap || expanded.try_insert((at, path.id)).map_err(|refused| refused.why)? {
-                        match tree.list(path.text.as_str()) {
+                    if !overlap || expanded.try_insert((at, path.id), alloc).map_err(|refused| refused.why)? {
+                        match tree.list(path.text.as_str(), alloc) {
                             Ok(names) => {
                                 let mut names = LinearGuard::new(names, move |v| v.drop_with_alloc_elems(alloc));
-                                todo.try_reserve(names.len())?;
+                                todo.try_reserve(names.len(), alloc)?;
                                 while let Some(entry) = names.pop() {
                                     // A listing may include self and parent. Never let
                                     // an active globstar follow either back up the tree.
                                     if let "" | "." | ".." = entry.name.as_str() {
                                         entry.drop_with(alloc);
                                     } else {
-                                        todo.push(Todo { parent, entry, at, visit: Visit::Match });
+                                        todo.push(Todo { parent, entry, at, visit: Visit::Match }, alloc);
                                     }
                                 }
                                 // The zero-depth branch of ** matches the next
@@ -692,23 +695,25 @@ pub fn glob_in<T: Tree>(
                                 if let Some(dot) = parts.get(dot_at).filter(|candidate| candidate.leading_dot()) {
                                     for special in [".", ".."] {
                                         if dot.try_matches(special)? {
-                                            todo.try_reserve(1)?;
+                                            todo.try_reserve(1, alloc)?;
                                             todo.push(Todo {
                                                 parent: path.prefix(),
-                                                entry: DirEntry { name: cap::String::try_from_str(special)?, dir: true },
+                                                entry: DirEntry { name: cap::String::try_from_str(special, alloc)?, dir: true },
                                                 at: dot_at + 1,
                                                 visit: Visit::Expand,
-                                            });
+                                            },
+                                            alloc);
                                         }
                                     }
                                 }
                             }
                             Err(error) => {
-                                out.try_reserve(1)?;
+                                out.try_reserve(1, alloc)?;
                                 out.push(GlobEntry {
-                                    path: cap::String::try_from_str(&path.text)?,
+                                    path: cap::String::try_from_str(&path.text, alloc)?,
                                     status: Err(error),
-                                });
+                                },
+                                alloc);
                             }
                         }
                     }
@@ -717,7 +722,7 @@ pub fn glob_in<T: Tree>(
         }
         let Some(Todo { parent, entry, at, visit }) = todo.pop() else { break };
         let entry = LinearGuard::new(entry, move |e| e.drop_with(alloc));
-        path.descend(parent, &entry.name)?;
+        path.descend(parent, &entry.name, alloc)?;
         let dir = entry.dir || tree.is_dir(path.text.as_str());
         match visit {
             Visit::Expand => step = Some((at, dir)),
@@ -730,12 +735,12 @@ pub fn glob_in<T: Tree>(
                         None => false,
                     };
                     if entry.dir {
-                        todo.push(Todo { parent, entry: LinearGuard::dismiss(entry), at, visit: Visit::Expand });
+                        todo.push(Todo { parent, entry: LinearGuard::dismiss(entry), at, visit: Visit::Expand }, alloc);
                     }
                     if at + 1 == parts.len() {
                         if dir {
-                            out.try_reserve(1)?;
-                            out.push(GlobEntry { path: cap::String::try_from_str(&path.text)?, status: Ok(()) });
+                            out.try_reserve(1, alloc)?;
+                            out.push(GlobEntry { path: cap::String::try_from_str(&path.text, alloc)?, status: Ok(()) }, alloc);
                         }
                     } else if matches_next {
                         step = Some((at + 2, dir));

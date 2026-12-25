@@ -73,9 +73,9 @@ impl FetchIds {
     }
 }
 
-fn push_unique_id(vec: &mut cap::Vec<Id>, id: Id) -> Result<(), EcsError> using alloc: Alloc<'_> {
+fn push_unique_id(vec: &mut cap::Vec<Id>, id: Id, alloc: Alloc<'_>) -> Result<(), EcsError> {
     if !vec.as_slice().contains(&id) {
-        vec.try_push(id).map_err(|r| EcsError::Alloc(r.why))?;
+        vec.try_push(id, alloc).map_err(|r| EcsError::Alloc(r.why))?;
     }
     Ok(())
 }
@@ -83,13 +83,14 @@ fn push_unique_id(vec: &mut cap::Vec<Id>, id: Id) -> Result<(), EcsError> using 
 fn add_spec_unique<const N: usize>(
     #[blaze::consumes] spec: QuerySpec,
     cids: &[ComponentId; N],
-) -> Result<QuerySpec, EcsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<QuerySpec, EcsError> {
     const { assert!(N <= 4); }
     let mut out = spec;
     for (i, &cid) in cids.iter().enumerate() {
         let seen_before = cids.get(..i).is_some_and(|prefix| prefix.contains(&cid));
         if !seen_before {
-            out = out.with_component(cid)?;
+            out = out.with_component(cid, alloc)?;
         }
     }
     Ok(out)
@@ -111,11 +112,12 @@ pub trait QueryFetch {
         world: &mut World<'a>,
         reads: &mut cap::Vec<Id>,
         writes: &mut cap::Vec<Id>,
+        alloc: Alloc<'a>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'a>;
+;
 
     /// Build a [`QuerySpec`] requiring all components in `Self`.
-    fn build_spec<'a>(world: &mut World<'a>) -> Result<QuerySpec, EcsError> using alloc: Alloc<'a>;
+    fn build_spec<'a>(world: &mut World<'a>, alloc: Alloc<'a>) -> Result<QuerySpec, EcsError>;
 
     /// Validate that `Self` contains no conflicting mutable aliases without mutating `world`.
     fn check_conflicts(world: &World<'_>) -> Result<(), EcsError>;
@@ -284,13 +286,14 @@ fn register_ids<const N: usize>(
     access: &[(ComponentId, bool); N],
     reads: &mut cap::Vec<Id>,
     writes: &mut cap::Vec<Id>,
-) -> Result<(), EcsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), EcsError> {
     check_ids(access)?;
     for &(cid, write) in access {
         if write {
-            push_unique_id(writes, Id::Component(cid))?;
+            push_unique_id(writes, Id::Component(cid), alloc)?;
         } else {
-            push_unique_id(reads, Id::Component(cid))?;
+            push_unique_id(reads, Id::Component(cid), alloc)?;
         }
     }
     Ok(())
@@ -354,15 +357,16 @@ where
         world: &mut World<'a>,
         reads: &mut cap::Vec<Id>,
         writes: &mut cap::Vec<Id>,
-    ) -> Result<(), EcsError> using alloc: Alloc<'a> {
-        let access = [(world.component::<A::Component>()?, A::WRITE)];
-        register_ids(&access, reads, writes)
+        alloc: Alloc<'a>,
+    ) -> Result<(), EcsError> {
+        let access = [(world.component::<A::Component>(alloc)?, A::WRITE)];
+        register_ids(&access, reads, writes, alloc)
     }
 
-    fn build_spec<'a>(world: &mut World<'a>) -> Result<QuerySpec, EcsError> using alloc: Alloc<'a> {
-        let access = [(world.component::<A::Component>()?, A::WRITE)];
+    fn build_spec<'a>(world: &mut World<'a>, alloc: Alloc<'a>) -> Result<QuerySpec, EcsError> {
+        let access = [(world.component::<A::Component>(alloc)?, A::WRITE)];
         check_ids(&access)?;
-        add_spec_unique(QuerySpec::new(), &access.map(|(id, _)| id))
+        add_spec_unique(QuerySpec::new(), &access.map(|(id, _)| id), alloc)
     }
 
     fn check_conflicts(world: &World<'_>) -> Result<(), EcsError> {
@@ -424,21 +428,22 @@ where
         world: &mut World<'a>,
         reads: &mut cap::Vec<Id>,
         writes: &mut cap::Vec<Id>,
-    ) -> Result<(), EcsError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), EcsError> {
         let access = [
-            (world.component::<A::Component>()?, A::WRITE),
-            (world.component::<B::Component>()?, B::WRITE),
+            (world.component::<A::Component>(alloc)?, A::WRITE),
+            (world.component::<B::Component>(alloc)?, B::WRITE),
         ];
-        register_ids(&access, reads, writes)
+        register_ids(&access, reads, writes, alloc)
     }
 
-    fn build_spec<'a>(world: &mut World<'a>) -> Result<QuerySpec, EcsError> using alloc: Alloc<'a> {
+    fn build_spec<'a>(world: &mut World<'a>, alloc: Alloc<'a>) -> Result<QuerySpec, EcsError> {
         let access = [
-            (world.component::<A::Component>()?, A::WRITE),
-            (world.component::<B::Component>()?, B::WRITE),
+            (world.component::<A::Component>(alloc)?, A::WRITE),
+            (world.component::<B::Component>(alloc)?, B::WRITE),
         ];
         check_ids(&access)?;
-        add_spec_unique(QuerySpec::new(), &access.map(|(id, _)| id))
+        add_spec_unique(QuerySpec::new(), &access.map(|(id, _)| id), alloc)
     }
 
     fn check_conflicts(world: &World<'_>) -> Result<(), EcsError> {
@@ -519,23 +524,24 @@ where
         world: &mut World<'a>,
         reads: &mut cap::Vec<Id>,
         writes: &mut cap::Vec<Id>,
-    ) -> Result<(), EcsError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), EcsError> {
         let access = [
-            (world.component::<A::Component>()?, A::WRITE),
-            (world.component::<B::Component>()?, B::WRITE),
-            (world.component::<C::Component>()?, C::WRITE),
+            (world.component::<A::Component>(alloc)?, A::WRITE),
+            (world.component::<B::Component>(alloc)?, B::WRITE),
+            (world.component::<C::Component>(alloc)?, C::WRITE),
         ];
-        register_ids(&access, reads, writes)
+        register_ids(&access, reads, writes, alloc)
     }
 
-    fn build_spec<'a>(world: &mut World<'a>) -> Result<QuerySpec, EcsError> using alloc: Alloc<'a> {
+    fn build_spec<'a>(world: &mut World<'a>, alloc: Alloc<'a>) -> Result<QuerySpec, EcsError> {
         let access = [
-            (world.component::<A::Component>()?, A::WRITE),
-            (world.component::<B::Component>()?, B::WRITE),
-            (world.component::<C::Component>()?, C::WRITE),
+            (world.component::<A::Component>(alloc)?, A::WRITE),
+            (world.component::<B::Component>(alloc)?, B::WRITE),
+            (world.component::<C::Component>(alloc)?, C::WRITE),
         ];
         check_ids(&access)?;
-        add_spec_unique(QuerySpec::new(), &access.map(|(id, _)| id))
+        add_spec_unique(QuerySpec::new(), &access.map(|(id, _)| id), alloc)
     }
 
     fn check_conflicts(world: &World<'_>) -> Result<(), EcsError> {
@@ -613,25 +619,26 @@ where
         world: &mut World<'a>,
         reads: &mut cap::Vec<Id>,
         writes: &mut cap::Vec<Id>,
-    ) -> Result<(), EcsError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(), EcsError> {
         let access = [
-            (world.component::<A::Component>()?, A::WRITE),
-            (world.component::<B::Component>()?, B::WRITE),
-            (world.component::<C::Component>()?, C::WRITE),
-            (world.component::<D::Component>()?, D::WRITE),
+            (world.component::<A::Component>(alloc)?, A::WRITE),
+            (world.component::<B::Component>(alloc)?, B::WRITE),
+            (world.component::<C::Component>(alloc)?, C::WRITE),
+            (world.component::<D::Component>(alloc)?, D::WRITE),
         ];
-        register_ids(&access, reads, writes)
+        register_ids(&access, reads, writes, alloc)
     }
 
-    fn build_spec<'a>(world: &mut World<'a>) -> Result<QuerySpec, EcsError> using alloc: Alloc<'a> {
+    fn build_spec<'a>(world: &mut World<'a>, alloc: Alloc<'a>) -> Result<QuerySpec, EcsError> {
         let access = [
-            (world.component::<A::Component>()?, A::WRITE),
-            (world.component::<B::Component>()?, B::WRITE),
-            (world.component::<C::Component>()?, C::WRITE),
-            (world.component::<D::Component>()?, D::WRITE),
+            (world.component::<A::Component>(alloc)?, A::WRITE),
+            (world.component::<B::Component>(alloc)?, B::WRITE),
+            (world.component::<C::Component>(alloc)?, C::WRITE),
+            (world.component::<D::Component>(alloc)?, D::WRITE),
         ];
         check_ids(&access)?;
-        add_spec_unique(QuerySpec::new(), &access.map(|(id, _)| id))
+        add_spec_unique(QuerySpec::new(), &access.map(|(id, _)| id), alloc)
     }
 
     fn check_conflicts(world: &World<'_>) -> Result<(), EcsError> {
@@ -986,48 +993,48 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
     }
 
     /// Exclude entities carrying component or typed tag `T`.
-    pub fn without<T: 'static>(#[blaze::consumes] self) -> Result<Self, EcsError>
-    using alloc: Alloc<'a> {
-        self.without_component::<T>()?.without_tag::<T>()
+    pub fn without<T: 'static>(#[blaze::consumes] self, alloc: Alloc<'a>) -> Result<Self, EcsError>
+{
+        self.without_component::<T>(alloc)?.without_tag::<T>(alloc)
     }
 
     /// Exclude entities carrying component `T`.
-    pub fn without_component<T: 'static>(#[blaze::consumes] self) -> Result<Self, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn without_component<T: 'static>(#[blaze::consumes] self, alloc: Alloc<'a>) -> Result<Self, EcsError>
+{
         let Self { world, mut spec, _marker } = self;
         if let Some(cid) = world.component_id::<T>() {
-            spec = spec.without_component(cid)?;
+            spec = spec.without_component(cid, alloc)?;
         }
         Ok(Self { world, spec, _marker })
     }
 
     /// Exclude entities carrying typed tag `T`.
-    pub fn without_tag<T: 'static>(#[blaze::consumes] self) -> Result<Self, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn without_tag<T: 'static>(#[blaze::consumes] self, alloc: Alloc<'a>) -> Result<Self, EcsError>
+{
         let Self { world, mut spec, _marker } = self;
         if let Some(tag) = world.tag_entity_id::<T>() {
-            spec = spec.without_tag(tag)?;
+            spec = spec.without_tag(tag, alloc)?;
         }
         Ok(Self { world, spec, _marker })
     }
 
     /// Require entities carrying component `T` without fetching its data.
-    pub fn with_component<T: 'static>(#[blaze::consumes] self) -> Result<Self, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn with_component<T: 'static>(#[blaze::consumes] self, alloc: Alloc<'a>) -> Result<Self, EcsError>
+{
         let Self { world, spec, _marker } = self;
         let spec = guard(spec, alloc);
-        let cid = world.component::<T>()?;
-        let spec = dismiss(spec).with_component(cid)?;
+        let cid = world.component::<T>(alloc)?;
+        let spec = dismiss(spec).with_component(cid, alloc)?;
         Ok(Self { world, spec, _marker })
     }
 
     /// Require entities carrying typed tag `T`.
-    pub fn with_tag<T: 'static>(#[blaze::consumes] self) -> Result<Self, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn with_tag<T: 'static>(#[blaze::consumes] self, alloc: Alloc<'a>) -> Result<Self, EcsError>
+{
         let Self { world, spec, _marker } = self;
         let spec = guard(spec, alloc);
-        let tag = world.tag_entity::<T>()?;
-        let spec = dismiss(spec).with_tag(tag)?;
+        let tag = world.tag_entity::<T>(alloc)?;
+        let spec = dismiss(spec).with_tag(tag, alloc)?;
         Ok(Self { world, spec, _marker })
     }
 
@@ -1035,12 +1042,13 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
     pub fn with_relation<R: Relation>(
         #[blaze::consumes] self,
         target: Entity,
+        alloc: Alloc<'a>,
     ) -> Result<Self, EcsError>
-    using alloc: Alloc<'a> {
+{
         let Self { world, spec, _marker } = self;
         let spec = guard(spec, alloc);
-        let rel = world.relation_entity::<R>()?;
-        let spec = dismiss(spec).with_pair(rel, target)?;
+        let rel = world.relation_entity::<R>(alloc)?;
+        let spec = dismiss(spec).with_pair(rel, target, alloc)?;
         Ok(Self { world, spec, _marker })
     }
 
@@ -1048,43 +1056,44 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
     pub fn without_relation<R: Relation>(
         #[blaze::consumes] self,
         target: Entity,
+        alloc: Alloc<'a>,
     ) -> Result<Self, EcsError>
-    using alloc: Alloc<'a> {
+{
         let Self { world, mut spec, _marker } = self;
         if let Some(rel) = world.relation_entity_id::<R>() {
-            spec = spec.without_pair(rel, target)?;
+            spec = spec.without_pair(rel, target, alloc)?;
         }
         Ok(Self { world, spec, _marker })
     }
 
     /// Require entities carrying any target for typed relation `(R, *)`.
-    pub fn with_any_relation<R: Relation>(#[blaze::consumes] self) -> Result<Self, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn with_any_relation<R: Relation>(#[blaze::consumes] self, alloc: Alloc<'a>) -> Result<Self, EcsError>
+{
         let Self { world, spec, _marker } = self;
         let spec = guard(spec, alloc);
-        let rel = world.relation_entity::<R>()?;
+        let rel = world.relation_entity::<R>(alloc)?;
         let wc = world.wildcard();
-        let spec = dismiss(spec).with_pair(rel, wc)?;
+        let spec = dismiss(spec).with_pair(rel, wc, alloc)?;
         Ok(Self { world, spec, _marker })
     }
 
     /// Exclude entities carrying any target for typed relation `(R, *)`.
-    pub fn without_any_relation<R: Relation>(#[blaze::consumes] self) -> Result<Self, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn without_any_relation<R: Relation>(#[blaze::consumes] self, alloc: Alloc<'a>) -> Result<Self, EcsError>
+{
         let Self { world, mut spec, _marker } = self;
         if let Some(rel) = world.relation_entity_id::<R>() {
             let wc = world.wildcard();
-            spec = spec.without_pair(rel, wc)?;
+            spec = spec.without_pair(rel, wc, alloc)?;
         }
         Ok(Self { world, spec, _marker })
     }
 
     /// Enable topological parent-before-child cascade ordering over pair relation `R` (`ChildOf`).
-    pub fn cascade<R: Relation>(#[blaze::consumes] self) -> Result<Self, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn cascade<R: Relation>(#[blaze::consumes] self, alloc: Alloc<'a>) -> Result<Self, EcsError>
+{
         let Self { world, spec, _marker } = self;
         let spec = guard(spec, alloc);
-        let rel = world.relation_entity::<R>()?;
+        let rel = world.relation_entity::<R>(alloc)?;
         let spec = dismiss(spec).cascade(rel);
         Ok(Self { world, spec, _marker })
     }
@@ -1100,21 +1109,22 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
     pub fn changed_since<T: 'static>(
         #[blaze::consumes] self,
         since_tick: u64,
+        alloc: Alloc<'a>,
     ) -> Result<Self, EcsError>
-    using alloc: Alloc<'a> {
+{
         let Self { world, spec, _marker } = self;
         let spec = guard(spec, alloc);
-        let cid = world.component::<T>()?;
+        let cid = world.component::<T>(alloc)?;
         let spec = dismiss(spec).changed_since(cid, since_tick);
         Ok(Self { world, spec, _marker })
     }
 
     /// Partition results by target of relation `R`.
-    pub fn group_by<R: Relation>(#[blaze::consumes] self) -> Result<Self, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn group_by<R: Relation>(#[blaze::consumes] self, alloc: Alloc<'a>) -> Result<Self, EcsError>
+{
         let Self { world, spec, _marker } = self;
         let spec = guard(spec, alloc);
-        let rel = world.relation_entity::<R>()?;
+        let rel = world.relation_entity::<R>(alloc)?;
         let spec = dismiss(spec).group_by(rel);
         Ok(Self { world, spec, _marker })
     }
@@ -1127,16 +1137,16 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
     }
 
     /// Freeze this typed query into an incrementally-synced [`CachedQuery`].
-    pub fn build_cached(#[blaze::consumes] self) -> Result<CachedQuery, EcsError>
-    using alloc: Alloc<'a> {
+    pub fn build_cached(#[blaze::consumes] self, alloc: Alloc<'a>) -> Result<CachedQuery, EcsError>
+{
         let Self { world, spec, .. } = self;
         let spec = guard(spec, alloc);
-        let mut full = guard(Q::build_spec(world)?, alloc);
+        let mut full = guard(Q::build_spec(world, alloc)?, alloc);
         for &term in spec.0.terms() {
             let cur = super::guarded::dismiss(full);
             let next = match term {
-                QueryTerm::With(id) => cur.with(id)?,
-                QueryTerm::Without(id) => cur.without(id)?,
+                QueryTerm::With(id) => cur.with(id, alloc)?,
+                QueryTerm::Without(id) => cur.without(id, alloc)?,
             };
             full = guard(next, alloc);
         }
@@ -1164,11 +1174,11 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
 
     /// Iterate all matching enabled entities yielding `Q::Item<'_>`.
     #[inline]
-    pub fn each(#[blaze::consumes] self, f: impl for<'r> FnMut(Q::Item<'r>)) -> Result<(), EcsError>
-    using alloc: Alloc<'_> {
+    pub fn each(#[blaze::consumes] self, f: impl for<'r> FnMut(Q::Item<'r>), alloc: Alloc<'_>) -> Result<(), EcsError>
+{
         let Self { world, spec, .. } = self;
         let spec = guard(spec, alloc);
-        world.each_filtered::<Q>(&spec.0, f)
+        world.each_filtered::<Q>(&spec.0, f, alloc)
     }
 
     /// Iterate all matching non-empty archetype tables yielding contiguous SoA `Q::Chunk<'_>`.
@@ -1176,11 +1186,12 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
     pub fn each_chunk(
         #[blaze::consumes] self,
         f: impl for<'r> FnMut(Q::Chunk<'r>),
+        alloc: Alloc<'_>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'_> {
+{
         let Self { world, spec, .. } = self;
         let spec = guard(spec, alloc);
-        world.each_chunk_filtered::<Q>(&spec.0, f)
+        world.each_chunk_filtered::<Q>(&spec.0, f, alloc)
     }
 
     /// Iterate all matching enabled entities yielding `(Entity, Q::Item<'_>)`.
@@ -1188,24 +1199,25 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
     pub fn each_with_entity(
         #[blaze::consumes] self,
         f: impl for<'r> FnMut(Entity, Q::Item<'r>),
+        alloc: Alloc<'_>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'_> {
+{
         let Self { world, spec, .. } = self;
         let spec = guard(spec, alloc);
-        world.each_with_entity_filtered::<Q>(&spec.0, f)
+        world.each_with_entity_filtered::<Q>(&spec.0, f, alloc)
     }
 
     /// Count matching live enabled entities.
     #[inline]
-    pub fn count(#[blaze::consumes] self) -> Result<usize, EcsError> using alloc: Alloc<'_> {
+    pub fn count(#[blaze::consumes] self, alloc: Alloc<'_>) -> Result<usize, EcsError> {
         let Self { world, spec, .. } = self;
         let spec = guard(spec, alloc);
         world.count_filtered::<Q>(&spec.0)
     }
 
     /// Return the first matching [`Entity`] for this query, if any.
-    pub fn first_entity(#[blaze::consumes] self) -> Result<Option<Entity>, EcsError>
-    using alloc: Alloc<'_> {
+    pub fn first_entity(#[blaze::consumes] self, alloc: Alloc<'_>) -> Result<Option<Entity>, EcsError>
+{
         let Self { world, spec, .. } = self;
         let spec = guard(spec, alloc);
         let mut found: Option<Entity> = None;
@@ -1213,15 +1225,16 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
             if found.is_none() {
                 found = Some(ent);
             }
-        })?;
+        },
+        alloc)?;
         Ok(found)
     }
 
     /// Explicitly discard this query builder without executing it.
     #[inline]
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         let Self { spec, .. } = self;
-        spec.free();
+        spec.free(alloc);
     }
 }

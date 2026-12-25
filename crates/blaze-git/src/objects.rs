@@ -221,7 +221,7 @@ pub struct DiffDir<'a> {
 }
 
 impl<'a> DiffDir<'a> {
-    fn child_path(&self, name: &[u8]) -> Result<Guarded<'a, String>, GitError> using alloc: Alloc<'a> {
+    fn child_path(&self, name: &[u8], alloc: Alloc<'a>) -> Result<Guarded<'a, String>, GitError> {
         if self.prefix.0.len() + usize::from(!self.prefix.0.is_empty()) + name.len() > crate::MAX_PATH_BYTES {
             return Err(GitError {
                 file: GitFile::TreeObject(self.tree_oid), at: 0, kind: ErrorKind::BudgetExceeded,
@@ -230,11 +230,11 @@ impl<'a> DiffDir<'a> {
         let name = core::str::from_utf8(name).map_err(|e| GitError {
             file: GitFile::TreeObject(self.tree_oid), at: crate::offset(e.valid_up_to()), kind: ErrorKind::Malformed,
         })?;
-        let mut path = guard(String::from_str(self.prefix.0.as_str()), alloc);
+        let mut path = guard(String::from_str(self.prefix.0.as_str(), alloc), alloc);
         if !path.0.is_empty() {
-            path.0.push('/');
+            path.0.push('/', alloc);
         }
-        path.0.push_str(name);
+        path.0.push_str(name, alloc);
         Ok(path)
     }
 }
@@ -263,9 +263,7 @@ impl<'a> StagedDiff<'a> {
         alloc: Alloc<'a>,
         plant: impl Planted<GitStatusPlant>,
     ) -> StagedDiff<'a> {
-        with alloc = alloc {
-            Self::start_inner(head_tree, index, detail, limits, plant)
-        }
+        Self::start_inner(head_tree, index, detail, limits, plant, alloc)
     }
 
     fn start_inner(
@@ -274,7 +272,8 @@ impl<'a> StagedDiff<'a> {
         detail: Detail,
         limits: Limits,
         plant: impl Planted<GitStatusPlant>,
-    ) -> StagedDiff<'a> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> StagedDiff<'a> {
         let mut diff = StagedDiff {
             queue: guard(Vec::new(), alloc),
             counts: StagedCounts::default(),
@@ -290,7 +289,7 @@ impl<'a> StagedDiff<'a> {
 
         let Some(root_tree) = head_tree else {
             // Unborn HEAD: all stage-0 paths are index-only.
-            diff.record_index_only(index, index.entries);
+            diff.record_index_only(index, index.entries, alloc);
             return diff;
         };
         if index.cache_tree_root_oid() == Some(root_tree) {
@@ -305,7 +304,8 @@ impl<'a> StagedDiff<'a> {
             index_start: 0,
             index_end: index.entries.len(),
             depth: 0,
-        });
+        },
+        alloc);
         diff
     }
 
@@ -314,10 +314,10 @@ impl<'a> StagedDiff<'a> {
     }
 
     /// Collect all tree OIDs needed by currently queued directories.
-    pub fn needed_trees(&self, out: &mut Vec<Oid>) -> Result<(), GitError> using alloc: Alloc<'_> {
+    pub fn needed_trees(&self, out: &mut Vec<Oid>, alloc: Alloc<'_>) -> Result<(), GitError> {
         out.clear();
         let mut seen = guard(Set::with_hasher(BuildKeyHasher::default()), alloc);
-        self.append_missing_trees(out, &mut seen.0, |_| false)
+        self.append_missing_trees(out, &mut seen.0, |_| false, alloc)
     }
 
     /// Preserve queue order across repeated subtrees, sharing the request set with
@@ -327,16 +327,17 @@ impl<'a> StagedDiff<'a> {
         out: &mut Vec<Oid>,
         seen: &mut Set<Oid, BuildKeyHasher>,
         cached: impl Fn(&Oid) -> bool,
-    ) -> Result<(), GitError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), GitError> {
         if self.is_done() {
             return Ok(());
         }
         for item in self.queue.0.iter() {
             if !cached(&item.tree_oid) && !seen.contains(&item.tree_oid) {
                 let file = GitFile::TreeObject(item.tree_oid);
-                out.try_reserve(1).map_err(|why| GitError::allocation(file, out.len(), why))?;
-                seen.try_insert(item.tree_oid).map_err(|err| GitError::allocation(file, out.len(), err.why))?;
-                out.push(item.tree_oid);
+                out.try_reserve(1, alloc).map_err(|why| GitError::allocation(file, out.len(), why))?;
+                seen.try_insert(item.tree_oid, alloc).map_err(|err| GitError::allocation(file, out.len(), err.why))?;
+                out.push(item.tree_oid, alloc);
             }
         }
         Ok(())
@@ -349,8 +350,8 @@ impl<'a> StagedDiff<'a> {
         index: IndexView<'_>,
         resolve_tree: impl FnMut(Oid) -> Option<&'t [u8]>,
     ) -> Result<(), GitError> {
-        with alloc = self.queue.1 {
-            self.step_inner(index, resolve_tree)
+        { let alloc = self.queue.1;
+            self.step_inner(index, resolve_tree, alloc)
         }
     }
 
@@ -358,7 +359,8 @@ impl<'a> StagedDiff<'a> {
         &mut self,
         index: IndexView<'_>,
         mut resolve_tree: impl FnMut(Oid) -> Option<&'t [u8]>,
-    ) -> Result<(), GitError> using alloc: Alloc<'a>
+        alloc: Alloc<'a>,
+    ) -> Result<(), GitError>
     {
         if self.is_done() {
             self.queue.0.clear();
@@ -381,7 +383,7 @@ impl<'a> StagedDiff<'a> {
                     file: GitFile::TreeObject(dir.tree_oid), at: 0, kind: ErrorKind::BudgetExceeded,
                 });
             }
-            self.diff_one_dir(index, dir, tree_bytes)?;
+            self.diff_one_dir(index, dir, tree_bytes, alloc)?;
         }
         Ok(())
     }
@@ -391,7 +393,8 @@ impl<'a> StagedDiff<'a> {
         index: IndexView<'_>,
         dir: &DiffDir<'a>,
         tree_bytes: &[u8],
-    ) -> Result<(), GitError> using alloc: Alloc<'a>
+        alloc: Alloc<'a>,
+    ) -> Result<(), GitError>
     {
         let prefix_len = if dir.prefix.0.is_empty() { 0 } else { dir.prefix.0.len() + 1 };
         let mut tree_iter = TreeIter::new(dir.tree_oid, tree_bytes);
@@ -445,11 +448,11 @@ impl<'a> StagedDiff<'a> {
             match (next_tree, idx_group) {
                 (None, None) => break,
                 (Some(te), None) => {
-                    self.record_head_only(index, te, dir)?;
+                    self.record_head_only(index, te, dir, alloc)?;
                     next_tree = tree_iter.next_entry()?;
                 }
                 (None, Some((_, _, g_start, g_end))) => {
-                    self.record_index_only(index, index.entries.get(g_start..g_end).ok_or(bad_index)?);
+                    self.record_index_only(index, index.entries.get(g_start..g_end).ok_or(bad_index)?, alloc);
                     idx_pos = g_end;
                 }
                 (Some(te), Some((idx_name, idx_is_dir, g_start, g_end))) => {
@@ -457,11 +460,11 @@ impl<'a> StagedDiff<'a> {
                         Ordering::Less => {
                             // A run of HEAD-only siblings must not rescan the same index span.
                             pending_group = idx_group;
-                            self.record_head_only(index, te, dir)?;
+                            self.record_head_only(index, te, dir, alloc)?;
                             next_tree = tree_iter.next_entry()?;
                         }
                         Ordering::Greater => {
-                            self.record_index_only(index, index.entries.get(g_start..g_end).ok_or(bad_index)?);
+                            self.record_index_only(index, index.entries.get(g_start..g_end).ok_or(bad_index)?, alloc);
                             idx_pos = g_end;
                         }
                         Ordering::Equal => {
@@ -485,6 +488,7 @@ impl<'a> StagedDiff<'a> {
                                         child_cache,
                                         g_start,
                                         g_end,
+                                        alloc,
                                     )?;
                                 }
                             } else if !te.is_dir() && !idx_is_dir {
@@ -498,6 +502,7 @@ impl<'a> StagedDiff<'a> {
                                         self.record_staged_bytes(
                                             index.path_bytes(entry),
                                             FileStatus::TypeChanged,
+                                            alloc,
                                         );
                                     } else if te.oid != entry.oid
                                         || normalize_mode(te.mode) != normalize_mode(entry.mode)
@@ -507,17 +512,18 @@ impl<'a> StagedDiff<'a> {
                                         self.record_staged_bytes(
                                             index.path_bytes(entry),
                                             FileStatus::Modified,
+                                            alloc,
                                         );
                                     }
                                 }
                             } else if te.is_dir() && !idx_is_dir {
                                 // Directory replaced by file in index.
-                                self.record_head_only(index, te, dir)?;
-                                self.record_index_only(index, index.entries.get(g_start..g_end).ok_or(bad_index)?);
+                                self.record_head_only(index, te, dir, alloc)?;
+                                self.record_index_only(index, index.entries.get(g_start..g_end).ok_or(bad_index)?, alloc);
                             } else {
                                 // File replaced by directory in index.
-                                self.record_head_only(index, te, dir)?;
-                                self.record_index_only(index, index.entries.get(g_start..g_end).ok_or(bad_index)?);
+                                self.record_head_only(index, te, dir, alloc)?;
+                                self.record_index_only(index, index.entries.get(g_start..g_end).ok_or(bad_index)?, alloc);
                             }
                             next_tree = tree_iter.next_entry()?;
                             idx_pos = g_end;
@@ -529,12 +535,12 @@ impl<'a> StagedDiff<'a> {
         Ok(())
     }
 
-    fn record_staged_bytes(&mut self, path: &[u8], status: FileStatus) using alloc: Alloc<'a> {
+    fn record_staged_bytes(&mut self, path: &[u8], status: FileStatus, alloc: Alloc<'a>) {
         if self.detail != Detail::Full {
             return;
         }
         if let Ok(s) = core::str::from_utf8(path) {
-            self.staged_entries.0.push((guard(String::from_str(s), alloc), status));
+            self.staged_entries.0.push((guard(String::from_str(s, alloc), alloc), status), alloc);
         }
     }
 
@@ -543,22 +549,23 @@ impl<'a> StagedDiff<'a> {
         index: IndexView<'_>,
         te: TreeEntry<'_>,
         dir: &DiffDir<'a>,
-    ) -> Result<(), GitError> using alloc: Alloc<'a>
+        alloc: Alloc<'a>,
+    ) -> Result<(), GitError>
     {
         if te.is_dir() {
             // Even a non-empty Git tree may consist entirely of empty directories.
-            self.enqueue_subdir(dir, te.name, te.oid, None, 0, 0)
+            self.enqueue_subdir(dir, te.name, te.oid, None, 0, 0, alloc)
         } else {
             // Skip paths that are unmerged conflicts in the index (stages 1..=3): Git reports
             // them as unmerged (`UU`/`UD`/etc.), not as staged deletions.
             if !index.conflicts.is_empty() || self.detail == Detail::Full {
-                let full = dir.child_path(te.name)?;
+                let full = dir.child_path(te.name, alloc)?;
                 if !index.conflicts.is_empty() && index.has_conflict(full.0.as_bytes()) {
                     return Ok(());
                 }
                 self.counts.deleted = self.counts.deleted.saturating_add(1);
                 if self.detail == Detail::Full && !full.0.is_empty() {
-                    self.staged_entries.0.push((full, FileStatus::Deleted));
+                    self.staged_entries.0.push((full, FileStatus::Deleted), alloc);
                 }
             } else {
                 self.counts.deleted = self.counts.deleted.saturating_add(1);
@@ -567,12 +574,12 @@ impl<'a> StagedDiff<'a> {
         }
     }
 
-    fn record_index_only(&mut self, index: IndexView<'_>, entries: &[IndexEntry]) using alloc: Alloc<'a> {
+    fn record_index_only(&mut self, index: IndexView<'_>, entries: &[IndexEntry], alloc: Alloc<'a>) {
         for entry in entries {
             if !entry.intent_to_add {
                 self.counts.added = self.counts.added.saturating_add(1);
                 if self.detail == Detail::Full {
-                    self.record_staged_bytes(index.path_bytes(entry), FileStatus::Added);
+                    self.record_staged_bytes(index.path_bytes(entry), FileStatus::Added, alloc);
                 }
                 if self.detail == Detail::Presence {
                     return;
@@ -589,7 +596,8 @@ impl<'a> StagedDiff<'a> {
         cache_node: Option<u32>,
         index_start: usize,
         index_end: usize,
-    ) -> Result<(), GitError> using alloc: Alloc<'a>
+        alloc: Alloc<'a>,
+    ) -> Result<(), GitError>
     {
         let most = self.limits.most_dir_depth.min(u16::try_from(crate::MAX_PATH_DEPTH - 1).unwrap_or(u16::MAX));
         if parent.depth >= most {
@@ -600,13 +608,14 @@ impl<'a> StagedDiff<'a> {
             });
         }
         self.queue.0.push(DiffDir {
-            prefix: parent.child_path(name)?,
+            prefix: parent.child_path(name, alloc)?,
             tree_oid,
             cache_node,
             index_start,
             index_end,
             depth: parent.depth + 1,
-        });
+        },
+        alloc);
         Ok(())
     }
 }
@@ -737,25 +746,23 @@ pub struct AheadBehindWalker<'a> {
 
 impl<'a> AheadBehindWalker<'a> {
     pub fn new(head: Oid, upstream: Oid, limits: Limits, alloc: Alloc<'a>) -> AheadBehindWalker<'a> {
-        with alloc = alloc {
-            Self::new_inner(head, upstream, limits)
-        }
+        Self::new_inner(head, upstream, limits, alloc)
     }
 
-    fn new_inner(head: Oid, upstream: Oid, limits: Limits) -> Self using alloc: Alloc<'a> {
-        let mut colors = guard(Map::with_capacity_and_hasher(64, BuildKeyHasher::default()), alloc);
-        let info_cache = guard(Map::with_capacity_and_hasher(64, BuildKeyHasher::default()), alloc);
+    fn new_inner(head: Oid, upstream: Oid, limits: Limits, alloc: Alloc<'a>) -> Self {
+        let mut colors = guard(Map::with_capacity_and_hasher(64, BuildKeyHasher::default(), alloc), alloc);
+        let info_cache = guard(Map::with_capacity_and_hasher(64, BuildKeyHasher::default(), alloc), alloc);
         let heap = guard(Heap4::new(), alloc);
-        let pending_lookup = Scratch::new();
-        let mut pending_push = Scratch::new();
+        let pending_lookup = Scratch::new(alloc);
+        let mut pending_push = Scratch::new(alloc);
 
         let done = if head == upstream {
             Some(Divergence::Equal)
         } else {
-            colors.0.insert(head, COLOR_HEAD);
-            colors.0.insert(upstream, COLOR_UPSTREAM);
-            pending_push.push((head, COLOR_HEAD));
-            pending_push.push((upstream, COLOR_UPSTREAM));
+            colors.0.insert(head, COLOR_HEAD, alloc);
+            colors.0.insert(upstream, COLOR_UPSTREAM, alloc);
+            pending_push.push((head, COLOR_HEAD), alloc);
+            pending_push.push((upstream, COLOR_UPSTREAM), alloc);
             None
         };
 
@@ -780,9 +787,9 @@ impl<'a> AheadBehindWalker<'a> {
 
     /// Supply `CommitInfo` parsed from loose/pack commit objects for previously requested OIDs.
     pub fn supply_commit(&mut self, oid: Oid, info: CommitInfo) {
-        with alloc = self.info_cache.1 {
+        { let alloc = self.info_cache.1;
             if self.colors.0.get(&oid).is_some() {
-                self.info_cache.0.insert(oid, info);
+                self.info_cache.0.insert(oid, info, alloc);
             }
         }
     }
@@ -793,8 +800,8 @@ impl<'a> AheadBehindWalker<'a> {
         graph: Option<&CommitGraph<'_, '_>>,
         plant: impl Planted<GitStatusPlant>,
     ) -> WalkStep {
-        with alloc = self.colors.1 {
-            self.advance_inner(graph, plant)
+        { let alloc = self.colors.1;
+            self.advance_inner(graph, plant, alloc)
         }
     }
 
@@ -802,32 +809,34 @@ impl<'a> AheadBehindWalker<'a> {
         &mut self,
         graph: Option<&CommitGraph<'_, '_>>,
         plant: impl Planted<GitStatusPlant>,
-    ) -> WalkStep using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> WalkStep {
         if let Some(div) = self.done {
             return WalkStep::Done(div);
         }
 
         // First flush any `pending_push` whose CommitInfo is now available.
         self.pending_lookup.clear();
-        let mut still_waiting = Scratch::new();
+        let mut still_waiting = Scratch::new(alloc);
         let mut i = 0;
         while let Some(&(oid, color)) = self.pending_push.get(i) {
             i += 1;
-            if let Some(info) = self.lookup_info(oid, graph) {
+            if let Some(info) = self.lookup_info(oid, graph, alloc) {
                 self.heap.0.push(QueueItem {
                     generation: info.generation,
                     commit_time: info.commit_time,
                     oid,
-                });
+                },
+                alloc);
                 let cur = self.colors.0.get(&oid).copied().unwrap_or(0);
                 if (cur & COLOR_MASK) != COLOR_COMMON && (cur & IN_HEAP_NON_COMMON) == 0 {
-                    self.colors.0.insert(oid, cur | IN_HEAP_NON_COMMON);
+                    self.colors.0.insert(oid, cur | IN_HEAP_NON_COMMON, alloc);
                     self.non_common_in_heap += 1;
                 }
             } else {
-                still_waiting.push((oid, color));
+                still_waiting.push((oid, color), alloc);
                 // Filtering a distinct batch preserves first-seen order and uniqueness.
-                self.pending_lookup.push(oid);
+                self.pending_lookup.push(oid, alloc);
             }
         }
         self.pending_push = still_waiting;
@@ -846,15 +855,15 @@ impl<'a> AheadBehindWalker<'a> {
             let raw_flags = self.colors.0.get(&item.oid).copied().unwrap_or(0);
             let my_color = raw_flags & COLOR_MASK;
             if raw_flags & IN_HEAP_NON_COMMON != 0 {
-                self.colors.0.insert(item.oid, my_color);
+                self.colors.0.insert(item.oid, my_color, alloc);
                 self.non_common_in_heap -= 1;
             }
             self.explored += 1;
 
-            let Some(info) = self.lookup_info(item.oid, graph) else {
+            let Some(info) = self.lookup_info(item.oid, graph, alloc) else {
                 // Re-queue to fetch info.
-                self.pending_push.push((item.oid, my_color));
-                self.pending_lookup.push(item.oid);
+                self.pending_push.push((item.oid, my_color), alloc);
+                self.pending_lookup.push(item.oid, alloc);
                 return WalkStep::NeedCommits;
             };
 
@@ -882,22 +891,23 @@ impl<'a> AheadBehindWalker<'a> {
                 } else if prev_flags & IN_HEAP_NON_COMMON != 0 {
                     next_flags |= IN_HEAP_NON_COMMON;
                 }
-                self.colors.0.insert(parent, next_flags);
-                if let Some(p_info) = self.lookup_info(parent, graph) {
+                self.colors.0.insert(parent, next_flags, alloc);
+                if let Some(p_info) = self.lookup_info(parent, graph, alloc) {
                     self.heap.0.push(QueueItem {
                         generation: p_info.generation,
                         commit_time: p_info.commit_time,
                         oid: parent,
-                    });
+                    },
+                    alloc);
                     if next_color != COLOR_COMMON && (next_flags & IN_HEAP_NON_COMMON) == 0 {
-                        self.colors.0.insert(parent, next_flags | IN_HEAP_NON_COMMON);
+                        self.colors.0.insert(parent, next_flags | IN_HEAP_NON_COMMON, alloc);
                         self.non_common_in_heap += 1;
                     }
                 } else {
-                    self.pending_push.push((parent, next_color));
+                    self.pending_push.push((parent, next_color), alloc);
                     // Each batch comes from one commit. A repeated parent already
                     // has my_color and skips this branch at the color comparison.
-                    self.pending_lookup.push(parent);
+                    self.pending_lookup.push(parent, alloc);
                     need_fetch = true;
                 }
             }
@@ -916,15 +926,14 @@ impl<'a> AheadBehindWalker<'a> {
         WalkStep::Done(div)
     }
 
-    fn lookup_info(&mut self, oid: Oid, graph: Option<&CommitGraph<'_, '_>>) -> Option<CommitInfo>
-        using alloc: Alloc<'a>
+    fn lookup_info(&mut self, oid: Oid, graph: Option<&CommitGraph<'_, '_>>, alloc: Alloc<'a>) -> Option<CommitInfo>
     {
         if let Some(&info) = self.info_cache.0.get(&oid) {
             return Some(info);
         }
         if let Some(g) = graph {
             if let Some(info) = CommitInfo::from_graph(g, &oid) {
-                self.info_cache.0.insert(oid, info);
+                self.info_cache.0.insert(oid, info, alloc);
                 return Some(info);
             }
         }

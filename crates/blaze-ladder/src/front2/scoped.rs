@@ -44,7 +44,7 @@ use super::source::NamesSource;
 pub(super) const FORBIDDEN_MACRO: &str = "MacrosForbiddenInBlazeEdition";
 
 /// The macro names of one module, from the source `S`.
-pub struct ScopedBy<'d, 'n: 'd, S> {
+pub struct ScopedBy<'d, 'n, S> {
     /// The source; every definition built from it lives for `'n` (the command's).
     pub names: S,
     /// The module the body is in. The `macro_rules!` the body itself writes are in textual
@@ -96,7 +96,7 @@ const UNFILED_BLOCK: &str = "the block declares items or holds statement calls, 
 /// from, so the same keys. A text whose scan does not end whole has none (`None`): its blocks
 /// are not the library's either.
 pub fn body_blocks<'a>(krate: blaze_id::CrateItemKey, body: ItemKey, text: &str, alloc: Alloc<'a>) -> Option<BodyBlocks<'a>> {
-    let nested = with alloc = alloc { blaze_zir::nested::scan(text) };
+    let nested = { blaze_zir::nested::scan(text, alloc) };
     if nested.end != blaze_zir::nested::NestedEnd::Whole {
         return None;
     }
@@ -229,12 +229,12 @@ impl<'a> BodyBlocks<'a> {
         let wanted = u32_idx(e).checked_add(1).ok_or("an expansion index exceeds the address space")?;
         let additional = wanted.saturating_sub(read.made.0.len());
         if additional != 0 {
-            with alloc = self.alloc {
-                read.made.0.reserve(additional);
+            { let alloc = self.alloc;
+                read.made.0.reserve(additional, alloc);
                 for _ in 0..additional {
-                    read.made.0.push(None);
+                    read.made.0.push(None, alloc);
                 }
-                read.at.0.resize(wanted, None);
+                read.at.0.resize(wanted, None, alloc);
             }
         }
         // The chain from `e` out to the body's text, innermost first.
@@ -244,8 +244,8 @@ impl<'a> BodyBlocks<'a> {
             if read.made.0.get(u32_idx(j)).is_some_and(|m| m.is_some()) {
                 break;
             }
-            with alloc = self.alloc {
-                chain.0.push(j);
+            { let alloc = self.alloc;
+                chain.0.push(j, alloc);
             }
             match expansions.call_at(j).ok_or("an expansion's call is not in the body's text")? {
                 CallAt::Item { .. } => break,
@@ -287,7 +287,10 @@ where
     }
 }
 
-struct AtOwner<'d, 'n: 'd, S> {
+/// A [`ScopedBy`] attributed to its enclosing library item ([`ScopedBy::with_owner`]).
+/// A named type rather than `impl MacroNames`: it has no destructor, so a borrow of a value
+/// holding it may last as long as `'d` (an opaque type is assumed to drop with `'d` live).
+pub struct AtOwner<'d, 'n, S> {
     scope: ScopedBy<'d, 'n, S>,
     owner: ItemKey,
 }
@@ -295,7 +298,7 @@ struct AtOwner<'d, 'n: 'd, S> {
 impl<'d, 'n: 'd, S: NamesSource<'n>> ScopedBy<'d, 'n, S> {
     /// Attach the enclosing library item to a signature or a synthetic constant.
     /// A library body's own key takes precedence over this enclosing item.
-    pub fn with_owner(self, owner: ItemKey) -> impl MacroNames<'d> {
+    pub fn with_owner(self, owner: ItemKey) -> AtOwner<'d, 'n, S> {
         AtOwner { scope: self, owner }
     }
 
@@ -304,9 +307,7 @@ impl<'d, 'n: 'd, S: NamesSource<'n>> ScopedBy<'d, 'n, S> {
         'd: 'a,
     {
         let mut segments = guard(Vec::new(), alloc);
-        with alloc = alloc {
-            segments.0.extend_from_iter(path.split(|c: char| c == ':' || c.is_whitespace()).filter(|s| !s.is_empty()));
-        }
+        segments.0.extend_from_iter(path.split(|c: char| c == ':' || c.is_whitespace()).filter(|s| !s.is_empty()), alloc);
         let absolute = path.trim_start().starts_with(':');
         let Some(&first) = segments.0.first() else { return Err(NoMacro::NotAPath) };
         if segments.0.iter().skip(1).any(|s| matches!(*s, "$crate" | "crate")) {
@@ -545,6 +546,9 @@ mod tests {
             Ok(_) => panic!("the Blaze caller expanded the Rust macro"),
         };
 
+        // `store` shares the cache's lifetime with `library` below; end it first.
+        drop(store);
+
         // Give the same dependency the core slot, retaining the old cache as a control.
         let sysroot = Sysroot { core: Some(CrateId(1)), ..Sysroot::default() };
         let library = crate::must_ok(resolve_crates(&crates, sysroot, &Files, &Serial, erased.bump()), "resolve with core");
@@ -564,10 +568,10 @@ mod tests {
     }
 
     fn expansion_text<'a>(parts: &[&str], alloc: Alloc<'a>) -> Guarded<'a, String> {
-        with alloc = alloc {
-            let mut text = guard(String::with_capacity(parts.iter().map(|part| part.len()).sum()), alloc);
+        {
+            let mut text = guard(String::with_capacity(parts.iter().map(|part| part.len()).sum(), alloc), alloc);
             for part in parts {
-                text.0.push_str(part);
+                text.0.push_str(part, alloc);
             }
             text
         }
@@ -598,7 +602,7 @@ mod tests {
         let body = ItemKey(key(b"body"));
         let blocks = body_blocks(krate, body, text, alloc).unwrap_or_else(|| panic!("the text scans whole"));
         assert_eq!(blocks.modules().body_key(), Some(body));
-        let nested = with alloc = alloc { blaze_zir::nested::scan(text) };
+        let nested = { blaze_zir::nested::scan(text, alloc) };
         let modules = blaze_scope::blocks::block_modules(krate, body, &nested, alloc);
         let outer = modules.first().copied().flatten().unwrap_or_else(|| panic!("the constant's block is written: {modules:?}"));
         assert_eq!(blocks.hand_module(nth(text, "_dep::m!();", 0)), Some(outer), "the call in the constant's block");

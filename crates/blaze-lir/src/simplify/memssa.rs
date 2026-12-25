@@ -515,15 +515,15 @@ fn mark_param_escaped(val_base: &[BaseObj], param_non_escaping: &mut [bool], v: 
 
 impl<A: Allocator> Drop for AliasAnalysis<A> {
     fn drop(&mut self) {
-        with alloc = self.allocator.handle() {
-            self.slot_escape.clear_and_free();
-            self.val_base.clear_and_free();
-            self.val_slot.clear_and_free();
-            self.val_off.clear_and_free();
-            self.val_off_known.clear_and_free();
-            self.param_protected.clear_and_free();
-            self.param_readonly.clear_and_free();
-            self.param_non_escaping.clear_and_free();
+        { let alloc = self.allocator.handle();
+            self.slot_escape.clear_and_free(alloc);
+            self.val_base.clear_and_free(alloc);
+            self.val_slot.clear_and_free(alloc);
+            self.val_off.clear_and_free(alloc);
+            self.val_off_known.clear_and_free(alloc);
+            self.param_protected.clear_and_free(alloc);
+            self.param_readonly.clear_and_free(alloc);
+            self.param_non_escaping.clear_and_free(alloc);
         }
     }
 }
@@ -1326,7 +1326,8 @@ impl<'a, A: Allocator + Copy> CfgInfo<'a, A> {
         in_loop: &mut [bool],
         out_body: &mut blaze_own::cap::Vec<u32>,
         visits_left: &mut [u8],
-    ) -> Result<Option<(u32, u32)>, OpaqueLoop> using alloc: blaze_own::Alloc<'_>
+        alloc: blaze_own::Alloc<'_>,
+    ) -> Result<Option<(u32, u32)>, OpaqueLoop>
     {
         out_body.clear();
         if self.loops.is_irreducible(header) {
@@ -1339,7 +1340,7 @@ impl<'a, A: Allocator + Copy> CfgInfo<'a, A> {
         let mut preheader = NONE;
 
         set_at(in_loop, to_idx(header), true);
-        out_body.push(header);
+        out_body.push(header, alloc);
 
         // The body doubles as a queue. Charge before expanding a predecessor
         // row so even failed walks enqueue at most O(blocks + edges) in total.
@@ -1362,7 +1363,7 @@ impl<'a, A: Allocator + Copy> CfgInfo<'a, A> {
                     preheader = p;
                 } else if !at_bool(in_loop, pi) {
                     set_at(in_loop, pi, true);
-                    out_body.push(p);
+                    out_body.push(p, alloc);
                 }
             }
         }
@@ -1454,9 +1455,9 @@ pub struct MemSsaGraph<A: Allocator> {
 
 impl<A: Allocator> Drop for MemSsaGraph<A> {
     fn drop(&mut self) {
-        with alloc = self.allocator.handle() {
-            self.nodes.clear_and_free();
-            self.phi_args.clear_and_free();
+        { let alloc = self.allocator.handle();
+            self.nodes.clear_and_free(alloc);
+            self.phi_args.clear_and_free(alloc);
         }
     }
 }
@@ -1469,7 +1470,7 @@ impl<A: Allocator + Copy> MemSsaGraph<A> {
             phi_args: Vec::new(),
             mem_phis_inserted: 0,
         };
-        with alloc = graph.allocator.handle() { graph.nodes.push(MemNodeKind::LiveOnEntry) };
+        { let alloc = graph.allocator.handle(); graph.nodes.push(MemNodeKind::LiveOnEntry, alloc) };
         graph
     }
 
@@ -1503,17 +1504,17 @@ impl<A: Allocator + Copy> MemSsaGraph<A> {
     #[inline]
     fn push_def(&mut self, inst: u32, prev: MemVersion) -> MemVersion {
         let id = MemVersion(to_u32(self.nodes.len()));
-        with alloc = self.allocator.handle() { self.nodes.push(MemNodeKind::Def { inst, prev }) };
+        { let alloc = self.allocator.handle(); self.nodes.push(MemNodeKind::Def { inst, prev }, alloc) };
         id
     }
 
     #[inline]
     fn push_phi(&mut self, block: u32, args: &[MemVersion]) -> MemVersion {
         let first_arg = to_u32(self.phi_args.len());
-        with alloc = self.allocator.handle() { self.phi_args.extend_from_slice(args) };
+        { let alloc = self.allocator.handle(); self.phi_args.extend_from_slice(args, alloc) };
         let arg_len = to_u32(args.len());
         let id = MemVersion(to_u32(self.nodes.len()));
-        with alloc = self.allocator.handle() { self.nodes.push(MemNodeKind::Phi { block, first_arg, arg_len }) };
+        { let alloc = self.allocator.handle(); self.nodes.push(MemNodeKind::Phi { block, first_arg, arg_len }, alloc) };
         self.mem_phis_inserted = self.mem_phis_inserted.saturating_add(1);
         id
     }
@@ -1651,7 +1652,8 @@ fn clobber_slot_range(
     slot: u32,
     off: i64,
     len: i64,
-) using alloc: blaze_own::Alloc<'_>
+    alloc: blaze_own::Alloc<'_>,
+)
 {
     let Some(c_end) = off.checked_add(len) else {
         clear_partition(writes, Partition::NonEscapingSlot(slot));
@@ -1725,7 +1727,7 @@ fn clobber_slot_range(
 
     for piece in split_add.get(..split_count).unwrap_or(&[]) {
         if writes.len() < MAX_ACTIVE_WRITES {
-            writes.push(*piece);
+            writes.push(*piece, alloc);
         }
     }
 }
@@ -1803,12 +1805,12 @@ fn clobber_heap_across_opaque_call<A: Allocator + Copy>(
 }
 
 #[inline]
-fn push_active_write(writes: &mut blaze_own::cap::Vec<ActiveWrite>, w: ActiveWrite) using alloc: blaze_own::Alloc<'_>
+fn push_active_write(writes: &mut blaze_own::cap::Vec<ActiveWrite>, w: ActiveWrite, alloc: blaze_own::Alloc<'_>)
 {
     if writes.len() >= MAX_ACTIVE_WRITES {
         let _ = writes.remove_swap(0);
     }
-    writes.push(w);
+    writes.push(w, alloc);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
@@ -1837,7 +1839,8 @@ fn scan_loop_modifications<A: Allocator + Copy>(
     heap_stores: &mut blaze_own::cap::Vec<MemLoc>,
     heap_bulk_bases: &mut blaze_own::cap::Vec<BaseObj>,
     clobbered_escaped_slots: &mut blaze_own::cap::Vec<u32>,
-) -> LoopModSummary using alloc: blaze_own::Alloc<'_>
+    alloc: blaze_own::Alloc<'_>,
+) -> LoopModSummary
 {
     heap_stores.clear();
     heap_bulk_bases.clear();
@@ -1863,9 +1866,9 @@ fn scan_loop_modifications<A: Allocator + Copy>(
                         if let Some(loc) = alias.decompose_loc(view, ptr, off, val_ty)
                             .filter(|loc| checked_ptr_sum(view.head.ptr_bits, loc.off, loc.size).is_some())
                         {
-                            heap_stores.push(loc);
+                            heap_stores.push(loc, alloc);
                         } else {
-                            heap_bulk_bases.push(alias.base_of(ptr));
+                            heap_bulk_bases.push(alias.base_of(ptr), alloc);
                         }
                     }
                 }
@@ -1894,9 +1897,10 @@ fn scan_loop_modifications<A: Allocator + Copy>(
                                 slot: dst_slot,
                                 off_known: dst_off_known,
                                 base_obj: dst_base_obj,
-                            });
+                            },
+                            alloc);
                         } else {
-                            heap_bulk_bases.push(dst_base_obj);
+                            heap_bulk_bases.push(dst_base_obj, alloc);
                         }
                     }
                 }
@@ -1906,8 +1910,8 @@ fn scan_loop_modifications<A: Allocator + Copy>(
                         set_at(mod_slot, to_idx(s), header);
                     } else {
                         summary.mod_heap = true;
-                        clobbered_escaped_slots.push(s);
-                        heap_bulk_bases.push(BaseObj::Slot(SlotId(s)));
+                        clobbered_escaped_slots.push(s, alloc);
+                        heap_bulk_bases.push(BaseObj::Slot(SlotId(s)), alloc);
                     }
                 }
                 MemoryAction::Barrier => {
@@ -1962,8 +1966,8 @@ fn forward_loads_memssa<A: Allocator + Copy>(
     // Map each non-escaping slot to a compact index `0..ne_count` for SoA per-block version matrix.
     let mut slot_to_ne = scratch_filled(nslots, NONE, wave_alloc);
     let mut ne_to_slot = blaze_own::LinearGuard::new(
-        with alloc = wave_alloc { blaze_own::cap::Vec::with_capacity(alias.non_escaping_count) },
-        move |v: blaze_own::cap::Vec<u32>| with alloc = wave_alloc { v.free() },
+        { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(alias.non_escaping_count, alloc) },
+        move |v: blaze_own::cap::Vec<u32>| { let alloc = wave_alloc; v.free(alloc) },
     );
     // Bound both exit versions and phi operands. Above budget keep local
     // forwarding, but never build a per-slot version graph at joins.
@@ -1975,7 +1979,7 @@ fn forward_loads_memssa<A: Allocator + Copy>(
             let s32 = to_u32(s);
             if alias.is_non_escaping(s32) {
                 set_at(&mut slot_to_ne, s, to_u32(ne_to_slot.len()));
-                with alloc = wave_alloc { ne_to_slot.push(s32) };
+                { let alloc = wave_alloc; ne_to_slot.push(s32, alloc) };
             }
         }
     }
@@ -1993,8 +1997,8 @@ fn forward_loads_memssa<A: Allocator + Copy>(
         scratch_vec(0, wave_alloc)
     };
     let mut exit_write_pool = blaze_own::LinearGuard::new(
-        with alloc = wave_alloc { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<ActiveWrite>| with alloc = wave_alloc { v.free() },
+        { blaze_own::cap::Vec::new() },
+        move |v: blaze_own::cap::Vec<ActiveWrite>| { let alloc = wave_alloc; v.free(alloc) },
     );
     let mut exit_write_start = scratch_filled(blocks, 0u32, wave_alloc);
     let mut exit_write_len = scratch_filled(blocks, 0u32, wave_alloc);
@@ -2002,32 +2006,32 @@ fn forward_loads_memssa<A: Allocator + Copy>(
 
     // Scratch buffers reused across blocks (zero per-block heap churn).
     let mut cur_writes = blaze_own::LinearGuard::new(
-        with alloc = wave_alloc { blaze_own::cap::Vec::with_capacity(32) },
-        move |v: blaze_own::cap::Vec<ActiveWrite>| with alloc = wave_alloc { v.free() },
+        { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(32, alloc) },
+        move |v: blaze_own::cap::Vec<ActiveWrite>| { let alloc = wave_alloc; v.free(alloc) },
     );
     let mut cur_slot_ver = scratch_filled(ne_count, MemVersion::LIVE_ON_ENTRY, wave_alloc);
     let mut phi_scratch = blaze_own::LinearGuard::new(
-        with alloc = wave_alloc { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<MemVersion>| with alloc = wave_alloc { v.free() },
+        { blaze_own::cap::Vec::new() },
+        move |v: blaze_own::cap::Vec<MemVersion>| { let alloc = wave_alloc; v.free(alloc) },
     );
     let mut loop_in_scratch = scratch_filled(blocks, false, wave_alloc);
     let mut loop_body_scratch = blaze_own::LinearGuard::new(
-        with alloc = wave_alloc { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<u32>| with alloc = wave_alloc { v.free() },
+        { blaze_own::cap::Vec::new() },
+        move |v: blaze_own::cap::Vec<u32>| { let alloc = wave_alloc; v.free(alloc) },
     );
     let mut visits_left = scratch_filled(blocks, MAX_LOOP_VISITS, wave_alloc);
     let mut loop_mod_slot = scratch_filled(nslots, NONE, wave_alloc);
     let mut loop_heap_stores = blaze_own::LinearGuard::new(
-        with alloc = wave_alloc { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<MemLoc>| with alloc = wave_alloc { v.free() },
+        { blaze_own::cap::Vec::new() },
+        move |v: blaze_own::cap::Vec<MemLoc>| { let alloc = wave_alloc; v.free(alloc) },
     );
     let mut loop_heap_bulk_bases = blaze_own::LinearGuard::new(
-        with alloc = wave_alloc { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<BaseObj>| with alloc = wave_alloc { v.free() },
+        { blaze_own::cap::Vec::new() },
+        move |v: blaze_own::cap::Vec<BaseObj>| { let alloc = wave_alloc; v.free(alloc) },
     );
     let mut loop_clobbered_escaped = blaze_own::LinearGuard::new(
-        with alloc = wave_alloc { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<u32>| with alloc = wave_alloc { v.free() },
+        { blaze_own::cap::Vec::new() },
+        move |v: blaze_own::cap::Vec<u32>| { let alloc = wave_alloc; v.free(alloc) },
     );
 
     // Walk reachable blocks in RPO order!
@@ -2045,12 +2049,13 @@ fn forward_loads_memssa<A: Allocator + Copy>(
         let loop_entry = if is_entry {
             Ok(None)
         } else {
-            with alloc = wave_alloc {
+            { let alloc = wave_alloc;
                 cfg.collect_natural_loop(
                     b,
                     &mut loop_in_scratch,
                     &mut loop_body_scratch,
                     &mut visits_left,
+                    alloc,
                 )
             }
         };
@@ -2065,7 +2070,7 @@ fn forward_loads_memssa<A: Allocator + Copy>(
                 } else {
                     MemVersion::LIVE_ON_ENTRY
                 };
-                with alloc = wave_alloc { phi_scratch.push(pv) };
+                { let alloc = wave_alloc; phi_scratch.push(pv, alloc) };
             }
             cur_heap_ver = graph.push_phi(b, &phi_scratch);
             for ne in 0..ne_count {
@@ -2073,7 +2078,7 @@ fn forward_loads_memssa<A: Allocator + Copy>(
                 set_at(&mut cur_slot_ver, ne, nv);
             }
         } else if let Ok(Some((outside_count, preheader))) = loop_entry {
-            let loop_mod = with alloc = wave_alloc { scan_loop_modifications(
+            let loop_mod = { let alloc = wave_alloc; scan_loop_modifications(
                 &view,
                 alias,
                 &loop_body_scratch,
@@ -2081,6 +2086,7 @@ fn forward_loads_memssa<A: Allocator + Copy>(
                 &mut loop_heap_stores,
                 &mut loop_heap_bulk_bases,
                 &mut loop_clobbered_escaped,
+                alloc,
             ) };
             let single_pre_ready = outside_count == 1
                 && preheader != NONE
@@ -2092,7 +2098,7 @@ fn forward_loads_memssa<A: Allocator + Copy>(
                 let wl = to_idx(at_u32(&exit_write_len, si));
                 for &w in exit_write_pool.get(ws..ws.saturating_add(wl)).unwrap_or(&[]) {
                     if w.partition == Partition::ImmutableData {
-                        with alloc = wave_alloc { push_active_write(&mut cur_writes, w) };
+                        { let alloc = wave_alloc; push_active_write(&mut cur_writes, w, alloc) };
                     }
                 }
             }
@@ -2105,7 +2111,7 @@ fn forward_loads_memssa<A: Allocator + Copy>(
                 let wl = to_idx(at_u32(&exit_write_len, pi));
                 for &w in exit_write_pool.get(ws..ws.saturating_add(wl)).unwrap_or(&[]) {
                     if w.partition == Partition::Heap {
-                        with alloc = wave_alloc { push_active_write(&mut cur_writes, w) };
+                        { let alloc = wave_alloc; push_active_write(&mut cur_writes, w, alloc) };
                     }
                 }
             } else {
@@ -2116,7 +2122,7 @@ fn forward_loads_memssa<A: Allocator + Copy>(
                     } else {
                         MemVersion::LIVE_ON_ENTRY
                     };
-                    with alloc = wave_alloc { phi_scratch.push(pv) };
+                    { let alloc = wave_alloc; phi_scratch.push(pv, alloc) };
                 }
                 cur_heap_ver = graph.push_phi(b, &phi_scratch);
                 // Even when the loop modifies Heap memory, preheader writes/loads on bases
@@ -2154,7 +2160,7 @@ fn forward_loads_memssa<A: Allocator + Copy>(
                             .iter()
                             .any(|&b_obj| alias.may_alias_bases(w.base_obj, b_obj));
                         if !clobbered_by_store && !clobbered_by_bulk {
-                            with alloc = wave_alloc { push_active_write(&mut cur_writes, w) };
+                            { let alloc = wave_alloc; push_active_write(&mut cur_writes, w, alloc) };
                         }
                     }
                 }
@@ -2175,7 +2181,7 @@ fn forward_loads_memssa<A: Allocator + Copy>(
                     let wl = to_idx(at_u32(&exit_write_len, pi));
                     for &w in exit_write_pool.get(ws..ws.saturating_add(wl)).unwrap_or(&[]) {
                         if w.partition == Partition::NonEscapingSlot(s) {
-                            with alloc = wave_alloc { push_active_write(&mut cur_writes, w) };
+                            { let alloc = wave_alloc; push_active_write(&mut cur_writes, w, alloc) };
                         }
                     }
                 } else {
@@ -2189,7 +2195,7 @@ fn forward_loads_memssa<A: Allocator + Copy>(
                         } else {
                             MemVersion::LIVE_ON_ENTRY
                         };
-                        with alloc = wave_alloc { phi_scratch.push(pv) };
+                        { let alloc = wave_alloc; phi_scratch.push(pv, alloc) };
                     }
                     let nv = graph.push_phi(b, &phi_scratch);
                     set_at(&mut cur_slot_ver, ne, nv);
@@ -2214,7 +2220,7 @@ fn forward_loads_memssa<A: Allocator + Copy>(
                 let ws = to_idx(at_u32(&exit_write_start, pi));
                 let wl = to_idx(at_u32(&exit_write_len, pi));
                 for &w in exit_write_pool.get(ws..ws.saturating_add(wl)).unwrap_or(&[]) {
-                    with alloc = wave_alloc { push_active_write(&mut cur_writes, w) };
+                    { let alloc = wave_alloc; push_active_write(&mut cur_writes, w, alloc) };
                 }
             }
         } else {
@@ -2239,7 +2245,7 @@ fn forward_loads_memssa<A: Allocator + Copy>(
                 if pv != idom_heap {
                     heap_all_match = false;
                 }
-                with alloc = wave_alloc { phi_scratch.push(pv) };
+                { let alloc = wave_alloc; phi_scratch.push(pv, alloc) };
             }
             if heap_all_match {
                 cur_heap_ver = idom_heap;
@@ -2248,7 +2254,7 @@ fn forward_loads_memssa<A: Allocator + Copy>(
                 let wl = to_idx(at_u32(&exit_write_len, di));
                 for &w in exit_write_pool.get(ws..ws.saturating_add(wl)).unwrap_or(&[]) {
                     if matches!(w.partition, Partition::Heap | Partition::ImmutableData) {
-                        with alloc = wave_alloc { push_active_write(&mut cur_writes, w) };
+                        { let alloc = wave_alloc; push_active_write(&mut cur_writes, w, alloc) };
                     }
                 }
             } else {
@@ -2281,7 +2287,7 @@ fn forward_loads_memssa<A: Allocator + Copy>(
                         if pv != idom_sv {
                             slot_all_match = false;
                         }
-                        with alloc = wave_alloc { phi_scratch.push(pv) };
+                        { let alloc = wave_alloc; phi_scratch.push(pv, alloc) };
                     }
                     if slot_all_match {
                         set_at(&mut cur_slot_ver, ne, idom_sv);
@@ -2290,7 +2296,7 @@ fn forward_loads_memssa<A: Allocator + Copy>(
                         let wl = to_idx(at_u32(&exit_write_len, di));
                         for &w in exit_write_pool.get(ws..ws.saturating_add(wl)).unwrap_or(&[]) {
                             if w.partition == Partition::NonEscapingSlot(s) {
-                                with alloc = wave_alloc { push_active_write(&mut cur_writes, w) };
+                                { let alloc = wave_alloc; push_active_write(&mut cur_writes, w, alloc) };
                             }
                         }
                     } else {
@@ -2329,9 +2335,9 @@ fn forward_loads_memssa<A: Allocator + Copy>(
                                     Partition::NonEscapingSlot(loc.slot),
                                 );
                             } else {
-                                with alloc = wave_alloc { clobber_slot_range(&mut cur_writes, loc.slot, loc.off, loc.size) };
+                                { let alloc = wave_alloc; clobber_slot_range(&mut cur_writes, loc.slot, loc.off, loc.size, alloc) };
                                 if view.op(to_idx(val)) != Op::Uninit {
-                                    with alloc = wave_alloc { push_active_write(
+                                    { let alloc = wave_alloc; push_active_write(
                                         &mut cur_writes,
                                         ActiveWrite {
                                             partition: Partition::NonEscapingSlot(loc.slot),
@@ -2343,6 +2349,7 @@ fn forward_loads_memssa<A: Allocator + Copy>(
                                             len: loc.size,
                                             value: WriteValue::Ssa { val, ty: val_ty },
                                         },
+                                        alloc,
                                     ) };
                                 }
                             }
@@ -2358,7 +2365,7 @@ fn forward_loads_memssa<A: Allocator + Copy>(
                                     && (loc.base != NONE || loc.off_known)
                                     && !loc.base_obj.is_immutable_data()
                                 {
-                                    with alloc = wave_alloc { push_active_write(
+                                    { let alloc = wave_alloc; push_active_write(
                                         &mut cur_writes,
                                         ActiveWrite {
                                             partition: Partition::Heap,
@@ -2370,6 +2377,7 @@ fn forward_loads_memssa<A: Allocator + Copy>(
                                             len: loc.size,
                                             value: WriteValue::Ssa { val, ty: val_ty },
                                         },
+                                        alloc,
                                     ) };
                                 }
                             }
@@ -2415,9 +2423,9 @@ fn forward_loads_memssa<A: Allocator + Copy>(
                                 && checked_ptr_sum(view.head.ptr_bits, dst_off, n).is_some()
                                 && u64::try_from(n).is_ok_and(|size| slot_range_in_bounds(&view, dst_slot, dst_off, size))
                         }) {
-                            with alloc = wave_alloc { clobber_slot_range(&mut cur_writes, dst_slot, dst_off, mlen) };
+                            { let alloc = wave_alloc; clobber_slot_range(&mut cur_writes, dst_slot, dst_off, mlen, alloc) };
                             if let Some(byte) = const_byte {
-                                with alloc = wave_alloc { push_active_write(
+                                { let alloc = wave_alloc; push_active_write(
                                     &mut cur_writes,
                                     ActiveWrite {
                                         partition: Partition::NonEscapingSlot(dst_slot),
@@ -2429,6 +2437,7 @@ fn forward_loads_memssa<A: Allocator + Copy>(
                                         len: mlen,
                                         value: WriteValue::MemsetByte(byte),
                                     },
+                                    alloc,
                                 ) };
                             }
                         } else {
@@ -2453,7 +2462,7 @@ fn forward_loads_memssa<A: Allocator + Copy>(
                             if let Some(byte) = const_byte.filter(|_| {
                                 (dst_base != NONE || dst_off_known) && !dst_base_obj.is_immutable_data()
                             }) {
-                                with alloc = wave_alloc { push_active_write(
+                                { let alloc = wave_alloc; push_active_write(
                                     &mut cur_writes,
                                     ActiveWrite {
                                         partition: Partition::Heap,
@@ -2465,6 +2474,7 @@ fn forward_loads_memssa<A: Allocator + Copy>(
                                         len: mlen,
                                         value: WriteValue::MemsetByte(byte),
                                     },
+                                    alloc,
                                 ) };
                             }
                         } else {
@@ -2494,7 +2504,7 @@ fn forward_loads_memssa<A: Allocator + Copy>(
                                 && checked_ptr_sum(view.head.ptr_bits, dst_off, n).is_some()
                                 && u64::try_from(n).is_ok_and(|size| slot_range_in_bounds(&view, dst_slot, dst_off, size))
                         }) {
-                            with alloc = wave_alloc { clobber_slot_range(&mut cur_writes, dst_slot, dst_off, clen) };
+                            { let alloc = wave_alloc; clobber_slot_range(&mut cur_writes, dst_slot, dst_off, clen, alloc) };
                         } else {
                             clear_partition(&mut cur_writes, Partition::NonEscapingSlot(dst_slot));
                         }
@@ -2748,7 +2758,7 @@ fn forward_loads_memssa<A: Allocator + Copy>(
                             }
                         };
                         if can_record {
-                            with alloc = wave_alloc { push_active_write(
+                            { let alloc = wave_alloc; push_active_write(
                                 &mut cur_writes,
                                 ActiveWrite {
                                     partition,
@@ -2760,6 +2770,7 @@ fn forward_loads_memssa<A: Allocator + Copy>(
                                     len: loc.size,
                                     value: WriteValue::Ssa { val: to_u32(inst), ty: load_ty },
                                 },
+                                alloc,
                             ) };
                         }
                     }
@@ -2821,7 +2832,7 @@ fn forward_loads_memssa<A: Allocator + Copy>(
         if exit_write_pool.len().saturating_add(cur_writes.len()) <= MAX_SAVED_WRITE_POOL {
             let start = to_u32(exit_write_pool.len());
             for &w in cur_writes.iter() {
-                with alloc = wave_alloc { exit_write_pool.push(w) };
+                { let alloc = wave_alloc; exit_write_pool.push(w, alloc) };
             }
             set_at(&mut exit_write_start, bi, start);
             set_at(&mut exit_write_len, bi, to_u32(cur_writes.len()));
@@ -3038,7 +3049,8 @@ fn expose_slot_read(
     slot: u32,
     r_lo: i64,
     r_len: i64,
-) using alloc: blaze_own::Alloc<'_>
+    alloc: blaze_own::Alloc<'_>,
+)
 {
     let Some(r_hi) = r_lo.checked_add(r_len) else {
         clear_killed_partition(killed, Partition::NonEscapingSlot(slot));
@@ -3092,7 +3104,7 @@ fn expose_slot_read(
 
     for item in extras.get(..extra_n).unwrap_or(&[]) {
         if killed.len() < MAX_KILLED_INTERVALS {
-            killed.push(*item);
+            killed.push(*item, alloc);
         }
     }
 }
@@ -3128,8 +3140,8 @@ fn eliminate_dead_stores_memssa<A: Allocator + Copy>(
     let mut kill = scratch_filled(len, false, wave_alloc);
     let mut killed_count = 0u32;
     let mut killed_ivs = blaze_own::LinearGuard::new(
-        with alloc = wave_alloc { blaze_own::cap::Vec::with_capacity(16) },
-        move |v: blaze_own::cap::Vec<KilledInterval>| with alloc = wave_alloc { v.free() },
+        { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(16, alloc) },
+        move |v: blaze_own::cap::Vec<KilledInterval>| { let alloc = wave_alloc; v.free(alloc) },
     );
     // Tag overrides by block so untouched slots cost nothing at block entry.
     let mut slot_live_after = scratch_filled(nslots, (NONE, false), wave_alloc);
@@ -3177,14 +3189,15 @@ fn eliminate_dead_stores_memssa<A: Allocator + Copy>(
                                 set_at(&mut kill, inst, true);
                                 killed_count = killed_count.saturating_add(1);
                             } else if killed_ivs.len() < MAX_KILLED_INTERVALS {
-                                with alloc = wave_alloc { killed_ivs.push(KilledInterval {
+                                { let alloc = wave_alloc; killed_ivs.push(KilledInterval {
                                     partition: Partition::NonEscapingSlot(ptr_slot),
                                     base: ptr_slot,
                                     base_obj: loc.base_obj,
                                     off_known: true,
                                     off: loc.off,
                                     len: loc.size,
-                                }) };
+                                },
+                                alloc) };
                             }
                         }
                     } else if let Some(loc) = alias.decompose_loc(&view, ptr, off, val_ty) {
@@ -3213,14 +3226,15 @@ fn eliminate_dead_stores_memssa<A: Allocator + Copy>(
                             && loc_end.is_some()
                             && (loc.base != NONE || loc.off_known)
                         {
-                            with alloc = wave_alloc { killed_ivs.push(KilledInterval {
+                            { let alloc = wave_alloc; killed_ivs.push(KilledInterval {
                                 partition: Partition::Heap,
                                 base: loc.base,
                                 base_obj: loc.base_obj,
                                 off_known: loc.off_known,
                                 off: loc.off,
                                 len: loc.size,
-                            }) };
+                            },
+                            alloc) };
                         }
                     } else {
                         clear_killed_partition(&mut killed_ivs, Partition::Heap);
@@ -3251,14 +3265,15 @@ fn eliminate_dead_stores_memssa<A: Allocator + Copy>(
                                 set_at(&mut kill, inst, true);
                                 killed_count = killed_count.saturating_add(1);
                             } else if killed_ivs.len() < MAX_KILLED_INTERVALS {
-                                with alloc = wave_alloc { killed_ivs.push(KilledInterval {
+                                { let alloc = wave_alloc; killed_ivs.push(KilledInterval {
                                     partition: Partition::NonEscapingSlot(dst_slot),
                                     base: dst_slot,
                                     base_obj: BaseObj::Slot(SlotId(dst_slot)),
                                     off_known: true,
                                     off: dst_off,
                                     len: mlen,
-                                }) };
+                                },
+                                alloc) };
                             }
                         }
                     }
@@ -3278,7 +3293,7 @@ fn eliminate_dead_stores_memssa<A: Allocator + Copy>(
                             .filter(|loc| loc.off_known
                                 && checked_ptr_sum(view.head.ptr_bits, loc.off, loc.size).is_some())
                         {
-                            with alloc = wave_alloc { expose_slot_read(&mut killed_ivs, ptr_slot, loc.off, loc.size) };
+                            { let alloc = wave_alloc; expose_slot_read(&mut killed_ivs, ptr_slot, loc.off, loc.size, alloc) };
                         } else {
                             clear_killed_partition(
                                 &mut killed_ivs,
@@ -3308,14 +3323,15 @@ fn eliminate_dead_stores_memssa<A: Allocator + Copy>(
                             && checked_ptr_sum(view.head.ptr_bits, dst_off, n).is_some()
                             && u64::try_from(n).is_ok_and(|size| slot_range_in_bounds(&view, dst_slot, dst_off, size))
                     }) {
-                        with alloc = wave_alloc { killed_ivs.push(KilledInterval {
+                        { let alloc = wave_alloc; killed_ivs.push(KilledInterval {
                             partition: Partition::NonEscapingSlot(dst_slot),
                             base: dst_slot,
                             base_obj: BaseObj::Slot(SlotId(dst_slot)),
                             off_known: true,
                             off: dst_off,
                             len: clen,
-                        }) };
+                        },
+                        alloc) };
                     }
 
                     if src_slot != NONE && alias.is_non_escaping(src_slot) {
@@ -3323,7 +3339,7 @@ fn eliminate_dead_stores_memssa<A: Allocator + Copy>(
                         if let Some(clen) = const_len.filter(|&n| {
                             src_off_known && checked_ptr_sum(view.head.ptr_bits, src_off, n).is_some()
                         }) {
-                            with alloc = wave_alloc { expose_slot_read(&mut killed_ivs, src_slot, src_off, clen) };
+                            { let alloc = wave_alloc; expose_slot_read(&mut killed_ivs, src_slot, src_off, clen, alloc) };
                         } else {
                             clear_killed_partition(
                                 &mut killed_ivs,
@@ -3547,17 +3563,17 @@ fn hoist_invariant_loads_ssa<A: Allocator + Copy>(
 
     let mut in_loop = scratch_filled(blocks, false, wave_alloc);
     let mut body = blaze_own::LinearGuard::new(
-        with alloc = wave_alloc { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<u32>| with alloc = wave_alloc { v.free() },
+        { blaze_own::cap::Vec::new() },
+        move |v: blaze_own::cap::Vec<u32>| { let alloc = wave_alloc; v.free(alloc) },
     );
     let mut visits_left = scratch_filled(blocks, MAX_LOOP_VISITS, wave_alloc);
     let mut store_locs = blaze_own::LinearGuard::new(
-        with alloc = wave_alloc { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<MemLoc>| with alloc = wave_alloc { v.free() },
+        { blaze_own::cap::Vec::new() },
+        move |v: blaze_own::cap::Vec<MemLoc>| { let alloc = wave_alloc; v.free(alloc) },
     );
     let mut bulk_dst_bases = blaze_own::LinearGuard::new(
-        with alloc = wave_alloc { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<BaseObj>| with alloc = wave_alloc { v.free() },
+        { blaze_own::cap::Vec::new() },
+        move |v: blaze_own::cap::Vec<BaseObj>| { let alloc = wave_alloc; v.free(alloc) },
     );
     let mut clobbered_slots = scratch_filled(view.slots.len(), NONE, wave_alloc);
     let mut reached = scratch_filled(len, NONE, wave_alloc);
@@ -3568,8 +3584,8 @@ fn hoist_invariant_loads_ssa<A: Allocator + Copy>(
 
     for h in 1..blocks {
         let header = to_u32(h);
-        let loop_entry = with alloc = wave_alloc {
-            cfg.collect_natural_loop(header, &mut in_loop, &mut body, &mut visits_left)
+        let loop_entry = { let alloc = wave_alloc;
+            cfg.collect_natural_loop(header, &mut in_loop, &mut body, &mut visits_left, alloc)
         };
         let Ok(Some((outside_count, preheader))) = loop_entry else {
             continue;
@@ -3608,13 +3624,13 @@ fn hoist_invariant_loads_ssa<A: Allocator + Copy>(
                         if let Some(loc) = alias.decompose_loc(&view, ptr, off, val_ty)
                             .filter(|loc| checked_ptr_sum(view.head.ptr_bits, loc.off, loc.size).is_some())
                         {
-                            with alloc = wave_alloc { store_locs.push(loc) };
+                            { let alloc = wave_alloc; store_locs.push(loc, alloc) };
                         } else {
                             let s = alias.slot_of_val(ptr);
                             if s != NONE && alias.is_non_escaping(s) {
                                 set_at(&mut clobbered_slots, to_idx(s), header);
                             } else {
-                                with alloc = wave_alloc { bulk_dst_bases.push(alias.base_of(ptr)) };
+                                { let alloc = wave_alloc; bulk_dst_bases.push(alias.base_of(ptr), alloc) };
                             }
                         }
                     }
@@ -3631,25 +3647,26 @@ fn hoist_invariant_loads_ssa<A: Allocator + Copy>(
                         if let Some(clen) = const_len
                             .filter(|&n| checked_ptr_sum(view.head.ptr_bits, dst_off, n).is_some())
                         {
-                            with alloc = wave_alloc { store_locs.push(MemLoc {
+                            { let alloc = wave_alloc; store_locs.push(MemLoc {
                                 base: dst_base,
                                 off: dst_off,
                                 size: clen,
                                 slot: dst_slot,
                                 off_known: dst_off_known,
                                 base_obj: dst_base_obj,
-                            }) };
+                            },
+                            alloc) };
                         } else if dst_slot != NONE && alias.is_non_escaping(dst_slot) {
                             set_at(&mut clobbered_slots, to_idx(dst_slot), header);
                         } else {
-                            with alloc = wave_alloc { bulk_dst_bases.push(dst_base_obj) };
+                            { let alloc = wave_alloc; bulk_dst_bases.push(dst_base_obj, alloc) };
                         }
                     }
                     MemoryAction::SlotLifetime => {
                         let s = at_u32(view.data, inst);
                         set_at(&mut clobbered_slots, to_idx(s), header);
                         if !alias.is_non_escaping(s) {
-                            with alloc = wave_alloc { bulk_dst_bases.push(BaseObj::Slot(SlotId(s))) };
+                            { let alloc = wave_alloc; bulk_dst_bases.push(BaseObj::Slot(SlotId(s)), alloc) };
                         }
                     }
                     MemoryAction::Barrier => reads_commute = false,
@@ -3741,12 +3758,12 @@ fn hoist_invariant_loads_ssa<A: Allocator + Copy>(
                         set_at(&mut hoist_to, dep, preheader);
                         let db = at_u32(&cfg.inst_block, dep);
                         let drpo = cfg.graph.rpo_num(db);
-                        with alloc = wave_alloc { hoisted_insts.push((preheader, drpo, dep)) };
+                        { hoisted_insts.push((preheader, drpo, dep)) };
                     }
                 }
                 set_at(&mut hoist_to, inst, preheader);
                 let irpo = cfg.graph.rpo_num(bb);
-                with alloc = wave_alloc { hoisted_insts.push((preheader, irpo, inst)) };
+                { hoisted_insts.push((preheader, irpo, inst)) };
                 total_hoisted = total_hoisted.saturating_add(1);
             }
         }
@@ -4131,7 +4148,7 @@ fn eliminate_temp_bulk_copies_round<A: Allocator + Copy>(
                 if src_slot != NONE {
                     let s_idx = to_idx(src_slot);
                     if let Some(n) = const_len.filter(|&n| slot_range_in_bounds(&view, src_slot, 0, n)) {
-                        with alloc = wave_alloc { readers.push(TempReader {
+                        { readers.push(TempReader {
                             slot: src_slot,
                             inst: to_u32(inst),
                             dst,
@@ -4168,7 +4185,7 @@ fn eliminate_temp_bulk_copies_round<A: Allocator + Copy>(
         if !crate::cfg::build_csr(
             &mut offsets,
             &mut *grouped,
-            |rows, n| with alloc = wave_alloc { rows.resize(n, first) },
+            |rows, n| { let alloc = wave_alloc; rows.resize(n, first, alloc) },
             |emit| {
                 for &reader in readers.iter() {
                     emit(to_idx(reader.slot), reader);
@@ -4713,15 +4730,15 @@ fn collect_slot_fields<'a>(view: &View<'_>, scratch: Alloc<'a>) -> SlotFields<'a
             continue;
         };
         if let Some(size) = field_copy_ty_bytes(ty, ptr_bits) {
-            with alloc = scratch { accesses.push(SlotAccess { slot, off, size, ty }) };
+            { accesses.push(SlotAccess { slot, off, size, ty }) };
         } else if matches!(ty.form(), crate::ty::Form::Scalable) {
             if let Some(rec) = view.slots.get(to_idx(slot)) {
-                with alloc = scratch { accesses.push(SlotAccess { slot, off: 0, size: i64::from(rec.size), ty: Ty::NONE }) };
+                { accesses.push(SlotAccess { slot, off: 0, size: i64::from(rec.size), ty: Ty::NONE }) };
             }
         } else {
             let blocker_size = if ty == Ty::I1 { Some(1) } else { access_bytes(ty, ptr_bits) };
             if let Some(size) = blocker_size {
-                with alloc = scratch { accesses.push(SlotAccess { slot, off, size, ty: Ty::NONE }) };
+                { accesses.push(SlotAccess { slot, off, size, ty: Ty::NONE }) };
             }
         }
     }
@@ -4769,7 +4786,7 @@ fn collect_slot_fields<'a>(view: &View<'_>, scratch: Alloc<'a>) -> SlotFields<'a
             max_end = i64::MIN;
         }
         max_end = max_end.max(acc.off.saturating_add(acc.size));
-        with alloc = scratch { prefix_ends.push(max_end) };
+        { prefix_ends.push(max_end) };
     }
     SlotFields { accesses, prefix_ends }
 }
@@ -4907,7 +4924,7 @@ pub fn scalarize_small_memops<A: Allocator + Copy>(
         if let Some(plan) = small_memop_plan(&work_view, inst, &slot_fields) {
             let expanded = usize::from(plan.len).saturating_mul(2);
             next_idx = next_idx.saturating_add(expanded);
-            with alloc = wave_alloc { plans.push((inst, plan)) };
+            { plans.push((inst, plan)) };
         } else {
             set_at(&mut val_map, inst, to_u32(next_idx));
             next_idx = next_idx.saturating_add(1);

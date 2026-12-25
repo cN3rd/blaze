@@ -2,6 +2,8 @@
 
 #![no_std]
 #![forbid(unsafe_code)]
+#![feature(register_tool)]
+#![register_tool(blaze)]
 
 use blaze_lint::{Findings, RootMarks, Rule, RuleSet, Scope, Span, Step, TestBits, Unit, lint};
 
@@ -67,7 +69,7 @@ fn stacked_attributes_stop_at_their_own_target() {
 fn deep_and_incomplete_token_streams_reach_the_end_of_the_item_pass() {
     let depth = 2048u32;
     let heap = blaze_own::testing::heap().alloc();
-    with alloc = heap {
+    { let alloc = heap;
         for (prefix, open, middle, close, suffix) in [
             ("fn f() { ", "{", "x", "}", " }"),
             ("fn f() { ", "x.match { _ => ", "x", " }", " }"),
@@ -83,15 +85,15 @@ fn deep_and_incomplete_token_streams_reach_the_end_of_the_item_pass() {
             ("fn f() { use a; ", "{ ( [", "x |", "", ""),
         ] {
             let mut source = blaze_own::cap::String::new();
-            source.push_str(prefix);
+            source.push_str(prefix, alloc);
             for _ in 0..depth {
-                source.push_str(open);
+                source.push_str(open, alloc);
             }
-            source.push_str(middle);
+            source.push_str(middle, alloc);
             for _ in 0..depth {
-                source.push_str(close);
+                source.push_str(close, alloc);
             }
-            source.push_str(suffix);
+            source.push_str(suffix, alloc);
             let mut out = Findings::new_in(heap);
             let unit = Unit { text: source.as_str(), holes: &[], scope: FILE.in_blaze_edition() };
             let result = lint(&RuleSet::ALL, &unit, heap, &mut out);
@@ -102,11 +104,11 @@ fn deep_and_incomplete_token_streams_reach_the_end_of_the_item_pass() {
             }));
             if open == "{" {
                 // The file-wide enum pass has its own explicit nesting limit.
-                source.push_str(" enum E { A, B, C }");
+                source.push_str(" enum E { A, B, C }", alloc);
                 assert!(matches!(blaze_lint::Variants::gather(source.as_str(), heap),
                     Err(blaze_lint::LintError::Capped { what: "bracket nesting in one file", .. })));
             }
-            source.free();
+            source.free(alloc);
         }
     }
 }

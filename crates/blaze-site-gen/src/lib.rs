@@ -7,7 +7,7 @@
 
 #![no_std]
 #![forbid(unsafe_code)]
-#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![blaze::sans_io]
 #![deny(blaze::std_use)]
@@ -79,13 +79,13 @@ const _: () = assert!(core::mem::size_of::<css::CssSheet<'static>>() == 40);
 
 impl<'a> RenderBuffer<'a> {
     pub fn new_in(cap: usize, alloc: Alloc<'a>) -> Self {
-        let reserved = with alloc = alloc { String::try_with_capacity(cap.min(MAX_INITIAL_BYTES)) };
+        let reserved = { String::try_with_capacity(cap.min(MAX_INITIAL_BYTES), alloc) };
         Self { state: reserved.map(|text| (text, alloc)) }
     }
 
     fn push_str(&mut self, value: &str) {
         let Ok((text, alloc)) = &mut self.state else { return };
-        let result = with alloc = *alloc { text.try_push_str(value) };
+        let result = { let alloc = *alloc; text.try_push_str(value, alloc) };
         if let Err(err) = result {
             // Failed writes make the partial text unreachable. Release it now.
             if let Ok((partial, owner)) = replace_linear(&mut self.state, Err(err)) {
@@ -96,6 +96,11 @@ impl<'a> RenderBuffer<'a> {
 
     fn push(&mut self, ch: char) {
         self.push_str(ch.encode_utf8(&mut [0; 4]));
+    }
+
+    /// Bytes written so far; 0 once a write has failed (no partial text is readable).
+    pub(crate) fn len(&self) -> usize {
+        self.state.as_ref().map_or(0, |(text, _)| text.len())
     }
 
     pub fn as_str(&self) -> Result<&str, AllocFailure> {
@@ -162,8 +167,8 @@ pub fn generate_site<'a>(
     inputs: &BuildInputs<'_>,
     alloc: Alloc<'a>,
 ) -> Result<Vec<GeneratedFile>, SiteGenError> {
-    with alloc = alloc {
-        let site_world = LinearGuard::new(world::build_site_world()?, |site| {
+    {
+        let site_world = LinearGuard::new(world::build_site_world(alloc)?, |site| {
             site.world.drop_with(alloc)
         });
         pages::render_all(&site_world, inputs, alloc)

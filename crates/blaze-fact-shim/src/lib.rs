@@ -9,7 +9,7 @@
 //! `blaze-build-script`, `blaze-core`, `blaze-hex`, `blaze-ids`, `blaze-own`, and `blaze-sys`
 //! (zero `blaze-cli`, `blaze-proc-macro`, `blaze-http`, `rustls`, or `ring`).
 
-#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![blaze::host_glue]
 #![forbid(unsafe_code)]
@@ -201,7 +201,7 @@ fn read_bounded(mut reader: impl io::Read, mut remaining: usize, mut append: imp
 
 fn read_probe(reader: impl io::Read, cap: usize, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> io::Result<()> {
     read_bounded(reader, cap, |chunk| {
-        (with alloc = alloc { out.try_extend_from_slice(chunk) })
+        ({ out.try_extend_from_slice(chunk, alloc) })
             .map_err(|error| io::Error::new(io::ErrorKind::OutOfMemory, error))
     })
 }
@@ -264,7 +264,7 @@ fn collect_probe_env<'s>(
     env_pairs: &mut CapVec<(&'s str, std::string::String)>,
     alloc: Alloc<'_>,
 ) -> Result<(), std::string::String> {
-    let Some(names) = (with alloc = alloc { probe_check::needed_env_names(snippet) }) else {
+    let Some(names) = ({ probe_check::needed_env_names(snippet, alloc) }) else {
         return Err(format!("probe exceeds {} quoted names", probe_check::MOST_NAMES));
     };
     let bootstrap: &'s str = "RUSTC_BOOTSTRAP";
@@ -274,8 +274,8 @@ fn collect_probe_env<'s>(
                 if env_pairs.len() >= MAX_RPC_ENV {
                     return Err(format!("probe exceeds {MAX_RPC_ENV} environment variables"));
                 }
-                with alloc = alloc {
-                    env_pairs.try_push((name, value)).map_err(|error| error.why.to_string())?;
+                {
+                    env_pairs.try_push((name, value), alloc).map_err(|error| error.why.to_string())?;
                 }
             }
             Err(std::env::VarError::NotPresent) => {}
@@ -315,7 +315,7 @@ pub fn rpc_ask_rustc_probe<'a>(
 
     let rpc_dir = folder.join(RPC_DIR);
     let mut req_bytes = GuardedVec::new_in(alloc);
-    with alloc = alloc {
+    {
         let mut env_owned = LinearGuard::new(CapVec::new(), |pairs| pairs.drop_with(alloc));
         if let Err(why) = collect_probe_env(snippet, &mut env_owned, alloc) {
             return fail(&why);
@@ -325,7 +325,7 @@ pub fn rpc_ask_rustc_probe<'a>(
             Err(e) => return fail(&format!("inspecting stdout: {e}")),
         };
         let mut env_refs = LinearGuard::new(CapVec::new(), |pairs| pairs.drop_with(alloc));
-        if let Err(e) = env_refs.try_extend_from_iter(env_owned.iter().map(|(k, v)| (*k, v.as_str()))) {
+        if let Err(e) = env_refs.try_extend_from_iter(env_owned.iter().map(|(k, v)| (*k, v.as_str())), alloc) {
             return fail(&format!("collecting environment references: {e}"));
         }
         if let Err(e) = fact_shim::encode_probe_rpc_request(
@@ -524,16 +524,16 @@ pub fn shim_main(heap: &Heap) -> i32 {
     let mut argv = LinearGuard::new(CapVec::new(), |args| args.drop_with(alloc));
     for arg in std::env::args_os() {
         let Ok(arg) = arg.into_string() else { return say_refused("an argument is not UTF-8") };
-        with alloc = alloc {
-            if let Err(error) = argv.try_push(arg) {
+        {
+            if let Err(error) = argv.try_push(arg, alloc) {
                 return say_refused(format_args!("collecting arguments: {}", error.why));
             }
         }
     }
     let Some((argv0, rest)) = argv.as_slice().split_first() else { return say_refused("no argv[0]") };
     let mut args = LinearGuard::new(CapVec::new(), |args| args.drop_with(alloc));
-    with alloc = alloc {
-        if let Err(error) = args.try_extend_from_iter(rest.iter().map(|arg| arg.as_str())) {
+    {
+        if let Err(error) = args.try_extend_from_iter(rest.iter().map(|arg| arg.as_str()), alloc) {
             return say_refused(format_args!("collecting argument references: {error}"));
         }
     }
@@ -570,7 +570,7 @@ pub fn shim_main(heap: &Heap) -> i32 {
                     Ok(bytes) => bytes,
                     Err(e) => return say_err(&probes_path.to_string_lossy(), &e.to_string()),
                 };
-                let probes = with alloc = alloc { fact_shim::decode_probes(probes_bytes.as_slice()) };
+                let probes = { fact_shim::decode_probes(probes_bytes.as_slice(), alloc) };
                 let (probe_host, probe_rows) = match probes {
                     Ok(decoded) => decoded,
                     Err(e) => return say_err("", &e.to_string()),

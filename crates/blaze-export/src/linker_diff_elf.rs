@@ -71,7 +71,7 @@ impl<'a> Table<'a> {
     }
 }
 
-pub(super) fn parse(file: &[u8], image: &mut BinaryImage) -> Result<(), DiffError> using alloc: Alloc<'_> {
+pub(super) fn parse(file: &[u8], image: &mut BinaryImage, alloc: Alloc<'_>) -> Result<(), DiffError> {
     let header = range(file, 0, 64, "ELF header")?;
     if header.get(4) != Some(&2) || header.get(5) != Some(&1) {
         return Err(DiffError::Unsupported("ELF class or byte order"));
@@ -116,14 +116,14 @@ pub(super) fn parse(file: &[u8], image: &mut BinaryImage) -> Result<(), DiffErro
         // Relocatable files have section-relative addresses. TLS BSS belongs
         // to the TLS template and may share addresses with ordinary data.
         if rd_u16(header, 16).ok_or(HEADER_FIELD)? != 1 && flags & SHF_ALLOC != 0 && (stored || flags & SHF_TLS == 0) {
-            extents.push((true, addr, addr.checked_add(size).ok_or(DiffError::Malformed("ELF section address"))?));
+            extents.push((true, addr, addr.checked_add(size).ok_or(DiffError::Malformed("ELF section address"))?), alloc);
         }
         if stored {
             let offset = rd_u64(section, 24).ok_or(DiffError::Malformed("ELF section field"))?;
             let end = offset.checked_add(size).ok_or(DiffError::Malformed("ELF section extent"))?;
-            extents.push((false, offset, end));
+            extents.push((false, offset, end), alloc);
             if flags & SHF_ALLOC != 0 {
-                spans.push((i128::from(addr) - i128::from(offset), offset, end));
+                spans.push((i128::from(addr) - i128::from(offset), offset, end), alloc);
             }
         }
     }
@@ -140,10 +140,10 @@ pub(super) fn parse(file: &[u8], image: &mut BinaryImage) -> Result<(), DiffErro
             return Err(DiffError::Malformed("ELF load alignment or size"));
         }
         if mem != 0 {
-            extents.push((true, addr, addr.checked_add(mem).ok_or(DiffError::Malformed("ELF load address"))?));
+            extents.push((true, addr, addr.checked_add(mem).ok_or(DiffError::Malformed("ELF load address"))?), alloc);
         }
         if size != 0 {
-            extents.push((false, offset, offset.checked_add(size).ok_or(DiffError::Malformed("ELF load extent"))?));
+            extents.push((false, offset, offset.checked_add(size).ok_or(DiffError::Malformed("ELF load extent"))?), alloc);
         }
     }
     disjoint(extents.as_mut_slice(), "overlapping ELF loads")?;
@@ -172,16 +172,17 @@ pub(super) fn parse(file: &[u8], image: &mut BinaryImage) -> Result<(), DiffErro
                     image.sections.push(SectionInfo {
                         flags: u64::from(rd_u32(row, 4).ok_or(ROW_FIELD)?),
                         align: rd_u64(row, 48).ok_or(ROW_FIELD)?,
-                        name: load_name(load_index),
+                        name: load_name(load_index, alloc),
                         vaddr,
                         file_offset: offset,
                         size,
                         content_blake3: blaze_ids::b3::hash(bytes),
-                    });
+                    },
+                    alloc);
                 }
                 load_index = load_index.checked_add(1).ok_or(DiffError::Unsupported("ELF load count"))?;
             }
-            PT_NOTE => notes(range(file, offset, size, "ELF PT_NOTE")?, image)?,
+            PT_NOTE => notes(range(file, offset, size, "ELF PT_NOTE")?, image, alloc)?,
             _ => {}
         }
     }
@@ -197,16 +198,17 @@ pub(super) fn parse(file: &[u8], image: &mut BinaryImage) -> Result<(), DiffErro
             flags: rd_u64(row, 8).ok_or(ROW_FIELD)?,
             align: rd_u64(row, 48).ok_or(ROW_FIELD)?,
             vaddr: rd_u64(row, 16).ok_or(ROW_FIELD)?,
-            name: String::from_str(name),
+            name: String::from_str(name, alloc),
             file_offset: offset,
             size,
             content_blake3: if kind == SHT_NOBITS { [0; 32] } else { blaze_ids::b3::hash(bytes) },
-        });
+        },
+        alloc);
         match kind {
-            SHT_NOTE => notes(bytes, image)?,
+            SHT_NOTE => notes(bytes, image, alloc)?,
             SHT_DYNSYM | SHT_SYMTAB => {
                 let (symbols, strings) = symbol_table(file, sections, row)?;
-                read_symbols(symbols, strings, image, &mut budget)?;
+                read_symbols(symbols, strings, image, &mut budget, alloc)?;
             }
             SHT_RELA => {
                 let link = rd_u32(row, 40).ok_or(ROW_FIELD)?;
@@ -215,8 +217,8 @@ pub(super) fn parse(file: &[u8], image: &mut BinaryImage) -> Result<(), DiffErro
                 } else {
                     symbol_table(file, sections, sections.row(link)?)?
                 };
-                relocs(bytes, offset, rd_u64(row, 56).ok_or(ROW_FIELD)?, symbols, strings, &[], image, &mut budget)?;
-                rela_ranges.push((offset, offset + size));
+                relocs(bytes, offset, rd_u64(row, 56).ok_or(ROW_FIELD)?, symbols, strings, &[], image, &mut budget, alloc)?;
+                rela_ranges.push((offset, offset + size), alloc);
             }
             _ => {}
         }
@@ -229,13 +231,13 @@ pub(super) fn parse(file: &[u8], image: &mut BinaryImage) -> Result<(), DiffErro
     }
     if let Some(row) = dynamic_header {
         let dyn_bytes = range(file, rd_u64(row, 8).ok_or(ROW_FIELD)?, rd_u64(row, 32).ok_or(ROW_FIELD)?, "ELF dynamic table")?;
-        dynamic(file, programs, sections, dyn_bytes, &mut rela_ranges, image, &mut budget)?;
+        dynamic(file, programs, sections, dyn_bytes, &mut rela_ranges, image, &mut budget, alloc)?;
     }
-    dedup_relocs(&mut image.relocs)?;
+    dedup_relocs(&mut image.relocs, alloc)?;
     Ok(())
 }
 
-fn load_name(mut index: u32) -> String using alloc: Alloc<'_> {
+fn load_name(mut index: u32, alloc: Alloc<'_>) -> String {
     let mut digits = [0u8; 10];
     let mut count = 0;
     for digit in &mut digits {
@@ -247,9 +249,9 @@ fn load_name(mut index: u32) -> String using alloc: Alloc<'_> {
             break;
         }
     }
-    let mut name = String::from_str("PT_LOAD#");
+    let mut name = String::from_str("PT_LOAD#", alloc);
     for &digit in digits.iter().take(count).rev() {
-        name.push(char::from(digit));
+        name.push(char::from(digit), alloc);
     }
     name
 }
@@ -258,7 +260,7 @@ fn section_bytes<'a>(file: &'a [u8], row: &[u8]) -> Result<&'a [u8], DiffError> 
     range(file, rd_u64(row, 24).ok_or(ROW_FIELD)?, rd_u64(row, 32).ok_or(ROW_FIELD)?, "ELF section contents")
 }
 
-fn notes(mut bytes: &[u8], image: &mut BinaryImage) -> Result<(), DiffError> using alloc: Alloc<'_> {
+fn notes(mut bytes: &[u8], image: &mut BinaryImage, alloc: Alloc<'_>) -> Result<(), DiffError> {
     while !bytes.is_empty() {
         range(bytes, 0, 12, "ELF note header")?;
         let name_len = u64::from(rd_u32(bytes, 0).ok_or(DiffError::Malformed("ELF note header"))?);
@@ -267,7 +269,7 @@ fn notes(mut bytes: &[u8], image: &mut BinaryImage) -> Result<(), DiffError> usi
         let name = range(bytes, 12, name_len, "ELF note name")?;
         let desc = range(bytes, desc_at, desc_len, "ELF note descriptor")?;
         if rd_u32(bytes, 8).ok_or(DiffError::Malformed("ELF note header"))? == 3 && name == b"GNU\0" && !image.integrity.build_id_present {
-            image.integrity.uuid_or_build_id.extend_from_slice(desc);
+            image.integrity.uuid_or_build_id.extend_from_slice(desc, alloc);
             image.integrity.build_id_present = true;
         }
         bytes = tail(bytes, desc_at + ((desc_len + 3) & !3), "ELF note padding")?;
@@ -289,7 +291,7 @@ fn symbol_table<'a>(file: &'a [u8], sections: Table<'a>, header: &[u8]) -> Resul
     Ok((table, strings))
 }
 
-fn read_symbols(table: Table<'_>, strings: &[u8], image: &mut BinaryImage, budget: &mut NameBudget) -> Result<(), DiffError> using alloc: Alloc<'_> {
+fn read_symbols(table: Table<'_>, strings: &[u8], image: &mut BinaryImage, budget: &mut NameBudget, alloc: Alloc<'_>) -> Result<(), DiffError> {
     for row in table.rows().skip(1) {
         let name = sym_name(row, strings)?;
         if name.is_empty() {
@@ -307,7 +309,7 @@ fn read_symbols(table: Table<'_>, strings: &[u8], image: &mut BinaryImage, budge
         let addr = rd_u64(row, 8).ok_or(ROW_FIELD)?;
         let size = rd_u64(row, 16).ok_or(ROW_FIELD)?;
         let section_index = u32::from(section);
-        image.symbols.push(SymbolInfo { name: String::from_str(name), addr, size, kind, section_index });
+        image.symbols.push(SymbolInfo { name: String::from_str(name, alloc), addr, size, kind, section_index }, alloc);
     }
     Ok(())
 }
@@ -320,7 +322,8 @@ fn sym_name<'a>(symbol: &[u8], strings: &'a [u8]) -> Result<&'a str, DiffError> 
 fn relocs(
     bytes: &[u8], file_offset: u64, entry_size: u64, symbols: Table<'_>, strings: &[u8],
     covered: &[(u64, u64)], image: &mut BinaryImage, budget: &mut NameBudget,
-) -> Result<(), DiffError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), DiffError> {
     let stride = usize::try_from(RELA_SIZE).map_err(|cause| DiffError::Integer { field: "ELF RELA size", cause })?;
     if entry_size != RELA_SIZE || bytes.len() % stride != 0 {
         return Err(DiffError::Malformed("ELF RELA entry size"));
@@ -340,12 +343,12 @@ fn relocs(
         let index = rd_u32(row, 12).ok_or(ROW_FIELD)?;
         let name = if index == 0 { "" } else { sym_name(symbols.row(index)?, strings)? };
         budget.charge_relocation(name.len())?;
-        image.relocs.push(RelocInfo { offset, kind, symbol: String::from_str(name), addend, is_bind: index != 0 });
+        image.relocs.push(RelocInfo { offset, kind, symbol: String::from_str(name, alloc), addend, is_bind: index != 0 }, alloc);
     }
     Ok(())
 }
 
-fn dedup_relocs(relocs: &mut Vec<RelocInfo>) -> Result<(), DiffError> using alloc: Alloc<'_> {
+fn dedup_relocs(relocs: &mut Vec<RelocInfo>, alloc: Alloc<'_>) -> Result<(), DiffError> {
     if relocs.len() <= 1 {
         return Ok(());
     }
@@ -388,7 +391,8 @@ fn load_bytes<'a>(file: &'a [u8], programs: Table<'_>, addr: u64) -> Result<(&'a
 fn dynamic(
     file: &[u8], programs: Table<'_>, sections: Table<'_>, bytes: &[u8],
     rela_ranges: &mut Vec<(u64, u64)>, image: &mut BinaryImage, budget: &mut NameBudget,
-) -> Result<(), DiffError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), DiffError> {
     if bytes.len() % 16 != 0 {
         return Err(DiffError::Malformed("ELF dynamic entries"));
     }
@@ -414,7 +418,7 @@ fn dynamic(
         let offset = rd_u64(row, 8).ok_or(ROW_FIELD)?;
         let name = zstr(tail(strings, offset, "ELF DT_NEEDED name")?)?;
         budget.charge(name.len())?;
-        image.dylibs.push(String::from_str(name));
+        image.dylibs.push(String::from_str(name, alloc), alloc);
     }
     let sysv_count = if let Some(addr) = tag(DT_HASH)? {
         let (hash, _) = load_bytes(file, programs, addr)?;
@@ -448,7 +452,7 @@ fn dynamic(
                 return Err(DiffError::Unsupported("ELF dynamic symbol count without a hash table"));
             };
             let table = Table::new(load, 0, syment, count, SYMBOL_SIZE, "ELF dynamic symbols")?;
-            read_symbols(table, strings, image, budget)?;
+            read_symbols(table, strings, image, budget, alloc)?;
             table
         }
     } else {
@@ -477,8 +481,8 @@ fn dynamic(
             }
             previous = Some((residue, *end));
         }
-        relocs(bytes, offset, rela_entry, symbols, strings, rela_ranges, image, budget)?;
-        rela_ranges.push((offset, offset + size));
+        relocs(bytes, offset, rela_entry, symbols, strings, rela_ranges, image, budget, alloc)?;
+        rela_ranges.push((offset, offset + size), alloc);
     }
     Ok(())
 }

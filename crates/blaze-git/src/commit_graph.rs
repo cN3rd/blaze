@@ -249,15 +249,15 @@ impl<'b> CommitGraphLayer<'b> {
     // Strictly decreasing generations already prove acyclicity in the common case.
     // For unknown or saturated generations, peel tips until every local edge is gone.
     // Base layers cannot point back into this layer.
-    fn validate_ancestry(&self) -> Result<(), GitError> using alloc: Alloc<'_> {
+    fn validate_ancestry(&self, alloc: Alloc<'_>) -> Result<(), GitError> {
         if !self.layout.needs_cycle_walk {
             return Ok(());
         }
         // The validated CDAT and OIDL chunks require 56 bytes per commit.
-        let mut children = Scratch::with_capacity(crate::index32(self.layout.count).min(self.bytes.len() / 56));
+        let mut children = Scratch::with_capacity(crate::index32(self.layout.count).min(self.bytes.len() / 56), alloc);
         let malformed = || err(self.layout.cdat_off, ErrorKind::Malformed);
         for _ in 0..self.layout.count {
-            children.push(0usize);
+            children.push(0usize, alloc);
         }
         let mut status = Ok(());
         for local in 0..self.layout.count {
@@ -272,10 +272,10 @@ impl<'b> CommitGraphLayer<'b> {
             });
         }
         status?;
-        let mut tips = Scratch::new();
+        let mut tips = Scratch::new(alloc);
         for local in 0..self.layout.count {
             if *children.get(crate::index32(local)).ok_or_else(malformed)? == 0 {
-                tips.push(local);
+                tips.push(local, alloc);
             }
         }
         let mut remaining = self.layout.count;
@@ -415,20 +415,20 @@ pub(crate) struct OwnedCommitGraph<'a> {
 }
 
 impl<'a> OwnedCommitGraph<'a> {
-    pub(crate) fn parse(raw: Scratch<'a, Scratch<'a, u8>>) -> Result<Self, GitError>
-    using alloc: Alloc<'a> {
+    pub(crate) fn parse(raw: Scratch<'a, Scratch<'a, u8>>, alloc: Alloc<'a>) -> Result<Self, GitError>
+{
         if raw.len() > MAX_LAYERS {
             return Err(err(7, ErrorKind::Malformed));
         }
-        let mut layouts = Scratch::with_capacity(raw.len());
+        let mut layouts = Scratch::with_capacity(raw.len(), alloc);
         let total = {
-            let mut slices = Scratch::with_capacity(raw.len());
+            let mut slices = Scratch::with_capacity(raw.len(), alloc);
             for bytes in raw.iter() {
-                slices.push(bytes.as_slice());
+                slices.push(bytes.as_slice(), alloc);
             }
             let graph = CommitGraph::from_layers(&slices, alloc)?;
             for layer in graph.layers.0.iter() {
-                layouts.push(layer.layout);
+                layouts.push(layer.layout, alloc);
             }
             graph.total
         };
@@ -437,10 +437,10 @@ impl<'a> OwnedCommitGraph<'a> {
 
     pub(crate) fn view(&self) -> CommitGraph<'_, 'a> {
         let alloc = self.raw.alloc();
-        with alloc = alloc {
-            let mut layers = guard(Vec::with_capacity(self.raw.len()), alloc);
+        {
+            let mut layers = guard(Vec::with_capacity(self.raw.len(), alloc), alloc);
             for (bytes, &layout) in self.raw.iter().zip(self.layouts.iter()) {
-                layers.0.push(CommitGraphLayer { bytes: bytes.as_slice(), layout });
+                layers.0.push(CommitGraphLayer { bytes: bytes.as_slice(), layout }, alloc);
             }
             CommitGraph { layers, total: self.total }
         }
@@ -456,11 +456,11 @@ pub struct CommitGraph<'b, 'a> {
 impl<'b, 'a> CommitGraph<'b, 'a> {
     /// Build from one or more ordered layers (oldest base layer first, newest tip layer last).
     pub fn from_layers(raw_layers: &[&'b [u8]], alloc: Alloc<'a>) -> Result<CommitGraph<'b, 'a>, GitError> {
-        with alloc = alloc {
+        {
             if raw_layers.len() > MAX_LAYERS {
                 return Err(err(7, ErrorKind::Malformed));
             }
-            let mut layers = guard(Vec::<CommitGraphLayer<'b>>::with_capacity(raw_layers.len()), alloc);
+            let mut layers = guard(Vec::<CommitGraphLayer<'b>>::with_capacity(raw_layers.len(), alloc), alloc);
             let mut total = 0u32;
             let mut remaining = MAX_GRAPH_BYTES;
             for (i, &raw) in raw_layers.iter().enumerate() {
@@ -484,11 +484,11 @@ impl<'b, 'a> CommitGraph<'b, 'a> {
                         }
                     }
                 }
-                layer.validate_ancestry()?;
+                layer.validate_ancestry(alloc)?;
                 total = total
                     .checked_add(layer.len())
                     .ok_or_else(|| err(0, ErrorKind::Malformed))?;
-                layers.0.push(layer);
+                layers.0.push(layer, alloc);
             }
             Ok(CommitGraph { layers, total })
         }
@@ -534,15 +534,15 @@ impl<'b, 'a> CommitGraph<'b, 'a> {
     }
 
     /// Append parent global graph positions for commit at `(layer_idx, commit)` into `out`.
-    pub fn parents_into(&self, layer_idx: usize, commit: &GraphCommit, out: &mut Vec<u32>)
-        -> Result<(), GitError> using alloc: Alloc<'_>
+    pub fn parents_into(&self, layer_idx: usize, commit: &GraphCommit, out: &mut Vec<u32>, alloc: Alloc<'_>)
+        -> Result<(), GitError>
     {
         let layer = self.layers.0.get(layer_idx).ok_or_else(|| err(layer_idx, ErrorKind::Malformed))?;
         let start = out.len();
         let mut result = Ok(());
         layer.visit_parents(commit, |pos| {
             if result.is_ok() {
-                result = with alloc = alloc { out.try_push(pos) }
+                result = { out.try_push(pos, alloc) }
                     .map_err(|failure| GitError::allocation(GitFile::CommitGraph, out.len(), failure.why));
             }
         });
@@ -554,8 +554,7 @@ impl<'b, 'a> CommitGraph<'b, 'a> {
 }
 
 /// Parse `.git/objects/info/commit-graphs/commit-graph-chain` into ordered layer hashes.
-pub fn parse_graph_chain<'a>(bytes: &[u8]) -> Result<Guarded<'a, Vec<Oid>>, GitError>
-    using alloc: Alloc<'a>
+pub fn parse_graph_chain<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Result<Guarded<'a, Vec<Oid>>, GitError>
 {
     if bytes.is_empty() || bytes.len() > MAX_LAYERS * 42 {
         return Err(err(0, ErrorKind::Malformed));
@@ -570,7 +569,7 @@ pub fn parse_graph_chain<'a>(bytes: &[u8]) -> Result<Guarded<'a, Vec<Oid>>, GitE
         if out.0.contains(&oid) {
             return Err(err(0, ErrorKind::Malformed));
         }
-        out.0.push(oid);
+        out.0.push(oid, alloc);
     }
     Ok(out)
 }

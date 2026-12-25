@@ -512,10 +512,10 @@ fn placeholder(
     Ok((index, modifier))
 }
 
-fn push_text(pieces: &mut Vec<(Node, Range)>, from: u32, to: u32, cooked: bool) using alloc: Alloc<'_> {
+fn push_text(pieces: &mut Vec<(Node, Range)>, from: u32, to: u32, cooked: bool, alloc: Alloc<'_>) {
     if to > from {
         let r = Range::new(from, to);
-        pieces.push((AsmPiece::Text { text: BodyRange::building(r), cooked }.encode(), r));
+        pieces.push((AsmPiece::Text { text: BodyRange::building(r), cooked }.encode(), r), alloc);
     }
 }
 
@@ -534,7 +534,8 @@ fn template_pieces(
     next: &mut u32,
     used: &mut [bool],
     pieces: &mut Vec<(Node, Range)>,
-) -> Result<(), Refusal> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), Refusal> {
     let malformed = Refusal::Rule(AsmRule::Malformed, Range::new(at, at));
     let offset = |i: usize| {
         let Ok(delta) = u32::try_from(i) else { return Err(malformed) };
@@ -542,7 +543,7 @@ fn template_pieces(
     };
     let limit = offset(s.len())?;
     if raw {
-        push_text(pieces, at, limit, cooked);
+        push_text(pieces, at, limit, cooked, alloc);
         return Ok(());
     }
     // Parse the literal's value, but emit ranges into the original spelling. Text
@@ -575,12 +576,12 @@ fn template_pieces(
         let after = i + 1;
         match byte {
             b'{' | b'}' if bytes.peek().is_some_and(|&(_, b)| b == byte) => {
-                push_text(pieces, abs(from)?, end(after)?, cooked);
+                push_text(pieces, abs(from)?, end(after)?, cooked, alloc);
                 let (second, _) = bytes.next().ok_or(malformed)?;
                 from = second + 1;
             }
             b'{' => {
-                push_text(pieces, abs(from)?, end(i)?, cooked);
+                push_text(pieces, abs(from)?, end(i)?, cooked, alloc);
                 let Some((j, b'}')) = bytes.find(|&(_, b)| matches!(b, b'}' | b'{')) else {
                     return Err(Refusal::Rule(AsmRule::UnclosedPlaceholder, Range::new(abs(i)?, end(s.len())?)));
                 };
@@ -590,14 +591,14 @@ fn template_pieces(
                 let slot = crate::wide(index);
                 *used.get_mut(slot).ok_or(malformed)? = true;
                 let piece = AsmPiece::Operand { index, modifier, at: BodyRange::building(place) };
-                pieces.push((piece.encode(), place));
+                pieces.push((piece.encode(), place), alloc);
                 from = j + 1;
             }
             b'}' => return Err(Refusal::Rule(AsmRule::UnmatchedClose, Range::new(abs(i)?, end(after)?))),
             _ => {}
         }
     }
-    push_text(pieces, abs(from)?, end(s.len())?, cooked);
+    push_text(pieces, abs(from)?, end(s.len())?, cooked, alloc);
     Ok(())
 }
 
@@ -614,10 +615,10 @@ impl Machine<'_, '_, '_, '_> {
     /// for its `ASM_EXPR`. A part refused here writes its diagnostic and leaves a value marked
     /// [`BROKEN`], so the `asm!` gives no form and says nothing twice.
     pub(crate) fn asm_part(&mut self, f: &Frame, r: Range, part: AsmPart) {
-        with alloc = self.scratch_allocator() { self.asm_part_in(f, r, part) }
+        { let alloc = self.scratch_allocator(); self.asm_part_in(f, r, part, alloc) }
     }
 
-    fn asm_part_in(&mut self, f: &Frame, r: Range, part: AsmPart) using alloc: Alloc<'_> {
+    fn asm_part_in(&mut self, f: &Frame, r: Range, part: AsmPart, alloc: Alloc<'_>) {
         let base = usize::try_from(f.base).unwrap_or(usize::MAX);
         let Some(values) = self.vals.0.get(base..) else {
             self.close_asm_part(Node::of(ROW_ASM_OPERAND), Some(AsmRule::Malformed), r);
@@ -650,7 +651,7 @@ impl Machine<'_, '_, '_, '_> {
                 let mut rule = None;
                 for v in values {
                     if v.v == V::Tok(STRING) {
-                        strings.push(v.range);
+                        strings.push(v.range, alloc);
                     } else if v.v == V::Row(ROW_ATTR) {
                         rule = rule.or(Some(AsmRule::AttributeNotCfg));
                     } else if !matches!(v.v, V::Tok(CLOBBER_ABI_KW | L_PAREN | R_PAREN | COMMA)) {
@@ -784,7 +785,7 @@ impl Machine<'_, '_, '_, '_> {
             self.diag(DiagKind::Asm(rule), r);
             node.e = BROKEN;
         }
-        with alloc = self.scratch_allocator() { self.vals.0.push(Val { v: V::Row(node.tag), id: NONE, node, range: r }) };
+        { let alloc = self.scratch_allocator(); self.vals.0.push(Val { v: V::Row(node.tag), id: NONE, node, range: r }, alloc) };
     }
 
     /// The name of a string token's contents (an explicit register, an ABI).
@@ -798,10 +799,10 @@ impl Machine<'_, '_, '_, '_> {
     /// `builtin # asm(..)`: its templates, then its parts as [`Machine::asm_part`] packed them.
     /// Reads and clears the frame's values; the caller places the expression returned.
     pub(crate) fn asm_expr(&mut self, f: &Frame, r: Range) -> Expr {
-        with alloc = self.scratch_allocator() { self.asm_expr_in(f, r) }
+        { let alloc = self.scratch_allocator(); self.asm_expr_in(f, r, alloc) }
     }
 
-    fn asm_expr_in(&mut self, f: &Frame, r: Range) -> Expr using alloc: Alloc<'_> {
+    fn asm_expr_in(&mut self, f: &Frame, r: Range, alloc: Alloc<'_>) -> Expr {
         let base = usize::try_from(f.base).unwrap_or(usize::MAX);
         let mut keyword = None;
         let mut templates = crate::scratch::vector::<(ExprId, Range)>(alloc);
@@ -818,12 +819,12 @@ impl Machine<'_, '_, '_, '_> {
             match v.v {
                 V::Tok(k @ (ASM_KW | GLOBAL_ASM_KW | NAKED_ASM_KW)) => keyword = Some(k),
                 V::Tok(BUILTIN_KW | POUND | L_PAREN | R_PAREN | COMMA) => {}
-                V::Expr => templates.push((ExprId(v.id), v.range)),
+                V::Expr => templates.push((ExprId(v.id), v.range), alloc),
                 V::Row(ROW_ASM_OPERAND | ROW_ASM_OPTIONS | ROW_ASM_CLOBBER) if v.node.e == BROKEN => broken = true,
-                V::Row(ROW_ASM_OPERAND) => operands.push((v.node, v.range)),
+                V::Row(ROW_ASM_OPERAND) => operands.push((v.node, v.range), alloc),
                 V::Row(ROW_ASM_OPTIONS) if options & v.node.flags == 0 => options |= v.node.flags,
                 V::Row(ROW_ASM_OPTIONS) => malformed = true,
-                V::Row(ROW_ASM_CLOBBER) => clobbers.push(v.node.a),
+                V::Row(ROW_ASM_CLOBBER) => clobbers.push(v.node.a, alloc),
                 V::Tok(_) | V::Name | V::NameRef(_) | V::Path | V::Row(_) | V::Pat | V::Type
                 | V::Stmt | V::Lifetime | V::Lit | V::Seg | V::List(_) | V::Skipped(_)
                 | V::CfgFalse | V::Pred(_) | V::CfgStr | V::CfgBad | V::Ret | V::Abi | V::Vis
@@ -850,7 +851,7 @@ impl Machine<'_, '_, '_, '_> {
             } else {
                 TemplateKind::Other
             };
-            kinds.push(kind);
+            kinds.push(kind, alloc);
             *slot = Expr::Missing.encode();
         }
         let naked = match keyword {
@@ -874,7 +875,7 @@ impl Machine<'_, '_, '_, '_> {
             self.diag(DiagKind::Asm(AsmRule::Malformed), r);
             return Expr::Missing;
         }
-        match self.asm_form(&templates, &kinds, &operands, options, &clobbers, arch, naked, r) {
+        match self.asm_form(&templates, &kinds, &operands, options, &clobbers, arch, naked, r, alloc) {
             Ok(row) => Expr::Asm { row },
             Err(Refusal::Rule(rule, at)) => {
                 self.diag(DiagKind::Asm(rule), at);
@@ -898,7 +899,8 @@ impl Machine<'_, '_, '_, '_> {
         arch: Option<crate::body::asm::AsmArch>,
         naked: bool,
         r: Range,
-    ) -> Result<RowIdx, Refusal> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<RowIdx, Refusal> {
         if templates.is_empty() {
             return Err(Refusal::Rule(AsmRule::NoTemplate, r));
         }
@@ -933,7 +935,7 @@ impl Machine<'_, '_, '_, '_> {
                     let name = crate::wide(n.0);
                     let hash = *self.out.buffers.0.names.get(name).ok_or(malformed)?;
                     let Ok(index) = u32::try_from(i) else { return Err(malformed) };
-                    if named.insert(hash, index).is_some() {
+                    if named.insert(hash, index, alloc).is_some() {
                         return Err(Refusal::Rule(AsmRule::DuplicateName, range));
                     }
                     past_positional = true;
@@ -947,7 +949,7 @@ impl Machine<'_, '_, '_, '_> {
                 }
             }
             // An explicit register is used by its name in the text, never by a placeholder.
-            used.push(explicit);
+            used.push(explicit, alloc);
             if op.kind.is_output() {
                 outputs = true;
                 if !clobbers.is_empty() && !explicit {
@@ -1010,11 +1012,11 @@ impl Machine<'_, '_, '_, '_> {
             let at = tr.start.checked_add(offset).ok_or(malformed)?;
             let contents = tok.get(cs..ce).ok_or(malformed)?;
             if k > 0 {
-                pieces.push((AsmPiece::Line.encode(), Range::new(at, at)));
+                pieces.push((AsmPiece::Line.encode(), Range::new(at, at)), alloc);
             }
             let cooked = !is_raw;
             let raw = has(AsmForm::RAW);
-            template_pieces(contents, at, cooked, raw, &named, npos, &mut next, &mut used, &mut pieces)?;
+            template_pieces(contents, at, cooked, raw, &named, npos, &mut next, &mut used, &mut pieces, alloc)?;
         }
         if let Some(i) = used.iter().position(|u| !*u) {
             let (_, range) = operands.get(i).ok_or(Refusal::Rule(AsmRule::Malformed, r))?;
@@ -1077,11 +1079,11 @@ mod tests {
     #[test]
     fn continuations_after_placeholders_and_between_doubled_braces_stay_out_of_spans() -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let named = crate::scratch::guard(Map::<u64, u32>::new(), alloc);
             let mut pieces = crate::scratch::vector(alloc);
             let s = "{0}\\\n  \\x7b\\\n  {\\u{7d}\\\n  }";
-            template_pieces(s, 0, true, false, &named, 1, &mut 0, &mut [false], &mut pieces)
+            template_pieces(s, 0, true, false, &named, 1, &mut 0, &mut [false], &mut pieces, alloc)
                 .map_err(|_| "failed to parse template with continuations")?;
             assert_eq!(pieces.len(), 3);
             assert_eq!(pieces[0].1.of(s), "{0}");
@@ -1094,17 +1096,17 @@ mod tests {
     #[test]
     fn doubled_escaped_braces_and_raw_options_keep_cooked_text() -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let named = crate::scratch::guard(Map::<u64, u32>::new(), alloc);
             let mut pieces = crate::scratch::vector(alloc);
             let s = r"\x7b{\u{7d}}";
-            template_pieces(s, 0, true, false, &named, 0, &mut 0, &mut [], &mut pieces)
+            template_pieces(s, 0, true, false, &named, 0, &mut 0, &mut [], &mut pieces, alloc)
                 .map_err(|_| "failed to parse doubled braces")?;
             assert_eq!(pieces.len(), 2);
             assert_eq!(pieces[0].1.of(s), r"\x7b");
             assert_eq!(pieces[1].1.of(s), r"\u{7d}");
             pieces.clear();
-            template_pieces(s, 0, true, true, &named, 0, &mut 0, &mut [], &mut pieces)
+            template_pieces(s, 0, true, true, &named, 0, &mut 0, &mut [], &mut pieces, alloc)
                 .map_err(|_| "failed to parse raw template")?;
             assert_eq!(pieces.len(), 1);
             assert_eq!(pieces[0].1.of(s), s);

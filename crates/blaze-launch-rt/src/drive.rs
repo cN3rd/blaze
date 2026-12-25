@@ -308,7 +308,7 @@ pub struct Driver {
 
 impl blaze_launch::sink::Items<Write> for SharedBuffer<Write> {
     fn push(&mut self, write: Write) {
-        with alloc = self.alloc() { self.get_mut().push(write); }
+        { let alloc = self.alloc(); self.get_mut().push(write, alloc); }
     }
 }
 
@@ -453,9 +453,9 @@ impl Driver {
         if let Some(entry) = self.initial_targets.get_mut().as_mut_slice().get_mut(idx) {
             *entry = Some(body_addr);
         } else {
-            with alloc = self.initial_targets.alloc() {
-                self.initial_targets.get_mut().resize(idx, None);
-                self.initial_targets.get_mut().push(Some(body_addr));
+            { let alloc = self.initial_targets.alloc();
+                self.initial_targets.get_mut().resize(idx, None, alloc);
+                self.initial_targets.get_mut().push(Some(body_addr), alloc);
             }
         }
     }
@@ -565,14 +565,15 @@ impl Driver {
         records: &mut dyn Records,
     ) -> Result<Committed, EditError> {
         self.binds.get_mut().clear();
-        with alloc = self.binds.alloc() {
+        { let alloc = self.binds.alloc();
             self.binds.get_mut().extend_from_iter(binds.iter().map(|bind| blaze_launch::Bind {
                 slot: bind.slot,
                 len: bind.len,
                 align: u64::from(bind.align),
                 tier: bind.tier,
                 code: bind.code,
-            }));
+            }),
+            alloc);
         }
         self.out.get_mut().clear();
         self.core
@@ -616,7 +617,8 @@ impl Driver {
         &mut self,
         mut image: Image,
         records: &mut dyn Records,
-    ) -> Result<(usize, CapVec<usize>), Error> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(usize, CapVec<usize>), Error> {
         #[cfg(target_os = "windows")]
         {
             return Err(Error::Image {
@@ -663,14 +665,15 @@ impl Driver {
             // The image's own transaction: the daemon numbers its edits from 1.
             let txn = Txn(0);
             self.binds.get_mut().clear();
-            with alloc = self.binds.alloc() {
+            { let alloc = self.binds.alloc();
                 self.binds.get_mut().extend_from_iter(image.bodies.iter().map(|body| blaze_launch::Bind {
                     slot: body.slot,
                     len: body.len,
                     align: u64::from(body.align),
                     tier: body.tier,
                     code: body.code,
-                }));
+                }),
+                alloc);
             }
             self.out.get_mut().clear();
             self.core.stage(&Edit { txn, binds: self.binds.as_slice(), together: false }, &mut self.out)?;
@@ -702,12 +705,12 @@ impl Driver {
             return Err(refuse(format!("its entry is slot {}, which is not declared", image.entry.0)));
         };
         // alloc: the addresses of the program's initializer statics, once a process
-        let addresses = CapVec::try_with_capacity(image.inits.len())
+        let addresses = CapVec::try_with_capacity(image.inits.len(), alloc)
             .map_err(|why| refuse(format!("initializer addresses: {why}")))?;
         let mut inits = crate::guarded::guard(addresses, alloc);
         for number in &image.inits {
             match records.static_at(*number) {
-                Some(address) => inits.get_mut().0.push(address),
+                Some(address) => inits.get_mut().0.push(address, alloc),
                 None => return Err(refuse(format!("static {number} is an initializer and has no address here"))),
             }
         }

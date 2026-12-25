@@ -601,8 +601,7 @@ impl Spawner {
     /// UTF-8 ([`PartFault::NotText`]), a start blaze-core refuses, a read or wait that fails, the
     /// task's deadline passing first ([`OutputFault::Run`]), a stream past its most
     /// ([`OutputFault::TooMuch`]), or no memory ([`OutputFault::Stopped`]).
-    pub fn output<'s>(&self, cx: &Cx, spec: &OutputSpec<'s>) -> Result<Collected, OutputError<'s>>
-    using alloc: Alloc<'_>
+    pub fn output<'s>(&self, cx: &Cx, spec: &OutputSpec<'s>, alloc: Alloc<'_>) -> Result<Collected, OutputError<'s>>
     {
         let refuse = |fault| OutputError { program: spec.program, fault };
         let scratch = Alloc::of(cx.frame());
@@ -613,9 +612,9 @@ impl Spawner {
         };
         let mut args = LinearGuard::new(Vec::new(), |v| v.drop_with(scratch));
         let mut env = LinearGuard::new(Vec::new(), |v| v.drop_with(scratch));
-        with alloc = scratch {
-            texts(&mut args, spec.args).map_err(refuse)?;
-            env_texts(&mut env, spec.env).map_err(refuse)?;
+        { let alloc = scratch;
+            texts(&mut args, spec.args, alloc).map_err(refuse)?;
+            env_texts(&mut env, spec.env, alloc).map_err(refuse)?;
         }
         let dir = text(spec.dir.as_host_path().as_os_str(), Part::Dir).map_err(refuse)?;
         let run = RunSpec {
@@ -629,7 +628,7 @@ impl Spawner {
             parent_death: spec.parent_death,
         };
         let started = self.start(cx, &run).map_err(|error| refuse(OutputFault::Run(error)))?;
-        self.collect(cx, started, spec, NoPlant).map_err(refuse)
+        self.collect(cx, started, spec, NoPlant, alloc).map_err(refuse)
     }
 
     /// The driver of [`Collector`] over a started child: each step done, its answer fed back.
@@ -639,7 +638,8 @@ impl Spawner {
         started: Started<Run>,
         spec: &OutputSpec<'_>,
         plant: P,
-    ) -> Result<Collected, OutputFault> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Collected, OutputFault> {
         let Started { child, pipes: Pipes { stdout, stderr } } = started;
         let task = cx.deadline();
         let mut core = Collector::new(spec.stdout, spec.stderr, spec.own_group, plant);
@@ -670,7 +670,7 @@ impl Spawner {
                             OutStream::Stdout => &mut kept.0,
                             OutStream::Stderr => &mut kept.1,
                         };
-                        into.try_extend_from_slice(&buf[..len])
+                        into.try_extend_from_slice(&buf[..len], alloc)
                             .map_err(|_| OutputFault::Stopped(Stopped::OutOfMemory { arena: OUTPUT_SPAN, asked: len }))?;
                     }
                 }
@@ -709,24 +709,23 @@ impl Spawner {
 }
 
 /// `parts` as text for [`RunSpec::args`].
-fn texts<'p>(out: &mut Vec<&'p str>, parts: &[&'p OsStr]) -> Result<(), OutputFault> using alloc: Alloc<'_> {
-    out.try_reserve(parts.len())
+fn texts<'p>(out: &mut Vec<&'p str>, parts: &[&'p OsStr], alloc: Alloc<'_>) -> Result<(), OutputFault> {
+    out.try_reserve(parts.len(), alloc)
         .map_err(|_| OutputFault::Stopped(Stopped::OutOfMemory { arena: OUTPUT_SPAN, asked: parts.len() * size_of::<&str>() }))?;
     for (at, arg) in parts.iter().enumerate() {
-        out.push(text(arg, Part::Arg(u32::try_from(at).unwrap_or(u32::MAX)))?);
+        out.push(text(arg, Part::Arg(u32::try_from(at).unwrap_or(u32::MAX)))?, alloc);
     }
     Ok(())
 }
 
 /// `pairs` as text for [`RunSpec::env`].
-fn env_texts<'p>(out: &mut Vec<(&'p str, &'p str)>, pairs: &[(&'p OsStr, &'p OsStr)]) -> Result<(), OutputFault>
-using alloc: Alloc<'_>
+fn env_texts<'p>(out: &mut Vec<(&'p str, &'p str)>, pairs: &[(&'p OsStr, &'p OsStr)], alloc: Alloc<'_>) -> Result<(), OutputFault>
 {
-    out.try_reserve(pairs.len())
+    out.try_reserve(pairs.len(), alloc)
         .map_err(|_| OutputFault::Stopped(Stopped::OutOfMemory { arena: OUTPUT_SPAN, asked: pairs.len() * size_of::<(&str, &str)>() }))?;
     for (at, (name, value)) in pairs.iter().enumerate() {
         let at = u32::try_from(at).unwrap_or(u32::MAX);
-        out.push((text(name, Part::EnvName(at))?, text(value, Part::EnvValue(at))?));
+        out.push((text(name, Part::EnvName(at))?, text(value, Part::EnvValue(at))?), alloc);
     }
     Ok(())
 }

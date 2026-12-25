@@ -643,11 +643,12 @@ pub fn encode_query_into(
     qtype: RecordType,
     rd: bool,
     out: &mut cap::Vec<u8>,
-) -> Result<(), DnsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), DnsError> {
     let wire_name_len = validate_name_wire_len(name)?;
     let start_len = out.len();
     let total_add = HEADER_LEN + wire_name_len + 4;
-    out.try_reserve(total_add)?;
+    out.try_reserve(total_add, alloc)?;
 
     let header = Header {
         id,
@@ -660,7 +661,7 @@ pub fn encode_query_into(
         rcode: ResponseCode::NoError,
     };
 
-    let result = encode_query_inner(header, name, qtype, out);
+    let result = encode_query_inner(header, name, qtype, out, alloc);
     if result.is_err() {
         out.truncate(start_len);
     }
@@ -672,11 +673,12 @@ fn encode_query_inner(
     name: &str,
     qtype: RecordType,
     out: &mut cap::Vec<u8>,
-) -> Result<(), DnsError> using alloc: Alloc<'_> {
-    encode_header_into(header, 1, 0, 0, 0, out)?;
-    encode_name_into(name, out)?;
-    out.try_extend_from_slice(&qtype.to_u16().to_be_bytes())?;
-    out.try_extend_from_slice(&RecordClass::In.to_u16().to_be_bytes())?;
+    alloc: Alloc<'_>,
+) -> Result<(), DnsError> {
+    encode_header_into(header, 1, 0, 0, 0, out, alloc)?;
+    encode_name_into(name, out, alloc)?;
+    out.try_extend_from_slice(&qtype.to_u16().to_be_bytes(), alloc)?;
+    out.try_extend_from_slice(&RecordClass::In.to_u16().to_be_bytes(), alloc)?;
     Ok(())
 }
 
@@ -687,7 +689,8 @@ fn encode_query_inner(
 pub fn encode_message_into<A: Allocator>(
     msg: &Message<A>,
     out: &mut cap::Vec<u8>,
-) -> Result<(), DnsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), DnsError> {
     let qdcount = u16::try_from(msg.questions.len()).map_err(|_| DnsError::TooManyRecords {
         count: msg.questions.len(),
         limit: usize::from(u16::MAX),
@@ -706,7 +709,7 @@ pub fn encode_message_into<A: Allocator>(
     })?;
 
     let start_len = out.len();
-    let result = encode_message_inner(msg, qdcount, ancount, nscount, arcount, out);
+    let result = encode_message_inner(msg, qdcount, ancount, nscount, arcount, out, alloc);
     if result.is_err() {
         out.truncate(start_len);
     }
@@ -720,21 +723,22 @@ fn encode_message_inner<A: Allocator>(
     nscount: u16,
     arcount: u16,
     out: &mut cap::Vec<u8>,
-) -> Result<(), DnsError> using alloc: Alloc<'_> {
-    encode_header_into(msg.header, qdcount, ancount, nscount, arcount, out)?;
+    alloc: Alloc<'_>,
+) -> Result<(), DnsError> {
+    encode_header_into(msg.header, qdcount, ancount, nscount, arcount, out, alloc)?;
     for question in msg.questions.as_slice() {
-        encode_name_into(question.name.as_str(), out)?;
-        out.try_extend_from_slice(&question.qtype.to_u16().to_be_bytes())?;
-        out.try_extend_from_slice(&question.qclass.to_u16().to_be_bytes())?;
+        encode_name_into(question.name.as_str(), out, alloc)?;
+        out.try_extend_from_slice(&question.qtype.to_u16().to_be_bytes(), alloc)?;
+        out.try_extend_from_slice(&question.qclass.to_u16().to_be_bytes(), alloc)?;
     }
     for record in msg.answers.as_slice() {
-        encode_record_into(record, out)?;
+        encode_record_into(record, out, alloc)?;
     }
     for record in msg.authorities.as_slice() {
-        encode_record_into(record, out)?;
+        encode_record_into(record, out, alloc)?;
     }
     for record in msg.additionals.as_slice() {
-        encode_record_into(record, out)?;
+        encode_record_into(record, out, alloc)?;
     }
     Ok(())
 }
@@ -1034,7 +1038,8 @@ fn encode_header_into(
     nscount: u16,
     arcount: u16,
     out: &mut cap::Vec<u8>,
-) -> Result<(), DnsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), DnsError> {
     let rcode_raw = header.rcode.to_u8();
     if header.opcode > 0x0F || rcode_raw > 0x0F {
         return Err(DnsError::InvalidHeaderField);
@@ -1053,7 +1058,7 @@ fn encode_header_into(
     let [ns0, ns1] = nscount.to_be_bytes();
     let [ar0, ar1] = arcount.to_be_bytes();
 
-    out.try_extend_from_slice(&[id0, id1, b2, b3, qd0, qd1, an0, an1, ns0, ns1, ar0, ar1])?;
+    out.try_extend_from_slice(&[id0, id1, b2, b3, qd0, qd1, an0, an1, ns0, ns1, ar0, ar1], alloc)?;
     Ok(())
 }
 
@@ -1081,11 +1086,11 @@ fn validate_name_wire_len(name: &str) -> Result<usize, DnsError> {
     Ok(wire_len)
 }
 
-fn encode_name_into(name: &str, out: &mut cap::Vec<u8>) -> Result<(), DnsError> using alloc: Alloc<'_> {
+fn encode_name_into(name: &str, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), DnsError> {
     let wire_len = validate_name_wire_len(name)?;
-    out.try_reserve(wire_len)?;
+    out.try_reserve(wire_len, alloc)?;
     if name.is_empty() || name == "." {
-        if let Err(refused) = out.try_push(0) {
+        if let Err(refused) = out.try_push(0, alloc) {
             return Err(DnsError::Alloc(refused.why));
         }
         return Ok(());
@@ -1095,12 +1100,12 @@ fn encode_name_into(name: &str, out: &mut cap::Vec<u8>) -> Result<(), DnsError> 
         let Ok(len_byte) = u8::try_from(label.len()) else {
             return Err(DnsError::LabelTooLong { len: label.len() });
         };
-        if let Err(refused) = out.try_push(len_byte) {
+        if let Err(refused) = out.try_push(len_byte, alloc) {
             return Err(DnsError::Alloc(refused.why));
         }
-        out.try_extend_from_slice(label.as_bytes())?;
+        out.try_extend_from_slice(label.as_bytes(), alloc)?;
     }
-    if let Err(refused) = out.try_push(0) {
+    if let Err(refused) = out.try_push(0, alloc) {
         return Err(DnsError::Alloc(refused.why));
     }
     Ok(())
@@ -1109,59 +1114,60 @@ fn encode_name_into(name: &str, out: &mut cap::Vec<u8>) -> Result<(), DnsError> 
 fn encode_record_into<A: Allocator>(
     record: &Record<A>,
     out: &mut cap::Vec<u8>,
-) -> Result<(), DnsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), DnsError> {
     validate_rdata_matches_type(record.rtype, &record.rdata)?;
-    encode_name_into(record.name.as_str(), out)?;
-    out.try_extend_from_slice(&record.rtype.to_u16().to_be_bytes())?;
-    out.try_extend_from_slice(&record.rclass.to_u16().to_be_bytes())?;
-    out.try_extend_from_slice(&record.ttl.to_be_bytes())?;
+    encode_name_into(record.name.as_str(), out, alloc)?;
+    out.try_extend_from_slice(&record.rtype.to_u16().to_be_bytes(), alloc)?;
+    out.try_extend_from_slice(&record.rclass.to_u16().to_be_bytes(), alloc)?;
+    out.try_extend_from_slice(&record.ttl.to_be_bytes(), alloc)?;
 
     let rdlen_pos = out.len();
-    out.try_extend_from_slice(&[0, 0])?;
+    out.try_extend_from_slice(&[0, 0], alloc)?;
     let rdata_start = out.len();
 
     match &record.rdata {
         RData::A(ip) => {
-            out.try_extend_from_slice(&ip.octets())?;
+            out.try_extend_from_slice(&ip.octets(), alloc)?;
         }
         RData::Aaaa(ip) => {
-            out.try_extend_from_slice(&ip.octets())?;
+            out.try_extend_from_slice(&ip.octets(), alloc)?;
         }
         RData::Cname(name) | RData::Ns(name) | RData::Ptr(name) => {
-            encode_name_into(name.as_str(), out)?;
+            encode_name_into(name.as_str(), out, alloc)?;
         }
         RData::Mx { preference, exchange } => {
-            out.try_extend_from_slice(&preference.to_be_bytes())?;
-            encode_name_into(exchange.as_str(), out)?;
+            out.try_extend_from_slice(&preference.to_be_bytes(), alloc)?;
+            encode_name_into(exchange.as_str(), out, alloc)?;
         }
         RData::Txt(chunks) => {
             for chunk in chunks.as_slice() {
                 let Ok(len_byte) = u8::try_from(chunk.len()) else {
                     return Err(DnsError::InvalidTxtChunkLen { len: chunk.len() });
                 };
-                if let Err(refused) = out.try_push(len_byte) {
+                if let Err(refused) = out.try_push(len_byte, alloc) {
                     return Err(DnsError::Alloc(refused.why));
                 }
-                out.try_extend_from_slice(chunk.as_slice())?;
+                out.try_extend_from_slice(chunk.as_slice(), alloc)?;
             }
         }
         RData::Srv { priority, weight, port, target } => {
-            out.try_extend_from_slice(&priority.to_be_bytes())?;
-            out.try_extend_from_slice(&weight.to_be_bytes())?;
-            out.try_extend_from_slice(&port.to_be_bytes())?;
-            encode_name_into(target.as_str(), out)?;
+            out.try_extend_from_slice(&priority.to_be_bytes(), alloc)?;
+            out.try_extend_from_slice(&weight.to_be_bytes(), alloc)?;
+            out.try_extend_from_slice(&port.to_be_bytes(), alloc)?;
+            encode_name_into(target.as_str(), out, alloc)?;
         }
         RData::Soa { mname, rname, serial, refresh, retry, expire, minimum } => {
-            encode_name_into(mname.as_str(), out)?;
-            encode_name_into(rname.as_str(), out)?;
-            out.try_extend_from_slice(&serial.to_be_bytes())?;
-            out.try_extend_from_slice(&refresh.to_be_bytes())?;
-            out.try_extend_from_slice(&retry.to_be_bytes())?;
-            out.try_extend_from_slice(&expire.to_be_bytes())?;
-            out.try_extend_from_slice(&minimum.to_be_bytes())?;
+            encode_name_into(mname.as_str(), out, alloc)?;
+            encode_name_into(rname.as_str(), out, alloc)?;
+            out.try_extend_from_slice(&serial.to_be_bytes(), alloc)?;
+            out.try_extend_from_slice(&refresh.to_be_bytes(), alloc)?;
+            out.try_extend_from_slice(&retry.to_be_bytes(), alloc)?;
+            out.try_extend_from_slice(&expire.to_be_bytes(), alloc)?;
+            out.try_extend_from_slice(&minimum.to_be_bytes(), alloc)?;
         }
         RData::Unknown { raw, .. } => {
-            out.try_extend_from_slice(raw.as_slice())?;
+            out.try_extend_from_slice(raw.as_slice(), alloc)?;
         }
     }
 
@@ -1251,7 +1257,7 @@ fn decode_name_in_planted<A: Allocator + Copy>(
                 {
                     return Err(DnsError::CompressionLoop { offset: target });
                 }
-                with alloc = scratch { visited_segments.try_push((seg_start, cur_seg_end)) }
+                ({ visited_segments.try_push((seg_start, cur_seg_end), scratch) })
                     .map_err(|r| DnsError::Alloc(r.why))?;
             }
 
@@ -1357,7 +1363,7 @@ mod tests {
         let h = heap();
         let alloc = h.alloc();
         let mut wire = LinearGuard::new(cap::Vec::<u8>::new(), move |v| v.drop_with(alloc));
-        assert_eq!(with alloc = alloc { encode_query_into(0x1234, "example.com", RecordType::A, true, &mut wire) }, Ok(()));
+        assert_eq!({ encode_query_into(0x1234, "example.com", RecordType::A, true, &mut wire, alloc) }, Ok(()));
 
         let decoded = match decode_message_in(wire.as_slice(), DnsLimits::USUAL, alloc) {
             Ok(m) => m,
@@ -1513,7 +1519,7 @@ mod tests {
         };
 
         let mut wire = LinearGuard::new(cap::Vec::<u8>::new(), move |v| v.drop_with(alloc));
-        assert_eq!(with alloc = alloc { encode_message_into(&msg, &mut wire) }, Ok(()));
+        assert_eq!({ encode_message_into(&msg, &mut wire, alloc) }, Ok(()));
 
         let decoded = match decode_message_in(wire.as_slice(), DnsLimits::USUAL, alloc) {
             Ok(m) => m,
@@ -1629,7 +1635,7 @@ mod tests {
         }
         long_label.push_str(".com");
         assert_eq!(
-            with alloc = alloc { encode_query_into(1, long_label.as_str(), RecordType::A, true, &mut wire) },
+            { encode_query_into(1, long_label.as_str(), RecordType::A, true, &mut wire, alloc) },
             Err(DnsError::LabelTooLong { len: 64 })
         );
         assert!(wire.is_empty());
@@ -1645,7 +1651,7 @@ mod tests {
             }
         }
         assert_eq!(
-            with alloc = alloc { encode_query_into(1, long_name.as_str(), RecordType::A, true, &mut wire) },
+            { encode_query_into(1, long_name.as_str(), RecordType::A, true, &mut wire, alloc) },
             Err(DnsError::NameTooLong { len: 257 })
         );
         assert!(wire.is_empty());
@@ -1853,7 +1859,7 @@ mod tests {
 
             let original = Message { header, questions, answers, authorities, additionals };
             let mut wire = LinearGuard::new(cap::Vec::<u8>::new(), move |v| v.drop_with(alloc));
-            with alloc = alloc { encode_message_into(&original, &mut wire) }.map_err(|e| {
+            ({ encode_message_into(&original, &mut wire, alloc) }).map_err(|e| {
                 Broke::Oracle(format_in!(alloc, "encode_message_into failed: {e}").as_str().into())
             })?;
             let decoded =

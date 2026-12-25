@@ -33,7 +33,7 @@ fn match_a_ref(b: &mut BodyBuf, scrutinee: ExprId, name: &str) -> ExprId {
     let b_pat = b.pat(Pat::Path(b_path));
     let zero = b.int(0, None);
     let Ok(start) = u32::try_from(b.arms.0.len()) else { panic!("fixture index") };
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         b.arms.0.push(Arm { pat: a_pat, guard: None, body: s_x });
         b.arms.0.push(Arm { pat: b_pat, guard: None, body: zero });
     }
@@ -52,7 +52,7 @@ fn run_with_g_glues(
     let heap = blaze_own::testing::heap().alloc();
     let mut gb = BodyBuf::new();
     let to_drop = gb.bind("to_drop");
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         gb.params.0.push(to_drop);
     }
     let groot = gb.block(&[], None);
@@ -243,7 +243,7 @@ fn let_ref_and_ref_mut_over_value_initializers_extend_temporaries() {
     let h_use = b.local(h_pat);
     let h_x = b.field(h_use, "x");
     let Ok(start) = u32::try_from(b.arms.0.len()) else { panic!("arms fit u32") };
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         b.arms.0.push(Arm { pat: h_pat, guard: None, body: h_x });
     }
     let m_expr = b.e(Expr::Match { scrutinee: star_g, arms: List { start, len: 1 } });

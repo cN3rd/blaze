@@ -699,7 +699,8 @@ fn visit_cfg_gates(
         base: usize,
         preds: &mut Vec<Range>,
         visit: &mut impl FnMut(&[Range], usize, Range),
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         #[derive(Clone, Copy)]
         enum Part {
             Name,
@@ -757,7 +758,7 @@ fn visit_cfg_gates(
                         part = Part::Predicate(at);
                         continue;
                     }
-                    preds.push(Range { start: offset(base + inner), end: offset(base + start) });
+                    preds.push(Range { start: offset(base + inner), end: offset(base + start) }, alloc);
                 } else if preds.is_empty() {
                     return;
                 }
@@ -876,9 +877,7 @@ fn visit_cfg_gates(
                         if let (TokenKind::CloseBracket, Some(body)) =
                             (kind, slice.get(body_start..t_start))
                         {
-                            with alloc = alloc {
-                                walk(body, r_start + body_start, &mut preds, &mut visit);
-                            }
+                            walk(body, r_start + body_start, &mut preds, &mut visit, alloc);
                         }
                         State::Idle
                     } else {
@@ -1447,7 +1446,8 @@ fn feed_cfg_attrs(
     text: &str,
     range: Range,
     feed: &mut impl FnMut(&[u8]),
-) -> bool using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> bool {
     let mut emitted = false;
     visit_cfg_gates(text, range, alloc, |preds, shared, leaf| {
         let Some(suffix) = preds.get(shared..) else { return };
@@ -1465,8 +1465,8 @@ fn feed_cfg_attrs(
 }
 
 /// Feeds a terminated `#[cfg]` / `#[cfg_attr]` slot into `feed`.
-fn feed_cfg_slot(text: &str, range: Range, feed: &mut impl FnMut(&[u8])) using alloc: Alloc<'_> {
-    feed_cfg_attrs(text, range, feed);
+fn feed_cfg_slot(text: &str, range: Range, feed: &mut impl FnMut(&[u8]), alloc: Alloc<'_>) {
+    feed_cfg_attrs(text, range, feed, alloc);
     feed(&[0]);
 }
 
@@ -1491,8 +1491,8 @@ fn feed_cfg_slot(text: &str, range: Range, feed: &mut impl FnMut(&[u8])) using a
 ///      containing item keywords / `#` / nested non-std macros) hashes its exact source slice,
 ///   4. Every unbraced [`Nested::head_calls`] invocation with its gating `#[cfg]` attributes and
 ///      exact source slice.
-pub fn digest_body_blocks(text: &str, feed: &mut impl FnMut(&[u8])) -> bool using alloc: Alloc<'_> {
-    let nested = scan(text);
+pub fn digest_body_blocks(text: &str, feed: &mut impl FnMut(&[u8]), alloc: Alloc<'_>) -> bool {
+    let nested = scan(text, alloc);
     if nested.end != NestedEnd::Whole {
         return true;
     }
@@ -1503,7 +1503,7 @@ pub fn digest_body_blocks(text: &str, feed: &mut impl FnMut(&[u8])) -> bool usin
 
     let blocks_len = nested.blocks.len();
     let mut written = vector::<bool>(alloc);
-    written.resize(blocks_len, false);
+    written.resize(blocks_len, false, alloc);
     let mut mark_block = |start: u32| {
         let mut at = Some(start);
         for _ in 0..blocks_len {
@@ -1542,15 +1542,15 @@ pub fn digest_body_blocks(text: &str, feed: &mut impl FnMut(&[u8])) -> bool usin
     for (b, block) in nested.blocks.iter().enumerate() {
         let Ok(b_u32) = u32::try_from(b) else { return true };
         if is_written(b_u32) {
-            events.push((block.open, DigestEvent::Open(b_u32)));
-            events.push((block.close, DigestEvent::Close));
+            events.push((block.open, DigestEvent::Open(b_u32)), alloc);
+            events.push((block.close, DigestEvent::Close), alloc);
         }
     }
     let mut unwritten_count = 0usize;
     for (i, item) in nested.items.iter().enumerate() {
         let Ok(i_u32) = u32::try_from(i) else { return true };
         if is_written(item.block) {
-            events.push((item.range.start, DigestEvent::Item(i_u32)));
+            events.push((item.range.start, DigestEvent::Item(i_u32)), alloc);
         } else {
             unwritten_count += 1;
         }
@@ -1558,7 +1558,7 @@ pub fn digest_body_blocks(text: &str, feed: &mut impl FnMut(&[u8])) -> bool usin
     for (i, call) in nested.calls.iter().enumerate() {
         let Ok(i_u32) = u32::try_from(i) else { return true };
         if is_written(call.block) {
-            events.push((call.range.start, DigestEvent::Call(i_u32)));
+            events.push((call.range.start, DigestEvent::Call(i_u32)), alloc);
         }
     }
     events.sort_unstable();
@@ -1575,8 +1575,8 @@ pub fn digest_body_blocks(text: &str, feed: &mut impl FnMut(&[u8])) -> bool usin
                 feed(&[1]);
                 let Ok(index) = usize::try_from(b) else { return true };
                 if let Some(block) = nested.blocks.get(index) {
-                    feed_cfg_slot(text, block.attrs, feed);
-                    feed_cfg_slot(text, block.elem_attrs, feed);
+                    feed_cfg_slot(text, block.attrs, feed, alloc);
+                    feed_cfg_slot(text, block.elem_attrs, feed, alloc);
                 }
             }
             DigestEvent::Close => {
@@ -1596,12 +1596,13 @@ pub fn digest_body_blocks(text: &str, feed: &mut impl FnMut(&[u8])) -> bool usin
                     // Only a statement call may declare an item in this block.
                     if let Some((recs, count)) = std_expr_call_shape(text, call) {
                         feed(&[4, u8::from(call.expr)]);
-                        feed_cfg_slot(text, call.attrs, feed);
-                        feed_cfg_slot(text, call.elem_attrs, feed);
+                        feed_cfg_slot(text, call.attrs, feed, alloc);
+                        feed_cfg_slot(text, call.elem_attrs, feed, alloc);
                         feed_cfg_slot(
                             text,
                             Range { start: call.range.start, end: call.path.start },
                             feed,
+                            alloc,
                         );
                         feed(&[u8::try_from(count).unwrap_or(u8::MAX)]);
                         for rec in recs.get(..count).unwrap_or(&[]).iter() {
@@ -1616,8 +1617,8 @@ pub fn digest_body_blocks(text: &str, feed: &mut impl FnMut(&[u8])) -> bool usin
                         }
                     } else {
                         feed(&[5, u8::from(call.expr)]);
-                        feed_cfg_slot(text, call.attrs, feed);
-                        feed_cfg_slot(text, call.elem_attrs, feed);
+                        feed_cfg_slot(text, call.attrs, feed, alloc);
+                        feed_cfg_slot(text, call.elem_attrs, feed, alloc);
                         let Some(own) = call.range.get(text) else { return true };
                         feed(own.as_bytes());
                     }
@@ -1630,8 +1631,8 @@ pub fn digest_body_blocks(text: &str, feed: &mut impl FnMut(&[u8])) -> bool usin
     feed(&[6]);
     feed(&u32::try_from(nested.head_calls.len()).unwrap_or(u32::MAX).to_le_bytes());
     for &call in nested.head_calls.iter() {
-        feed_cfg_slot(text, call.attrs, feed);
-        feed_cfg_slot(text, call.elem_attrs, feed);
+        feed_cfg_slot(text, call.attrs, feed, alloc);
+        feed_cfg_slot(text, call.elem_attrs, feed, alloc);
         let Some(own) = call.range.get(text) else { return true };
         feed(own.as_bytes());
     }
@@ -1647,7 +1648,7 @@ pub fn digest_body_blocks(text: &str, feed: &mut impl FnMut(&[u8])) -> bool usin
     // The scanner appends parents before their children. An ungated block passes
     // through its parent's key so inserting an inert scope cannot move the digest.
     let mut inherited = vector::<[u8; 32]>(alloc);
-    inherited.reserve_exact(blocks_len);
+    inherited.reserve_exact(blocks_len, alloc);
     for block in nested.blocks.iter() {
         let parent = match block.parent {
             Some(p) => {
@@ -1658,7 +1659,7 @@ pub fn digest_body_blocks(text: &str, feed: &mut impl FnMut(&[u8])) -> bool usin
             None => [0; 32],
         };
         if block.attrs.start == block.attrs.end && block.elem_attrs.start == block.elem_attrs.end {
-            inherited.push(parent);
+            inherited.push(parent, alloc);
             continue;
         }
         let mut hash = blaze_blake3::Hasher::new();
@@ -1667,11 +1668,11 @@ pub fn digest_body_blocks(text: &str, feed: &mut impl FnMut(&[u8])) -> bool usin
         let mut append = |bytes: &[u8]| {
             hash.update(bytes);
         };
-        let stmt = feed_cfg_attrs(text, block.attrs, &mut append);
+        let stmt = feed_cfg_attrs(text, block.attrs, &mut append, alloc);
         append(&[0]);
-        let elem = feed_cfg_attrs(text, block.elem_attrs, &mut append);
+        let elem = feed_cfg_attrs(text, block.elem_attrs, &mut append, alloc);
         append(&[0]);
-        inherited.push(if stmt || elem { hash.finalize() } else { parent });
+        inherited.push(if stmt || elem { hash.finalize() } else { parent }, alloc);
     }
     for item in nested.items.iter().filter(|i| !is_written(i.block)) {
         feed(&[item.kind.digest_tag(), u8::from(item.body_writes), u8::from(item.surface)]);
@@ -2042,13 +2043,13 @@ pub fn may_declare_through<'t>(text: &'t str, callee: &mut dyn FnMut(&[&'t str])
 }
 
 /// The blocks of `text` (one item's whole text) and the item statements in them.
-pub fn scan<'a>(text: &str) -> Nested<'a> using alloc: Alloc<'a> {
-    scan_at(text, 0)
+pub fn scan<'a>(text: &str, alloc: Alloc<'a>) -> Nested<'a> {
+    scan_at(text, 0, alloc)
 }
 
 /// [`scan`] of a text `depth` item bodies deep: then each `fn`, `const` and `static` found is
 /// scanned in turn for [`NestedItem::body_writes`] (its own text is a body-like text too).
-fn scan_at<'a>(text: &str, depth: u16) -> Nested<'a> using alloc: Alloc<'a> {
+fn scan_at<'a>(text: &str, depth: u16, alloc: Alloc<'a>) -> Nested<'a> {
     struct Frame<'t, 'a> {
         text: &'t str,
         out: Nested<'a>,
@@ -2063,7 +2064,7 @@ fn scan_at<'a>(text: &str, depth: u16) -> Nested<'a> using alloc: Alloc<'a> {
         heads: vector(alloc),
         blocks_state: vector(alloc),
     };
-    let mut root = scan_one(text, &mut scratch);
+    let mut root = scan_one(text, &mut scratch, alloc);
     if root.end == NestedEnd::Unbalanced {
         root.surface_by_text = true;
         return root;
@@ -2117,7 +2118,7 @@ fn scan_at<'a>(text: &str, depth: u16) -> Nested<'a> using alloc: Alloc<'a> {
                 let braced = own.contains('{') || has_macro_call(own);
                 let deep = top.depth >= MAX_BODY_DEPTH;
                 if braced && !deep {
-                    let inner = scan_one(own, &mut scratch);
+                    let inner = scan_one(own, &mut scratch, alloc);
                     if inner.end == NestedEnd::Unbalanced || inner.items.is_empty() {
                         if writes_kind {
                             item.body_writes = inner.end == NestedEnd::Unbalanced || inner.writes();
@@ -2141,8 +2142,8 @@ fn scan_at<'a>(text: &str, depth: u16) -> Nested<'a> using alloc: Alloc<'a> {
             }
         }
         if let Some((own, inner, next_depth)) = descend {
-            stack.reserve(1);
-            stack.push(current);
+            stack.reserve(1, alloc);
+            stack.push(current, alloc);
             current = Frame {
                 text: own,
                 out: inner,
@@ -2456,7 +2457,7 @@ struct ScanScratch<'a> {
 }
 
 /// One text's scan, its items' own bodies not read ([`NestedItem::body_writes`] all `false`).
-fn scan_one<'a>(text: &str, scratch: &mut ScanScratch<'a>) -> Nested<'a> using alloc: Alloc<'a> {
+fn scan_one<'a>(text: &str, scratch: &mut ScanScratch<'a>, alloc: Alloc<'a>) -> Nested<'a> {
     let mut out = Nested {
         blocks: vector::<Block>(alloc).freeze(),
         items: vector::<NestedItem>(alloc).freeze(),
@@ -2603,7 +2604,8 @@ fn scan_one<'a>(text: &str, scratch: &mut ScanScratch<'a>) -> Nested<'a> using a
                     range: Range { start: done.start, end },
                     body_writes: false,
                     surface: false,
-                });
+                },
+                alloc);
                 fresh = true;
                 // This token starts the next statement (or closes the block): read below.
             } else if is_open {
@@ -2647,7 +2649,8 @@ fn scan_one<'a>(text: &str, scratch: &mut ScanScratch<'a>) -> Nested<'a> using a
                         range: Range { start: done.start, end: offset(at) },
                         body_writes: false,
                         surface: false,
-                    });
+                    },
+                    alloc);
                     fresh = true;
                 }
                 continue;
@@ -2656,8 +2659,8 @@ fn scan_one<'a>(text: &str, scratch: &mut ScanScratch<'a>) -> Nested<'a> using a
         // Inside a macro call's arguments: only brackets are counted.
         if in_call > 0 {
             if is_open {
-                stack.push(Open::Call);
-                heads.push(GroupHead::default());
+                stack.push(Open::Call, alloc);
+                heads.push(GroupHead::default(), alloc);
                 in_call += 1;
             } else if is_close {
                 if stack.pop().is_none() {
@@ -2786,7 +2789,8 @@ fn scan_one<'a>(text: &str, scratch: &mut ScanScratch<'a>) -> Nested<'a> using a
                                 expr: !bang_stmt,
                                 attrs,
                                 elem_attrs: head_attrs.unwrap_or(none),
-                            });
+                            },
+                            alloc);
                         } else {
                             open_call = Some((true, out.head_calls.len()));
                             let none = Range { start: head.path.start, end: head.path.start };
@@ -2797,7 +2801,8 @@ fn scan_one<'a>(text: &str, scratch: &mut ScanScratch<'a>) -> Nested<'a> using a
                                 expr: true,
                                 attrs: head_attrs.unwrap_or(none),
                                 elem_attrs: none,
-                            });
+                            },
+                            alloc);
                         }
                     }
                     in_call += 1;
@@ -2919,14 +2924,16 @@ fn scan_one<'a>(text: &str, scratch: &mut ScanScratch<'a>) -> Nested<'a> using a
                         in_closure_params: false,
                         angle_depth: 0,
                         seen_fat_arrow: false,
-                    });
+                    },
+                    alloc);
                     out.blocks.value_mut().push(Block {
                         parent,
                         attrs,
                         elem_attrs,
                         open: offset(start),
                         close: 0,
-                    });
+                    },
+                    alloc);
                     Open::Brace(id)
                 }
                 // `#[..]`, `#![..]` (inside a block at statement start, or outside blocks in a
@@ -2953,14 +2960,14 @@ fn scan_one<'a>(text: &str, scratch: &mut ScanScratch<'a>) -> Nested<'a> using a
                     top_elem_fresh = false;
                 }
             }
-            stack.push(open);
+            stack.push(open, alloc);
             let mut next_head = GroupHead::default();
             if !matches!(open, Open::Brace(_)) {
                 next_head.inherited_block = enclosing;
                 next_head.inherited_attrs = head_attrs;
                 next_head.elem_fresh = matches!(open, Open::Other { stmt: false });
             }
-            heads.push(next_head);
+            heads.push(next_head, alloc);
             if !keeps {
                 lead = Lead::None;
                 fresh = matches!(open, Open::Brace(_));
@@ -4272,7 +4279,7 @@ fn parse_lhs_metas<'a>(lhs: &'a str) -> Option<MetaTable<'a>> {
     // Recognize `#[` (outer attribute) and `$(` (repetition) before a capture.
     let mut prev2 = TokenKind::Whitespace;
     let mut prev1 = TokenKind::Whitespace;
-    while let Some((kind, s, e)) = next_non_trivia(lhs, &mut cursor) {
+    while let Some((kind, _s, _e)) = next_non_trivia(lhs, &mut cursor) {
         match classify_token(kind) {
             Group(D::OpenParen) => {
                 *stack.get_mut(sp)? = TokenKind::CloseParen;
@@ -5253,7 +5260,7 @@ mod tests {
             "fn outer() { pub unsafe(ffi) fn inner() {} inner(); }",
             "fn outer() { async unsafe(ffi) fn inner() {} inner(); }",
         ] {
-            let out = with alloc = heap.alloc() { super::scan(text) };
+            let out = { let alloc = heap.alloc(); super::scan(text, alloc) };
             assert_eq!(out.end, super::NestedEnd::Whole);
             assert_eq!(out.items.len(), 1);
             let item = out.items.get(0).ok_or("missing inner function")?;
@@ -5276,7 +5283,7 @@ mod tests {
             #[cfg(e)] if c { struct E; } struct S;
             { struct Ungated; }
         }";
-        let out = with alloc = heap.alloc() { super::scan(text) };
+        let out = { let alloc = heap.alloc(); super::scan(text, alloc) };
         assert_eq!(out.end, super::NestedEnd::Whole);
         assert_eq!(out.items.len(), 7);
         let gate = |i: usize| -> Result<&str, &'static str> {
@@ -5300,7 +5307,7 @@ mod tests {
         let heap = blaze_own::testing::heap();
         let text = "fn f() { union r#type { x: u32 } const r#fn: u32 = 1;
             static r#move: u32 = 1; r#union!{} r#const!{} r#static!{} }";
-        let out = with alloc = heap.alloc() { super::scan(text) };
+        let out = { let alloc = heap.alloc(); super::scan(text, alloc) };
         assert_eq!(out.end, super::NestedEnd::Whole);
         assert_eq!(out.items.len(), 3);
         assert_eq!(out.items[0].kind, super::NestedKind::Union);
@@ -5317,7 +5324,7 @@ mod tests {
             fn g() -> *const ! { loop {} } struct G;
             fn h() -> r#mut!{} { loop {} } struct H;
         }";
-        let out = with alloc = heap.alloc() { super::scan(text) };
+        let out = { let alloc = heap.alloc(); super::scan(text, alloc) };
         assert_eq!(out.end, super::NestedEnd::Whole);
         assert_eq!(out.items.len(), 6);
         assert_eq!(out.items[0].range.of(text), "fn f() -> &mut ! { loop {} }");
@@ -5338,7 +5345,7 @@ mod tests {
             gen fn numbers() -> u8 { yield 1; }
             async gen fn events() -> u8 { yield 2; }
         }";
-        let out = with alloc = heap.alloc() { super::scan(text) };
+        let out = { let alloc = heap.alloc(); super::scan(text, alloc) };
         assert_eq!(out.end, super::NestedEnd::Whole);
         assert_eq!(out.items.len(), 5);
         assert_eq!(out.items[0].range.of(text), "struct A;");
@@ -5362,7 +5369,7 @@ mod tests {
             const auto: usize = 2;
             type Alias = usize;
         }";
-        let out = with alloc = heap.alloc() { super::scan(text) };
+        let out = { let alloc = heap.alloc(); super::scan(text, alloc) };
         assert_eq!(out.end, super::NestedEnd::Whole);
         let mut items = out.items.iter().map(|item| (item.kind, item.range.of(text)));
         assert_eq!(
@@ -5392,7 +5399,7 @@ mod tests {
             comptime fn Id<T, const N: usize = { 1 }>(U: type) -> type where T: Copy { U }
             struct After;
         }";
-        let out = with alloc = heap.alloc() { super::scan(text) };
+        let out = { let alloc = heap.alloc(); super::scan(text, alloc) };
         assert_eq!(out.end, super::NestedEnd::Whole);
         let mut items = out.items.iter().map(|item| item.range.of(text));
         assert_eq!(items.next(), Some(
@@ -5402,7 +5409,7 @@ mod tests {
         assert_eq!(items.next(), None);
 
         let broken = "fn outer() { comptime fn Missing(T: type) -> type }";
-        let out = with alloc = heap.alloc() { super::scan(broken) };
+        let out = { let alloc = heap.alloc(); super::scan(broken, alloc) };
         assert_eq!(out.end, super::NestedEnd::Unbalanced);
         assert!(out.surface_by_text);
     }
@@ -5413,7 +5420,7 @@ mod tests {
         for depth in [super::MAX_SCAN_GROUPS, super::MAX_SCAN_GROUPS + 1] {
             let mut text = "(".repeat(depth);
             text.push_str(&")".repeat(depth));
-            let out = with alloc = heap.alloc() { super::scan(&text) };
+            let out = { let alloc = heap.alloc(); super::scan(&text, alloc) };
             if depth == super::MAX_SCAN_GROUPS {
                 assert_eq!(out.end, super::NestedEnd::Whole);
                 assert!(!out.surface_by_text);
@@ -5442,7 +5449,7 @@ mod tests {
             struct using {}
             struct After;
         }";
-        let out = with alloc = heap.alloc() { super::scan(text) };
+        let out = { let alloc = heap.alloc(); super::scan(text, alloc) };
         assert_eq!(out.end, super::NestedEnd::Whole);
         let items = out.items.iter().map(|item| item.range.of(text));
         let expected = text.lines().map(str::trim).skip(1).take_while(|line| *line != "}");
@@ -5479,7 +5486,7 @@ mod tests {
             "fn f() -> u32 is 1.. using { cap: Cap } { 1 }",
         ] {
             let text = std::format!("fn outer() {{ {function} struct Next; }}");
-            let out = with alloc = heap.alloc() { super::scan(&text) };
+            let out = { let alloc = heap.alloc(); super::scan(&text, alloc) };
             assert_eq!(out.end, super::NestedEnd::Whole, "{function}");
             let mut items = out.items.iter().map(|item| (item.kind, item.range.of(&text)));
             assert_eq!(items.next(), Some((super::NestedKind::Fn, function)), "{function}");
@@ -5498,7 +5505,7 @@ mod tests {
             fn diverge() -> ! { loop {} }
             struct S;
         }";
-        let out = with alloc = heap.alloc() { super::scan(text) };
+        let out = { let alloc = heap.alloc(); super::scan(text, alloc) };
         assert_eq!(out.end, super::NestedEnd::Whole);
         assert_eq!(out.items.len(), 5);
         assert_eq!(out.items[0].range.of(text), "impl ty!{} { fn x() {} }");
@@ -5513,7 +5520,7 @@ mod tests {
     fn statement_and_arm_resets_preserve_enclosing_block() {
         let heap = blaze_own::testing::heap();
         let text = "fn f() { a(); g([first!()]); match x { A => 0, B => g(second!()), } }";
-        let out = with alloc = heap.alloc() { super::scan(text) };
+        let out = { let alloc = heap.alloc(); super::scan(text, alloc) };
         assert_eq!(out.end, super::NestedEnd::Whole);
         assert!(out.head_calls.is_empty());
         assert_eq!(out.calls.len(), 2);
@@ -5530,10 +5537,10 @@ mod tests {
         let end = u32::try_from(text.len()).map_err(|_| "attribute length overflow")?;
         let range = super::Range { start: 0, end };
         let mut emitted = crate::scratch::string(alloc);
-        super::for_each_cfg_attr(text, range, alloc, |piece| with alloc = alloc {
+        super::for_each_cfg_attr(text, range, alloc, |piece| {
             match piece {
-                super::CfgEmit::Lit(s) => emitted.push_str(s),
-                super::CfgEmit::Src(r) => emitted.push_str(r.of(text)),
+                super::CfgEmit::Lit(s) => emitted.push_str(s, alloc),
+                super::CfgEmit::Src(r) => emitted.push_str(r.of(text), alloc),
             }
         });
         assert_eq!(emitted.as_str(), "#[cfg_attr(all() // explanation\n    , cfg(any()))]\n");
@@ -5548,7 +5555,7 @@ mod tests {
         let mut outer = 0;
         let mut inner = 0;
         let mut leaves = 0;
-        let gated = with alloc = heap.alloc() {
+        let gated = { let alloc = heap.alloc();
             super::feed_cfg_attrs(text, range, &mut |part| {
                 if part == b"outer" {
                     outer += 1;
@@ -5557,7 +5564,8 @@ mod tests {
                 } else if part == b"a" || part == b"b" || part == b"c" {
                     leaves += 1;
                 }
-            })
+            },
+            alloc)
         };
         assert!(gated);
         assert_eq!((outer, inner, leaves), (1, 1, 3));
@@ -5569,10 +5577,11 @@ mod tests {
         let alloc = heap.alloc();
         let shape = |text: &str| {
             let mut bytes = crate::scratch::vector::<u8>(alloc);
-            let whole = with alloc = alloc {
+            let whole = {
                 super::digest_body_blocks(text, &mut |part| {
-                    with alloc = alloc { bytes.extend_from_slice(part) }
-                })
+                    bytes.extend_from_slice(part, alloc)
+                },
+                alloc)
             };
             assert!(!whole);
             bytes
@@ -5600,7 +5609,7 @@ mod tests {
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
         let text = "fn f() { g(#[cfg(a)] ([emit!(), { inside!(); }]), next!()); }";
-        let out = with alloc = alloc { super::scan(text) };
+        let out = { super::scan(text, alloc) };
         assert_eq!(out.end, super::NestedEnd::Whole);
         assert!(out.items.is_empty());
         assert!(!out.surface_by_text);
@@ -5616,7 +5625,7 @@ mod tests {
             assert_eq!(call.elem_attrs.start, call.elem_attrs.end);
         }
 
-        let broken = with alloc = alloc { super::scan("fn f() { g(emit!()") };
+        let broken = { super::scan("fn f() { g(emit!()", alloc) };
         assert_eq!(broken.end, super::NestedEnd::Unbalanced);
         assert!(broken.items.is_empty());
         assert!(broken.surface_by_text);
@@ -5628,7 +5637,7 @@ mod tests {
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
         let text = "fn f() { fn a() { fn inner() { impl X {} } } fn b() {} fn c() { emit!(); } }";
-        let out = with alloc = alloc { super::scan(text) };
+        let out = { super::scan(text, alloc) };
         assert_eq!(out.items.len(), 3);
         assert!(out.surface_by_text);
         assert!(out.items[0].body_writes && out.items[0].surface);
@@ -5636,9 +5645,9 @@ mod tests {
         assert!(out.items[2].body_writes && !out.items[2].surface);
 
         let leaf = "fn f() { fn b() {} }";
-        let before = with alloc = alloc { super::scan_at(leaf, 63) };
+        let before = { super::scan_at(leaf, 63, alloc) };
         assert!(!before.items[0].body_writes && !before.surface_by_text);
-        let capped = with alloc = alloc { super::scan_at(leaf, 64) };
+        let capped = { super::scan_at(leaf, 64, alloc) };
         assert!(capped.items[0].body_writes && capped.surface_by_text);
     }
 
@@ -5668,7 +5677,7 @@ mod tests {
             "fn f() { x |> match {} { A => a!(), #[cfg(b)] B => b!(), C => c!() }; }",
             "fn f() { if x |> match {} { a!(); #[cfg(b)] let _ = b!(); c!(); } }",
         ] {
-            let nested = with alloc = alloc { super::scan(text) };
+            let nested = { super::scan(text, alloc) };
             assert_eq!(nested.end, super::NestedEnd::Whole, "{text}");
             let mut calls = nested.calls.iter().map(|call| (call.path.get(text), call.attrs.get(text)));
             assert_eq!(calls.next(), Some((Some("a"), Some(""))), "{text}");
@@ -5687,7 +5696,7 @@ mod tests {
             "fn f() { #[cfg(no)] if x |> match { _ => true } { work!(); } }",
             "fn f() { #[cfg(no)] if x.match { _ => true } { work!(); } }",
         ] {
-            let nested = with alloc = heap.alloc() { super::scan(text) };
+            let nested = { let alloc = heap.alloc(); super::scan(text, alloc) };
             assert_eq!(nested.end, super::NestedEnd::Whole, "{text}");
             assert_eq!(nested.blocks.last().map(|b| b.attrs.of(text)), Some("#[cfg(no)]"), "{text}");
         }
@@ -5722,7 +5731,7 @@ mod tests {
         }"#;
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
-        let nested = with alloc = alloc { super::scan(text) };
+        let nested = { super::scan(text, alloc) };
         assert_eq!(nested.end, super::NestedEnd::Whole);
 
         let slice_of = |r: super::Range| {
@@ -5789,7 +5798,7 @@ mod tests {
         }"#;
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
-        let nested = with alloc = alloc { super::scan(text) };
+        let nested = { super::scan(text, alloc) };
         assert_eq!(nested.end, super::NestedEnd::Whole);
 
         let slice_of = |r: super::Range| {

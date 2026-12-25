@@ -397,12 +397,12 @@ pub(crate) fn planted_leak(stage: Stage, heap: &'static blaze_own::Heap) -> Opti
     if planted != stage {
         return None;
     }
-    with alloc = heap.alloc() {
-        let mut kept = crate::guarded::Scratch::new();
-        if kept.try_reserve_exact(bytes).is_err() {
+    { let alloc = heap.alloc();
+        let mut kept = crate::guarded::Scratch::new(alloc);
+        if kept.try_reserve_exact(bytes, alloc).is_err() {
             return None;
         }
-        kept.resize(bytes, 1u8);
+        kept.resize(bytes, 1u8, alloc);
         Some(kept)
     }
 }

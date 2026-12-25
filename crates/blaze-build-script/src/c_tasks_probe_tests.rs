@@ -295,9 +295,9 @@ fn binary_probe_answer_round_trips_and_resolves_once_via_cache() {
         stdout: GuardedString::from_str_in("", alloc),
         stderr: GuardedString::from_str_in("clang: warning in $IN0.c\n", alloc),
     };
-    let mut bytes = with alloc = alloc {
-        let mut bytes = Scratch::new();
-        encode_answer(&ans, &mut bytes);
+    let mut bytes = {
+        let mut bytes = Scratch::new(alloc);
+        encode_answer(&ans, &mut bytes, alloc);
         bytes
     };
     let decoded = decode_answer(bytes.as_slice(), alloc).required("decode");
@@ -813,11 +813,12 @@ fn header_search_and_package_paths_are_not_deferred_or_cached_unkeyed() {
     assert!(can_tmp_a.exec_env.iter().all(|(k, _)| k.as_str() != "TMPDIR"), "host TMPDIR must not persist into exec_env");
 
     // Revalidating answerer.id() after a cache hit must reject a mid-lookup runtime-closure switch.
-    let encoded_hit = with alloc = alloc {
-        let mut encoded_hit = Scratch::new();
+    let encoded_hit = {
+        let mut encoded_hit = Scratch::new(alloc);
         encode_answer(
-            &ProbeAnswer { code: 0, stdout: GuardedString::new(), stderr: GuardedString::new() },
+            &ProbeAnswer { code: 0, stdout: GuardedString::new(alloc), stderr: GuardedString::new(alloc) },
             &mut encoded_hit,
+            alloc,
         );
         encoded_hit
     };

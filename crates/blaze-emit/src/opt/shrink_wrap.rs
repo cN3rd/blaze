@@ -108,11 +108,12 @@ fn save_pair_mask(a: MReg, b: MReg, size: MemSize) -> Option<u64> {
 fn prologue<'a>(
     func: &MFunc<'a>,
     entry: MBlock,
-) -> Option<(Range<usize>, ScratchVecGuard<'a, MOp>, u64)> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Option<(Range<usize>, ScratchVecGuard<'a, MOp>, u64)> {
     let bounds = func.block_inst_range(entry);
     let mut pos = bounds.start;
     let at = |i| (i < bounds.end).then(|| pinned_op(func, i)).flatten();
-    let mut mirror = scratch_vec(Vec::new());
+    let mut mirror = scratch_vec(Vec::new(), alloc);
     let mut saved = 0;
     if at(pos)? == frame_record() {
         let set_fp = MOp::AddImm {
@@ -126,7 +127,7 @@ fn prologue<'a>(
         if at(pos + 1)? != set_fp {
             return None;
         }
-        mirror.0.push(restore_pair(FP, LR, 16, MemSize::X64, true));
+        mirror.0.push(restore_pair(FP, LR, 16, MemSize::X64, true), alloc);
         saved = save_pair_mask(FP, LR, MemSize::X64)?;
         pos += 2;
         let mut last_pair = None;
@@ -155,11 +156,11 @@ fn prologue<'a>(
             }
             last_pair = Some(pair);
             saved |= bits;
-            mirror.0.push(restore_pair(src0, src1, 16, size, true));
+            mirror.0.push(restore_pair(src0, src1, 16, size, true), alloc);
             pos += 1;
         }
         if let Some(add) = at(pos).and_then(stack_adjust_inverse) {
-            mirror.0.push(add);
+            mirror.0.push(add, alloc);
             pos += 1;
         }
         mirror.as_mut_slice().reverse();
@@ -211,14 +212,14 @@ fn prologue<'a>(
             }
             last_end = off + width;
             saved |= bits;
-            mirror.0.push(restore);
+            mirror.0.push(restore, alloc);
             pos += 1;
         }
         if mirror.is_empty() {
             return None;
         }
         // Offset restores issued by insert_prologue_epilogue use the same order as the saves.
-        mirror.0.push(add);
+        mirror.0.push(add, alloc);
     }
     if pos < bounds.end
         && func.flags.get(pos)?.contains(MInstFlags::PINNED)
@@ -412,10 +413,10 @@ fn clean_inst(func: &MFunc<'_>, i: usize, saved: u64, entry: Option<&mut EntryCo
 }
 
 pub fn shrink_wrap_mfunc<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>) -> ShrinkWrapStats {
-    with alloc = alloc { try_shrink_wrap(func).unwrap_or_default() }
+    try_shrink_wrap(func, alloc).unwrap_or_default()
 }
 
-fn try_shrink_wrap<'a>(func: &mut MFunc<'a>) -> Option<ShrinkWrapStats> using alloc: Alloc<'a> {
+fn try_shrink_wrap<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>) -> Option<ShrinkWrapStats> {
     let mut stats = ShrinkWrapStats::default();
     let &entry = func.block_order.first()?;
     let n_blocks = func.block_insts.len();
@@ -442,12 +443,12 @@ fn try_shrink_wrap<'a>(func: &mut MFunc<'a>) -> Option<ShrinkWrapStats> using al
     if !func.block_preds(entry).is_empty() {
         return None;
     }
-    let (save, restore, saved) = prologue(func, entry)?;
+    let (save, restore, saved) = prologue(func, entry, alloc)?;
     let restore = restore.as_slice();
-    let mut blocks = vec_filled(n_blocks, BlockState::default());
+    let mut blocks = vec_filled(n_blocks, BlockState::default(), alloc);
     let blocks = blocks.as_mut_slice();
-    let mut reachable = scratch_vec(Vec::with_capacity(n_blocks));
-    reachable.0.push(entry);
+    let mut reachable = scratch_vec(Vec::with_capacity(n_blocks, alloc), alloc);
+    reachable.0.push(entry, alloc);
     let mut copies = EntryCopies::default();
     blocks.get_mut(index(entry))?.visit = BlockVisit::Pending(0);
     let mut cursor = 0;
@@ -459,7 +460,7 @@ fn try_shrink_wrap<'a>(func: &mut MFunc<'a>) -> Option<ShrinkWrapStats> using al
                 // Predecessor CSR offsets are u32.
                 let Ok(count) = u32::try_from(func.block_preds(succ).len()) else { return None };
                 state.visit = BlockVisit::Pending(count);
-                reachable.0.push(succ);
+                reachable.0.push(succ, alloc);
             }
         }
         let range = func.block_inst_range(block);
@@ -498,21 +499,21 @@ fn try_shrink_wrap<'a>(func: &mut MFunc<'a>) -> Option<ShrinkWrapStats> using al
     }
 
     // Kahn readiness includes every predecessor so no external edge can enter a clean block.
-    let mut clean = scratch_vec(Vec::with_capacity(reachable.len()));
-    let mut early = scratch_vec(Vec::with_capacity(reachable.len()));
-    clean.0.push(entry);
+    let mut clean = scratch_vec(Vec::with_capacity(reachable.len(), alloc), alloc);
+    let mut early = scratch_vec(Vec::with_capacity(reachable.len(), alloc), alloc);
+    clean.0.push(entry, alloc);
     cursor = 0;
     while let Some(&block) = clean.as_slice().get(cursor) {
         cursor += 1;
         if blocks.get(index(block))?.early_ret {
-            early.0.push(block);
+            early.0.push(block, alloc);
         }
         for &succ in func.block_succs(block) {
             let state = blocks.get_mut(index(succ))?;
             let BlockVisit::Pending(count) = &mut state.visit else { return None };
             *count = count.saturating_sub(1);
             if *count == 0 && state.clean {
-                clean.0.push(succ);
+                clean.0.push(succ, alloc);
             }
         }
     }
@@ -536,7 +537,7 @@ fn try_shrink_wrap<'a>(func: &mut MFunc<'a>) -> Option<ShrinkWrapStats> using al
                 let state = blocks.get_mut(index(pred))?;
                 if !state.prefix {
                     state.prefix = true;
-                    early.0.push(pred);
+                    early.0.push(pred, alloc);
                 }
             }
         }
@@ -561,7 +562,7 @@ fn try_shrink_wrap<'a>(func: &mut MFunc<'a>) -> Option<ShrinkWrapStats> using al
                 blocks.get_mut(index(block))?.direct_save = true;
                 direct_saves = direct_saves.saturating_add(1);
             } else {
-                preheader_targets.0.push(block);
+                preheader_targets.0.push(block, alloc);
             }
         }
     }

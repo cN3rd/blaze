@@ -152,7 +152,7 @@ impl Source for LocalDir {
             Ok(entries) => entries,
         };
         let owner = Erased::new(Global);
-        with (alloc = owner.handle()) {
+        { let alloc = owner.handle();
             let mut digests = cap::Vec::new();
             for entry in entries {
                 let entry = entry.map_err(|e| StoreError::Io {
@@ -179,7 +179,7 @@ impl Source for LocalDir {
                             error: format!("{}: {e}", entry.path().display()),
                         })?
                         .len();
-                    digests.push((digest, len));
+                    digests.push((digest, len), alloc);
                 }
             }
             // By digest, so the answer does not depend on the directory's order.
@@ -530,7 +530,7 @@ impl<D: Driver, A: Allocator + Clone> Driven<D, A> {
         // Several opens can share the process's PID and nonce. Reserve once
         // per driver before submitting the initial read and map requests.
         static NEXT_OWNER: blaze_own::CachePadded<AtomicU32> = blaze_own::CachePadded::new(AtomicU32::new(0));
-        let Ok(previous) = NEXT_OWNER.fetch_update(Relaxed, Relaxed, |n| n.checked_add(1)) else {
+        let Ok(previous) = NEXT_OWNER.try_update(Relaxed, Relaxed, |n| n.checked_add(1)) else {
             return Err(StoreError::Other { what: "private segment owner space exhausted" });
         };
         self.core.set_stage_owner(previous + 1)?;
@@ -573,8 +573,8 @@ impl<D: Driver, A: Allocator + Clone> Driven<D, A> {
             return Ok(());
         }
         let owner = Erased::new(self.core.alloc().clone());
-        with alloc = owner.handle() {
-            let holed = self.core.holed_roots();
+        { let alloc = owner.handle();
+            let holed = self.core.holed_roots(alloc);
             if holed.is_empty() {
                 return Ok(());
             }
@@ -1461,15 +1461,15 @@ impl<D: Driver, A: Allocator + Clone> Driven<D, A> {
         self.map_all_for_maintenance()?;
         let output_alloc = self.core.alloc().clone();
         let owner = Erased::new(&output_alloc);
-        with (alloc = owner.handle()) {
+        { let alloc = owner.handle();
             let segments = {
                 let mut missing = cap::Vec::new();
-                missing.try_reserve_exact(keys.len()).map_err(|e| StoreError::Io {
+                missing.try_reserve_exact(keys.len(), alloc).map_err(|e| StoreError::Io {
                     doing: "allocating missing fetch records", file: StoreFile::Directory, error: format!("{} records: {e}", keys.len()),
                 })?;
                 for ask in keys {
                     match self.core.get_in(&[namespace], &Key(ask.key)) {
-                        None => missing.push(*ask),
+                        None => missing.push(*ask, alloc),
                         Some(got) if got.tag != ask.tag => return Err(StoreError::TwoValues(TwoValues {
                             key: ask.key, tag: ask.tag, len: None, held_tag: got.tag, held_len: got.bytes.len().widen_to::<u64>(),
                             held: if self.core.held_get(namespace, &Key(ask.key)).is_some() { Holder::ThisProcess } else { Holder::Committed },
@@ -1487,18 +1487,18 @@ impl<D: Driver, A: Allocator + Clone> Driven<D, A> {
                     return Ok(Vec::new_in(output_alloc.clone()));
                 }
                 let mut found = cap::Vec::new();
-                found.try_reserve_exact(missing.len()).map_err(|e| StoreError::Io {
+                found.try_reserve_exact(missing.len(), alloc).map_err(|e| StoreError::Io {
                     doing: "allocating fetch locations", file: StoreFile::Directory, error: format!("{} locations: {e}", missing.len()),
                 })?;
-                found.resize(missing.len(), None);
+                found.resize(missing.len(), None, alloc);
                 source.find(namespace, &missing, &mut found)?;
                 fetch_segments(&found)?
             };
             let mut wanted = cap::Vec::new();
-            wanted.try_reserve_exact(segments.len()).map_err(|e| StoreError::Io {
+            wanted.try_reserve_exact(segments.len(), alloc).map_err(|e| StoreError::Io {
                 doing: "allocating fetch references", file: StoreFile::Directory, error: format!("{} segments: {e}", segments.len()),
             })?;
-            wanted.extend_from_iter(segments.into_values());
+            wanted.extend_from_iter(segments.into_values(), alloc);
             self.pull(source, verifier, namespace, &wanted)
         }
     }
@@ -2558,7 +2558,8 @@ mod par_commit_and_open_dst_tests {
         sim_seed: u64,
         par: &P,
         root: &'a Frame,
-    ) -> (Driven<Sim, &'a Frame>, cap::Vec<u64>, std::vec::Vec<u8>) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> (Driven<Sim, &'a Frame>, cap::Vec<u64>, std::vec::Vec<u8>) {
         let mut store = must_ok(Driven::with_par(
             Sim::new(sim_seed, Faults::default()),
             Path::new("/sim"),
@@ -2584,7 +2585,7 @@ mod par_commit_and_open_dst_tests {
         // intra-batch duplicates (exercising parallel TwoValues + SkipSame + seal_entries_par).
         let mut batch2a = Batch::new(Namespace::LOCAL);
         let mut batch2b = Batch::new(Namespace::LOCAL);
-        let mut root_keys = cap::Vec::with_capacity(64);
+        let mut root_keys = cap::Vec::with_capacity(64, alloc);
         for i in 0..40u32 {
             let key = k(10_000 + i);
             let buf = payload_bytes::<8192>(10_000 + i);
@@ -2592,31 +2593,31 @@ mod par_commit_and_open_dst_tests {
             if i < 8 {
                 must_ok(batch2b.put(key, TAG, buf.as_slice()), "batch2b intra-batch dup");
             }
-            root_keys.push(key);
+            root_keys.push(key, alloc);
         }
         for i in 0..24u32 {
             for (j, slot) in small.iter_mut().enumerate() {
                 *slot = i.to_le_bytes()[0].wrapping_mul(29).wrapping_add(j.to_le_bytes()[0]);
             }
             must_ok(batch2b.put(k(i), TAG, &small), "batch2b committed dup");
-            root_keys.push(k(i));
+            root_keys.push(k(i), alloc);
         }
         let c2 = must_ok(store.commit_with_par(&[&batch2a, &batch2b], par), "commit 2");
         assert_eq!(c2.segments.len(), 1);
 
         // Commit 3: pin an indexed root and a direct root referencing both segments.
-        let mut indexes = cap::Vec::with_capacity(16);
+        let mut indexes = cap::Vec::with_capacity(16, alloc);
         for keys in root_keys.chunks(4) {
-            indexes.push(must_ok(store.index(keys), "index"));
+            indexes.push(must_ok(store.index(keys), "index"), alloc);
         }
         must_ok(store.root_through("par.reach", &indexes, ROOT_LIFE_NS), "root_through");
         must_ok(store.root_for("par.answer", &[k(0), k(10_000)], ROOT_LIFE_NS), "root_for");
         let c3 = must_ok(store.commit_with_par(&[], par), "commit 3 roots");
 
-        let mut seg_ids = cap::Vec::with_capacity(3);
-        seg_ids.extend_from_slice(&c1.segments);
-        seg_ids.extend_from_slice(&c2.segments);
-        seg_ids.extend_from_slice(&c3.segments);
+        let mut seg_ids = cap::Vec::with_capacity(3, alloc);
+        seg_ids.extend_from_slice(&c1.segments, alloc);
+        seg_ids.extend_from_slice(&c2.segments, alloc);
+        seg_ids.extend_from_slice(&c3.segments, alloc);
 
         // Simulate crash / reboot (boot 1 -> boot 2, unsealed segments) and verify via check_segment_par.
         let mut sim = store.into_driver();
@@ -2649,8 +2650,8 @@ mod par_commit_and_open_dst_tests {
     fn shuffled_par_matches_serial_bit_for_bit_across_large_commits_ribbon_roots_and_cold_reopen() {
         let root = test_root();
         let owner = Erased::new(&root);
-        with (alloc = owner.handle()) {
-            let (mut serial_store, serial_segs, serial_ribbon) = run_workload(4242, &Serial, &root);
+        { let alloc = owner.handle();
+            let (mut serial_store, serial_segs, serial_ribbon) = run_workload(4242, &Serial, &root, alloc);
             let serial_gen = serial_store.core().generation();
             let serial_roots = serial_store.core().roots();
             let serial_mapped_count = serial_store.core().mapped_count();
@@ -2663,7 +2664,7 @@ mod par_commit_and_open_dst_tests {
 
             for shuffle_seed in 0..4u64 {
                 let par = ShuffledPar::from_seed(8, 0x507a_1200 + shuffle_seed);
-                let (par_store, par_segs, par_ribbon) = run_workload(4242, &par, &root);
+                let (par_store, par_segs, par_ribbon) = run_workload(4242, &par, &root, alloc);
                 assert_eq!(par_segs.as_slice(), serial_segs.as_slice(), "seed {shuffle_seed}: segment IDs must match Serial");
                 assert_eq!(par_store.core().generation(), serial_gen, "seed {shuffle_seed}: generation must match Serial");
                 assert_eq!(par_store.core().roots(), serial_roots, "seed {shuffle_seed}: roots must match Serial");

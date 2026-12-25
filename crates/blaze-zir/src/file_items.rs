@@ -65,8 +65,8 @@ pub fn outline<'a>(text: &str, edition: Edition, alloc: Alloc<'a>) -> Outline<'a
 
 /// [`outline`], each entry's text fed to its digests as `F` says: [`ByTokens`] is [`outline`];
 /// [`ByBytes`], every entry by its bytes, is the control that puts trivia back in the keys.
-pub fn outline_fed_by<'a, F: Feed>(text: &str, edition: Edition) -> Outline<'a> using alloc: Alloc<'a> {
-    source_outline::<SideBySide, F>(text, edition, Bodies::Skipped, Extensions::NONE, detect_verification_enabled(text))
+pub fn outline_fed_by<'a, F: Feed>(text: &str, edition: Edition, alloc: Alloc<'a>) -> Outline<'a> {
+    source_outline::<SideBySide, F>(text, edition, Bodies::Skipped, Extensions::NONE, detect_verification_enabled(text), alloc)
 }
 
 pub use walk::OutlineScratch;
@@ -87,7 +87,8 @@ impl OutlineScratch<'_> {
         &mut self,
         text: &str,
         edition: Edition,
-    ) -> Outline<'a> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Outline<'a> {
         walk::rows::outline::<SideBySide, F>(
             text,
             parser_edition(edition),
@@ -105,7 +106,8 @@ impl OutlineScratch<'_> {
         text: &str,
         tokens: &TokenColumns<'_>,
         edition: Edition,
-    ) -> Result<Outline<'a>, TokensRefused> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Outline<'a>, TokensRefused> {
         walk::rows::outline_tokens::<SideBySide, ByTokens>(
             text,
             tokens,
@@ -133,7 +135,7 @@ impl OutlineScratch<'_> {
         bodies: Bodies,
         alloc: Alloc<'a>,
     ) -> Outline<'a> {
-        with alloc = alloc { self.outline_with_extensions(text, edition, bodies, Extensions::NONE) }
+        self.outline_with_extensions(text, edition, bodies, Extensions::NONE, alloc)
     }
 
     /// [`OutlineScratch::outline_with`] with blaze syntax extensions on the parser
@@ -144,8 +146,9 @@ impl OutlineScratch<'_> {
         edition: Edition,
         bodies: Bodies,
         extensions: Extensions,
-    ) -> Outline<'a> using alloc: Alloc<'a> {
-        self.outline_with_syntax(text, edition, bodies, extensions, detect_verification_enabled(text))
+        alloc: Alloc<'a>,
+    ) -> Outline<'a> {
+        self.outline_with_syntax(text, edition, bodies, extensions, detect_verification_enabled(text), alloc)
     }
 
     /// Parse a slice using its parent file's syntax even when the slice omits the attributes.
@@ -156,7 +159,8 @@ impl OutlineScratch<'_> {
         bodies: Bodies,
         extensions: Extensions,
         verification: parser::VerificationEnabled,
-    ) -> Outline<'a> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Outline<'a> {
         walk::rows::outline::<SideBySide, ByTokens>(
             text,
             parser_edition(edition),
@@ -175,9 +179,10 @@ impl OutlineScratch<'_> {
         text: &str,
         edition: Edition,
         bodies: Bodies,
-    ) -> Outline<'a> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Outline<'a> {
         let (extensions, verification) = crate::syntax_settings(text);
-        self.outline_with_syntax(text, edition, bodies, extensions, verification)
+        self.outline_with_syntax(text, edition, bodies, extensions, verification, alloc)
     }
 
     /// [`OutlineScratch::outline_with`], its digests hashed by `C` ([`outline_hashed_by`]).
@@ -186,7 +191,8 @@ impl OutlineScratch<'_> {
         text: &str,
         edition: Edition,
         bodies: Bodies,
-    ) -> Outline<'a> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Outline<'a> {
         walk::rows::outline::<C, ByTokens>(
             text,
             parser_edition(edition),
@@ -221,7 +227,7 @@ pub fn outline_tokens<'a>(
         parser_edition(edition),
         &mut scratch,
     )?;
-    with alloc = alloc { Ok(scratch.into_outline()) }
+    Ok(scratch.into_outline(alloc))
 }
 
 pub use walk::rows::{DelimToken, LitToken, TokenColumns, TokensRefused};
@@ -272,9 +278,7 @@ pub fn outline_with_syntax<'a>(
     verification: parser::VerificationEnabled,
     alloc: Alloc<'a>,
 ) -> Outline<'a> {
-    with alloc = alloc {
-        source_outline::<SideBySide, ByTokens>(text, edition, bodies, extensions, verification)
-    }
+    source_outline::<SideBySide, ByTokens>(text, edition, bodies, extensions, verification, alloc)
 }
 
 /// [`outline_with_extensions`] using the blaze syntax extensions declared in `text`'s leading
@@ -306,8 +310,9 @@ pub fn outline_hashed_by<'a, C: Compress>(
     text: &str,
     edition: Edition,
     bodies: Bodies,
-) -> Outline<'a> using alloc: Alloc<'a> {
-    source_outline::<C, ByTokens>(text, edition, bodies, Extensions::NONE, detect_verification_enabled(text))
+    alloc: Alloc<'a>,
+) -> Outline<'a> {
+    source_outline::<C, ByTokens>(text, edition, bodies, Extensions::NONE, detect_verification_enabled(text), alloc)
 }
 
 fn source_outline<'a, C: Compress, F: Feed>(
@@ -316,10 +321,11 @@ fn source_outline<'a, C: Compress, F: Feed>(
     bodies: Bodies,
     extensions: Extensions,
     verification: parser::VerificationEnabled,
-) -> Outline<'a> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Outline<'a> {
     let mut scratch = OutlineScratch::new_in(alloc);
     walk::rows::outline::<C, F>(text, parser_edition(edition), bodies, extensions, verification, &mut scratch);
-    scratch.into_outline()
+    scratch.into_outline(alloc)
 }
 
 pub use digest::{ByBytes, ByTokens, Feed};
@@ -380,26 +386,26 @@ impl Outline<'_> {
     /// Copy every column at its exact length into the caller's allocator. The names resolver
     /// uses this to move a file worker's result into the owning crate's frame.
     pub fn copy_in<'b>(&self, alloc: Alloc<'b>) -> Outline<'b> {
-        with alloc = alloc {
-            let mut out = self.copy_rows();
+        {
+            let mut out = self.copy_rows(alloc);
             out.topology = Some(match &self.topology {
-                Some(topology) => topology.copy_in(),
-                None => BpTree::from_items(&out.items),
+                Some(topology) => topology.copy_in(alloc),
+                None => BpTree::from_items(&out.items, alloc),
             });
             out
         }
     }
 
-    fn copy_rows<'b>(&self) -> Outline<'b> using alloc: Alloc<'b> {
+    fn copy_rows<'b>(&self, alloc: Alloc<'b>) -> Outline<'b> {
         Outline {
-            items: guard(Vec::from_slice(&self.items), alloc),
+            items: guard(Vec::from_slice(&self.items, alloc), alloc),
             topology: None,
-            attrs: guard(Vec::from_slice(&self.attrs), alloc),
+            attrs: guard(Vec::from_slice(&self.attrs, alloc), alloc),
             file_attrs: self.file_attrs,
-            errors: guard(Vec::from_slice(&self.errors), alloc),
-            messages: guard(Vec::from_slice(&self.messages), alloc),
-            keys: guard(Vec::from_slice(&self.keys), alloc),
-            names: guard(Vec::from_slice(&self.names), alloc),
+            errors: guard(Vec::from_slice(&self.errors, alloc), alloc),
+            messages: guard(Vec::from_slice(&self.messages, alloc), alloc),
+            keys: guard(Vec::from_slice(&self.keys, alloc), alloc),
+            names: guard(Vec::from_slice(&self.names, alloc), alloc),
             file_names: self.file_names,
             own_flags: self.own_flags,
             flags: self.flags,
@@ -638,7 +644,7 @@ mod extensions_tests {
         let exact = outline(text, Edition::E2024, alloc);
         assert!(!exact.errors().is_empty());
         let file = guard(
-            with alloc = alloc { crate::outline(text, parser_edition(Edition::E2024)) }?,
+            { crate::outline(text, parser_edition(Edition::E2024), alloc) }?,
             alloc,
         );
         let zir = file.view().outline();
@@ -670,11 +676,11 @@ mod extensions_tests {
         let left = outline(first, Edition::E2024, alloc);
         let right = outline(second, Edition::E2024, alloc);
         let parts = [(0, &left), (u32::try_from(first.len())?, &right)];
-        let placed = with alloc = alloc { Assembled::new(parts.into_iter()) };
+        let placed = { Assembled::new(parts.into_iter(), alloc) };
         for (index, item) in placed.items().enumerate() {
             assert_eq!(placed.item(ItemIndex(u32::try_from(index)?)), item);
         }
-        let assembled = with alloc = alloc { placed.to_outline() };
+        let assembled = { placed.to_outline(alloc) };
         let copied = assembled.copy_in(alloc);
         for outline in [&left, &right, &assembled, &copied] {
             let topology = outline.topology();
@@ -721,8 +727,8 @@ mod extensions_tests {
         assert_eq!(detected, Extensions::UNIQ.with(Extensions::RECORDS));
 
         let mut scratch = OutlineScratch::new_in(alloc);
-        let out = with alloc = alloc {
-            scratch.outline_auto_extensions(src, Edition::E2024, Bodies::Skipped)
+        let out = {
+            scratch.outline_auto_extensions(src, Edition::E2024, Bodies::Skipped, alloc)
         };
         assert_eq!(out.extensions(), Extensions::UNIQ.with(Extensions::RECORDS));
         assert!(
@@ -736,11 +742,11 @@ mod extensions_tests {
 
         // Surface digest is sensitive to active syntax extensions even without inner attributes.
         let plain = "fn f(x: &u32) {}\n";
-        let s_none = with alloc = alloc {
-            scratch.outline_with_extensions(plain, Edition::E2024, Bodies::Skipped, Extensions::NONE).surface()
+        let s_none = {
+            scratch.outline_with_extensions(plain, Edition::E2024, Bodies::Skipped, Extensions::NONE, alloc).surface()
         };
-        let s_uniq = with alloc = alloc {
-            scratch.outline_with_extensions(plain, Edition::E2024, Bodies::Skipped, Extensions::UNIQ).surface()
+        let s_uniq = {
+            scratch.outline_with_extensions(plain, Edition::E2024, Bodies::Skipped, Extensions::UNIQ, alloc).surface()
         };
         assert_ne!(s_none, s_uniq, "extensions must participate in Outline::surface()");
     }
@@ -801,8 +807,8 @@ mod extensions_tests {
         let alloc = heap.alloc();
         let mut scratch = OutlineScratch::new_in(alloc);
         let src = "#![blaze::edition = \"2027\"]\nfn kernel(x: &u32) {}\n";
-        let out = with alloc = alloc {
-            scratch.outline_auto_extensions(src, Edition::E2024, Bodies::Skipped)
+        let out = {
+            scratch.outline_auto_extensions(src, Edition::E2024, Bodies::Skipped, alloc)
         };
         assert_eq!(out.extensions(), Extensions::BLAZE_2027);
         assert!(
@@ -831,8 +837,8 @@ mod extensions_tests {
             Extensions::ENUM_LITERALS,
             Extensions::BLAZE_2027,
         ];
-        let surfaces = sets.map(|ext| with alloc = alloc {
-            scratch.outline_with_extensions(plain, Edition::E2024, Bodies::Skipped, ext).surface()
+        let surfaces = sets.map(|ext| {
+            scratch.outline_with_extensions(plain, Edition::E2024, Bodies::Skipped, ext, alloc).surface()
         });
         for i in 0..sets.len() {
             for j in (i + 1)..sets.len() {

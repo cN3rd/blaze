@@ -278,7 +278,8 @@ impl<T: LePrim<N>, const N: usize> ArchiveWrite for Le<T, N> {
         &self,
         writer: &mut ArchiveWriter,
         pos: usize,
-    ) -> Result<(), ArchiveError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ArchiveError> {
         let _ = alloc;
         writer.patch_bytes(pos, &self.bytes)
     }
@@ -288,8 +289,8 @@ impl<T: LePrim<N>, const N: usize> ArchiveDecode for Le<T, N> {
     type Owned = T;
 
     #[inline]
-    fn decode_at(bytes: &[u8], pos: usize) -> Result<T, ArchiveError>
-    using alloc: Alloc<'_> {
+    fn decode_at(bytes: &[u8], pos: usize, alloc: Alloc<'_>) -> Result<T, ArchiveError>
+{
         let _ = alloc;
         Ok(T::from(Self::read_at(bytes, pos)?))
     }
@@ -329,8 +330,9 @@ impl ArchiveWrite for u16 {
         &self,
         writer: &mut ArchiveWriter,
         pos: usize,
-    ) -> Result<(), ArchiveError> using alloc: Alloc<'_> {
-        LeU16::from_native(*self).write_archive(writer, pos)
+        alloc: Alloc<'_>,
+    ) -> Result<(), ArchiveError> {
+        LeU16::from_native(*self).write_archive(writer, pos, alloc)
     }
 }
 
@@ -368,8 +370,9 @@ impl ArchiveWrite for u32 {
         &self,
         writer: &mut ArchiveWriter,
         pos: usize,
-    ) -> Result<(), ArchiveError> using alloc: Alloc<'_> {
-        LeU32::from_native(*self).write_archive(writer, pos)
+        alloc: Alloc<'_>,
+    ) -> Result<(), ArchiveError> {
+        LeU32::from_native(*self).write_archive(writer, pos, alloc)
     }
 }
 
@@ -407,8 +410,9 @@ impl ArchiveWrite for u64 {
         &self,
         writer: &mut ArchiveWriter,
         pos: usize,
-    ) -> Result<(), ArchiveError> using alloc: Alloc<'_> {
-        LeU64::from_native(*self).write_archive(writer, pos)
+        alloc: Alloc<'_>,
+    ) -> Result<(), ArchiveError> {
+        LeU64::from_native(*self).write_archive(writer, pos, alloc)
     }
 }
 
@@ -446,8 +450,9 @@ impl ArchiveWrite for i16 {
         &self,
         writer: &mut ArchiveWriter,
         pos: usize,
-    ) -> Result<(), ArchiveError> using alloc: Alloc<'_> {
-        LeI16::from_native(*self).write_archive(writer, pos)
+        alloc: Alloc<'_>,
+    ) -> Result<(), ArchiveError> {
+        LeI16::from_native(*self).write_archive(writer, pos, alloc)
     }
 }
 
@@ -485,8 +490,9 @@ impl ArchiveWrite for i32 {
         &self,
         writer: &mut ArchiveWriter,
         pos: usize,
-    ) -> Result<(), ArchiveError> using alloc: Alloc<'_> {
-        LeI32::from_native(*self).write_archive(writer, pos)
+        alloc: Alloc<'_>,
+    ) -> Result<(), ArchiveError> {
+        LeI32::from_native(*self).write_archive(writer, pos, alloc)
     }
 }
 
@@ -524,8 +530,9 @@ impl ArchiveWrite for i64 {
         &self,
         writer: &mut ArchiveWriter,
         pos: usize,
-    ) -> Result<(), ArchiveError> using alloc: Alloc<'_> {
-        LeI64::from_native(*self).write_archive(writer, pos)
+        alloc: Alloc<'_>,
+    ) -> Result<(), ArchiveError> {
+        LeI64::from_native(*self).write_archive(writer, pos, alloc)
     }
 }
 
@@ -563,8 +570,9 @@ impl ArchiveWrite for f32 {
         &self,
         writer: &mut ArchiveWriter,
         pos: usize,
-    ) -> Result<(), ArchiveError> using alloc: Alloc<'_> {
-        LeF32::from_native(*self).write_archive(writer, pos)
+        alloc: Alloc<'_>,
+    ) -> Result<(), ArchiveError> {
+        LeF32::from_native(*self).write_archive(writer, pos, alloc)
     }
 }
 
@@ -602,8 +610,9 @@ impl ArchiveWrite for f64 {
         &self,
         writer: &mut ArchiveWriter,
         pos: usize,
-    ) -> Result<(), ArchiveError> using alloc: Alloc<'_> {
-        LeF64::from_native(*self).write_archive(writer, pos)
+        alloc: Alloc<'_>,
+    ) -> Result<(), ArchiveError> {
+        LeF64::from_native(*self).write_archive(writer, pos, alloc)
     }
 }
 
@@ -977,7 +986,8 @@ where
         &self,
         writer: &mut ArchiveWriter,
         pos: usize,
-    ) -> Result<(), ArchiveError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ArchiveError> {
         let _ = alloc;
         let mut buf = [0u8; 8];
         let size = E::Repr::BYTE_SIZE;
@@ -995,8 +1005,8 @@ where
     type Owned = E;
 
     #[inline]
-    fn decode_at(bytes: &[u8], pos: usize) -> Result<Self::Owned, ArchiveError>
-    using alloc: Alloc<'_> {
+    fn decode_at(bytes: &[u8], pos: usize, alloc: Alloc<'_>) -> Result<Self::Owned, ArchiveError>
+{
         let _ = alloc;
         Ok(Self::read_at(bytes, pos)?.get())
     }
@@ -1037,7 +1047,8 @@ pub trait ArchiveWrite {
         &self,
         writer: &mut ArchiveWriter,
         pos: usize,
-    ) -> Result<(), ArchiveError> using alloc: Alloc<'_>;
+        alloc: Alloc<'_>,
+    ) -> Result<(), ArchiveError>;
 }
 
 /// Opt-in materialization from a verified zero-copy archive back into an owned value.
@@ -1046,8 +1057,8 @@ pub trait ArchiveDecode: ArchiveValidate {
     type Owned;
 
     /// Decodes an owned copy of the archived value at `pos` using explicit `alloc`.
-    fn decode_at(bytes: &[u8], pos: usize) -> Result<Self::Owned, ArchiveError>
-    using alloc: Alloc<'_>;
+    fn decode_at(bytes: &[u8], pos: usize, alloc: Alloc<'_>) -> Result<Self::Owned, ArchiveError>
+;
 }
 
 // ---------------------------------------------------------------------------
@@ -1133,7 +1144,8 @@ impl<T: WireByte> ArchiveWrite for T {
         &self,
         writer: &mut ArchiveWriter,
         pos: usize,
-    ) -> Result<(), ArchiveError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), ArchiveError> {
         let _ = alloc;
         writer.patch_bytes(pos, &[self.encode()])
     }
@@ -1143,8 +1155,8 @@ impl<T: WireByte> ArchiveDecode for T {
     type Owned = Self;
 
     #[inline]
-    fn decode_at(bytes: &[u8], pos: usize) -> Result<Self::Owned, ArchiveError>
-    using alloc: Alloc<'_> {
+    fn decode_at(bytes: &[u8], pos: usize, alloc: Alloc<'_>) -> Result<Self::Owned, ArchiveError>
+{
         let _ = alloc;
         Self::read_at(bytes, pos)
     }
@@ -1547,8 +1559,8 @@ impl<'a, T> VerifiedArchive<'a, T> {
 impl<T: ArchiveDecode> VerifiedArchive<'_, T> {
     /// Opts into materializing an owned copy of the verified archive using explicit `alloc`.
     #[inline]
-    pub fn materialize(&self) -> Result<T::Owned, ArchiveError> using alloc: Alloc<'_> {
-        T::decode_at(self.bytes, self.root_offset)
+    pub fn materialize(&self, alloc: Alloc<'_>) -> Result<T::Owned, ArchiveError> {
+        T::decode_at(self.bytes, self.root_offset, alloc)
     }
 }
 
@@ -1883,8 +1895,8 @@ impl ArchiveBuf {
 
     /// Releases the backing buffer into `alloc`.
     #[inline]
-    pub fn free(self) using alloc: Alloc<'_> {
-        self.bytes.free();
+    pub fn free(self, alloc: Alloc<'_>) {
+        self.bytes.free(alloc);
     }
 }
 
@@ -1910,12 +1922,12 @@ pub struct ArchiveWriter {
 
 impl ArchiveWriter {
     /// Opens a fresh archive writer reserving the 24-byte `BZAR01` header.
-    pub fn begin(with_digest: bool) -> Result<Self, ArchiveError> using alloc: Alloc<'_> {
+    pub fn begin(with_digest: bool, alloc: Alloc<'_>) -> Result<Self, ArchiveError> {
         let mut bytes = LinearGuard::new(
             CapVec::<u8>::new(),
-            move |v: CapVec<u8>| with alloc = alloc { v.free() },
+            move |v: CapVec<u8>| { v.free(alloc) },
         );
-        bytes.try_resize(ARCHIVE_HEADER_LEN, 0u8)?;
+        bytes.try_resize(ARCHIVE_HEADER_LEN, 0u8, alloc)?;
         Ok(Self { bytes: LinearGuard::dismiss(bytes), with_digest })
     }
 
@@ -1927,7 +1939,7 @@ impl ArchiveWriter {
     }
 
     /// Appends deterministic zeroed padding bytes until `self.pos()` is a multiple of `align`.
-    pub fn align_to(&mut self, align: usize) -> Result<usize, ArchiveError> using alloc: Alloc<'_> {
+    pub fn align_to(&mut self, align: usize, alloc: Alloc<'_>) -> Result<usize, ArchiveError> {
         if align == 0 || !align.is_power_of_two() {
             return Err(ArchiveError::MisalignedTarget { offset: self.bytes.len(), align });
         }
@@ -1935,7 +1947,7 @@ impl ArchiveWriter {
         if len % align != 0 {
             let pad = align - (len % align);
             let new_len = len.checked_add(pad).ok_or(ArchiveError::OffsetOverflow)?;
-            self.bytes.try_resize(new_len, 0u8)?;
+            self.bytes.try_resize(new_len, 0u8, alloc)?;
         }
         Ok(self.bytes.len())
     }
@@ -1945,17 +1957,18 @@ impl ArchiveWriter {
         &mut self,
         size: usize,
         align: usize,
-    ) -> Result<usize, ArchiveError> using alloc: Alloc<'_> {
-        let start = self.align_to(align)?;
+        alloc: Alloc<'_>,
+    ) -> Result<usize, ArchiveError> {
+        let start = self.align_to(align, alloc)?;
         let end = start.checked_add(size).ok_or(ArchiveError::OffsetOverflow)?;
-        self.bytes.try_resize(end, 0u8)?;
+        self.bytes.try_resize(end, 0u8, alloc)?;
         Ok(start)
     }
 
     /// Appends `src` verbatim and returns its starting byte offset.
-    pub fn write_bytes(&mut self, src: &[u8]) -> Result<usize, ArchiveError> using alloc: Alloc<'_> {
+    pub fn write_bytes(&mut self, src: &[u8], alloc: Alloc<'_>) -> Result<usize, ArchiveError> {
         let start = self.bytes.len();
-        self.bytes.try_extend_from_slice(src)?;
+        self.bytes.try_extend_from_slice(src, alloc)?;
         Ok(start)
     }
 
@@ -1977,11 +1990,12 @@ impl ArchiveWriter {
         &mut self,
         field_pos: usize,
         text: &str,
-    ) -> Result<RelStr, ArchiveError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<RelStr, ArchiveError> {
         if text.is_empty() {
             return Ok(RelStr::empty());
         }
-        let target = self.write_bytes(text.as_bytes())?;
+        let target = self.write_bytes(text.as_bytes(), alloc)?;
         let rel = checked_forward_rel(field_pos, target)?;
         let len = u32::try_from(text.len())?;
         Ok(RelStr::new(rel, len))
@@ -1993,7 +2007,8 @@ impl ArchiveWriter {
         &mut self,
         field_pos: usize,
         items: &[T],
-    ) -> Result<RelSlice<T::Archived>, ArchiveError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<RelSlice<T::Archived>, ArchiveError> {
         if items.is_empty() {
             return Ok(RelSlice::empty());
         }
@@ -2003,13 +2018,13 @@ impl ArchiveWriter {
             .len()
             .checked_mul(elem_size)
             .ok_or(ArchiveError::OffsetOverflow)?;
-        let target = self.reserve_aligned(total_bytes, elem_align)?;
+        let target = self.reserve_aligned(total_bytes, elem_align, alloc)?;
         for (i, item) in items.iter().enumerate() {
             let elem_pos = i
                 .checked_mul(elem_size)
                 .and_then(|off| target.checked_add(off))
                 .ok_or(ArchiveError::OffsetOverflow)?;
-            item.write_archive(self, elem_pos)?;
+            item.write_archive(self, elem_pos, alloc)?;
         }
         let rel = checked_forward_rel(field_pos, target)?;
         let len = u32::try_from(items.len())?;
@@ -2022,20 +2037,20 @@ impl ArchiveWriter {
         &mut self,
         field_pos: usize,
         value: &T,
-    ) -> Result<RelPtr<T::Archived>, ArchiveError> using alloc: Alloc<'_> {
-        let target = self.reserve_aligned(T::Archived::WIRE_SIZE, T::Archived::WIRE_ALIGN)?;
-        value.write_archive(self, target)?;
+        alloc: Alloc<'_>,
+    ) -> Result<RelPtr<T::Archived>, ArchiveError> {
+        let target = self.reserve_aligned(T::Archived::WIRE_SIZE, T::Archived::WIRE_ALIGN, alloc)?;
+        value.write_archive(self, target, alloc)?;
         let rel = checked_forward_rel(field_pos, target)?;
         Ok(RelPtr::new(rel))
     }
 
     /// Finalizes the `BZAR01` header (and optional 64-bit BLAKE3 digest) and yields [`ArchiveBuf`].
-    pub fn finish(self, root_offset: usize) -> Result<ArchiveBuf, ArchiveError>
-    using alloc: Alloc<'_>
+    pub fn finish(self, root_offset: usize, alloc: Alloc<'_>) -> Result<ArchiveBuf, ArchiveError>
     {
         let mut bytes = LinearGuard::new(
             self.bytes,
-            move |v: CapVec<u8>| with alloc = alloc { v.free() },
+            move |v: CapVec<u8>| { v.free(alloc) },
         );
         let total_len = bytes.len();
         if total_len < ARCHIVE_HEADER_LEN {
@@ -2093,14 +2108,15 @@ impl DropWith<Alloc<'_>> for ArchiveWriter {
 pub fn to_archive<T: ArchiveWrite>(
     value: &T,
     with_digest: bool,
-) -> Result<ArchiveBuf, ArchiveError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ArchiveBuf, ArchiveError> {
     let mut writer = LinearGuard::new(
-        ArchiveWriter::begin(with_digest)?,
+        ArchiveWriter::begin(with_digest, alloc)?,
         move |w: ArchiveWriter| w.drop_with(alloc),
     );
-    let root_pos = writer.reserve_aligned(T::Archived::WIRE_SIZE, T::Archived::WIRE_ALIGN)?;
-    value.write_archive(&mut writer, root_pos)?;
-    LinearGuard::dismiss(writer).finish(root_pos)
+    let root_pos = writer.reserve_aligned(T::Archived::WIRE_SIZE, T::Archived::WIRE_ALIGN, alloc)?;
+    value.write_archive(&mut writer, root_pos, alloc)?;
+    LinearGuard::dismiss(writer).finish(root_pos, alloc)
 }
 
 // ---------------------------------------------------------------------------
@@ -2365,7 +2381,8 @@ mod tests {
             &self,
             writer: &mut ArchiveWriter,
             pos: usize,
-        ) -> Result<(), ArchiveError> using alloc: Alloc<'_> {
+            alloc: Alloc<'_>,
+        ) -> Result<(), ArchiveError> {
             let _ = alloc;
             let mut raw = [0u8; 32];
             raw[0..8].copy_from_slice(&self.trace_id.to_le_bytes());
@@ -2380,8 +2397,8 @@ mod tests {
     impl ArchiveDecode for ArchivedMeta {
         type Owned = MetaInput;
 
-        fn decode_at(bytes: &[u8], pos: usize) -> Result<Self::Owned, ArchiveError>
-        using alloc: Alloc<'_> {
+        fn decode_at(bytes: &[u8], pos: usize, alloc: Alloc<'_>) -> Result<Self::Owned, ArchiveError>
+{
             let _ = alloc;
             let m = Self::read_at(bytes, pos)?;
             Ok(MetaInput {
@@ -2475,11 +2492,12 @@ mod tests {
             &self,
             writer: &mut ArchiveWriter,
             pos: usize,
-        ) -> Result<(), ArchiveError> using alloc: Alloc<'_> {
-            let host_rel = writer.write_str_rel(pos + HOST_OFF, self.host)?;
-            let path_rel = writer.write_str_rel(pos + PATH_OFF, self.path)?;
-            let ids_rel = writer.write_slice_rel(pos + IDS_OFF, self.ids)?;
-            let meta_rel = writer.write_ptr_rel(pos + META_OFF, &self.meta)?;
+            alloc: Alloc<'_>,
+        ) -> Result<(), ArchiveError> {
+            let host_rel = writer.write_str_rel(pos + HOST_OFF, self.host, alloc)?;
+            let path_rel = writer.write_str_rel(pos + PATH_OFF, self.path, alloc)?;
+            let ids_rel = writer.write_slice_rel(pos + IDS_OFF, self.ids, alloc)?;
+            let meta_rel = writer.write_ptr_rel(pos + META_OFF, &self.meta, alloc)?;
 
             let mut inline = [0u8; 32];
             inline[0..8].copy_from_slice(&host_rel.to_le_bytes());
@@ -2495,8 +2513,8 @@ mod tests {
     impl ArchiveDecode for ArchivedPacket {
         type Owned = OwnedPacket;
 
-        fn decode_at(bytes: &[u8], pos: usize) -> Result<Self::Owned, ArchiveError>
-        using alloc: Alloc<'_> {
+        fn decode_at(bytes: &[u8], pos: usize, alloc: Alloc<'_>) -> Result<Self::Owned, ArchiveError>
+{
             let pkt = Self::read_at(bytes, pos)?;
             let host_s = super::resolve_str_at(bytes, bytes.len(), pos + HOST_OFF, pkt.host)?;
             let path_s = super::resolve_str_at(bytes, bytes.len(), pos + PATH_OFF, pkt.path)?;
@@ -2506,21 +2524,21 @@ mod tests {
                 super::resolve_ptr_at::<ArchivedMeta>(bytes, bytes.len(), pos + META_OFF, pkt.meta)?;
 
             let host = LinearGuard::new(
-                CapString::try_from_str(host_s)?,
-                move |s: CapString| with alloc = alloc { s.free() },
+                CapString::try_from_str(host_s, alloc)?,
+                move |s: CapString| { s.free(alloc) },
             );
             let path = LinearGuard::new(
-                CapString::try_from_str(path_s)?,
-                move |s: CapString| with alloc = alloc { s.free() },
+                CapString::try_from_str(path_s, alloc)?,
+                move |s: CapString| { s.free(alloc) },
             );
             let mut ids = LinearGuard::new(
                 CapVec::<u32>::new(),
-                move |v: CapVec<u32>| with alloc = alloc { v.free() },
+                move |v: CapVec<u32>| { v.free(alloc) },
             );
             for item in ids_view.iter() {
-                ids.try_push(item.to_native()).map_err(|r| ArchiveError::from(r.why))?;
+                ids.try_push(item.to_native(), alloc).map_err(|r| ArchiveError::from(r.why))?;
             }
-            let meta = ArchivedMeta::decode_at(bytes, meta_ref.pos())?;
+            let meta = ArchivedMeta::decode_at(bytes, meta_ref.pos(), alloc)?;
             Ok(OwnedPacket {
                 host: LinearGuard::dismiss(host),
                 path: LinearGuard::dismiss(path),
@@ -2547,9 +2565,9 @@ mod tests {
             method: HttpMethod::Post,
         };
 
-        with alloc = alloc {
+        {
             let buf = LinearGuard::new(
-                to_archive(&packet, true).expect("serialize Packet"),
+                to_archive(&packet, true, alloc).expect("serialize Packet"),
                 move |b| b.drop_with(alloc),
             );
 
@@ -2579,7 +2597,7 @@ mod tests {
 
             // Opt-in owned materialization matches input bit-for-bit.
             let owned = LinearGuard::new(
-                verified.materialize().expect("materialize Packet"),
+                verified.materialize(alloc).expect("materialize Packet"),
                 move |p| p.drop_with(alloc),
             );
             assert_eq!(owned.host.as_str(), packet.host);
@@ -2601,19 +2619,19 @@ mod tests {
             method: HttpMethod::Get,
         };
 
-        with alloc = alloc {
+        {
             // Build WITHOUT digest so structural validation rules are directly exercised
             // (not short-circuited by digest mismatch).
             let clean = LinearGuard::new(
-                to_archive(&packet, false).expect("serialize no-digest"),
+                to_archive(&packet, false, alloc).expect("serialize no-digest"),
                 move |b| b.drop_with(alloc),
             );
             assert!(access::<ArchivedPacket>(clean.as_bytes()).is_ok());
 
             // 1. Tampered out-of-bounds RelPtr -> rejected.
             let mut oob = LinearGuard::new(
-                CapVec::<u8>::try_from_slice(clean.as_bytes()).expect("copy"),
-                move |v: CapVec<u8>| with alloc = alloc { v.free() },
+                CapVec::<u8>::try_from_slice(clean.as_bytes(), alloc).expect("copy"),
+                move |v: CapVec<u8>| { v.free(alloc) },
             );
             let meta_field_pos = ARCHIVE_HEADER_LEN + META_OFF;
             oob.as_mut_slice()[meta_field_pos..meta_field_pos + 4]
@@ -2625,8 +2643,8 @@ mod tests {
 
             // 2. Tampered negative RelPtr -> rejected as NegativeRelOffset.
             let mut neg = LinearGuard::new(
-                CapVec::<u8>::try_from_slice(clean.as_bytes()).expect("copy"),
-                move |v: CapVec<u8>| with alloc = alloc { v.free() },
+                CapVec::<u8>::try_from_slice(clean.as_bytes(), alloc).expect("copy"),
+                move |v: CapVec<u8>| { v.free(alloc) },
             );
             neg.as_mut_slice()[meta_field_pos..meta_field_pos + 4]
                 .copy_from_slice(&(-16i32).to_le_bytes());
@@ -2637,8 +2655,8 @@ mod tests {
 
             // 3. Tampered zero/cyclic RelPtr -> rejected as CyclicPointer.
             let mut cyc = LinearGuard::new(
-                CapVec::<u8>::try_from_slice(clean.as_bytes()).expect("copy"),
-                move |v: CapVec<u8>| with alloc = alloc { v.free() },
+                CapVec::<u8>::try_from_slice(clean.as_bytes(), alloc).expect("copy"),
+                move |v: CapVec<u8>| { v.free(alloc) },
             );
             cyc.as_mut_slice()[meta_field_pos..meta_field_pos + 4]
                 .copy_from_slice(&0i32.to_le_bytes());
@@ -2649,8 +2667,8 @@ mod tests {
 
             // 4. Tampered overlapping RelStr (`path` pointed into `host`'s byte range) -> rejected.
             let mut overlap = LinearGuard::new(
-                CapVec::<u8>::try_from_slice(clean.as_bytes()).expect("copy"),
-                move |v: CapVec<u8>| with alloc = alloc { v.free() },
+                CapVec::<u8>::try_from_slice(clean.as_bytes(), alloc).expect("copy"),
+                move |v: CapVec<u8>| { v.free(alloc) },
             );
             let path_field_pos = ARCHIVE_HEADER_LEN + PATH_OFF;
             // `host` starts at ARCHIVE_HEADER_LEN + 32; offset from `path_field_pos` is 24.
@@ -2663,8 +2681,8 @@ mod tests {
 
             // 5. Tampered invalid UTF-8 bytes inside `RelStr` -> rejected as InvalidUtf8.
             let mut bad_utf8 = LinearGuard::new(
-                CapVec::<u8>::try_from_slice(clean.as_bytes()).expect("copy"),
-                move |v: CapVec<u8>| with alloc = alloc { v.free() },
+                CapVec::<u8>::try_from_slice(clean.as_bytes(), alloc).expect("copy"),
+                move |v: CapVec<u8>| { v.free(alloc) },
             );
             let host_target = ARCHIVE_HEADER_LEN + ArchivedPacket::WIRE_SIZE;
             bad_utf8.as_mut_slice()[host_target] = 0xFF;
@@ -2676,8 +2694,8 @@ mod tests {
 
             // 6. Tampered enum discriminant byte -> rejected as InvalidDiscriminant.
             let mut bad_enum = LinearGuard::new(
-                CapVec::<u8>::try_from_slice(clean.as_bytes()).expect("copy"),
-                move |v: CapVec<u8>| with alloc = alloc { v.free() },
+                CapVec::<u8>::try_from_slice(clean.as_bytes(), alloc).expect("copy"),
+                move |v: CapVec<u8>| { v.free(alloc) },
             );
             bad_enum.as_mut_slice()[ARCHIVE_HEADER_LEN + METHOD_OFF] = 99;
             assert!(matches!(
@@ -2691,16 +2709,16 @@ mod tests {
 
             // 7. Trailing unverified bytes past `payload_len` are truncated away on verify.
             let mut trailing = LinearGuard::new(
-                CapVec::<u8>::try_from_slice(clean.as_bytes()).expect("copy"),
-                move |v: CapVec<u8>| with alloc = alloc { v.free() },
+                CapVec::<u8>::try_from_slice(clean.as_bytes(), alloc).expect("copy"),
+                move |v: CapVec<u8>| { v.free(alloc) },
             );
-            trailing.try_extend_from_slice(&[0xAA; 32]).expect("append trailing");
+            trailing.try_extend_from_slice(&[0xAA; 32], alloc).expect("append trailing");
             let verified_trimmed = access::<ArchivedPacket>(trailing.as_slice()).expect("trim");
             assert_eq!(verified_trimmed.as_bytes().len(), clean.len());
 
             // 8. With digest enabled, flipping any payload bit is caught immediately.
             let mut signed = LinearGuard::new(
-                to_archive(&packet, true).expect("serialize with digest"),
+                to_archive(&packet, true, alloc).expect("serialize with digest"),
                 move |b| b.drop_with(alloc),
             );
             signed.as_mut_bytes()[ARCHIVE_HEADER_LEN + METHOD_OFF] ^= 1;
@@ -2722,9 +2740,9 @@ mod tests {
         };
         assert!(ArchivedMeta::IS_POD);
 
-        with alloc = alloc {
+        {
             let buf = LinearGuard::new(
-                to_archive(&meta, true).expect("serialize POD"),
+                to_archive(&meta, true, alloc).expect("serialize POD"),
                 move |b| b.drop_with(alloc),
             );
             let verified = access::<ArchivedMeta>(buf.as_bytes()).expect("POD fast path");

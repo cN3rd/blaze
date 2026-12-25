@@ -326,7 +326,8 @@ fn alloc_wut_node(
     nodes: &mut CompactVec<WutNode>,
     event: Event,
     max_wut_nodes: usize,
-) -> Result<Option<u32>, DporError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<u32>, DporError> {
     if nodes.len() >= max_wut_nodes {
         return Ok(None);
     }
@@ -335,7 +336,7 @@ fn alloc_wut_node(
         return Ok(None);
     }
     nodes
-        .try_push(WutNode { event, first_child: NO_NODE, next_sibling: NO_NODE })
+        .try_push(WutNode { event, first_child: NO_NODE, next_sibling: NO_NODE }, alloc)
         .map_err(|_| DporError::AllocFailure)?;
     Ok(Some(idx))
 }
@@ -410,7 +411,8 @@ fn wut_has_covering_leaf(
     v: &[Event],
     used: &mut [u8],
     cover_stack: &mut CompactVec<CoverStep>,
-) -> Result<bool, DporError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, DporError> {
     let root_idx = usize::try_from(wut_root).map_err(|_| DporError::AllocFailure)?;
     let root_first = nodes.get(root_idx).ok_or(DporError::AllocFailure)?.first_child;
     if root_first == NO_NODE {
@@ -419,7 +421,7 @@ fn wut_has_covering_leaf(
 
     cover_stack.clear();
     cover_stack
-        .try_push(CoverStep { next_child: root_first, matched_idx: None })
+        .try_push(CoverStep { next_child: root_first, matched_idx: None }, alloc)
         .map_err(|_| DporError::AllocFailure)?;
 
     let mut covered = false;
@@ -451,6 +453,7 @@ fn wut_has_covering_leaf(
                         next_child: ch_node.first_child,
                         matched_idx: matched,
                     },
+                    alloc,
                 )
                 .map_err(|_| DporError::AllocFailure)?;
         }
@@ -473,13 +476,14 @@ fn insert_into_wut<M: ConcurrentModel>(
     depth: usize,
     max_wut_nodes: usize,
     ws: &mut Workspace<M::State>,
-) -> Result<bool, DporError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, DporError> {
     let v_len = ws.race_v.len();
     if v_len == 0 {
         return Ok(true);
     }
     ws.used
-        .try_resize(v_len, 0)
+        .try_resize(v_len, 0, alloc)
         .map_err(|_| DporError::AllocFailure)?;
     ws.used.as_mut_slice().fill(0);
 
@@ -502,6 +506,7 @@ fn insert_into_wut<M: ConcurrentModel>(
         ws.race_v.as_slice(),
         ws.used.as_mut_slice(),
         &mut ws.cover_stack,
+        alloc,
     )? {
         return Ok(true);
     }
@@ -537,7 +542,7 @@ fn insert_into_wut<M: ConcurrentModel>(
     // Attach all remaining unmatched events of `v` as a linear chain under `parent`.
     for (&ev, &used) in ws.race_v.as_slice().iter().zip(ws.used.as_slice()) {
         if used == 0 {
-            let Some(new_node) = alloc_wut_node(&mut ws.wut_nodes, ev, max_wut_nodes)?
+            let Some(new_node) = alloc_wut_node(&mut ws.wut_nodes, ev, max_wut_nodes, alloc)?
             else {
                 return Ok(false);
             };
@@ -572,7 +577,8 @@ fn detect_races_and_schedule<M: ConcurrentModel>(
     max_wut_nodes: usize,
     ws: &mut Workspace<M::State>,
     stats: &mut DporStats,
-) -> Result<bool, DporError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, DporError> {
     let n = ws.trace.len();
     if n < 2 {
         return Ok(true);
@@ -581,7 +587,7 @@ fn detect_races_and_schedule<M: ConcurrentModel>(
     let words_per_row = n / 64 + usize::from(n & 63 != 0);
     let total_words = n.checked_mul(words_per_row).ok_or(DporError::AllocFailure)?;
     ws.hb_bits
-        .try_resize(total_words, 0)
+        .try_resize(total_words, 0, alloc)
         .map_err(|_| DporError::AllocFailure)?;
     ws.hb_bits.as_mut_slice().fill(0);
 
@@ -630,7 +636,7 @@ fn detect_races_and_schedule<M: ConcurrentModel>(
                         if !hb_get(ws.hb_bits.as_slice(), words_per_row, m, i)? {
                             let em = *ws.trace.as_slice().get(m).ok_or(DporError::AllocFailure)?;
                             ws.race_v
-                                .try_push(em)
+                                .try_push(em, alloc)
                                 .map_err(|_| DporError::AllocFailure)?;
                         }
                         m += 1;
@@ -661,10 +667,10 @@ fn detect_races_and_schedule<M: ConcurrentModel>(
                     };
                     stats.races_detected = stats.races_detected.saturating_add(1);
                     ws.race_v
-                        .try_push(Event::new(ej.thread, access))
+                        .try_push(Event::new(ej.thread, access), alloc)
                         .map_err(|_| DporError::AllocFailure)?;
 
-                    if !insert_into_wut(model, thread_count, i, max_wut_nodes, ws)? {
+                    if !insert_into_wut(model, thread_count, i, max_wut_nodes, ws, alloc)? {
                         return Ok(false);
                     }
                 }
@@ -681,7 +687,8 @@ fn detect_races_and_schedule<M: ConcurrentModel>(
 pub fn explore<M: ConcurrentModel>(
     model: &M,
     config: DporConfig,
-) -> Result<DporOutcome<M::Violation>, DporError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<DporOutcome<M::Violation>, DporError> {
     let thread_count = model.thread_count();
     if thread_count > MAX_THREADS {
         return Err(DporError::TooManyThreads { count: thread_count, max: MAX_THREADS });
@@ -696,7 +703,7 @@ pub fn explore<M: ConcurrentModel>(
 
     let dummy_root_ev = Event::new(ThreadId(0), Access::Read(ObjId(0)));
     let Some(root_wut) =
-        alloc_wut_node(&mut ws.wut_nodes, dummy_root_ev, config.max_wut_nodes)?
+        alloc_wut_node(&mut ws.wut_nodes, dummy_root_ev, config.max_wut_nodes, alloc)?
     else {
         return Ok(DporOutcome::BoundExceeded { bound: DporBound::MaxWutNodes, stats });
     };
@@ -710,6 +717,7 @@ pub fn explore<M: ConcurrentModel>(
                 entered: false,
                 active_child: NO_NODE,
             },
+            alloc,
         )
         .map_err(|_| DporError::AllocFailure)?;
 
@@ -776,7 +784,7 @@ pub fn explore<M: ConcurrentModel>(
             if pending == NO_NODE {
                 if let Some(ev) = chosen {
                     let Some(child_id) =
-                        alloc_wut_node(&mut ws.wut_nodes, ev, config.max_wut_nodes)?
+                        alloc_wut_node(&mut ws.wut_nodes, ev, config.max_wut_nodes, alloc)?
                     else {
                         return Ok(DporOutcome::BoundExceeded {
                             bound: DporBound::MaxWutNodes,
@@ -795,6 +803,7 @@ pub fn explore<M: ConcurrentModel>(
                         config.max_wut_nodes,
                         &mut ws,
                         &mut stats,
+                        alloc,
                     )? {
                         return Ok(DporOutcome::BoundExceeded {
                             bound: DporBound::MaxWutNodes,
@@ -872,7 +881,7 @@ pub fn explore<M: ConcurrentModel>(
                 }
                 if sibling == NO_NODE {
                     let Some(child) =
-                        alloc_wut_node(wut_nodes, alternative, config.max_wut_nodes)?
+                        alloc_wut_node(wut_nodes, alternative, config.max_wut_nodes, alloc)?
                     else {
                         return Ok(DporOutcome::BoundExceeded {
                             bound: DporBound::MaxWutNodes,
@@ -887,7 +896,7 @@ pub fn explore<M: ConcurrentModel>(
 
         frame.active_child = next_child;
         ws.trace
-            .try_push(live_event)
+            .try_push(live_event, alloc)
             .map_err(|_| DporError::AllocFailure)?;
         if ws.trace.len() > stats.max_depth_reached {
             stats.max_depth_reached = ws.trace.len();
@@ -902,6 +911,7 @@ pub fn explore<M: ConcurrentModel>(
                     entered: false,
                     active_child: NO_NODE,
                 },
+                alloc,
             )
             .map_err(|_| DporError::AllocFailure)?;
     }
@@ -951,22 +961,20 @@ mod tests {
     fn terminal_flag_and_disabled_competitor_are_preserved() {
         let erased = Erased::new(TestHeap);
         let alloc = erased.handle();
-        with alloc = alloc {
-            for initially_taken in [true, false] {
-                let out = match explore(&Claim { initially_taken }, DporConfig::new()) {
-                    Ok(out) => out,
-                    Err(_) => panic!("one-shot claim exploration failed"),
-                };
-                let safe = matches!(&out, DporOutcome::Safe { .. });
-                let violated = matches!(&out, DporOutcome::Violation { violation: 1, .. });
-                let traces = out.stats().traces_explored;
-                out.drop_with(alloc);
-                if initially_taken {
-                    assert!(safe);
-                } else {
-                    assert!(violated);
-                    assert_eq!(traces, 2);
-                }
+        for initially_taken in [true, false] {
+            let out = match explore(&Claim { initially_taken }, DporConfig::new(), alloc) {
+                Ok(out) => out,
+                Err(_) => panic!("one-shot claim exploration failed"),
+            };
+            let safe = matches!(&out, DporOutcome::Safe { .. });
+            let violated = matches!(&out, DporOutcome::Violation { violation: 1, .. });
+            let traces = out.stats().traces_explored;
+            out.drop_with(alloc);
+            if initially_taken {
+                assert!(safe);
+            } else {
+                assert!(violated);
+                assert_eq!(traces, 2);
             }
         }
     }
@@ -1012,20 +1020,18 @@ mod tests {
     fn reversal_requires_the_waiter_to_be_enabled_after_the_moved_prefix() {
         let erased = Erased::new(TestHeap);
         let alloc = erased.handle();
-        with alloc = alloc {
-            for enabler in [1, 2] {
-                let out = match explore(&GatedWrite { enabler }, DporConfig::new()) {
-                    Ok(out) => out,
-                    Err(_) => panic!("scheduled a disabled waiter"),
-                };
-                let expected = if enabler == 1 {
-                    matches!(&out, DporOutcome::Safe { .. })
-                } else {
-                    matches!(&out, DporOutcome::Violation { violation: 1, .. })
-                };
-                out.drop_with(alloc);
-                assert!(expected);
-            }
+        for enabler in [1, 2] {
+            let out = match explore(&GatedWrite { enabler }, DporConfig::new(), alloc) {
+                Ok(out) => out,
+                Err(_) => panic!("scheduled a disabled waiter"),
+            };
+            let expected = if enabler == 1 {
+                matches!(&out, DporOutcome::Safe { .. })
+            } else {
+                matches!(&out, DporOutcome::Violation { violation: 1, .. })
+            };
+            out.drop_with(alloc);
+            assert!(expected);
         }
     }
 }

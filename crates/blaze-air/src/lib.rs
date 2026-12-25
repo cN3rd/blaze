@@ -629,11 +629,11 @@ impl PortableTys {
     }
 
     /// A failed append poisons verification and returns an invalid type or range.
-    pub fn push(&mut self, ty: PortableTy) -> AirTy using alloc: Alloc<'_> {
+    pub fn push(&mut self, ty: PortableTy, alloc: Alloc<'_>) -> AirTy {
         let id = u32::try_from(self.nodes.len());
         if !self.failed && self.nodes.len() < MAX_TYPE_ROWS {
             if let Ok(index) = id {
-                if self.nodes.try_push(encode_ty(ty)).is_ok() {
+                if self.nodes.try_push(encode_ty(ty), alloc).is_ok() {
                     return AirTy(index);
                 }
             }
@@ -642,11 +642,11 @@ impl PortableTys {
         AirTy(u32::MAX)
     }
 
-    pub fn push_list(&mut self, tys: &[AirTy]) -> Range using alloc: Alloc<'_> {
+    pub fn push_list(&mut self, tys: &[AirTy], alloc: Alloc<'_>) -> Range {
         let start = self.lists.len();
         if !self.failed && tys.len() <= MAX_LIST_ROWS.saturating_sub(start) {
             if let (Ok(start), Ok(end)) = (u32::try_from(start), u32::try_from(start + tys.len())) {
-                if self.lists.try_extend_from_iter(tys.iter().map(|ty| ty.0)).is_ok() {
+                if self.lists.try_extend_from_iter(tys.iter().map(|ty| ty.0), alloc).is_ok() {
                     return Range { start, end };
                 }
             }
@@ -656,11 +656,11 @@ impl PortableTys {
     }
 
     /// Encode a const-generic argument with a full-width scalar payload.
-    pub fn push_const(&mut self, ty: AirTy, bits: u128) -> AirTy using alloc: Alloc<'_> {
+    pub fn push_const(&mut self, ty: AirTy, bits: u128, alloc: Alloc<'_>) -> AirTy {
         if !self.failed && self.nodes.len() < MAX_TYPE_ROWS {
             if let Ok(index) = u32::try_from(self.const_bits.len()) {
-                if self.const_bits.try_push(split_wide(bits)).is_ok() {
-                    return self.push(PortableTy::ConstValue { ty, bits: ConstBitsId(index) });
+                if self.const_bits.try_push(split_wide(bits), alloc).is_ok() {
+                    return self.push(PortableTy::ConstValue { ty, bits: ConstBitsId(index) }, alloc);
                 }
             }
         }
@@ -2897,11 +2897,9 @@ impl<'a> VerifiedLowering<'a> {
         let mut guard = blaze_own::LinearGuard::new(PortableTys::new(), |tys: PortableTys| {
             tys.drop_with(scratch);
         });
-        with alloc = scratch {
-            guard.nodes.extend_from_slice(self.0.tys.nodes);
-            guard.lists.extend_from_slice(self.0.tys.lists);
-            guard.const_bits.extend_from_slice(self.0.tys.const_bits);
-        }
+        guard.nodes.extend_from_slice(self.0.tys.nodes, scratch);
+        guard.lists.extend_from_slice(self.0.tys.lists, scratch);
+        guard.const_bits.extend_from_slice(self.0.tys.const_bits, scratch);
         f(&guard)
     }
 }
@@ -3097,8 +3095,8 @@ fn verify_order(order: &[u32], len: usize, scratch: Option<Alloc<'_>>) -> Result
     let words = len / 64 + usize::from(len % 64 != 0);
     let valid = if let Some(alloc) = scratch.filter(|_| words > WORDS) {
         let mut seen = blaze_own::LinearGuard::new(Vec::new(), |v: Vec<u64>| v.drop_with(alloc));
-        let filled = with alloc = alloc {
-            seen.try_extend_from_iter(core::iter::repeat(0u64).take(words))
+        let filled = {
+            seen.try_extend_from_iter(core::iter::repeat(0u64).take(words), alloc)
         };
         filled.map_err(BodyError::Scratch)?;
         valid_order_prefix(order, len, 0, &mut seen)
@@ -4054,11 +4052,11 @@ mod tests {
     #[test]
     fn lowering_order_checks_duplicates_beyond_first_bitmap_window() {
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let count = 8194u16;
             let len = usize::from(count);
-            let mut order = LinearGuard::new(Vec::with_capacity(len), |v: Vec<u32>| v.drop_with(alloc));
-            order.extend_from_iter((0..u32::from(count)).rev());
+            let mut order = LinearGuard::new(Vec::with_capacity(len, alloc), |v: Vec<u32>| v.drop_with(alloc));
+            order.extend_from_iter((0..u32::from(count)).rev(), alloc);
             for scratch in [None, Some(alloc)] {
                 assert_eq!(verify_order(&order, len, scratch), Ok(()));
             }
@@ -4074,29 +4072,30 @@ mod tests {
     #[test]
     fn lowering_checks_logical_loan_and_terminator_positions() -> Result<(), BodyError> {
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let mut types = PortableTys::new();
-            let unit = types.push(PortableTy::Unit);
+            let unit = types.push(PortableTy::Unit, alloc);
             let mut builder = AirBodyBuilder::new(types);
             builder.locals.push(LocalDecl {
                 ty: unit, kind: LocalKind::Return, mutable: false, drop_context: None,
                 region_alloc: false,
-            });
+            },
+            alloc);
             let place = PlaceId(0);
-            builder.places.push(Place { local: Local(0), parent: None, projection: None, ty: unit });
+            builder.places.push(Place { local: Local(0), parent: None, projection: None, ty: unit }, alloc);
             builder.origins = 1;
-            builder.loans.push(LoanDecl { place, kind: BorrowKind::Shared, origin: 0, statement: 0 });
+            builder.loans.push(LoanDecl { place, kind: BorrowKind::Shared, origin: 0, statement: 0 }, alloc);
             let span = Span { lo: 1, hi: 2 };
             let borrow = Statement {
                 kind: StmtKind::BorrowPlace { dest: place, place, kind: BorrowKind::Shared, loan: 0 },
                 span,
             };
             let ret = Statement { kind: StmtKind::Return, span };
-            builder.statements.push(borrow);
-            builder.statements.push(Statement { kind: StmtKind::Nop, span });
-            builder.statements.push(Statement { kind: StmtKind::Nop, span });
-            builder.statements.push(ret);
-            builder.blocks.push(BlockDecl { stmts: Range { start: 0, end: 4 }, kind: BlockKind::Normal });
+            builder.statements.push(borrow, alloc);
+            builder.statements.push(Statement { kind: StmtKind::Nop, span }, alloc);
+            builder.statements.push(Statement { kind: StmtKind::Nop, span }, alloc);
+            builder.statements.push(ret, alloc);
+            builder.blocks.push(BlockDecl { stmts: Range { start: 0, end: 4 }, kind: BlockKind::Normal }, alloc);
             let body = LinearGuard::new(builder.finish(), |body: AirBody| body.drop_with(alloc));
             let mut view = body.verify()?.as_lowering().view();
             assert!(view.stmt_order.is_none());
@@ -4149,30 +4148,31 @@ mod tests {
     #[test]
     fn lowering_rejects_invalid_projections_and_partial_field_words() -> Result<(), BodyError> {
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let mut types = PortableTys::new();
-            let byte = types.push(PortableTy::U8);
-            let array = types.push(PortableTy::Array(byte, 2));
-            let length = types.push(PortableTy::ConstParam(0));
-            let generic = types.push(PortableTy::ArrayGeneric(byte, length));
-            let fields = types.push_list(&[byte, array]);
-            let tuple = types.push(PortableTy::Tuple(fields));
-            let record = types.push(PortableTy::Record { schema: 1, fields });
+            let byte = types.push(PortableTy::U8, alloc);
+            let array = types.push(PortableTy::Array(byte, 2), alloc);
+            let length = types.push(PortableTy::ConstParam(0), alloc);
+            let generic = types.push(PortableTy::ArrayGeneric(byte, length), alloc);
+            let fields = types.push_list(&[byte, array], alloc);
+            let tuple = types.push(PortableTy::Tuple(fields), alloc);
+            let record = types.push(PortableTy::Record { schema: 1, fields }, alloc);
             let mut builder = AirBodyBuilder::new(types);
             builder.locals.push(LocalDecl {
                 ty: array, kind: LocalKind::Return, mutable: false, drop_context: None, region_alloc: false,
-            });
+            },
+            alloc);
             let root = Place { local: Local(0), parent: None, projection: None, ty: array };
             let element = Place {
                 local: Local(0), parent: Some(PlaceId(0)), ty: byte,
                 projection: Some(Proj::ConstIndex { offset: 1, min_length: 2, from_end: false }),
             };
-            builder.places.push(root);
-            builder.places.push(element);
+            builder.places.push(root, alloc);
+            builder.places.push(element, alloc);
             let span = Span::default();
             let ret = Statement { kind: StmtKind::Return, span };
-            builder.statements.push(ret);
-            builder.blocks.push(BlockDecl { stmts: Range { start: 0, end: 1 }, kind: BlockKind::Normal });
+            builder.statements.push(ret, alloc);
+            builder.blocks.push(BlockDecl { stmts: Range { start: 0, end: 1 }, kind: BlockKind::Normal }, alloc);
             let body = LinearGuard::new(builder.finish(), |body: AirBody| body.drop_with(alloc));
             let view = body.verify()?.as_lowering().view();
             for parent in [tuple, record] {
@@ -4209,42 +4209,43 @@ mod tests {
     #[test]
     fn check_rejects_invalid_reference_kinds_and_tls_addresses() {
         let alloc = heap().alloc();
-        with alloc = alloc {
-            for (kind, flags, tls, expected) in [
-                (ref_kind::STATIC, ref_flags::IS_THREAD_LOCAL, true, Ok(())),
-                (ref_kind::STATIC, 0, false, Ok(())),
-                (u16::MAX, 0, false, Err(bad_row(BodyColumn::Refs, 0))),
-                (ref_kind::FN, ref_flags::IS_THREAD_LOCAL, true, Err(bad_row(BodyColumn::Refs, 0))),
-                (ref_kind::FN, 0, false, Err(bad_row(BodyColumn::Constants, 0))),
-                (ref_kind::STATIC, 0, true, Err(bad_row(BodyColumn::Statements, 0))),
-            ] {
-                let mut types = PortableTys::new();
-                let unit = types.push(PortableTy::Unit);
-                let ptr = types.push(PortableTy::RawConst(unit));
-                let mut builder = AirBodyBuilder::new(types);
-                builder.refs.push(RefEntry::new(
-                    blaze_ids::Fingerprint(0), Range { start: 0, end: 0 }, 0, kind, flags,
-                ));
-                builder.locals.push(LocalDecl {
-                    ty: ptr, kind: LocalKind::Return, mutable: false, drop_context: None,
-                    region_alloc: false,
-                });
-                builder.places.push(Place { local: Local(0), parent: None, projection: None, ty: ptr });
-                builder.consts.push(ConstDecl { ty: ptr, kind: ConstKind::StaticAddr(ItemId(0)) });
-                let value = if tls {
-                    Value::ThreadLocalAddr(ConstId(0))
-                } else {
-                    Value::Use(Operand::Const(ConstId(0)))
-                };
-                let span = Span { lo: 0, hi: 0 };
-                builder.statements.push(Statement {
-                    kind: StmtKind::Assign { dest: PlaceId(0), value }, span,
-                });
-                builder.statements.push(Statement { kind: StmtKind::Return, span });
-                builder.blocks.push(BlockDecl { stmts: Range { start: 0, end: 2 }, kind: BlockKind::Normal });
-                let mut body = LinearGuard::new(builder.finish(), |body: AirBody| body.drop_with(alloc));
-                assert_eq!(body.check(), expected);
-            }
+        for (kind, flags, tls, expected) in [
+            (ref_kind::STATIC, ref_flags::IS_THREAD_LOCAL, true, Ok(())),
+            (ref_kind::STATIC, 0, false, Ok(())),
+            (u16::MAX, 0, false, Err(bad_row(BodyColumn::Refs, 0))),
+            (ref_kind::FN, ref_flags::IS_THREAD_LOCAL, true, Err(bad_row(BodyColumn::Refs, 0))),
+            (ref_kind::FN, 0, false, Err(bad_row(BodyColumn::Constants, 0))),
+            (ref_kind::STATIC, 0, true, Err(bad_row(BodyColumn::Statements, 0))),
+        ] {
+            let mut types = PortableTys::new();
+            let unit = types.push(PortableTy::Unit, alloc);
+            let ptr = types.push(PortableTy::RawConst(unit), alloc);
+            let mut builder = AirBodyBuilder::new(types);
+            builder.refs.push(RefEntry::new(
+                blaze_ids::Fingerprint(0), Range { start: 0, end: 0 }, 0, kind, flags,
+            ),
+            alloc);
+            builder.locals.push(LocalDecl {
+                ty: ptr, kind: LocalKind::Return, mutable: false, drop_context: None,
+                region_alloc: false,
+            },
+            alloc);
+            builder.places.push(Place { local: Local(0), parent: None, projection: None, ty: ptr }, alloc);
+            builder.consts.push(ConstDecl { ty: ptr, kind: ConstKind::StaticAddr(ItemId(0)) }, alloc);
+            let value = if tls {
+                Value::ThreadLocalAddr(ConstId(0))
+            } else {
+                Value::Use(Operand::Const(ConstId(0)))
+            };
+            let span = Span { lo: 0, hi: 0 };
+            builder.statements.push(Statement {
+                kind: StmtKind::Assign { dest: PlaceId(0), value }, span,
+            },
+            alloc);
+            builder.statements.push(Statement { kind: StmtKind::Return, span }, alloc);
+            builder.blocks.push(BlockDecl { stmts: Range { start: 0, end: 2 }, kind: BlockKind::Normal }, alloc);
+            let mut body = LinearGuard::new(builder.finish(), |body: AirBody| body.drop_with(alloc));
+            assert_eq!(body.check(), expected);
         }
     }
 
@@ -4283,10 +4284,10 @@ mod tests {
     #[test]
     fn checked_stage_a_record_borrows_tables_and_preserves_statements() -> Result<(), AirBodyRecordError> {
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let mut types = PortableTys::new();
-            let unit = types.push(PortableTy::Unit);
-            let wide = types.push_const(unit, u128::MAX - 7);
+            let unit = types.push(PortableTy::Unit, alloc);
+            let wide = types.push_const(unit, u128::MAX - 7, alloc);
             let mut builder = AirBodyBuilder::new(types);
             builder.locals.push(LocalDecl {
                 ty: unit,
@@ -4294,11 +4295,12 @@ mod tests {
                 mutable: false,
                 drop_context: None,
                 region_alloc: false,
-            });
-            builder.places.push(Place { local: Local(0), parent: None, projection: None, ty: unit });
+            },
+            alloc);
+            builder.places.push(Place { local: Local(0), parent: None, projection: None, ty: unit }, alloc);
             let ret = Statement { kind: StmtKind::Return, span: Span { lo: 1, hi: 3 } };
-            builder.statements.push(ret);
-            builder.blocks.push(BlockDecl { stmts: Range { start: 0, end: 1 }, kind: BlockKind::Normal });
+            builder.statements.push(ret, alloc);
+            builder.blocks.push(BlockDecl { stmts: Range { start: 0, end: 1 }, kind: BlockKind::Normal }, alloc);
             let body = LinearGuard::new(builder.finish(), |body: AirBody| body.drop_with(alloc));
             let proof = body.verify().map_err(AirBodyRecordError::StageA)?;
             let mut bytes = encode_air_record(&proof, blaze_format::Own(alloc));

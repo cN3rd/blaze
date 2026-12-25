@@ -539,9 +539,9 @@ pub fn read_host_file_bytes<'a>(
     })?;
     let mut stats = BulkStats::default();
     // The Mach-O signer extends this same buffer when it replaces a signature.
-    let mut out = with alloc = alloc { Scratch::new() };
+    let mut out = { Scratch::new(alloc) };
     read_host_file_chunked(bytes, &mut pool, &mut stats, &mut |chunk| {
-        with alloc = alloc { out.extend_from_slice(chunk); }
+        out.extend_from_slice(chunk, alloc);
     })
     .map_err(|err| match err {
         BulkError::InvalidPath { .. } => ReadFileError::InvalidPath,

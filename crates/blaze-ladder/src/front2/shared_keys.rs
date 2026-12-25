@@ -173,9 +173,7 @@ pub fn cfg_reads<'a>(text: &str, edition: Edition, cfg: &[(&str, Option<&str>)],
         if let Some((start, end)) = range {
             let mut atom = |name: &str, value: Option<&str>| -> Result<bool, ()> {
                 let holds = cfg.iter().any(|&(n, v)| n == name && v == value);
-                with alloc = alloc {
-                    out.push(CfgRead { atom: atom_digest(name, value), holds });
-                }
+                out.push(CfgRead { atom: atom_digest(name, value), holds }, alloc);
                 Ok(holds)
             };
             cfg_predicate_at(&stream, start..end, alloc, &mut atom).map_err(|_| malformed(start))?;
@@ -244,9 +242,7 @@ impl<'a> ByPlace<'a> {
                 let [a, b, c, d, e, f, g, h, ..] = id.0;
                 [a, b, c, d, e, f, g, h]
             });
-            with alloc = alloc {
-                rows.push((checker_of(lib).0, (u128::from(SELF_PREFIX) << 64) | u128::from(low)));
-            }
+            rows.push((checker_of(lib).0, (u128::from(SELF_PREFIX) << 64) | u128::from(low)), alloc);
         }
         rows.sort_unstable();
         dedup_sorted(&mut rows);
@@ -298,11 +294,9 @@ pub struct SharedReads<'a> {
 
 /// `facts` (a body's read list, reads.rs) with each key made relative, beside `cfg`.
 pub fn relative_reads<'a, R: Relative>(base: &UnitBase<'_, R>, cfg: Covariant<'a, Vec<CfgRead>>, facts: &[Read], alloc: Alloc<'a>) -> SharedReads<'a> {
-    let mut out: Covariant<'a, Vec<Read>> = with alloc = alloc { Covariant::new(Vec::with_capacity(facts.len()), alloc) };
+    let mut out: Covariant<'a, Vec<Read>> = { Covariant::new(Vec::with_capacity(facts.len(), alloc), alloc) };
     for r in facts {
-        with alloc = alloc {
-            out.push(Read { fact: Fact { kind: r.fact.kind, key: base.relative.relative(r.fact.key), detail: r.fact.detail }, answer: r.answer });
-        }
+        out.push(Read { fact: Fact { kind: r.fact.kind, key: base.relative.relative(r.fact.key), detail: r.fact.detail }, answer: r.answer }, alloc);
     }
     out.sort_unstable();
     dedup_sorted(&mut out);
@@ -357,8 +351,8 @@ impl<'a, V> SharedRecords<'a, V> {
     /// Files a record; its place keeps the rows sorted by key.
     pub fn file(&mut self, key: ContentId, reads: SharedReads<'a>, value: V) {
         let at = self.rows.partition_point(|(k, _, _)| k.0 <= key.0);
-        with alloc = self.rows.get().1 {
-            self.rows.insert_shift(at, (key, reads, value));
+        { let alloc = self.rows.get().1;
+            self.rows.insert_shift(at, (key, reads, value), alloc);
         }
     }
 

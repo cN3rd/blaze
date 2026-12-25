@@ -18,7 +18,8 @@
 //!    `T: Measurable + Bonus` share 1× witness bodies natively; editing `score` to introduce
 //!    reflection invalidates cached trampolines via `ReadKind::PolyBodyText`.
 
-#![feature(allocator_ext)]
+#![feature(allocator_ext, register_tool)]
+#![register_tool(blaze)]
 
 use std::collections::HashMap;
 
@@ -514,7 +515,7 @@ mod native_harness {
         let a = alloc();
         let verified = must_ok(blaze_lir::verify::verify_in(built.func.view(), a),
             "verify specialized monomorphic LIR");
-        let funcs = with alloc = a {
+        let funcs = { let alloc = a;
             let mut funcs = Covariant::new(CapVec::<Callee<'_>>::with_capacity(built.funcs.len()), a);
             for place in 0..built.funcs.len() {
                 let index = must_ok(u32::try_from(place), "slot index");

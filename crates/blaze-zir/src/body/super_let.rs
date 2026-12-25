@@ -40,41 +40,41 @@ const BLOCK_TAG: u16 = 5;
 
 /// Every `super let` statement of `view`, in ascending order of its id (one pass over the
 /// column, so sorted by construction).
-pub fn super_lets(view: &ZirBodyView<'_>) -> Vec<StmtId> using alloc: Alloc<'_> {
-    marked_lets(view, LET_SUPER)
+pub fn super_lets(view: &ZirBodyView<'_>, alloc: Alloc<'_>) -> Vec<StmtId> {
+    marked_lets(view, LET_SUPER, alloc)
 }
 
 /// Every `region r = expr;` statement of `view`, in ascending order of its id.
-pub fn region_stmts(view: &ZirBodyView<'_>) -> Vec<StmtId> using alloc: Alloc<'_> {
-    marked_lets(view, LET_REGION)
+pub fn region_stmts(view: &ZirBodyView<'_>, alloc: Alloc<'_>) -> Vec<StmtId> {
+    marked_lets(view, LET_REGION, alloc)
 }
 
 /// All ghost bindings in ascending statement order.
-pub fn ghost_lets(view: &ZirBodyView<'_>) -> Vec<StmtId> using alloc: Alloc<'_> {
-    marked_lets(view, LET_GHOST)
+pub fn ghost_lets(view: &ZirBodyView<'_>, alloc: Alloc<'_>) -> Vec<StmtId> {
+    marked_lets(view, LET_GHOST, alloc)
 }
 
-fn marked_lets(view: &ZirBodyView<'_>, flag: u16) -> Vec<StmtId> using alloc: Alloc<'_> {
+fn marked_lets(view: &ZirBodyView<'_>, flag: u16, alloc: Alloc<'_>) -> Vec<StmtId> {
     let mut out: Vec<StmtId> = Vec::new();
     for (i, n) in (0..u32::MAX).zip(view.stmts.iter()) {
         if n.tag == LET_TAG && n.flags & flag != 0 {
-            out.push(StmtId(i));
+            out.push(StmtId(i), alloc);
         }
     }
     out
 }
 
 /// Every synthetic `let` binding of a `with name = expr { ... }` block, in ascending order.
-pub fn with_stmts(view: &ZirBodyView<'_>) -> Vec<StmtId> using alloc: Alloc<'_> {
-    marked_lets(view, LET_WITH)
+pub fn with_stmts(view: &ZirBodyView<'_>, alloc: Alloc<'_>) -> Vec<StmtId> {
+    marked_lets(view, LET_WITH, alloc)
 }
 
 /// Every `Expr::Block` synthesized for a `with name = expr { ... }` expression, in ascending order.
-pub fn with_blocks(view: &ZirBodyView<'_>) -> Vec<ExprId> using alloc: Alloc<'_> {
+pub fn with_blocks(view: &ZirBodyView<'_>, alloc: Alloc<'_>) -> Vec<ExprId> {
     let mut out = Vec::new();
     for (i, n) in (0..u32::MAX).zip(view.exprs.iter()) {
         if n.tag == BLOCK_TAG && n.flags & BLOCK_WITH != 0 {
-            out.push(ExprId(i));
+            out.push(ExprId(i), alloc);
         }
     }
     out

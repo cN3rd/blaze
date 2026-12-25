@@ -115,9 +115,9 @@ pub(crate) fn key_crate(r: &Records<'_, '_>, k: ItemKey) -> Option<usize> {
 /// The fns of `fns` by crate (`usize::MAX`: no crate known), most first, then by crate.
 pub(crate) fn by_crate(r: &Records<'_, '_>, fns: &[(ItemKey, Reached)]) -> Vec<(usize, usize), Global> {
     let alloc = Alloc::global();
-    let mut crates = with alloc = alloc {
-        let mut crates = guard(CapVec::with_capacity(fns.len()), alloc);
-        crates.0.extend_from_iter(fns.iter().map(|(k, _)| key_crate(r, *k).unwrap_or(usize::MAX)));
+    let mut crates = {
+        let mut crates = guard(CapVec::with_capacity(fns.len(), alloc), alloc);
+        crates.0.extend_from_iter(fns.iter().map(|(k, _)| key_crate(r, *k).unwrap_or(usize::MAX)), alloc);
         crates
     };
     crates.0.sort_unstable();
@@ -151,9 +151,9 @@ pub(crate) fn capped_report(r: &Records<'_, '_>, census: &Census<'_>) -> String 
         let _ = writeln!(out, "  {n} {}", crate_shown(r, c));
     }
     let alloc = Alloc::global();
-    let mut keys = with alloc = alloc {
-        let mut keys = guard(CapVec::with_capacity(census.fns.len()), alloc);
-        keys.0.extend_from_iter(census.fns.iter().map(|(k, _)| *k));
+    let mut keys = {
+        let mut keys = guard(CapVec::with_capacity(census.fns.len(), alloc), alloc);
+        keys.0.extend_from_iter(census.fns.iter().map(|(k, _)| *k), alloc);
         keys
     };
     let keys = &mut keys.0;
@@ -168,9 +168,7 @@ pub(crate) fn capped_report(r: &Records<'_, '_>, census: &Census<'_>) -> String 
             count += 1;
         }
         if count > 1 {
-            with alloc = alloc {
-                repeats.push((count, key));
-            }
+            repeats.push((count, key), alloc);
         }
     }
     repeats.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
@@ -319,9 +317,7 @@ fn queue_by_name(r: &mut Records<'_, '_>, body: &Body<'_>, scope: &BodyScope<'_>
                     names.clear();
                     let (Ok(start), Ok(len)) = (usize::try_from(bp.segments.start), usize::try_from(bp.segments.len)) else { continue };
                     let Some(segs) = view.segments.get(start..).and_then(|tail| tail.get(..len)) else { continue };
-                    with alloc = alloc {
-                        names.extend_from_iter(segs.iter().map(|s| s.name));
-                    }
+                    names.extend_from_iter(segs.iter().map(|s| s.name), alloc);
                     let Ok(path) = u32::try_from(at) else {
                         by_type += 1;
                         continue;
@@ -338,9 +334,7 @@ fn queue_by_name(r: &mut Records<'_, '_>, body: &Body<'_>, scope: &BodyScope<'_>
                 }
             };
             if let Some(tc::Def::Fn(k)) = def {
-                with alloc = alloc {
-                    found.push(k);
-                }
+                found.push(k, alloc);
             }
         }
         let fills = world.fills.into_inner();
@@ -598,9 +592,7 @@ pub fn reach_all<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares<'n>, starts: V
     let mut seen = guard(Set::new(), alloc);
     // Each entry is walked already: a call back to one is no new fn.
     for s in starts.iter() {
-        with alloc = alloc {
-            seen.0.insert(s.owner);
-        }
+        seen.0.insert(s.owner, alloc);
     }
     let mut queue: Vec<(ItemKey, Option<Reached>), Global> = Vec::new_in(Global);
     let mut instances = Instances::default();
@@ -621,19 +613,19 @@ pub fn reach_all<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares<'n>, starts: V
     let mut needs = BackNeeds::new();
     // The statics and constants reached bodies name: their initializers read once each.
     let mut inits = initializers::Initializers::new();
-    let mut firsts = with alloc = alloc { guard(CapVec::<&Checked<'_>>::with_capacity(starts.len()), alloc) };
+    let mut firsts = { guard(CapVec::<&Checked<'_>>::with_capacity(starts.len(), alloc), alloc) };
     for s in starts {
         let (queue_mark, fns_mark) = (queue.len(), census.fns.len());
         match s.first {
             First::Checked(c) => {
                 queue_targets(r, s.scope, s.owner, c, &mut queue);
                 needs.read(r, s.owner, None, c, &mut queue, &mut census.fns);
-                with alloc = alloc { firsts.0.push(&*c); }
+                firsts.0.push(&*c, alloc);
             }
             First::CheckedBody(body, c) => {
                 queue_targets(r, s.scope, s.owner, c, &mut queue);
                 needs.read(r, s.owner, Some(body), c, &mut queue, &mut census.fns);
-                with alloc = alloc { firsts.0.push(&*c); }
+                firsts.0.push(&*c, alloc);
             }
             First::Unchecked(body) => {
                 queue_by_name(r, body, s.scope, &mut queue, &mut census.not_followed);
@@ -663,7 +655,7 @@ pub fn reach_all<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares<'n>, starts: V
         if provided {
             census.fns.retain(|(f, _)| *f != k);
         } else {
-            let first_visit = with alloc = alloc { seen.0.insert(k) };
+            let first_visit = { seen.0.insert(k, alloc) };
             if !first_visit {
                 continue;
             }
@@ -794,7 +786,7 @@ pub fn reach_all<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares<'n>, starts: V
         };
         drop(scope);
         drop(spell);
-        drop(view);
+        let _ = view;
         if let Some(c) = checked {
             census.bodies.push((body, c));
         }

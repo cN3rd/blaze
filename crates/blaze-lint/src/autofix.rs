@@ -57,8 +57,8 @@ impl IoRefs {
         Self { local_io: false, in_use: false, skip_until: 0, bare: Vec::new() }
     }
 
-    pub(crate) fn free(self) using alloc: Alloc<'_> {
-        self.bare.free();
+    pub(crate) fn free(self, alloc: Alloc<'_>) {
+        self.bare.free(alloc);
     }
 }
 
@@ -155,11 +155,11 @@ impl<'u> Imports<'u> {
         }
     }
 
-    pub(crate) fn free(self) using alloc: Alloc<'_> {
-        self.completed.free();
-        self.references.free();
+    pub(crate) fn free(self, alloc: Alloc<'_>) {
+        self.completed.free(alloc);
+        self.references.free(alloc);
         if let Some(aliases) = self.aliases {
-            aliases.free();
+            aliases.free(alloc);
         }
     }
 
@@ -380,7 +380,8 @@ pub(crate) struct Mutations<'u> {
 impl<'u> Mutations<'u> {
     pub(crate) fn new(
         view: &crate::rules::View<'u, '_>, refused: &mut Option<AllocFailure>,
-    ) -> Self using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Self {
         let (text, toks, matches) = (view.text, view.toks, view.match_pos);
         let mut facts = Self { writes: BTreeMap::new(), bindings: BTreeMap::new() };
         let mut stack = Vec::new();
@@ -389,7 +390,7 @@ impl<'u> Mutations<'u> {
             match tok.k {
                 K::P(b'}' | b')' | b']') => {
                     if let Some(open) = match_delim(matches, i) {
-                        if let Err(Refused { why, .. }) = stack.try_push(stmt) {
+                        if let Err(Refused { why, .. }) = stack.try_push(stmt, alloc) {
                             refused.get_or_insert(why);
                             break;
                         }
@@ -427,7 +428,7 @@ impl<'u> Mutations<'u> {
                         if let Some(&name) = toks.get(pat) {
                             if name.k == K::Ident && toks.get(pat + 1).is_some_and(|t| matches!(t.k, K::P(b'=' | b':'))) {
                                 let key = (stmt.end, tok_str(text, name), i);
-                                if let Err(Refused { why, .. }) = facts.bindings.try_insert(key, stmt) {
+                                if let Err(Refused { why, .. }) = facts.bindings.try_insert(key, stmt, alloc) {
                                     refused.get_or_insert(why);
                                     break;
                                 }
@@ -457,7 +458,7 @@ impl<'u> Mutations<'u> {
                     {
                         let spelling = tok_str(text, tok);
                         let name = if tok.k == K::Raw { spelling.get(2..).unwrap_or(spelling) } else { spelling };
-                        if let Err(Refused { why, .. }) = facts.writes.try_insert((name, i), ()) {
+                        if let Err(Refused { why, .. }) = facts.writes.try_insert((name, i), (), alloc) {
                             refused.get_or_insert(why);
                             break;
                         }
@@ -466,13 +467,13 @@ impl<'u> Mutations<'u> {
                 K::Life | K::Int | K::Float | K::Lit | K::P(_) | K::Hole | K::Other => {}
             }
         }
-        stack.free();
+        stack.free(alloc);
         facts
     }
 
-    pub(crate) fn free(self) using alloc: Alloc<'_> {
-        self.writes.free();
-        self.bindings.free();
+    pub(crate) fn free(self, alloc: Alloc<'_>) {
+        self.writes.free(alloc);
+        self.bindings.free(alloc);
     }
 
     fn may_mutate(&self, name: &'u str, start: usize, end: usize) -> bool {
@@ -490,8 +491,8 @@ impl<'u> Mutations<'u> {
 }
 
 impl<'u, 's, 'a> Pass<'u, 's, 'a> {
-    fn import_text(&mut self, pieces: &[&str]) -> Option<Run> using alloc: Alloc<'_> {
-        match crate::rules::buffered_text(self.fix_buf, pieces) {
+    fn import_text(&mut self, pieces: &[&str], alloc: Alloc<'_>) -> Option<Run> {
+        match crate::rules::buffered_text(self.fix_buf, pieces, alloc) {
             Ok(run) => run,
             Err(why) => {
                 self.refused.get_or_insert(why);
@@ -501,7 +502,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     }
 
     /// Rule [`Rule::IoRef`]: flags borrowed `&Io` / `&mut Io` / `&bstd::io::Io` outside tests.
-    pub(crate) fn io_ref_event(&mut self, i: usize, tok: Tok, state: &mut IoRefs) using alloc: Alloc<'_> {
+    pub(crate) fn io_ref_event(&mut self, i: usize, tok: Tok, state: &mut IoRefs, alloc: Alloc<'_>) {
             if tok.k == K::Ident && self.toks.get(i + 1).is_some_and(|t| is_ident(self.text, *t, "Io"))
                 && matches!(tok_str(self.text, tok), "struct" | "enum" | "trait" | "type")
             {
@@ -583,30 +584,30 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         let span = Span::new(tok.start, end);
                         if bare {
                             if !state.local_io {
-                                if let Err(Refused { why, .. }) = state.bare.try_push(span) {
+                                if let Err(Refused { why, .. }) = state.bare.try_push(span, alloc) {
                                     self.refused.get_or_insert(why);
                                 }
                             }
                         } else {
-                            self.emit_io_ref(span);
+                            self.emit_io_ref(span, alloc);
                         }
                     }
                 }
             }
     }
 
-    fn emit_io_ref(&mut self, range: Span) using alloc: Alloc<'_> {
+    fn emit_io_ref(&mut self, range: Span, _alloc: Alloc<'_>) {
         self.cost.add(Rule::IoRef);
         self.push_cand(Cand { template: Template::IoRef, range, arg: None, plan: Plan::None });
     }
 
-    pub(crate) fn finish_io_refs(&mut self, state: IoRefs) using alloc: Alloc<'_> {
+    pub(crate) fn finish_io_refs(&mut self, state: IoRefs, alloc: Alloc<'_>) {
         if !state.local_io {
             for &range in state.bare.iter() {
-                self.emit_io_ref(range);
+                self.emit_io_ref(range, alloc);
             }
         }
-        state.free();
+        state.free(alloc);
     }
 
     pub(crate) fn import_event(
@@ -615,7 +616,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         tok: Tok,
         scope_open: Option<usize>,
         state: &mut Imports<'u>,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         if tok.k == K::Hole {
             state.last_hole = Some(i);
         }
@@ -676,9 +678,9 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         let binds_alias = keyword.word() == W_TYPE || (in_use && keyword.word() == W_AS);
                         if binds_alias && matches!(alias.k, K::Ident | K::Raw) {
                             let raw = tok_str(self.text, *alias);
-                            if let Err(Refused { why, .. }) = aliases.try_insert(raw.trim_start_matches("r#")) {
+                            if let Err(Refused { why, .. }) = aliases.try_insert(raw.trim_start_matches("r#"), alloc) {
                                 self.refused.get_or_insert(why);
-                                aliases.free();
+                                aliases.free(alloc);
                                 return;
                             }
                         }
@@ -704,7 +706,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         if reference && !qualified_attr {
             let raw = tok_str(self.text, tok);
             let name = raw.strip_prefix("r#").unwrap_or(raw);
-            if let Err(Refused { why, .. }) = state.references.try_insert((name, i), ()) {
+            if let Err(Refused { why, .. }) = state.references.try_insert((name, i), (), alloc) {
                 self.refused.get_or_insert(why);
                 return;
             }
@@ -736,7 +738,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 K::P(b';') if tree.group_depth == 0 => {
                     if let Some(mut done) = state.current.take() {
                         done.semi = i;
-                        if let Err(Refused { why, .. }) = state.completed.try_push(done) {
+                        if let Err(Refused { why, .. }) = state.completed.try_push(done, alloc) {
                             self.refused.get_or_insert(why);
                         }
                     }
@@ -747,7 +749,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         }
 
         if is_punct(tok, b'}') {
-            self.close_import_scope(i, state);
+            self.close_import_scope(i, state, alloc);
         }
         if i < state.attr_end {
             return;
@@ -814,23 +816,23 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         tree.entry_count += 1;
     }
 
-    fn close_import_scope(&mut self, close: usize, state: &mut Imports<'u>) using alloc: Alloc<'_> {
+    fn close_import_scope(&mut self, close: usize, state: &mut Imports<'u>, alloc: Alloc<'_>) {
         while state.completed.last().is_some_and(|tree| tree.scope_end == close) {
             if let Some(tree) = state.completed.pop() {
                 if !state.last_hole.is_some_and(|hole| hole >= tree.scope_start) {
                     self.cost.add(Rule::UnusedImport);
-                    self.finish_use_tree(tree, state);
+                    self.finish_use_tree(tree, state, alloc);
                 }
             }
         }
     }
 
-    pub(crate) fn finish_imports(&mut self, mut state: Imports<'u>) using alloc: Alloc<'_> {
-        self.close_import_scope(self.toks.len(), &mut state);
-        state.free();
+    pub(crate) fn finish_imports(&mut self, mut state: Imports<'u>, alloc: Alloc<'_>) {
+        self.close_import_scope(self.toks.len(), &mut state, alloc);
+        state.free(alloc);
     }
 
-    fn finish_use_tree(&mut self, tree: UseTree, refs: &Imports<'u>) using alloc: Alloc<'_> {
+    fn finish_use_tree(&mut self, tree: UseTree, refs: &Imports<'u>, alloc: Alloc<'_>) {
         if tree.glob_or_complex || tree.semi >= tree.scope_end || tree.semi <= tree.start + 1 {
             return;
         }
@@ -942,7 +944,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     } else {
                         // `use bstd::io::{Io, Missing};` -> `use bstd::io::Missing;`
                         let s = text_slice(self.text, e.text);
-                        let Some(run) = self.import_text(&[s]) else { return };
+                        let Some(run) = self.import_text(&[s], alloc) else { return };
                         (Span::new(lbrace_tok.start, rbrace_tok.end), run)
                     };
                     self.push_cand(Cand {
@@ -966,7 +968,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 }
                 let Some(close) = slots.next() else { return };
                 *close = "}";
-                let Some(text) = self.import_text(&pieces[..kept * 2 + 1]) else { return };
+                let Some(text) = self.import_text(&pieces[..kept * 2 + 1], alloc) else { return };
                 self.push_cand(Cand {
                     template: Template::UnusedImport,
                     range: report,
@@ -982,7 +984,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
 
     /// Fused single-pass check for [`Rule::UnusedMut`] Case 1 (`let mut <ident> ...;`) at `i`,
     /// called directly from `Pass::on_word` when `!self.frames.is_empty()`.
-    pub(crate) fn check_unused_mut_let_at(&mut self, i: usize, mutations: &Mutations<'u>) using alloc: Alloc<'_> {
+    pub(crate) fn check_unused_mut_let_at(&mut self, i: usize, mutations: &Mutations<'u>, _alloc: Alloc<'_>) {
         if conditional_let(self.toks, i) {
             return;
         }
@@ -1016,7 +1018,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
 
     /// Fused single-pass check for [`Rule::UnusedMut`] Case 2 (`fn f(mut x: T) { ... }`) at `i`,
     /// called directly from `Pass::on_word` on `W_FN` when `SAW_MUT` is set.
-    pub(crate) fn check_unused_mut_fn_at(&mut self, i: usize, mutations: &Mutations<'u>) using alloc: Alloc<'_> {
+    pub(crate) fn check_unused_mut_fn_at(&mut self, i: usize, mutations: &Mutations<'u>, _alloc: Alloc<'_>) {
         if has_leading_attr(self.text, self.toks, self.match_pos, i, &["allow", "expect"]) {
             return;
         }
@@ -1078,7 +1080,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
 
     /// Fused single-pass check for [`Rule::HeapLeak`] at `i` (called on `W_LEAK` inside `Pass::on_word`).
     #[inline]
-    pub(crate) fn check_heap_leak_at(&mut self, i: usize, tok: Tok) using alloc: Alloc<'_> {
+    pub(crate) fn check_heap_leak_at(&mut self, i: usize, tok: Tok, _alloc: Alloc<'_>) {
         if tok.in_comptime() || tok.in_attr() || i == 0 {
             return;
         }
@@ -1106,7 +1108,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         }
     }
 
-    pub(crate) fn parallel_vecs_event(&mut self, i: usize, tok: Tok, state: &mut ParallelVecs) using alloc: Alloc<'_> {
+    pub(crate) fn parallel_vecs_event(&mut self, i: usize, tok: Tok, state: &mut ParallelVecs, alloc: Alloc<'_>) {
         if i >= state.attr_end {
             if let Some(end) = attr_end(self.toks, self.match_pos, i, tok) {
                 state.attr_end = end;
@@ -1115,14 +1117,14 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         if i < state.attr_end {
             return;
         }
-        self.vec_field_event(i, tok, state);
+        self.vec_field_event(i, tok, state, alloc);
         if let Some(stmt) = &mut state.local {
             match tok.k {
                 K::P(b';') if stmt.depth == 0 => {
                     let is_vec = stmt.typed_vec || stmt.is_vec;
                     let start = stmt.start;
                     state.local = None;
-                    self.vec_run_entry(&mut state.local_run, is_vec, start, tok.end);
+                    self.vec_run_entry(&mut state.local_run, is_vec, start, tok.end, alloc);
                 }
                 K::P(b'(' | b'[' | b'{') => stmt.depth += 1,
                 K::P(b')' | b']' | b'}') if stmt.depth > 0 => stmt.depth -= 1,
@@ -1146,16 +1148,16 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         } else if tok.word() == W_LET {
             state.local = Some(VecLocal { start: tok.start, typed_vec: false, is_vec: false, depth: 0 });
         } else {
-            self.finish_vec_run(&mut state.local_run);
+            self.finish_vec_run(&mut state.local_run, alloc);
         }
     }
 
-    fn vec_field_event(&mut self, i: usize, tok: Tok, state: &mut ParallelVecs)
-    using alloc: Alloc<'_> {
+    fn vec_field_event(&mut self, i: usize, tok: Tok, state: &mut ParallelVecs, alloc: Alloc<'_>)
+{
         if let Some(mut body) = state.body.take() {
             if body.field.is_none() {
                 if is_punct(tok, b'}') {
-                    self.finish_vec_run(&mut body.run);
+                    self.finish_vec_run(&mut body.run, alloc);
                     return;
                 } else {
                     let mut name = i;
@@ -1188,10 +1190,10 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 match tok.k {
                     K::P(b',' | b'}') if field.depth == 0 && field.angle == 0 => {
                         let end = if is_punct(tok, b',') { tok.end } else { field.end };
-                        self.vec_run_entry(&mut body.run, field.vec, field.start, end);
+                        self.vec_run_entry(&mut body.run, field.vec, field.start, end, alloc);
                         body.field = None;
                         if is_punct(tok, b'}') {
-                            self.finish_vec_run(&mut body.run);
+                            self.finish_vec_run(&mut body.run, alloc);
                         } else {
                             state.body = Some(body);
                         }
@@ -1222,7 +1224,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         }
     }
 
-    fn vec_run_entry(&mut self, run: &mut VecRun, is_vec: bool, start: u32, end: u32) using alloc: Alloc<'_> {
+    fn vec_run_entry(&mut self, run: &mut VecRun, is_vec: bool, start: u32, end: u32, alloc: Alloc<'_>) {
         if is_vec {
             if run.count == 0 {
                 run.start = start;
@@ -1230,11 +1232,11 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             run.end = end;
             run.count += 1;
         } else {
-            self.finish_vec_run(run);
+            self.finish_vec_run(run, alloc);
         }
     }
 
-    fn finish_vec_run(&mut self, run: &mut VecRun) using alloc: Alloc<'_> {
+    fn finish_vec_run(&mut self, run: &mut VecRun, _alloc: Alloc<'_>) {
         if run.count >= 3 {
             self.cost.add(Rule::ParallelVecs);
             self.push_cand(Cand {
@@ -1247,13 +1249,13 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         run.count = 0;
     }
 
-    pub(crate) fn finish_parallel_vecs(&mut self, mut state: ParallelVecs) using alloc: Alloc<'_> {
-        self.finish_vec_run(&mut state.local_run);
+    pub(crate) fn finish_parallel_vecs(&mut self, mut state: ParallelVecs, alloc: Alloc<'_>) {
+        self.finish_vec_run(&mut state.local_run, alloc);
         if let Some(mut body) = state.body {
             if let Some(field) = body.field {
-                self.vec_run_entry(&mut body.run, field.vec, field.start, field.end);
+                self.vec_run_entry(&mut body.run, field.vec, field.start, field.end, alloc);
             }
-            self.finish_vec_run(&mut body.run);
+            self.finish_vec_run(&mut body.run, alloc);
         }
     }
 }

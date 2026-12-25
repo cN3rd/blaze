@@ -207,7 +207,8 @@ fn seal_and_mint_bv_proof<'a>(
     proof: ParamProof,
     builder: &BvBuilder<'a>,
     opts: BvOpts,
-) -> Result<(CertifiedParamProof<'a>, VerifiedArtifact<'a>), Guarded<'a, String>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(CertifiedParamProof<'a>, VerifiedArtifact<'a>), Guarded<'a, String>> {
     match prove_bv(builder, opts, alloc) {
         BvVerdict::Proved(lrat) => {
             let effects = EffectManifest::pure_total();
@@ -221,12 +222,12 @@ fn seal_and_mint_bv_proof<'a>(
                 alloc,
             );
             let verified = verify_pcc_envelope(&envelope, &effects, alloc)?;
-            let wire_text = serialize_envelope(&envelope);
+            let wire_text = serialize_envelope(&envelope, alloc);
             let env_hash = verified.envelope_blake3();
             let [a, b, c, d, e, f, g, h, ..] = env_hash;
             let fingerprint = u64::from_le_bytes([a, b, c, d, e, f, g, h]);
             let cert = LirProofCert {
-                pass_name: Guarded::from_str(item_name),
+                pass_name: Guarded::from_str(item_name, alloc),
                 export_text: wire_text,
                 axioms: None,
                 proof_steps: verified.checked_steps(),
@@ -264,7 +265,7 @@ impl<'a> CertifiedParamProof<'a> {
     ) -> Result<Self, ProveVerdict<'a>> {
         let Ok(idx_u32) = u32::try_from(param_idx) else {
             return Err(ProveVerdict::Refused {
-                reason: with alloc = alloc { Guarded::from_str("param_idx overflows u32") },
+                reason: { Guarded::from_str("param_idx overflows u32", alloc) },
             });
         };
         match prove_param_refinement(func, idx_u32, ParamFactKind::NonZero, opts, alloc) {
@@ -289,12 +290,12 @@ impl<'a> CertifiedParamProof<'a> {
     ) -> Result<Self, ProveVerdict<'a>> {
         if lo > hi {
             return Err(ProveVerdict::Refused {
-                reason: with alloc = alloc { Guarded::from_str("invalid empty range lo > hi") },
+                reason: { Guarded::from_str("invalid empty range lo > hi", alloc) },
             });
         }
         let Ok(idx_u32) = u32::try_from(param_idx) else {
             return Err(ProveVerdict::Refused {
-                reason: with alloc = alloc { Guarded::from_str("param_idx overflows u32") },
+                reason: { Guarded::from_str("param_idx overflows u32", alloc) },
             });
         };
         match prove_param_refinement(func, idx_u32, ParamFactKind::InRange { lo, hi }, opts, alloc)
@@ -322,7 +323,8 @@ impl<'a> CertifiedParamProof<'a> {
         param_bv: BvId,
         builder: &mut BvBuilder<'a>,
         opts: BvOpts,
-    ) -> Result<(Self, VerifiedArtifact<'a>), Guarded<'a, String>> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(Self, VerifiedArtifact<'a>), Guarded<'a, String>> {
         let Ok(param_idx_usize) = usize::try_from(param_idx) else {
             return Err(cert_text(alloc, format_args!(
                 "param_idx {param_idx} overflows usize for `{item_name}`"
@@ -357,6 +359,7 @@ impl<'a> CertifiedParamProof<'a> {
             proof,
             builder,
             opts,
+            alloc,
         )
     }
 
@@ -374,7 +377,8 @@ impl<'a> CertifiedParamProof<'a> {
         signed: bool,
         builder: &mut BvBuilder<'a>,
         opts: BvOpts,
-    ) -> Result<(Self, VerifiedArtifact<'a>), Guarded<'a, String>> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<(Self, VerifiedArtifact<'a>), Guarded<'a, String>> {
         let Ok(param_idx_usize) = usize::try_from(param_idx) else {
             return Err(cert_text(alloc, format_args!(
                 "param_idx {param_idx} overflows usize for `{item_name}`"
@@ -445,6 +449,7 @@ impl<'a> CertifiedParamProof<'a> {
             proof,
             builder,
             opts,
+            alloc,
         )
     }
 
@@ -1084,14 +1089,14 @@ fn apply_proofs<A: Allocator + Copy>(
 
     let mut hoist_into = super::scratch_vec::<crate::GuardedVec<'_, u32>>(blocks, wave_alloc);
     for _ in 0..blocks {
-        with alloc = wave_alloc { hoist_into.push(super::scratch_vec(0, wave_alloc)) };
+        { hoist_into.push(super::scratch_vec(0, wave_alloc)) };
     }
     let mut effective_block = blaze_own::LinearGuard::new(
-        with alloc = wave_alloc { blaze_own::cap::Vec::with_capacity(len) },
-        move |v: blaze_own::cap::Vec<_>| with alloc = wave_alloc { v.free() },
+        { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(len, alloc) },
+        move |v: blaze_own::cap::Vec<_>| { let alloc = wave_alloc; v.free(alloc) },
     );
     for v in 0..len {
-        with alloc = wave_alloc { effective_block.push(def_block_of(&view, &block_of, v)) };
+        { let alloc = wave_alloc; effective_block.push(def_block_of(&view, &block_of, v), alloc) };
     }
     let mut hoisted = super::scratch_filled(len, false, wave_alloc);
     let mut parent = super::scratch_filled(blocks, NONE, wave_alloc);
@@ -1125,7 +1130,7 @@ fn apply_proofs<A: Allocator + Copy>(
         }
 
         members.clear();
-        with alloc = wave_alloc { members.push(header) };
+        { members.push(header) };
         let mut cursor = 0;
         let mut loop_writes = at_bool(&writes, h);
         while cursor < members.len() {
@@ -1139,7 +1144,7 @@ fn apply_proofs<A: Allocator + Copy>(
                 if member != header {
                     set_at(&mut parent, to_idx(member), header);
                     loop_writes |= at_bool(&writes, to_idx(member));
-                    with alloc = wave_alloc { members.push(member) };
+                    { members.push(member) };
                 }
             }
         }
@@ -1190,7 +1195,7 @@ fn apply_proofs<A: Allocator + Copy>(
                 let dest = hoist_into.get_mut(to_idx(outside)).ok_or(SimplifyError::Refused {
                     inst, what: "invalid hoist destination",
                 })?;
-                with alloc = wave_alloc { dest.push(to_u32(inst)) };
+                { dest.push(to_u32(inst)) };
             }
         }
     }
@@ -1204,11 +1209,11 @@ fn apply_proofs<A: Allocator + Copy>(
     let mut active = super::scratch_vec::<AvailableCall>(0, wave_alloc);
     let mut dstack = super::scratch_vec::<u32>(0, wave_alloc);
     if call_count != 0 {
-        with alloc = wave_alloc { dstack.push(0) };
+        { dstack.push(0) };
     }
     while let Some(b) = dstack.pop() {
         for &child in dom.dom_children(b).iter().rev() {
-            with alloc = wave_alloc { dstack.push(child) };
+            { dstack.push(child) };
         }
         while let Some(entry) = active.last() {
             if dom.dominates(entry.block, b) {
@@ -1268,7 +1273,7 @@ fn apply_proofs<A: Allocator + Copy>(
                     bucket,
                     previous: head,
                 };
-                with alloc = wave_alloc { active.push(call) };
+                { active.push(call) };
                 if at_bool(&hoisted, inst) {
                     stats.pure_calls_hoisted += 1;
                 }
@@ -1316,7 +1321,7 @@ fn apply_proofs<A: Allocator + Copy>(
             |v| EmitVal::resolve(val_map, resolve_alias(&alias, v)),
             None,
             func,
-            |fix| with alloc = wave_alloc { val_fixups.push(fix) },
+            |fix| { val_fixups.push(fix) },
             edges,
         )
     };
@@ -1913,13 +1918,14 @@ mod tests {
         bv.add_assume(is_odd);
 
         let (certified, verified) = must_ok_msg(
-            with alloc = cert_alloc {
+            { let alloc = cert_alloc;
                 CertifiedParamProof::certify_non_zero_from_bv(
                     "odd_u32_nonzero",
                     0,
                     x,
                     &mut bv,
                     BvOpts::default_fast(),
+                    alloc,
                 )
             },
             "BV-LRAT + BLAZE-PCC-V1 must certify `(x & 1) == 1 => x != 0`",
@@ -2009,13 +2015,14 @@ mod tests {
         let is_even = bv_even.cmp(BvCmp::Eq, lsb_e, zero_e);
         bv_even.add_assume(is_even);
 
-        let false_nz = with alloc = cert_alloc {
+        let false_nz = { let alloc = cert_alloc;
             CertifiedParamProof::certify_non_zero_from_bv(
                 "even_u32_not_nonzero",
                 0,
                 xe,
                 &mut bv_even,
                 BvOpts::default_fast(),
+                alloc,
             )
         };
         let Err(err) = false_nz else {
@@ -2036,7 +2043,7 @@ mod tests {
         let t_le = bv_tight.cmp(BvCmp::Ule, xt, t200);
         let t_in = bv_tight.pred_and(t_ge, t_le);
         bv_tight.add_assume(t_in);
-        let bad_tight = with alloc = cert_alloc {
+        let bad_tight = { let alloc = cert_alloc;
             CertifiedParamProof::certify_range_from_bv(
                 "u32_range_too_tight",
                 0,
@@ -2046,11 +2053,12 @@ mod tests {
                 false,
                 &mut bv_tight,
                 BvOpts::default_fast(),
+                alloc,
             )
         };
         assert!(bad_tight.is_err(), "10..=200 must reject tighter range 10..=199");
 
-        let bad_neg = with alloc = cert_alloc {
+        let bad_neg = { let alloc = cert_alloc;
             CertifiedParamProof::certify_range_from_bv(
                 "u32_range_neg_lo",
                 0,
@@ -2060,6 +2068,7 @@ mod tests {
                 false,
                 &mut bv_tight,
                 BvOpts::default_fast(),
+                alloc,
             )
         };
         assert!(bad_neg.is_err(), "unsigned range must reject lo < 0");
@@ -2075,7 +2084,7 @@ mod tests {
         bv_range.add_assume(in_bounds);
 
         let (certified, verified) = must_ok_msg(
-            with alloc = cert_alloc {
+            { let alloc = cert_alloc;
                 CertifiedParamProof::certify_range_from_bv(
                     "u32_range_10_200",
                     0,
@@ -2085,6 +2094,7 @@ mod tests {
                     false,
                     &mut bv_range,
                     BvOpts::default_fast(),
+                    alloc,
                 )
             },
             "BV-LRAT + BLAZE-PCC-V1 must certify `10 <= x <= 200`",
@@ -2173,7 +2183,7 @@ mod tests {
         bv_signed.add_assume(s_in);
 
         let (cert_s, ver_s) = must_ok_msg(
-            with alloc = cert_alloc {
+            { let alloc = cert_alloc;
                 CertifiedParamProof::certify_range_from_bv(
                     "i32_signed_range_1_100",
                     0,
@@ -2183,6 +2193,7 @@ mod tests {
                     true,
                     &mut bv_signed,
                     BvOpts::default_fast(),
+                    alloc,
                 )
             },
             "BV-LRAT + BLAZE-PCC-V1 must certify signed `1 <= x <= 100`",

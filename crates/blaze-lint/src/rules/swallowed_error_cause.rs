@@ -29,7 +29,8 @@ pub(crate) const RULE: Module = Module {
 
 pub(crate) fn err_arm<'u>(
     v: &View<'u, '_>, i: usize, brace: Option<usize>, bindings: &mut Bindings<'u>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     if !v.punct(i + 1, b'(') {
         return;
     }
@@ -67,7 +68,7 @@ pub(crate) fn err_arm<'u>(
     if returns && matches!(v.kind(close + 1), Some(K::P(b';' | b',' | b'}')))
         || !returns && is_arm_value(v, body, close + 1)
     {
-        bindings.track(v, binding..binding + 1, v.span(i, pattern_end), Template::SwallowedErrorCause, 1, at + 2, close);
+        bindings.track(v, binding..binding + 1, v.span(i, pattern_end), Template::SwallowedErrorCause, 1, at + 2, close, alloc);
     }
 }
 

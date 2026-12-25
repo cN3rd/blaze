@@ -216,20 +216,20 @@ pub fn cuts_of_view<'g>(view: &FileItemsView<'_>, edition: Edition, g: Alloc<'g>
     let own = own_cut(view, None, edition, g);
     let own_cfg = fold_cfgs(None, view, None);
     // Each entry's chain, in the file's order: a parent comes before its entries.
-    with alloc = g {
-        let mut chain: Scratch<'_, (Cut, Option<ContentId>)> = Scratch::with_capacity(view.len());
-        let mut at = Scratch::new();
-        let mut cfgs = Scratch::new();
+    {
+        let mut chain: Scratch<'_, (Cut, Option<ContentId>)> = Scratch::with_capacity(view.len(), g);
+        let mut at = Scratch::new(g);
+        let mut cfgs = Scratch::new(g);
         for entry in view.items() {
             let (above, above_cfg) = entry.parent.and_then(|parent| chain.get(parent.at()).copied()).unwrap_or((own, own_cfg));
             let cut = above.and(own_cut(view, Some(&entry.item), edition, g));
             let cfg = fold_cfgs(above_cfg, view, Some(&entry.item));
-            chain.push((cut, cfg));
+            chain.push((cut, cfg), g);
             if cut != Cut::HOLDS {
-                at.push((entry.range.start, cut));
+                at.push((entry.range.start, cut), g);
             }
             if let Some(digest) = cfg {
-                cfgs.push((entry.range.start, digest));
+                cfgs.push((entry.range.start, digest), g);
             }
         }
         // FileItemsView::read checks parent containment and sibling order.

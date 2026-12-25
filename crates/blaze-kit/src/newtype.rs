@@ -176,6 +176,8 @@ macro_rules! newtype {
             len: $delta,
         }
 
+        // `pub` methods are the type's API at whatever reach the caller gives it.
+        #[allow(unreachable_pub)]
         impl $point {
             pub const ZERO: Self = Self(0);
 
@@ -251,6 +253,7 @@ macro_rules! newtype {
             }
         }
 
+        #[allow(unreachable_pub)]
         impl $delta {
             pub const ZERO: Self = Self(0);
             pub const ONE: Self = Self(1);
@@ -395,6 +398,7 @@ macro_rules! newtype {
             }
         }
 
+        #[allow(unreachable_pub)]
         impl $span {
             pub const EMPTY: Self = Self { start: $point::ZERO, len: $delta::ZERO };
 
@@ -492,6 +496,7 @@ macro_rules! newtype {
         #[repr(transparent)]
         $vis struct $name($ty);
 
+        #[allow(unreachable_pub)]
         impl $name {
             pub const ZERO: Self = Self(0);
             pub const ONE: Self = Self(1);
@@ -599,6 +604,7 @@ macro_rules! newtype {
         #[repr(transparent)]
         $vis struct $name($ty);
 
+        #[allow(unreachable_pub)]
         impl $name {
             #[inline(always)]
             pub const fn new(raw: $ty) -> Self {
@@ -639,6 +645,7 @@ macro_rules! newtype {
         #[repr(transparent)]
         $vis struct $name($inner);
 
+        #[allow(unreachable_pub)]
         impl $name {
             #[inline(always)]
             $vis const fn new(inner: $inner) -> Self {
@@ -673,6 +680,7 @@ macro_rules! newtype {
         #[repr(transparent)]
         $vis struct $name($inner);
 
+        #[allow(unreachable_pub)]
         impl $name {
             #[inline(always)]
             $vis const fn new(inner: $inner) -> Self {

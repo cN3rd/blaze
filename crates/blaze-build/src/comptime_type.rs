@@ -91,11 +91,12 @@ impl Entry {
         name: Name,
         payload: SynthVariantFields<'_>,
         resolve: &mut impl FnMut(ContentId) -> Option<PTy>,
-    ) -> Result<(), Error> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), Error> {
         let start = column(self.fields.len())?;
         let mut field = |name, id| -> Result<(), Error> {
             let ty = resolve(id).ok_or(Error::MissingFieldType(id))?;
-            self.fields.try_push(Field { name, ty }).map_err(|r| Error::Alloc(r.why))
+            self.fields.try_push(Field { name, ty }, alloc).map_err(|r| Error::Alloc(r.why))
         };
         let (ctor, count) = match payload {
             SynthVariantFields::Unit => (CtorKind::Unit, 0),
@@ -113,7 +114,7 @@ impl Entry {
             }
         };
         let fields = List { start, len: column(count)? };
-        self.variants.try_push(Variant { key, name, ctor, is_cold: false, fields })
+        self.variants.try_push(Variant { key, name, ctor, is_cold: false, fields }, alloc)
             .map_err(|r| Error::Alloc(r.why))
     }
 }
@@ -187,13 +188,14 @@ impl<'w> ComptimeTypes<'w> {
         occupied: &dyn Fn(ItemKey) -> bool,
         key: ItemKey,
         row: Option<usize>,
-    ) -> Result<(), Error> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), Error> {
         if crate::synthetic_item::is_synthetic_item_key(key)
             || occupied(key) || index.contains_key(&key)
         {
             return Err(Error::Collision(key));
         }
-        index.try_insert(key, row).map(|_| ()).map_err(|r| Error::Alloc(r.why))
+        index.try_insert(key, row, alloc).map(|_| ()).map_err(|r| Error::Alloc(r.why))
     }
 
     /// Publish an evaluator descriptor through type checking and build. The
@@ -205,11 +207,12 @@ impl<'w> ComptimeTypes<'w> {
         key: ComptimeTypeKey,
         def: ComptimeTypeDef<'_>,
         resolve: impl FnMut(ContentId) -> Option<PTy>,
-    ) -> Result<Registered, Error> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Registered, Error> {
         let edition = edition.ok_or(Error::Resolver(ComptimeTypeError::RequiresBlazeEdition))?;
-        resolver.register_comptime_type(key, def, edition.rust(), edition.default_extensions())
+        resolver.register_comptime_type(key, def, edition.rust(), edition.default_extensions(), alloc)
             .map_err(Error::Resolver)?;
-        self.intern(key, def, resolve)
+        self.intern(key, def, resolve, alloc)
     }
 
     /// Evaluate with the caller's engine. Typeck does not re-export TypeKey,
@@ -228,7 +231,8 @@ impl<'w> ComptimeTypes<'w> {
         def: impl FnOnce(&'d ComptimeTypeResolver, &ResolvedNominalComptimeType)
             -> Result<ComptimeTypeDef<'d>, Error>,
         resolve: impl FnMut(ContentId) -> Option<PTy>,
-    ) -> Result<Registered, Error> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Registered, Error> {
         let edition = edition.ok_or(Error::Resolver(ComptimeTypeError::RequiresBlazeEdition))?;
         // Infer the private import from typeck's public digest signature.
         fn blank_key<K: Default>(_: fn(K, &[&str]) -> [u8; 32]) -> K { K::default() }
@@ -236,6 +240,7 @@ impl<'w> ComptimeTypes<'w> {
         function_key.0 = function.0;
         let result = resolver.eval_comptime_fn_call(
             hook, function_key, args, limits, edition.rust(), edition.default_extensions(), alias_name,
+            alloc,
         ).map_err(Error::Resolver)?;
         let result = crate::guarded::guard(result, alloc);
         let resolver: &'d ComptimeTypeResolver = resolver;
@@ -248,6 +253,7 @@ impl<'w> ComptimeTypes<'w> {
         let descriptor = def(resolver, &result.0)?;
         self.intern_evaluated(
             resolver, key, result.0.synth_id, &result.0.resolved, descriptor, resolve,
+            alloc,
         )
     }
 
@@ -261,7 +267,8 @@ impl<'w> ComptimeTypes<'w> {
         result: &ResolvedComptimeType,
         def: ComptimeTypeDef<'_>,
         resolve: impl FnMut(ContentId) -> Option<PTy>,
-    ) -> Result<Registered, Error> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Registered, Error> {
         let previous = resolver.nominal_types().digest(id).ok_or(SynthTypeError::MissingDigest { id })?;
         let incoming = def.canonicalize(key)?;
         if previous != incoming {
@@ -285,7 +292,7 @@ impl<'w> ComptimeTypes<'w> {
             }
             ResolvedComptimeType::FieldType(_) => return Err(Error::NotNominal),
         };
-        self.materialize(key, def, Some(checked), resolve)
+        self.materialize(key, def, Some(checked), resolve, alloc)
     }
 
     /// Bind an already checked arena item to its AIR identity. Typeck retains
@@ -301,7 +308,8 @@ impl<'w> ComptimeTypes<'w> {
         comptime_args_digest: [u8; 32],
         def: ComptimeTypeDef<'_>,
         resolve: impl FnMut(ContentId) -> Option<PTy>,
-    ) -> Result<Registered, Error> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Registered, Error> {
         let blaze = edition.ok_or(Error::Resolver(ComptimeTypeError::RequiresBlazeEdition))?;
         let (ty, function) = match result {
             ResolvedComptimeType::Struct(s) => {
@@ -326,9 +334,9 @@ impl<'w> ComptimeTypes<'w> {
         // Typeck records the call before returning a resolved item. Lowering
         // an unknown key would publish this item under unrelated arguments.
         let id = resolver.nominal_types().lookup(key).ok_or(Error::WrongArena)?;
-        resolver.lower_comptime_type(ty, comptime_args_digest, blaze.rust(), blaze.default_extensions())
+        resolver.lower_comptime_type(ty, comptime_args_digest, blaze.rust(), blaze.default_extensions(), alloc)
             .map_err(Error::Resolver)?;
-        self.intern_evaluated(resolver, key, id, result, def, resolve)
+        self.intern_evaluated(resolver, key, id, result, def, resolve, alloc)
     }
 
     /// Register an evaluator descriptor. The resolver must return
@@ -338,8 +346,9 @@ impl<'w> ComptimeTypes<'w> {
         key: ComptimeTypeKey,
         def: ComptimeTypeDef<'_>,
         resolve: impl FnMut(ContentId) -> Option<PTy>,
-    ) -> Result<Registered, Error> using alloc: Alloc<'_> {
-        self.materialize(key, def, None, resolve)
+        alloc: Alloc<'_>,
+    ) -> Result<Registered, Error> {
+        self.materialize(key, def, None, resolve, alloc)
     }
 
     fn materialize(
@@ -348,8 +357,9 @@ impl<'w> ComptimeTypes<'w> {
         def: ComptimeTypeDef<'_>,
         checked: Option<ContentId>,
         mut resolve: impl FnMut(ContentId) -> Option<PTy>,
-    ) -> Result<Registered, Error> using alloc: Alloc<'_> {
-        let (id, _) = self.nominal.intern(key, def)?;
+        alloc: Alloc<'_>,
+    ) -> Result<Registered, Error> {
+        let (id, _) = self.nominal.intern(key, def, alloc)?;
         let digest = self.nominal.digest(id).ok_or(SynthTypeError::MissingDigest { id })?;
         // AIR hashes the function, arguments and definition in its own domain.
         let item = ItemKey(digest.fingerprint().0);
@@ -362,7 +372,7 @@ impl<'w> ComptimeTypes<'w> {
                     return Err(Error::WrongArena);
                 }
                 if let Some(key) = alias.filter(|_| entry.checked.is_none()) {
-                    Self::claim(&mut self.index, self.occupied, key, Some(row))?;
+                    Self::claim(&mut self.index, self.occupied, key, Some(row), alloc)?;
                 }
                 entry.checked = checked;
             }
@@ -379,31 +389,31 @@ impl<'w> ComptimeTypes<'w> {
         let mut field_type = |id| resolve(id).filter(|&t| self.types.get(t).is_some());
         match def {
             ComptimeTypeDef::Struct(s) => {
-                entry.variant(item, Name::of("Self"), SynthVariantFields::Struct(s.fields), &mut field_type)?;
+                entry.variant(item, Name::of("Self"), SynthVariantFields::Struct(s.fields), &mut field_type, alloc)?;
             }
             ComptimeTypeDef::Enum(e) => {
                 for v in e.variants {
                     let mut h = Hasher::new("blaze-build comptime variant v1");
                     h.id(&digest).part(v.name.as_bytes());
                     let key = ItemKey(h.finish().fingerprint().0);
-                    entry.variant(key, Name::of(v.name), v.fields, &mut field_type)?;
-                    entry.discriminants.try_push(v.discriminant).map_err(|r| r.why)?;
+                    entry.variant(key, Name::of(v.name), v.fields, &mut field_type, alloc)?;
+                    entry.discriminants.try_push(v.discriminant, alloc).map_err(|r| r.why)?;
                 }
             }
         }
         let row = self.entries.len();
         // Publish the complete set of keys or roll back just this insertion.
         for (n, (key, target)) in entry.keys(item, alias, row).enumerate() {
-            if let Err(error) = Self::claim(&mut self.index, self.occupied, key, target) {
+            if let Err(error) = Self::claim(&mut self.index, self.occupied, key, target, alloc) {
                 for (prior, _) in entry.keys(item, alias, row).take(n) {
-                    self.index.remove(&prior);
+                    self.index.remove(&prior, alloc);
                 }
                 return Err(error);
             }
         }
-        if let Err(refused) = self.entries.try_push(LinearGuard::dismiss(entry)) {
+        if let Err(refused) = self.entries.try_push(LinearGuard::dismiss(entry), alloc) {
             for (prior, _) in refused.value.keys(item, alias, row) {
-                self.index.remove(&prior);
+                self.index.remove(&prior, alloc);
             }
             refused.value.drop_with(alloc);
             return Err(Error::Alloc(refused.why));

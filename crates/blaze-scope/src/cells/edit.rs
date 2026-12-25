@@ -273,7 +273,7 @@ impl<R: MemberRefusalOf> MemberRefusalOf for OneGroupRefusal<R> {
 }
 
 /// The most widenings one [`OneGroup::solve`] takes.
-pub const MOST_WIDENINGS: usize = 64;
+pub(super) const MOST_WIDENINGS: usize = 64;
 
 impl<'a, R: core::fmt::Debug + MemberRefusalOf, F:FnMut(Members<'_>) -> Result<Solved<'a>, R>> GroupSolver<'a> for OneGroup<'a, F> {
     type Refusal = OneGroupRefusal<R>;
@@ -287,7 +287,7 @@ impl<'a, R: core::fmt::Debug + MemberRefusalOf, F:FnMut(Members<'_>) -> Result<S
             // The newest record goes on: the texts of one edit are fixed, so the record a solve
             // ended with is the tree of those texts.
             self.tree = Some(tree);
-            let more = with alloc = self.alloc { closing(&asked, &got, records) };
+            let more = { closing(&asked, &got, records, self.alloc) };
             if more.is_empty() {
                 return Ok(got);
             }
@@ -318,7 +318,7 @@ fn include_readers<'a, K: Copy + Ord>(
 
 /// The modules outside `asked` on a cycle of reads with it: of the groups `got`'s reads reach
 /// through the records, those that read back into `asked`. Each group visited once.
-fn closing<'a>(asked: &[ItemKey], got: &[NameGroup<'a>], records: &dyn GroupRecords) -> GuardedVec<'a, ItemKey> using alloc: Alloc<'a> {
+fn closing<'a>(asked: &[ItemKey], got: &[NameGroup<'a>], records: &dyn GroupRecords, alloc: Alloc<'a>) -> GuardedVec<'a, ItemKey> {
     let inside = |k: ItemKey| asked.binary_search(&k).is_ok();
     // Forward: each group outside reached, by its first member.
     let mut reached: ABTreeMap<'a, ItemKey, GroupRef<'_>> = ABTreeMap::new_in(alloc);

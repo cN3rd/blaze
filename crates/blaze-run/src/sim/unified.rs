@@ -81,8 +81,8 @@ fn signature_precedence_and_plan_identity() {
 #[test]
 fn affected_dispatches_append_changed_and_unrecorded_entries_in_id_order() {
     let alloc = heap().alloc();
-    with alloc = alloc {
-        let mut tests = Tests::new();
+    {
+        let mut tests = Tests::new(alloc);
         let new = UnifiedDispatch::from_facts(TEST, UNIT);
         let old = UnifiedDispatch::from_facts(TestId([2; 32]), TYPED);
         let changed = CodeId([3; 32]);
@@ -98,7 +98,7 @@ fn affected_dispatches_append_changed_and_unrecorded_entries_in_id_order() {
         tests.declare_unified(old);
         assert_eq!(tests.verdict(old.test()), Some(Verdict::Passed));
         let mut out = guard(cap::Vec::new(), alloc);
-        tests.affected_dispatches(&[], &mut out.0);
+        tests.affected_dispatches(&[], &mut out.0, alloc);
         assert_eq!(out.0.as_slice(), &[unit]);
         let updated = old.with_shrink_runs(17);
         tests.declare_unified(updated);
@@ -108,15 +108,15 @@ fn affected_dispatches_append_changed_and_unrecorded_entries_in_id_order() {
         assert_eq!(tests.kind_of(old.test()), Some(UnifiedTestKind::Property));
         assert_eq!(tests.verdict(old.test()), None);
         let mut ids = guard(cap::Vec::new(), alloc);
-        tests.affected(&[], &mut ids.0);
+        tests.affected(&[], &mut ids.0, alloc);
         assert_eq!(ids.0.as_slice(), &[new.test(), updated.test(), legacy]);
-        tests.affected_dispatches(&[], &mut out.0);
+        tests.affected_dispatches(&[], &mut out.0, alloc);
         assert_eq!(out.0.as_slice(), &[unit, new, updated, unit]);
         assert!(tests.record_unified(updated, Verdict::Passed, &[]));
         let recorded = TestId([5; 32]);
         tests.record(recorded, Verdict::Passed, &[changed]);
         assert_eq!(tests.kind_of(recorded), Some(UnifiedTestKind::Unit));
-        tests.affected_dispatches(&[changed, changed], &mut out.0);
+        tests.affected_dispatches(&[changed, changed], &mut out.0, alloc);
         let affected = UnifiedDispatch::from_facts(recorded, UNIT);
         assert_eq!(out.0.as_slice(), &[unit, new, updated, unit, new, unit, affected]);
     }
@@ -125,15 +125,15 @@ fn affected_dispatches_append_changed_and_unrecorded_entries_in_id_order() {
 #[test]
 fn legacy_record_cannot_settle_a_redeclared_simulation() {
     let alloc = heap().alloc();
-    with alloc = alloc {
-        let mut suite = Tests::new();
+    {
+        let mut suite = Tests::new(alloc);
         let code = CodeId([3; 32]);
         suite.declare(TEST);
         suite.declare_unified(STRICT);
         suite.record(TEST, Verdict::Passed, &[code]);
         assert_eq!(suite.verdict(TEST), None);
         let mut out = guard(cap::Vec::new(), alloc);
-        suite.affected_dispatches(&[], &mut out.0);
+        suite.affected_dispatches(&[], &mut out.0, alloc);
         assert_eq!(out.0.as_slice(), &[STRICT]);
     }
 }
@@ -141,8 +141,8 @@ fn legacy_record_cannot_settle_a_redeclared_simulation() {
 #[test]
 fn stale_unit_completion_cannot_settle_a_redeclared_simulation() {
     let alloc = heap().alloc();
-    with alloc = alloc {
-        let mut tests = Tests::new();
+    {
+        let mut tests = Tests::new(alloc);
         let unit = UnifiedDispatch::from_facts(TEST, UNIT);
         let strict = UnifiedDispatch::from_facts(TEST, SIM.with_error_union_variants(2))
             .with_require_full_recovery(true);
@@ -152,7 +152,7 @@ fn stale_unit_completion_cannot_settle_a_redeclared_simulation() {
         assert!(!tests.record_unified(unit, Verdict::Passed, &entered));
         assert_eq!(tests.verdict(TEST), None);
         let mut out = guard(cap::Vec::new(), alloc);
-        tests.affected_dispatches(&[], &mut out.0);
+        tests.affected_dispatches(&[], &mut out.0, alloc);
         assert_eq!(out.0.as_slice(), &[strict]);
         assert!(tests.record_unified(strict, Verdict::Passed, &entered));
         assert_eq!(tests.verdict(TEST), Some(Verdict::Passed));
@@ -162,18 +162,18 @@ fn stale_unit_completion_cannot_settle_a_redeclared_simulation() {
 #[test]
 fn only_property_and_simulation_entries_get_a_shrinker() {
     assert_eq!(UnifiedDispatch::DEFAULT_SHRINK_RUNS, PropertyConfig::DEFAULT.most_shrink_runs);
-    with alloc = heap().alloc() {
+    { let alloc = heap().alloc();
         let config = PropertyConfig { most_shrink_runs: 23 };
         let typed = UnifiedDispatch::from_facts(TEST, TYPED).with_shrink_runs(23);
-        let direct = Property::new(TEST, config);
-        let unified = must_some(Property::for_unified(typed), "typed property");
+        let direct = Property::new(TEST, config, alloc);
+        let unified = must_some(Property::for_unified(typed, alloc), "typed property");
         assert_eq!(direct.dispatch(), typed);
         assert_eq!(unified.dispatch(), direct.dispatch());
         for facts in [UNIT, BENCH] {
             let dispatch = UnifiedDispatch::from_facts(TEST, facts);
             assert_eq!(dispatch.with_shrink_runs(23).shrink_runs(), 0);
             assert_eq!(PropertyConfig::for_unified(dispatch), None);
-            assert!(Property::for_unified(dispatch).is_none());
+            assert!(Property::for_unified(dispatch, alloc).is_none());
             assert!(sim_check_plan(dispatch).is_none());
         }
         for facts in [TYPED, SIM] {
@@ -181,7 +181,7 @@ fn only_property_and_simulation_entries_get_a_shrinker() {
             assert_eq!(PropertyConfig::for_unified(dispatch), Some(PropertyConfig::DEFAULT));
             let limited = dispatch.with_shrink_runs(23);
             assert_eq!(PropertyConfig::for_unified(limited), Some(config));
-            let property = must_some(Property::for_unified(limited), "shrinkable signature");
+            let property = must_some(Property::for_unified(limited, alloc), "shrinkable signature");
             assert_eq!(property.test(), TEST);
             assert_eq!(property.dispatch(), limited);
             assert_eq!(property.sim_check_plan(), sim_check_plan(limited));
@@ -197,8 +197,8 @@ fn simulation_dispatch_requires_recovery_for_each_error_variant() {
 
     let dispatch = UnifiedDispatch::from_facts(TEST, SIM.with_error_union_variants(2))
         .with_shrink_runs(17);
-    let plan = with alloc = heap().alloc() {
-        let property = must_some(Property::for_unified(dispatch), "simulation property");
+    let plan = { let alloc = heap().alloc();
+        let property = must_some(Property::for_unified(dispatch, alloc), "simulation property");
         must_some(property.sim_check_plan(), "simulation plan").with_cases(1)
     };
     assert_eq!(plan.shrink_runs(), 17);

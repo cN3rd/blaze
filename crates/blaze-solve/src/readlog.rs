@@ -80,7 +80,7 @@ impl<'a> SegLog<'a> {
         let i = crate::index(id);
         crate::error::row(i)?;
         if i >= columns.last.len() {
-            with alloc = alloc { columns.last.try_resize(i + 1, NONE).map_err(SolveError::Allocation)?; }
+            columns.last.try_resize(i + 1, NONE, alloc).map_err(SolveError::Allocation)?;
         }
         let last = columns.last.get_mut(i).ok_or(SolveError::Limit(crate::error::Limit::Table))?;
         let p = *last;
@@ -88,11 +88,9 @@ impl<'a> SegLog<'a> {
             return Ok(());
         }
         let at = crate::error::row(columns.log.len())?;
-        with alloc = alloc {
-            columns.prev.try_reserve(1).map_err(SolveError::Allocation)?;
-            columns.log.try_push(id).map_err(|e| SolveError::Allocation(e.why))?;
-            columns.prev.push(p);
-        };
+        columns.prev.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
+        columns.log.try_push(id, alloc).map_err(|e| SolveError::Allocation(e.why))?;
+        columns.prev.push(p, alloc);
         *last = at;
         Ok(())
     }
@@ -172,8 +170,8 @@ impl<'a> ReadLog<'a> {
         }
         let id = crate::error::row(self.rows.0.len())?;
         self.ids.try_reserve(1).map_err(SolveError::Allocation)?;
-        with alloc = self.rows.1 {
-            self.rows.0.try_push(r).map_err(|e| SolveError::Allocation(e.why))?;
+        { let alloc = self.rows.1;
+            self.rows.0.try_push(r, alloc).map_err(|e| SolveError::Allocation(e.why))?;
         }
         self.ids.insert(r, id);
         Ok(id)

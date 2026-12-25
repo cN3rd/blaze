@@ -5,9 +5,9 @@
 
 use blaze_own::{Alloc, Vec};
 
-pub type Bytes = Vec<u8, Alloc<'static>>;
+pub(crate) type Bytes = Vec<u8, Alloc<'static>>;
 
-pub fn bytes() -> Bytes {
+pub(crate) fn bytes() -> Bytes {
     Vec::new_in(Alloc::global())
 }
 
@@ -41,7 +41,7 @@ fn name16(v: &mut Bytes, name: &[u8]) {
 
 // ---- Mach-O ----
 
-pub struct MachSection<'t> {
+pub(crate) struct MachSection<'t> {
     pub segment: &'t [u8],
     pub name: &'t [u8],
     pub flags: u32,
@@ -53,7 +53,7 @@ pub struct MachSection<'t> {
 
 /// `value` is section-relative for an `N_SECT` symbol (the builder adds the section's address),
 /// the raw `n_value` otherwise.
-pub struct MachSymbol<'t> {
+pub(crate) struct MachSymbol<'t> {
     pub name: &'t [u8],
     pub n_type: u8,
     pub n_sect: u8,
@@ -62,12 +62,12 @@ pub struct MachSymbol<'t> {
 }
 
 /// `relocation_info`'s second word: `r_symbolnum:24 r_pcrel:1 r_length:2 r_extern:1 r_type:4`.
-pub fn reloc_word(symbolnum: u32, pcrel: bool, length: u32, external: bool, kind: u32) -> u32 {
+pub(crate) fn reloc_word(symbolnum: u32, pcrel: bool, length: u32, external: bool, kind: u32) -> u32 {
     (symbolnum & 0x00ff_ffff) | (u32::from(pcrel) << 24) | (length << 25) | (u32::from(external) << 27) | (kind << 28)
 }
 
 /// The address each section gets: in order from 0, each aligned to its alignment.
-pub fn macho_addresses(sections: &[MachSection<'_>]) -> Vec<u64, Alloc<'static>> {
+pub(crate) fn macho_addresses(sections: &[MachSection<'_>]) -> Vec<u64, Alloc<'static>> {
     let mut out = Vec::new_in(Alloc::global());
     let mut addr = 0usize;
     for s in sections {
@@ -78,7 +78,7 @@ pub fn macho_addresses(sections: &[MachSection<'_>]) -> Vec<u64, Alloc<'static>>
     out
 }
 
-pub fn macho(sections: &[MachSection<'_>], symbols: &[MachSymbol<'_>]) -> Bytes {
+pub(crate) fn macho(sections: &[MachSection<'_>], symbols: &[MachSymbol<'_>]) -> Bytes {
     let n = sections.len();
     let sizeofcmds = 72 + 80 * n + 24;
     let addresses = macho_addresses(sections);
@@ -179,7 +179,7 @@ pub fn macho(sections: &[MachSection<'_>], symbols: &[MachSymbol<'_>]) -> Bytes 
 
 // ---- ELF ----
 
-pub struct ElfSection<'t> {
+pub(crate) struct ElfSection<'t> {
     pub name: &'t [u8],
     pub kind: u32,
     pub flags: u64,
@@ -190,7 +190,7 @@ pub struct ElfSection<'t> {
     pub entsize: u64,
 }
 
-pub struct ElfSymbol<'t> {
+pub(crate) struct ElfSymbol<'t> {
     pub name: &'t [u8],
     pub info: u8,
     pub other: u8,
@@ -200,7 +200,7 @@ pub struct ElfSymbol<'t> {
 }
 
 /// `.symtab`'s and `.strtab`'s contents for `symbols` (the null symbol 0 is added first).
-pub fn elf_symtab(symbols: &[ElfSymbol<'_>]) -> (Bytes, Bytes) {
+pub(crate) fn elf_symtab(symbols: &[ElfSymbol<'_>]) -> (Bytes, Bytes) {
     let mut table = bytes();
     let mut strings = bytes();
     strings.push(0);
@@ -222,7 +222,7 @@ pub fn elf_symtab(symbols: &[ElfSymbol<'_>]) -> (Bytes, Bytes) {
 }
 
 /// `Elf64_Rela` entries: `(r_offset, symbol, type, r_addend)`.
-pub fn elf_rela(entries: &[(u64, u32, u32, i64)]) -> Bytes {
+pub(crate) fn elf_rela(entries: &[(u64, u32, u32, i64)]) -> Bytes {
     let mut v = bytes();
     for &(offset, symbol, kind, addend) in entries {
         put64(&mut v, offset);
@@ -233,7 +233,7 @@ pub fn elf_rela(entries: &[(u64, u32, u32, i64)]) -> Bytes {
 }
 
 /// `SHT_GROUP` contents: the flag word, then the member section indexes.
-pub fn elf_group(flags: u32, members: &[u32]) -> Bytes {
+pub(crate) fn elf_group(flags: u32, members: &[u32]) -> Bytes {
     let mut v = bytes();
     put32(&mut v, flags);
     for &m in members {
@@ -244,7 +244,7 @@ pub fn elf_group(flags: u32, members: &[u32]) -> Bytes {
 
 /// An ELF64 AArch64 `ET_REL`: section 0 is the null header, `sections` are 1.., and
 /// `.shstrtab` is appended as the last section.
-pub fn elf(sections: &[ElfSection<'_>]) -> Bytes {
+pub(crate) fn elf(sections: &[ElfSection<'_>]) -> Bytes {
     let mut shstrtab = bytes();
     shstrtab.push(0);
     let mut names = Vec::new_in(Alloc::global());
@@ -316,14 +316,14 @@ pub fn elf(sections: &[ElfSection<'_>]) -> Bytes {
 
 // ---- ar ----
 
-pub struct Ar {
+pub(crate) struct Ar {
     pub bytes: Bytes,
     /// Each member header's offset, in the order written.
     pub offsets: Vec<u32, Alloc<'static>>,
 }
 
 impl Ar {
-    pub fn start() -> Ar {
+    pub(crate) fn start() -> Ar {
         let mut bytes = bytes();
         bytes.extend_from_slice(b"!<arch>\n");
         Ar { bytes, offsets: Vec::new_in(Alloc::global()) }
@@ -331,7 +331,7 @@ impl Ar {
 
     /// One member: `name` as it stands in `ar_name` (`#1/12`, `foo.o/`, `/0`, `//`), and its
     /// data (a BSD long name's bytes included by the caller).
-    pub fn member(&mut self, name: &[u8], data: &[u8]) {
+    pub(crate) fn member(&mut self, name: &[u8], data: &[u8]) {
         self.offsets.push(self.bytes.len() as u32);
         field(&mut self.bytes, name, 16);
         field(&mut self.bytes, b"0", 12);

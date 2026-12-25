@@ -253,7 +253,7 @@ pub(crate) fn parse_pattern_internal<A: Allocator + Copy>(
     }
 
     let scratch = Erased::new(&storage);
-    with alloc = scratch.handle() { parse_with_stacks(pattern, limits, options, storage, plant) }
+    { let alloc = scratch.handle(); parse_with_stacks(pattern, limits, options, storage, plant, alloc) }
 }
 
 fn parse_with_stacks<A: Allocator + Copy>(
@@ -262,7 +262,8 @@ fn parse_with_stacks<A: Allocator + Copy>(
     options: ParseOptions,
     storage: A,
     plant: RegexPlant,
-) -> Result<Ast<A>, RegexError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Ast<A>, RegexError> {
     let initial_flags = Flags::from_options(options);
 
     let mut nodes: Vec<Node, A> = Vec::new_in(storage);
@@ -284,7 +285,8 @@ fn parse_with_stacks<A: Allocator + Copy>(
             seq_start: 0,
             alt_start: 0,
             can_quantify: false,
-        })
+        },
+        alloc)
         .map_err(|r| RegexError::alloc(r.why))?;
 
     let mut flags = initial_flags;
@@ -315,7 +317,8 @@ fn parse_with_stacks<A: Allocator + Copy>(
                                     seq_start: seq_stack.len(),
                                     alt_start: alt_stack.len(),
                                     can_quantify: false,
-                                })
+                                },
+                                alloc)
                                 .map_err(|r| RegexError::alloc(r.why))?;
                         }
                         // Lookahead `(?=...)` / `(?!...)` is non-regular.
@@ -346,6 +349,7 @@ fn parse_with_stacks<A: Allocator + Copy>(
                                 &mut declarations,
                                 &mut named_captures,
                                 &mut capture_names,
+                                alloc,
                             )?;
                             frames
                                 .try_push(GroupFrame {
@@ -355,7 +359,8 @@ fn parse_with_stacks<A: Allocator + Copy>(
                                     seq_start: seq_stack.len(),
                                     alt_start: alt_stack.len(),
                                     can_quantify: false,
-                                })
+                                },
+                                alloc)
                                 .map_err(|r| RegexError::alloc(r.why))?;
                         }
                         // Python-style named capture `(?P<name>...)`.
@@ -374,6 +379,7 @@ fn parse_with_stacks<A: Allocator + Copy>(
                                 &mut declarations,
                                 &mut named_captures,
                                 &mut capture_names,
+                                alloc,
                             )?;
                             frames
                                 .try_push(GroupFrame {
@@ -383,7 +389,8 @@ fn parse_with_stacks<A: Allocator + Copy>(
                                     seq_start: seq_stack.len(),
                                     alt_start: alt_stack.len(),
                                     can_quantify: false,
-                                })
+                                },
+                                alloc)
                                 .map_err(|r| RegexError::alloc(r.why))?;
                         }
                         Some(_) | None => {
@@ -399,7 +406,8 @@ fn parse_with_stacks<A: Allocator + Copy>(
                                         seq_start: seq_stack.len(),
                                         alt_start: alt_stack.len(),
                                         can_quantify: false,
-                                    })
+                                    },
+                                    alloc)
                                     .map_err(|r| RegexError::alloc(r.why))?;
                             } else if let Some(top) = frames.last_mut() {
                                 top.can_quantify = false;
@@ -417,7 +425,8 @@ fn parse_with_stacks<A: Allocator + Copy>(
                             seq_start: seq_stack.len(),
                             alt_start: alt_stack.len(),
                             can_quantify: false,
-                        })
+                        },
+                        alloc)
                         .map_err(|r| RegexError::alloc(r.why))?;
                 }
             }
@@ -435,7 +444,7 @@ fn parse_with_stacks<A: Allocator + Copy>(
                     frame.seq_start,
                     offset,
                 )?;
-                alt_stack.try_push(branch).map_err(|r| RegexError::alloc(r.why))?;
+                alt_stack.try_push(branch, alloc).map_err(|r| RegexError::alloc(r.why))?;
                 let inner = finish_alternation(
                     &mut nodes,
                     &mut children,
@@ -448,7 +457,7 @@ fn parse_with_stacks<A: Allocator + Copy>(
                     None => inner,
                 };
                 flags = frame.saved_flags;
-                seq_stack.try_push(group_node).map_err(|r| RegexError::alloc(r.why))?;
+                seq_stack.try_push(group_node, alloc).map_err(|r| RegexError::alloc(r.why))?;
                 if let Some(parent) = frames.last_mut() {
                     parent.can_quantify = true;
                 }
@@ -464,12 +473,12 @@ fn parse_with_stacks<A: Allocator + Copy>(
                     frame.seq_start,
                     offset,
                 )?;
-                alt_stack.try_push(branch).map_err(|r| RegexError::alloc(r.why))?;
+                alt_stack.try_push(branch, alloc).map_err(|r| RegexError::alloc(r.why))?;
                 frame.can_quantify = false;
             }
             '.' => {
                 let id = push_node(&mut nodes, Node::AnyChar { dot_all: flags.dot_all }, offset)?;
-                push_atom(&mut frames, &mut seq_stack, id)?;
+                push_atom(&mut frames, &mut seq_stack, id, alloc)?;
             }
             '^' => {
                 let kind = if flags.multi_line {
@@ -478,7 +487,7 @@ fn parse_with_stacks<A: Allocator + Copy>(
                     AnchorKind::StartText
                 };
                 let id = push_node(&mut nodes, Node::Anchor(kind), offset)?;
-                push_atom(&mut frames, &mut seq_stack, id)?;
+                push_atom(&mut frames, &mut seq_stack, id, alloc)?;
             }
             '$' => {
                 let kind = if flags.multi_line {
@@ -487,7 +496,7 @@ fn parse_with_stacks<A: Allocator + Copy>(
                     AnchorKind::EndText
                 };
                 let id = push_node(&mut nodes, Node::Anchor(kind), offset)?;
-                push_atom(&mut frames, &mut seq_stack, id)?;
+                push_atom(&mut frames, &mut seq_stack, id, alloc)?;
             }
             '[' => {
                 let id = parse_char_class(
@@ -498,7 +507,7 @@ fn parse_with_stacks<A: Allocator + Copy>(
                     &mut ranges,
                     plant,
                 )?;
-                push_atom(&mut frames, &mut seq_stack, id)?;
+                push_atom(&mut frames, &mut seq_stack, id, alloc)?;
             }
             '\\' => {
                 let id = parse_escape_outside(
@@ -509,7 +518,7 @@ fn parse_with_stacks<A: Allocator + Copy>(
                     &mut ranges,
                     plant,
                 )?;
-                push_atom(&mut frames, &mut seq_stack, id)?;
+                push_atom(&mut frames, &mut seq_stack, id, alloc)?;
             }
             '*' | '+' | '?' => {
                 let greedy = !cursor.eat('?');
@@ -518,11 +527,11 @@ fn parse_with_stacks<A: Allocator + Copy>(
                     '+' => (1u32, None),
                     _ => (0u32, Some(1u32)),
                 };
-                apply_quantifier(&mut frames, &mut seq_stack, &mut nodes, offset, min, max, greedy)?;
+                apply_quantifier(&mut frames, &mut seq_stack, &mut nodes, offset, min, max, greedy, alloc)?;
             }
             '{' => {
                 let (min, max, greedy) = parse_counted_repeat(&mut cursor, offset, limits)?;
-                apply_quantifier(&mut frames, &mut seq_stack, &mut nodes, offset, min, max, greedy)?;
+                apply_quantifier(&mut frames, &mut seq_stack, &mut nodes, offset, min, max, greedy, alloc)?;
             }
             other => {
                 let ci = flags.case_insensitive && plant != RegexPlant::IgnoreCaseFlag;
@@ -531,7 +540,7 @@ fn parse_with_stacks<A: Allocator + Copy>(
                     Node::Literal { ch: other, case_insensitive: ci },
                     offset,
                 )?;
-                push_atom(&mut frames, &mut seq_stack, id)?;
+                push_atom(&mut frames, &mut seq_stack, id, alloc)?;
             }
         }
     }
@@ -556,7 +565,7 @@ fn parse_with_stacks<A: Allocator + Copy>(
         root_frame.seq_start,
         pattern.len(),
     )?;
-    alt_stack.try_push(final_branch).map_err(|r| RegexError::alloc(r.why))?;
+    alt_stack.try_push(final_branch, alloc).map_err(|r| RegexError::alloc(r.why))?;
     let root = finish_alternation(
         &mut nodes,
         &mut children,
@@ -600,7 +609,8 @@ fn parse_capture_name<'p, A: Allocator>(
     declarations: &mut cap::BTreeSet<&'p str>,
     named_captures: &mut Vec<NamedCapture, A>,
     capture_names: &mut cap::String,
-) -> Result<(), RegexError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), RegexError> {
     let start_pos = cursor.pos;
     let mut len = 0usize;
     let mut closed = false;
@@ -630,7 +640,7 @@ fn parse_capture_name<'p, A: Allocator>(
         return Err(RegexError::new(open_offset, RegexErrorKind::InvalidCaptureName));
     };
 
-    if !declarations.try_insert(name).map_err(|r| RegexError::alloc(r.why))? {
+    if !declarations.try_insert(name, alloc).map_err(|r| RegexError::alloc(r.why))? {
         return Err(RegexError::new(open_offset, RegexErrorKind::DuplicateCaptureName));
     }
 
@@ -639,7 +649,7 @@ fn parse_capture_name<'p, A: Allocator>(
     else {
         return Err(RegexError::new(open_offset, RegexErrorKind::InvalidCaptureName));
     };
-    capture_names.try_push_str(name).map_err(RegexError::alloc)?;
+    capture_names.try_push_str(name, alloc).map_err(RegexError::alloc)?;
     named_captures
         .try_push(NamedCapture { group, name_start, name_len })
         .map_err(|r| RegexError::alloc(r.why))?;
@@ -668,8 +678,9 @@ fn push_atom(
     frames: &mut cap::Vec<GroupFrame>,
     seq_stack: &mut cap::Vec<NodeId>,
     id: NodeId,
-) -> Result<(), RegexError> using alloc: Alloc<'_> {
-    seq_stack.try_push(id).map_err(|r| RegexError::alloc(r.why))?;
+    alloc: Alloc<'_>,
+) -> Result<(), RegexError> {
+    seq_stack.try_push(id, alloc).map_err(|r| RegexError::alloc(r.why))?;
     if let Some(frame) = frames.last_mut() {
         frame.can_quantify = true;
     }
@@ -684,7 +695,8 @@ fn apply_quantifier<A: Allocator>(
     min: u32,
     max: Option<u32>,
     greedy: bool,
-) -> Result<(), RegexError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), RegexError> {
     let Some(frame) = frames.last_mut() else {
         return Err(RegexError::new(offset, RegexErrorKind::InvalidQuantifier));
     };
@@ -695,7 +707,7 @@ fn apply_quantifier<A: Allocator>(
         return Err(RegexError::new(offset, RegexErrorKind::InvalidQuantifier));
     };
     let rep = push_node(nodes, Node::Repeat { inner, min, max, greedy }, offset)?;
-    seq_stack.try_push(rep).map_err(|r| RegexError::alloc(r.why))?;
+    seq_stack.try_push(rep, alloc).map_err(|r| RegexError::alloc(r.why))?;
     frame.can_quantify = false;
     Ok(())
 }

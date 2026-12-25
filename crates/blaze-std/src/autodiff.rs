@@ -166,58 +166,58 @@ impl PureIr {
         }
     }
 
-    pub fn add_param(&mut self, ty: PureTy) -> PureValId using alloc: Alloc<'_> {
+    pub fn add_param(&mut self, ty: PureTy, alloc: Alloc<'_>) -> PureValId {
         assert!(self.nodes.len() < int::idx(u32::MAX), "PureIr node count overflow");
         assert!(self.params.len() < int::idx(u32::MAX), "PureIr parameter count overflow");
         let param_idx = self.params.len().trunc_u32();
-        self.params.push(ty);
-        self.push(ty, PureOp::Param(param_idx))
+        self.params.push(ty, alloc);
+        self.push(ty, PureOp::Param(param_idx), alloc)
     }
 
     #[inline]
-    pub fn push(&mut self, ty: PureTy, op: PureOp) -> PureValId using alloc: Alloc<'_> {
+    pub fn push(&mut self, ty: PureTy, op: PureOp, alloc: Alloc<'_>) -> PureValId {
         assert!(self.nodes.len() < int::idx(u32::MAX), "PureIr node count overflow");
         let id = self.nodes.len().trunc_u32();
-        self.nodes.push(PureNode { ty, op });
+        self.nodes.push(PureNode { ty, op }, alloc);
         PureValId(id)
     }
 
     #[inline]
-    pub fn const_f64(&mut self, value: f64) -> PureValId using alloc: Alloc<'_> {
-        self.push(PureTy::F64, PureOp::ConstF64(value.to_bits()))
+    pub fn const_f64(&mut self, value: f64, alloc: Alloc<'_>) -> PureValId {
+        self.push(PureTy::F64, PureOp::ConstF64(value.to_bits()), alloc)
     }
 
     #[inline]
-    pub fn const_f32(&mut self, value: f32) -> PureValId using alloc: Alloc<'_> {
-        self.push(PureTy::F32, PureOp::ConstF32(value.to_bits()))
+    pub fn const_f32(&mut self, value: f32, alloc: Alloc<'_>) -> PureValId {
+        self.push(PureTy::F32, PureOp::ConstF32(value.to_bits()), alloc)
     }
 
     #[inline]
-    pub fn const_i64(&mut self, value: i64) -> PureValId using alloc: Alloc<'_> {
-        self.push(PureTy::I64, PureOp::ConstI64(value))
+    pub fn const_i64(&mut self, value: i64, alloc: Alloc<'_>) -> PureValId {
+        self.push(PureTy::I64, PureOp::ConstI64(value), alloc)
     }
 
     #[inline]
-    pub fn const_bool(&mut self, value: bool) -> PureValId using alloc: Alloc<'_> {
-        self.push(PureTy::Bool, PureOp::ConstBool(value))
+    pub fn const_bool(&mut self, value: bool, alloc: Alloc<'_>) -> PureValId {
+        self.push(PureTy::Bool, PureOp::ConstBool(value), alloc)
     }
 
-    pub fn set_returns(&mut self, returns: &[PureValId]) using alloc: Alloc<'_> {
+    pub fn set_returns(&mut self, returns: &[PureValId], alloc: Alloc<'_>) {
         self.returns.clear();
-        self.returns.extend_from_slice(returns);
+        self.returns.extend_from_slice(returns, alloc);
     }
 
     #[inline]
-    pub fn push_return(&mut self, value: PureValId) using alloc: Alloc<'_> {
-        self.returns.push(value);
+    pub fn push_return(&mut self, value: PureValId, alloc: Alloc<'_>) {
+        self.returns.push(value, alloc);
     }
 
-    pub fn clone_in(&self) -> Self using alloc: Alloc<'_> {
+    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         Self {
             version: self.version,
-            params: self.params.clone_in(),
-            nodes: self.nodes.clone_in(),
-            returns: self.returns.clone_in(),
+            params: self.params.clone_in(alloc),
+            nodes: self.nodes.clone_in(alloc),
+            returns: self.returns.clone_in(alloc),
         }
     }
 }
@@ -452,8 +452,8 @@ pub fn verify_pure_ir(ir: &PureIr) -> Result<VerifiedPureIr<'_>, PureIrError> {
 pub trait PureTransform {
     type Error;
 
-    fn transform(&self, input: &VerifiedPureIr<'_>) -> Result<PureIr, Self::Error>
-    using alloc: Alloc<'_>;
+    fn transform(&self, input: &VerifiedPureIr<'_>, alloc: Alloc<'_>) -> Result<PureIr, Self::Error>
+;
 }
 
 /// Lossless union error returned by [`apply_pure_transform`].
@@ -479,9 +479,10 @@ impl<E: core::error::Error + 'static> core::error::Error for TransformError<E> {
 pub fn apply_pure_transform<T: PureTransform>(
     input: &VerifiedPureIr<'_>,
     transform: &T,
+    alloc: Alloc<'_>,
 ) -> Result<OwnedVerifiedPureIr, TransformError<T::Error>>
-using alloc: Alloc<'_> {
-    let raw = transform.transform(input).map_err(TransformError::Transform)?;
+{
+    let raw = transform.transform(input, alloc).map_err(TransformError::Transform)?;
     let raw = LinearGuard::new(raw, |ir: PureIr| ir.drop_with(alloc));
     verify_pure_ir(&raw).map_err(TransformError::Verify)?;
     Ok(OwnedVerifiedPureIr { ir: LinearGuard::dismiss(raw) })
@@ -532,7 +533,7 @@ const WIRE_MAX_NODES: u32 = 1_000_000;
 const WIRE_MAX_RETURNS: u32 = 4096;
 
 /// Encodes a verified [`PureIr`] into the deterministic `BZPI01` wire format read by [`decode_pure_ir_v1`].
-pub fn encode_pure_ir_v1(verified: &VerifiedPureIr<'_>) -> Vec<u8> using alloc: Alloc<'_> {
+pub fn encode_pure_ir_v1(verified: &VerifiedPureIr<'_>, alloc: Alloc<'_>) -> Vec<u8> {
     let ir = verified.as_ir();
     // A worst-case size estimate may exceed the address space even when the
     // actual encoding fits. In that case grow the buffer as records arrive.
@@ -541,106 +542,106 @@ pub fn encode_pure_ir_v1(verified: &VerifiedPureIr<'_>) -> Vec<u8> using alloc: 
         .and_then(|n| n.checked_add(ir.returns.len().checked_mul(4)?))
         .and_then(|n| n.checked_add(6 + 4 + 12))
         .filter(|&n| isize::try_from(n).is_ok());
-    let mut out = Vec::with_capacity(est.unwrap_or(0));
-    out.extend_from_slice(&PURE_IR_WIRE_MAGIC);
-    out.extend_from_slice(&ir.version.to_le_bytes());
-    out.extend_from_slice(&ir.params.len().trunc_u32().to_le_bytes());
-    out.extend_from_slice(&ir.nodes.len().trunc_u32().to_le_bytes());
-    out.extend_from_slice(&ir.returns.len().trunc_u32().to_le_bytes());
+    let mut out = Vec::with_capacity(est.unwrap_or(0), alloc);
+    out.extend_from_slice(&PURE_IR_WIRE_MAGIC, alloc);
+    out.extend_from_slice(&ir.version.to_le_bytes(), alloc);
+    out.extend_from_slice(&ir.params.len().trunc_u32().to_le_bytes(), alloc);
+    out.extend_from_slice(&ir.nodes.len().trunc_u32().to_le_bytes(), alloc);
+    out.extend_from_slice(&ir.returns.len().trunc_u32().to_le_bytes(), alloc);
     for &ty in ir.params.iter() {
-        out.push(ty.wire_tag());
+        out.push(ty.wire_tag(), alloc);
     }
     for &PureNode { ty, op } in ir.nodes.iter() {
-        out.push(ty.wire_tag());
+        out.push(ty.wire_tag(), alloc);
         match op {
             PureOp::Param(p) => {
-                out.push(0);
-                out.extend_from_slice(&p.to_le_bytes());
+                out.push(0, alloc);
+                out.extend_from_slice(&p.to_le_bytes(), alloc);
             }
             PureOp::ConstF32(bits) => {
-                out.push(1);
-                out.extend_from_slice(&bits.to_le_bytes());
+                out.push(1, alloc);
+                out.extend_from_slice(&bits.to_le_bytes(), alloc);
             }
             PureOp::ConstF64(bits) => {
-                out.push(2);
-                out.extend_from_slice(&bits.to_le_bytes());
+                out.push(2, alloc);
+                out.extend_from_slice(&bits.to_le_bytes(), alloc);
             }
             PureOp::ConstI64(v) => {
-                out.push(3);
-                out.extend_from_slice(&v.to_le_bytes());
+                out.push(3, alloc);
+                out.extend_from_slice(&v.to_le_bytes(), alloc);
             }
             PureOp::ConstBool(b) => {
-                out.push(4);
-                out.push(u8::from(b));
+                out.push(4, alloc);
+                out.push(u8::from(b), alloc);
             }
             PureOp::Add(a, b) => {
-                out.push(5);
-                out.extend_from_slice(&a.0.to_le_bytes());
-                out.extend_from_slice(&b.0.to_le_bytes());
+                out.push(5, alloc);
+                out.extend_from_slice(&a.0.to_le_bytes(), alloc);
+                out.extend_from_slice(&b.0.to_le_bytes(), alloc);
             }
             PureOp::Sub(a, b) => {
-                out.push(6);
-                out.extend_from_slice(&a.0.to_le_bytes());
-                out.extend_from_slice(&b.0.to_le_bytes());
+                out.push(6, alloc);
+                out.extend_from_slice(&a.0.to_le_bytes(), alloc);
+                out.extend_from_slice(&b.0.to_le_bytes(), alloc);
             }
             PureOp::Mul(a, b) => {
-                out.push(7);
-                out.extend_from_slice(&a.0.to_le_bytes());
-                out.extend_from_slice(&b.0.to_le_bytes());
+                out.push(7, alloc);
+                out.extend_from_slice(&a.0.to_le_bytes(), alloc);
+                out.extend_from_slice(&b.0.to_le_bytes(), alloc);
             }
             PureOp::Div(a, b) => {
-                out.push(8);
-                out.extend_from_slice(&a.0.to_le_bytes());
-                out.extend_from_slice(&b.0.to_le_bytes());
+                out.push(8, alloc);
+                out.extend_from_slice(&a.0.to_le_bytes(), alloc);
+                out.extend_from_slice(&b.0.to_le_bytes(), alloc);
             }
             PureOp::Neg(a) => {
-                out.push(9);
-                out.extend_from_slice(&a.0.to_le_bytes());
+                out.push(9, alloc);
+                out.extend_from_slice(&a.0.to_le_bytes(), alloc);
             }
             PureOp::Abs(a) => {
-                out.push(10);
-                out.extend_from_slice(&a.0.to_le_bytes());
+                out.push(10, alloc);
+                out.extend_from_slice(&a.0.to_le_bytes(), alloc);
             }
             PureOp::Select { cond, then_val, else_val } => {
-                out.push(11);
-                out.extend_from_slice(&cond.0.to_le_bytes());
-                out.extend_from_slice(&then_val.0.to_le_bytes());
-                out.extend_from_slice(&else_val.0.to_le_bytes());
+                out.push(11, alloc);
+                out.extend_from_slice(&cond.0.to_le_bytes(), alloc);
+                out.extend_from_slice(&then_val.0.to_le_bytes(), alloc);
+                out.extend_from_slice(&else_val.0.to_le_bytes(), alloc);
             }
             PureOp::CmpLt(a, b) => {
-                out.push(12);
-                out.extend_from_slice(&a.0.to_le_bytes());
-                out.extend_from_slice(&b.0.to_le_bytes());
+                out.push(12, alloc);
+                out.extend_from_slice(&a.0.to_le_bytes(), alloc);
+                out.extend_from_slice(&b.0.to_le_bytes(), alloc);
             }
             PureOp::Exp(a) => {
-                out.push(13);
-                out.extend_from_slice(&a.0.to_le_bytes());
+                out.push(13, alloc);
+                out.extend_from_slice(&a.0.to_le_bytes(), alloc);
             }
             PureOp::Ln(a) => {
-                out.push(14);
-                out.extend_from_slice(&a.0.to_le_bytes());
+                out.push(14, alloc);
+                out.extend_from_slice(&a.0.to_le_bytes(), alloc);
             }
             PureOp::Sin(a) => {
-                out.push(15);
-                out.extend_from_slice(&a.0.to_le_bytes());
+                out.push(15, alloc);
+                out.extend_from_slice(&a.0.to_le_bytes(), alloc);
             }
             PureOp::Cos(a) => {
-                out.push(16);
-                out.extend_from_slice(&a.0.to_le_bytes());
+                out.push(16, alloc);
+                out.extend_from_slice(&a.0.to_le_bytes(), alloc);
             }
             PureOp::Sqrt(a) => {
-                out.push(17);
-                out.extend_from_slice(&a.0.to_le_bytes());
+                out.push(17, alloc);
+                out.extend_from_slice(&a.0.to_le_bytes(), alloc);
             }
             PureOp::PowI { base, exp } => {
-                out.push(18);
-                out.extend_from_slice(&base.0.to_le_bytes());
-                out.extend_from_slice(&exp.to_le_bytes());
+                out.push(18, alloc);
+                out.extend_from_slice(&base.0.to_le_bytes(), alloc);
+                out.extend_from_slice(&exp.to_le_bytes(), alloc);
             }
         }
     }
     for &PureValId(ret) in ir.returns.iter() {
-        out.extend_from_slice(&ret.to_le_bytes());
+        out.extend_from_slice(&ret.to_le_bytes(), alloc);
     }
     out
 }
@@ -680,8 +681,8 @@ impl PureIrReader<'_> {
 }
 
 /// Decodes and verifies a `BZPI01` binary buffer into an [`OwnedVerifiedPureIr`].
-pub fn decode_pure_ir_v1(bytes: &[u8]) -> Result<OwnedVerifiedPureIr, PureIrWireError>
-using alloc: Alloc<'_> {
+pub fn decode_pure_ir_v1(bytes: &[u8], alloc: Alloc<'_>) -> Result<OwnedVerifiedPureIr, PureIrWireError>
+{
     let mut r = PureIrReader(WireSlice::new(bytes));
     if r.0.take_array::<6>().ok_or(PureIrWireError::Truncated)? != PURE_IR_WIRE_MAGIC {
         return Err(PureIrWireError::BadMagic);
@@ -722,16 +723,18 @@ using alloc: Alloc<'_> {
     ir.version = version;
     ir.params.reserve(
         r.0.checked_reserve_count(int::idx(n_params), 1).ok_or(PureIrWireError::Truncated)?,
+        alloc,
     );
     for _ in 0..n_params {
         let tag = r.u8()?;
         let ty = PureTy::from_byte(tag).ok_or(PureIrWireError::InvalidTypeTag(tag))?;
-        ir.params.push(ty);
+        ir.params.push(ty, alloc);
     }
 
     // The shortest node is a type tag, a ConstBool tag and one value byte.
     ir.nodes.reserve(
         r.0.checked_reserve_count(int::idx(n_nodes), 3).ok_or(PureIrWireError::Truncated)?,
+        alloc,
     );
     for _ in 0..n_nodes {
         let ty_tag = r.u8()?;
@@ -767,14 +770,15 @@ using alloc: Alloc<'_> {
             18 => PureOp::PowI { base: r.val_id()?, exp: r.i32()? },
             other => return Err(PureIrWireError::InvalidOpTag(other)),
         };
-        ir.nodes.push(PureNode { ty, op });
+        ir.nodes.push(PureNode { ty, op }, alloc);
     }
 
     ir.returns.reserve(
         r.0.checked_reserve_count(int::idx(n_returns), 4).ok_or(PureIrWireError::Truncated)?,
+        alloc,
     );
     for _ in 0..n_returns {
-        ir.returns.push(r.val_id()?);
+        ir.returns.push(r.val_id()?, alloc);
     }
 
     if !r.0.is_empty() {
@@ -851,25 +855,25 @@ impl SimpBuilder {
         }
     }
 
-    fn const_float(&mut self, ty: PureTy, v: f64) -> PureValId using alloc: Alloc<'_> {
+    fn const_float(&mut self, ty: PureTy, v: f64, alloc: Alloc<'_>) -> PureValId {
         match ty {
             PureTy::F64 => {
                 if v == 0.0 && v.is_sign_positive() {
                     if let Some(id) = self.zero_f64 {
                         return id;
                     }
-                    let id = self.ir.const_f64(0.0);
+                    let id = self.ir.const_f64(0.0, alloc);
                     self.zero_f64 = Some(id);
                     id
                 } else if v == 1.0 {
                     if let Some(id) = self.one_f64 {
                         return id;
                     }
-                    let id = self.ir.const_f64(1.0);
+                    let id = self.ir.const_f64(1.0, alloc);
                     self.one_f64 = Some(id);
                     id
                 } else {
-                    self.ir.const_f64(v)
+                    self.ir.const_f64(v, alloc)
                 }
             }
             PureTy::F32 => {
@@ -878,18 +882,18 @@ impl SimpBuilder {
                     if let Some(id) = self.zero_f32 {
                         return id;
                     }
-                    let id = self.ir.const_f32(0.0);
+                    let id = self.ir.const_f32(0.0, alloc);
                     self.zero_f32 = Some(id);
                     id
                 } else if vf == 1.0 {
                     if let Some(id) = self.one_f32 {
                         return id;
                     }
-                    let id = self.ir.const_f32(1.0);
+                    let id = self.ir.const_f32(1.0, alloc);
                     self.one_f32 = Some(id);
                     id
                 } else {
-                    self.ir.const_f32(vf)
+                    self.ir.const_f32(vf, alloc)
                 }
             }
             PureTy::I64 | PureTy::Bool => unreachable!("const_float requires F32 or F64"),
@@ -936,8 +940,8 @@ impl SimpBuilder {
         self.const_val(id) == Some(-1.0)
     }
 
-    fn fold_binary(&mut self, ty: PureTy, va: f64, vb: f64, op: u8) -> PureValId
-    using alloc: Alloc<'_> {
+    fn fold_binary(&mut self, ty: PureTy, va: f64, vb: f64, op: u8, alloc: Alloc<'_>) -> PureValId
+{
         match ty {
             PureTy::F64 => {
                 let r = match op {
@@ -946,7 +950,7 @@ impl SimpBuilder {
                     2 => va * vb,
                     3..=u8::MAX => va / vb,
                 };
-                self.const_float(PureTy::F64, r)
+                self.const_float(PureTy::F64, r, alloc)
             }
             PureTy::F32 => {
                 let (fa, fb) = (va as f32, vb as f32);
@@ -956,29 +960,29 @@ impl SimpBuilder {
                     2 => fa * fb,
                     3..=u8::MAX => fa / fb,
                 };
-                self.ir.const_f32(r)
+                self.ir.const_f32(r, alloc)
             }
             PureTy::I64 | PureTy::Bool => unreachable!("fold_binary requires F32 or F64"),
         }
     }
 
-    fn neg(&mut self, ty: PureTy, a: PureValId) -> PureValId using alloc: Alloc<'_> {
+    fn neg(&mut self, ty: PureTy, a: PureValId, alloc: Alloc<'_>) -> PureValId {
         if let Some(v) = self.const_val(a) {
             return match ty {
-                PureTy::F64 => self.const_float(PureTy::F64, -v),
-                PureTy::F32 => self.ir.const_f32(-(v as f32)),
+                PureTy::F64 => self.const_float(PureTy::F64, -v, alloc),
+                PureTy::F32 => self.ir.const_f32(-(v as f32), alloc),
                 PureTy::I64 | PureTy::Bool => unreachable!("neg requires float"),
             };
         }
         if let PureOp::Neg(inner) = self.ir.nodes[a.index()].op {
             return inner;
         }
-        self.ir.push(ty, PureOp::Neg(a))
+        self.ir.push(ty, PureOp::Neg(a), alloc)
     }
 
-    fn add(&mut self, ty: PureTy, a: PureValId, b: PureValId) -> PureValId using alloc: Alloc<'_> {
+    fn add(&mut self, ty: PureTy, a: PureValId, b: PureValId, alloc: Alloc<'_>) -> PureValId {
         if let (Some(va), Some(vb)) = (self.const_val(a), self.const_val(b)) {
-            return self.fold_binary(ty, va, vb, 0);
+            return self.fold_binary(ty, va, vb, 0, alloc);
         }
         if self.is_zero(a) {
             return b;
@@ -986,31 +990,31 @@ impl SimpBuilder {
         if self.is_zero(b) {
             return a;
         }
-        self.ir.push(ty, PureOp::Add(a, b))
+        self.ir.push(ty, PureOp::Add(a, b), alloc)
     }
 
-    fn sub(&mut self, ty: PureTy, a: PureValId, b: PureValId) -> PureValId using alloc: Alloc<'_> {
+    fn sub(&mut self, ty: PureTy, a: PureValId, b: PureValId, alloc: Alloc<'_>) -> PureValId {
         if let (Some(va), Some(vb)) = (self.const_val(a), self.const_val(b)) {
-            return self.fold_binary(ty, va, vb, 1);
+            return self.fold_binary(ty, va, vb, 1, alloc);
         }
         if self.is_zero(b) {
             return a;
         }
         if self.is_zero(a) {
-            return self.neg(ty, b);
+            return self.neg(ty, b, alloc);
         }
         if a == b {
-            return self.const_float(ty, 0.0);
+            return self.const_float(ty, 0.0, alloc);
         }
-        self.ir.push(ty, PureOp::Sub(a, b))
+        self.ir.push(ty, PureOp::Sub(a, b), alloc)
     }
 
-    fn mul(&mut self, ty: PureTy, a: PureValId, b: PureValId) -> PureValId using alloc: Alloc<'_> {
+    fn mul(&mut self, ty: PureTy, a: PureValId, b: PureValId, alloc: Alloc<'_>) -> PureValId {
         if let (Some(va), Some(vb)) = (self.const_val(a), self.const_val(b)) {
-            return self.fold_binary(ty, va, vb, 2);
+            return self.fold_binary(ty, va, vb, 2, alloc);
         }
         if self.is_zero(a) || self.is_zero(b) {
-            return self.const_float(ty, 0.0);
+            return self.const_float(ty, 0.0, alloc);
         }
         if self.is_one(a) {
             return b;
@@ -1019,46 +1023,46 @@ impl SimpBuilder {
             return a;
         }
         if self.is_neg_one(a) {
-            return self.neg(ty, b);
+            return self.neg(ty, b, alloc);
         }
         if self.is_neg_one(b) {
-            return self.neg(ty, a);
+            return self.neg(ty, a, alloc);
         }
-        self.ir.push(ty, PureOp::Mul(a, b))
+        self.ir.push(ty, PureOp::Mul(a, b), alloc)
     }
 
-    fn div(&mut self, ty: PureTy, a: PureValId, b: PureValId) -> PureValId using alloc: Alloc<'_> {
+    fn div(&mut self, ty: PureTy, a: PureValId, b: PureValId, alloc: Alloc<'_>) -> PureValId {
         if let (Some(va), Some(vb)) = (self.const_val(a), self.const_val(b)) {
             if vb != 0.0 {
-                return self.fold_binary(ty, va, vb, 3);
+                return self.fold_binary(ty, va, vb, 3, alloc);
             }
         }
         if self.is_zero(a) {
-            return self.const_float(ty, 0.0);
+            return self.const_float(ty, 0.0, alloc);
         }
         if self.is_one(b) {
             return a;
         }
         if self.is_neg_one(b) {
-            return self.neg(ty, a);
+            return self.neg(ty, a, alloc);
         }
-        self.ir.push(ty, PureOp::Div(a, b))
+        self.ir.push(ty, PureOp::Div(a, b), alloc)
     }
 
-    fn min(&mut self, ty: PureTy, a: PureValId, b: PureValId) -> PureValId using alloc: Alloc<'_> {
+    fn min(&mut self, ty: PureTy, a: PureValId, b: PureValId, alloc: Alloc<'_>) -> PureValId {
         if a == b {
             return a;
         }
-        let lt = self.ir.push(PureTy::Bool, PureOp::CmpLt(a, b));
-        self.ir.push(ty, PureOp::Select { cond: lt, then_val: a, else_val: b })
+        let lt = self.ir.push(PureTy::Bool, PureOp::CmpLt(a, b), alloc);
+        self.ir.push(ty, PureOp::Select { cond: lt, then_val: a, else_val: b }, alloc)
     }
 
-    fn max(&mut self, ty: PureTy, a: PureValId, b: PureValId) -> PureValId using alloc: Alloc<'_> {
+    fn max(&mut self, ty: PureTy, a: PureValId, b: PureValId, alloc: Alloc<'_>) -> PureValId {
         if a == b {
             return a;
         }
-        let gt = self.ir.push(PureTy::Bool, PureOp::CmpLt(b, a));
-        self.ir.push(ty, PureOp::Select { cond: gt, then_val: a, else_val: b })
+        let gt = self.ir.push(PureTy::Bool, PureOp::CmpLt(b, a), alloc);
+        self.ir.push(ty, PureOp::Select { cond: gt, then_val: a, else_val: b }, alloc)
     }
 }
 
@@ -1096,21 +1100,22 @@ fn accumulate_adjoint(
     ty: PureTy,
     target: PureValId,
     contrib: PureValId,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     if builder.is_zero(contrib) {
         return;
     }
     adjoints[target.index()] = match adjoints[target.index()] {
         None => Some(contrib),
-        Some(prev) => Some(builder.add(ty, prev, contrib)),
+        Some(prev) => Some(builder.add(ty, prev, contrib, alloc)),
     };
 }
 
 impl PureTransform for ReverseGrad {
     type Error = AutodiffError;
 
-    fn transform(&self, input: &VerifiedPureIr<'_>) -> Result<PureIr, AutodiffError>
-    using alloc: Alloc<'_> {
+    fn transform(&self, input: &VerifiedPureIr<'_>, alloc: Alloc<'_>) -> Result<PureIr, AutodiffError>
+{
         let src = input.as_ir();
         let Some(&ret_id) = src.returns.get(self.output_index) else {
             return Err(AutodiffError::OutputIndexOutOfBounds {
@@ -1132,20 +1137,20 @@ impl PureTransform for ReverseGrad {
         }
 
         let mut b = LinearGuard::new(SimpBuilder::new(), |sb: SimpBuilder| sb.drop_with(alloc));
-        b.ir.params.extend_from_slice(src.params.as_slice());
-        b.ir.nodes.extend_from_slice(src.nodes.as_slice());
+        b.ir.params.extend_from_slice(src.params.as_slice(), alloc);
+        b.ir.nodes.extend_from_slice(src.nodes.as_slice(), alloc);
 
         let n = src.nodes.len();
         let mut adjoints = LinearGuard::new(
-            Vec::<Option<PureValId>>::from_elem(None, n),
+            Vec::<Option<PureValId>>::from_elem(None, n, alloc),
             |v: Vec<Option<PureValId>>| v.drop_with(alloc),
         );
         let mut param_grads = LinearGuard::new(
-            Vec::<Option<PureValId>>::from_elem(None, src.params.len()),
+            Vec::<Option<PureValId>>::from_elem(None, src.params.len(), alloc),
             |v: Vec<Option<PureValId>>| v.drop_with(alloc),
         );
 
-        let seed = b.const_float(out_ty, 1.0);
+        let seed = b.const_float(out_ty, 1.0, alloc);
         adjoints[ret_id.index()] = Some(seed);
 
         for idx in (0..n).rev() {
@@ -1160,7 +1165,7 @@ impl PureTransform for ReverseGrad {
                     let p_idx = int::idx(p);
                     param_grads[p_idx] = match param_grads[p_idx] {
                         None => Some(bar),
-                        Some(prev) => Some(b.add(ty, prev, bar)),
+                        Some(prev) => Some(b.add(ty, prev, bar, alloc)),
                     };
                 }
                 PureOp::ConstF32(_)
@@ -1168,108 +1173,111 @@ impl PureTransform for ReverseGrad {
                 | PureOp::ConstI64(_)
                 | PureOp::ConstBool(_) => {}
                 PureOp::Add(pa, pb) => {
-                    accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, pa, bar);
-                    accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, pb, bar);
+                    accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, pa, bar, alloc);
+                    accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, pb, bar, alloc);
                 }
                 PureOp::Sub(pa, pb) => {
-                    accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, pa, bar);
-                    let neg_bar = b.neg(ty, bar);
-                    accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, pb, neg_bar);
+                    accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, pa, bar, alloc);
+                    let neg_bar = b.neg(ty, bar, alloc);
+                    accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, pb, neg_bar, alloc);
                 }
                 PureOp::Mul(pa, pb) => {
-                    let ca = b.mul(ty, bar, pb);
-                    let cb = b.mul(ty, bar, pa);
-                    accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, pa, ca);
-                    accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, pb, cb);
+                    let ca = b.mul(ty, bar, pb, alloc);
+                    let cb = b.mul(ty, bar, pa, alloc);
+                    accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, pa, ca, alloc);
+                    accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, pb, cb, alloc);
                 }
                 PureOp::Div(pa, pb) => {
                     // Numerically stable quotient pullback reusing primal `py = pa / pb`:
                     //   d/da = bar / pb,  d/db = -(bar / pb) * py  (avoids spurious pb^2 overflow).
-                    let ca = b.div(ty, bar, pb);
-                    let scaled = b.mul(ty, ca, py);
-                    let cb = b.neg(ty, scaled);
-                    accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, pa, ca);
-                    accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, pb, cb);
+                    let ca = b.div(ty, bar, pb, alloc);
+                    let scaled = b.mul(ty, ca, py, alloc);
+                    let cb = b.neg(ty, scaled, alloc);
+                    accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, pa, ca, alloc);
+                    accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, pb, cb, alloc);
                 }
                 PureOp::Neg(pa) => {
-                    let ca = b.neg(ty, bar);
-                    accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, pa, ca);
+                    let ca = b.neg(ty, bar, alloc);
+                    accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, pa, ca, alloc);
                 }
                 PureOp::Abs(pa) => {
                     // Right-subgradient convention at pa == 0: +1 for pa >= 0, -1 for pa < 0.
-                    let zero = b.const_float(ty, 0.0);
-                    let is_neg = b.ir.push(PureTy::Bool, PureOp::CmpLt(pa, zero));
-                    let neg_bar = b.neg(ty, bar);
+                    let zero = b.const_float(ty, 0.0, alloc);
+                    let is_neg = b.ir.push(PureTy::Bool, PureOp::CmpLt(pa, zero), alloc);
+                    let neg_bar = b.neg(ty, bar, alloc);
                     let ca = b.ir.push(
                         ty,
                         PureOp::Select { cond: is_neg, then_val: neg_bar, else_val: bar },
+                        alloc,
                     );
-                    accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, pa, ca);
+                    accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, pa, ca, alloc);
                 }
                 PureOp::Select { cond, then_val, else_val } => {
                     // Branchwise subgradient: routes upstream adjoint to the active arm.
-                    let zero = b.const_float(ty, 0.0);
+                    let zero = b.const_float(ty, 0.0, alloc);
                     let ct = b.ir.push(
                         ty,
                         PureOp::Select { cond, then_val: bar, else_val: zero },
+                        alloc,
                     );
                     let ce = b.ir.push(
                         ty,
                         PureOp::Select { cond, then_val: zero, else_val: bar },
+                        alloc,
                     );
-                    accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, then_val, ct);
-                    accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, else_val, ce);
+                    accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, then_val, ct, alloc);
+                    accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, else_val, ce, alloc);
                 }
                 PureOp::CmpLt(_, _) => {
                     return Err(AutodiffError::UnsupportedNonFloatOp { node: idx.trunc_u32(), ty });
                 }
                 PureOp::Exp(pa) => {
                     // d/da exp(a) = exp(a) = py
-                    let ca = b.mul(ty, bar, py);
-                    accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, pa, ca);
+                    let ca = b.mul(ty, bar, py, alloc);
+                    accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, pa, ca, alloc);
                 }
                 PureOp::Ln(pa) => {
                     // Defined on smooth interior domain pa > 0.
-                    let ca = b.div(ty, bar, pa);
-                    accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, pa, ca);
+                    let ca = b.div(ty, bar, pa, alloc);
+                    accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, pa, ca, alloc);
                 }
                 PureOp::Sin(pa) => {
-                    let cos_a = b.ir.push(ty, PureOp::Cos(pa));
-                    let ca = b.mul(ty, bar, cos_a);
-                    accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, pa, ca);
+                    let cos_a = b.ir.push(ty, PureOp::Cos(pa), alloc);
+                    let ca = b.mul(ty, bar, cos_a, alloc);
+                    accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, pa, ca, alloc);
                 }
                 PureOp::Cos(pa) => {
-                    let sin_a = b.ir.push(ty, PureOp::Sin(pa));
-                    let prod = b.mul(ty, bar, sin_a);
-                    let ca = b.neg(ty, prod);
-                    accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, pa, ca);
+                    let sin_a = b.ir.push(ty, PureOp::Sin(pa), alloc);
+                    let prod = b.mul(ty, bar, sin_a, alloc);
+                    let ca = b.neg(ty, prod, alloc);
+                    accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, pa, ca, alloc);
                 }
                 PureOp::Sqrt(pa) => {
                     // Defined on smooth interior domain pa > 0: d/da sqrt(a) = 1 / (2 * py).
-                    let two = b.const_float(ty, 2.0);
-                    let denom = b.mul(ty, two, py);
-                    let ca = b.div(ty, bar, denom);
-                    accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, pa, ca);
+                    let two = b.const_float(ty, 2.0, alloc);
+                    let denom = b.mul(ty, two, py, alloc);
+                    let ca = b.div(ty, bar, denom, alloc);
+                    accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, pa, ca, alloc);
                 }
                 PureOp::PowI { base, exp } => match exp {
                     0 => {}
-                    1 => accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, base, bar),
+                    1 => accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, base, bar, alloc),
                     2 => {
-                        let two = b.const_float(ty, 2.0);
-                        let two_x = b.mul(ty, two, base);
-                        let ca = b.mul(ty, bar, two_x);
-                        accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, base, ca);
+                        let two = b.const_float(ty, 2.0, alloc);
+                        let two_x = b.mul(ty, two, base, alloc);
+                        let ca = b.mul(ty, bar, two_x, alloc);
+                        accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, base, ca, alloc);
                     }
                     other => {
                         let km1 = other.checked_sub(1).ok_or(AutodiffError::ExponentOverflow {
                             node: idx.trunc_u32(),
                             exp: other,
                         })?;
-                        let k_const = b.const_float(ty, f64::from(other));
-                        let pow_km1 = b.ir.push(ty, PureOp::PowI { base, exp: km1 });
-                        let local = b.mul(ty, k_const, pow_km1);
-                        let ca = b.mul(ty, bar, local);
-                        accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, base, ca);
+                        let k_const = b.const_float(ty, f64::from(other), alloc);
+                        let pow_km1 = b.ir.push(ty, PureOp::PowI { base, exp: km1 }, alloc);
+                        let local = b.mul(ty, k_const, pow_km1, alloc);
+                        let ca = b.mul(ty, bar, local, alloc);
+                        accumulate_adjoint(&mut b, adjoints.as_mut_slice(), ty, base, ca, alloc);
                     }
                 },
             }
@@ -1278,9 +1286,9 @@ impl PureTransform for ReverseGrad {
         for (p_idx, &p_ty) in src.params.iter().enumerate() {
             let grad = match param_grads[p_idx] {
                 Some(g) => g,
-                None => b.const_float(p_ty, 0.0),
+                None => b.const_float(p_ty, 0.0, alloc),
             };
-            b.ir.push_return(grad);
+            b.ir.push_return(grad, alloc);
         }
 
         let sb = LinearGuard::dismiss(b);
@@ -1309,8 +1317,8 @@ impl ForwardJvp {
 impl PureTransform for ForwardJvp {
     type Error = AutodiffError;
 
-    fn transform(&self, input: &VerifiedPureIr<'_>) -> Result<PureIr, AutodiffError>
-    using alloc: Alloc<'_> {
+    fn transform(&self, input: &VerifiedPureIr<'_>, alloc: Alloc<'_>) -> Result<PureIr, AutodiffError>
+{
         let src = input.as_ir();
         for (p_idx, &p_ty) in src.params.iter().enumerate() {
             if !p_ty.is_float() {
@@ -1329,54 +1337,54 @@ impl PureTransform for ForwardJvp {
             .filter(|&n| n.checked_mul(2).is_some())
             .ok_or(AutodiffError::ParamCountOverflow)?;
         let mut b = LinearGuard::new(SimpBuilder::new(), |sb: SimpBuilder| sb.drop_with(alloc));
-        b.ir.params.extend_from_slice(src.params.as_slice());
-        b.ir.params.extend_from_slice(src.params.as_slice());
+        b.ir.params.extend_from_slice(src.params.as_slice(), alloc);
+        b.ir.params.extend_from_slice(src.params.as_slice(), alloc);
 
         let mut primal = LinearGuard::new(
-            Vec::<PureValId>::with_capacity(src.nodes.len()),
+            Vec::<PureValId>::with_capacity(src.nodes.len(), alloc),
             |v: Vec<PureValId>| v.drop_with(alloc),
         );
         let mut tangent = LinearGuard::new(
-            Vec::<Option<PureValId>>::with_capacity(src.nodes.len()),
+            Vec::<Option<PureValId>>::with_capacity(src.nodes.len(), alloc),
             |v: Vec<Option<PureValId>>| v.drop_with(alloc),
         );
 
         for (idx, &PureNode { ty, op }) in src.nodes.iter().enumerate() {
             let (pv, tv) = match op {
                 PureOp::Param(p) => {
-                    let pv = b.ir.push(ty, PureOp::Param(p));
-                    let tv = b.ir.push(ty, PureOp::Param(p + n_params));
+                    let pv = b.ir.push(ty, PureOp::Param(p), alloc);
+                    let tv = b.ir.push(ty, PureOp::Param(p + n_params), alloc);
                     (pv, Some(tv))
                 }
                 PureOp::ConstF32(bits) => {
-                    let pv = b.ir.push(PureTy::F32, PureOp::ConstF32(bits));
-                    let tv = b.const_float(PureTy::F32, 0.0);
+                    let pv = b.ir.push(PureTy::F32, PureOp::ConstF32(bits), alloc);
+                    let tv = b.const_float(PureTy::F32, 0.0, alloc);
                     (pv, Some(tv))
                 }
                 PureOp::ConstF64(bits) => {
-                    let pv = b.ir.push(PureTy::F64, PureOp::ConstF64(bits));
-                    let tv = b.const_float(PureTy::F64, 0.0);
+                    let pv = b.ir.push(PureTy::F64, PureOp::ConstF64(bits), alloc);
+                    let tv = b.const_float(PureTy::F64, 0.0, alloc);
                     (pv, Some(tv))
                 }
-                PureOp::ConstI64(v) => (b.ir.push(PureTy::I64, PureOp::ConstI64(v)), None),
-                PureOp::ConstBool(v) => (b.ir.push(PureTy::Bool, PureOp::ConstBool(v)), None),
+                PureOp::ConstI64(v) => (b.ir.push(PureTy::I64, PureOp::ConstI64(v), alloc), None),
+                PureOp::ConstBool(v) => (b.ir.push(PureTy::Bool, PureOp::ConstBool(v), alloc), None),
                 PureOp::Add(a, c) => {
-                    let pv = b.ir.push(ty, PureOp::Add(primal[a.index()], primal[c.index()]));
+                    let pv = b.ir.push(ty, PureOp::Add(primal[a.index()], primal[c.index()]), alloc);
                     let tv = if ty.is_float() {
                         let ta = tangent[a.index()].unwrap();
                         let tc = tangent[c.index()].unwrap();
-                        Some(b.add(ty, ta, tc))
+                        Some(b.add(ty, ta, tc, alloc))
                     } else {
                         None
                     };
                     (pv, tv)
                 }
                 PureOp::Sub(a, c) => {
-                    let pv = b.ir.push(ty, PureOp::Sub(primal[a.index()], primal[c.index()]));
+                    let pv = b.ir.push(ty, PureOp::Sub(primal[a.index()], primal[c.index()]), alloc);
                     let tv = if ty.is_float() {
                         let ta = tangent[a.index()].unwrap();
                         let tc = tangent[c.index()].unwrap();
-                        Some(b.sub(ty, ta, tc))
+                        Some(b.sub(ty, ta, tc, alloc))
                     } else {
                         None
                     };
@@ -1385,13 +1393,13 @@ impl PureTransform for ForwardJvp {
                 PureOp::Mul(a, c) => {
                     let pa = primal[a.index()];
                     let pc = primal[c.index()];
-                    let pv = b.ir.push(ty, PureOp::Mul(pa, pc));
+                    let pv = b.ir.push(ty, PureOp::Mul(pa, pc), alloc);
                     let tv = if ty.is_float() {
                         let ta = tangent[a.index()].unwrap();
                         let tc = tangent[c.index()].unwrap();
-                        let t1 = b.mul(ty, ta, pc);
-                        let t2 = b.mul(ty, pa, tc);
-                        Some(b.add(ty, t1, t2))
+                        let t1 = b.mul(ty, ta, pc, alloc);
+                        let t2 = b.mul(ty, pa, tc, alloc);
+                        Some(b.add(ty, t1, t2, alloc))
                     } else {
                         None
                     };
@@ -1400,23 +1408,23 @@ impl PureTransform for ForwardJvp {
                 PureOp::Div(a, c) => {
                     let pa = primal[a.index()];
                     let pc = primal[c.index()];
-                    let pv = b.ir.push(ty, PureOp::Div(pa, pc));
+                    let pv = b.ir.push(ty, PureOp::Div(pa, pc), alloc);
                     let tv = if ty.is_float() {
                         // Numerically stable quotient JVP: (da - (a / c) * dc) / c (avoids c^2 overflow).
                         let ta = tangent[a.index()].unwrap();
                         let tc = tangent[c.index()].unwrap();
-                        let term = b.mul(ty, pv, tc);
-                        let num = b.sub(ty, ta, term);
-                        Some(b.div(ty, num, pc))
+                        let term = b.mul(ty, pv, tc, alloc);
+                        let num = b.sub(ty, ta, term, alloc);
+                        Some(b.div(ty, num, pc, alloc))
                     } else {
                         None
                     };
                     (pv, tv)
                 }
                 PureOp::Neg(a) => {
-                    let pv = b.ir.push(ty, PureOp::Neg(primal[a.index()]));
+                    let pv = b.ir.push(ty, PureOp::Neg(primal[a.index()]), alloc);
                     let tv = if ty.is_float() {
-                        Some(b.neg(ty, tangent[a.index()].unwrap()))
+                        Some(b.neg(ty, tangent[a.index()].unwrap(), alloc))
                     } else {
                         None
                     };
@@ -1424,15 +1432,16 @@ impl PureTransform for ForwardJvp {
                 }
                 PureOp::Abs(a) => {
                     let pa = primal[a.index()];
-                    let pv = b.ir.push(ty, PureOp::Abs(pa));
+                    let pv = b.ir.push(ty, PureOp::Abs(pa), alloc);
                     let tv = if ty.is_float() {
                         let ta = tangent[a.index()].unwrap();
-                        let zero = b.const_float(ty, 0.0);
-                        let is_neg = b.ir.push(PureTy::Bool, PureOp::CmpLt(pa, zero));
-                        let neg_ta = b.neg(ty, ta);
+                        let zero = b.const_float(ty, 0.0, alloc);
+                        let is_neg = b.ir.push(PureTy::Bool, PureOp::CmpLt(pa, zero), alloc);
+                        let neg_ta = b.neg(ty, ta, alloc);
                         Some(b.ir.push(
                             ty,
                             PureOp::Select { cond: is_neg, then_val: neg_ta, else_val: ta },
+                            alloc,
                         ))
                     } else {
                         None
@@ -1448,6 +1457,7 @@ impl PureTransform for ForwardJvp {
                             then_val: primal[then_val.index()],
                             else_val: primal[else_val.index()],
                         },
+                        alloc,
                     );
                     let tv = if ty.is_float() {
                         let tt = tangent[then_val.index()].unwrap();
@@ -1455,6 +1465,7 @@ impl PureTransform for ForwardJvp {
                         Some(b.ir.push(
                             ty,
                             PureOp::Select { cond: pcond, then_val: tt, else_val: te },
+                            alloc,
                         ))
                     } else {
                         None
@@ -1462,82 +1473,82 @@ impl PureTransform for ForwardJvp {
                     (pv, tv)
                 }
                 PureOp::CmpLt(a, c) => {
-                    let pv = b.ir.push(PureTy::Bool, PureOp::CmpLt(primal[a.index()], primal[c.index()]));
+                    let pv = b.ir.push(PureTy::Bool, PureOp::CmpLt(primal[a.index()], primal[c.index()]), alloc);
                     (pv, None)
                 }
                 PureOp::Exp(a) => {
                     let pa = primal[a.index()];
                     let ta = tangent[a.index()].unwrap();
-                    let pv = b.ir.push(ty, PureOp::Exp(pa));
-                    let tv = b.mul(ty, pv, ta);
+                    let pv = b.ir.push(ty, PureOp::Exp(pa), alloc);
+                    let tv = b.mul(ty, pv, ta, alloc);
                     (pv, Some(tv))
                 }
                 PureOp::Ln(a) => {
                     let pa = primal[a.index()];
                     let ta = tangent[a.index()].unwrap();
-                    let pv = b.ir.push(ty, PureOp::Ln(pa));
-                    let tv = b.div(ty, ta, pa);
+                    let pv = b.ir.push(ty, PureOp::Ln(pa), alloc);
+                    let tv = b.div(ty, ta, pa, alloc);
                     (pv, Some(tv))
                 }
                 PureOp::Sin(a) => {
                     let pa = primal[a.index()];
                     let ta = tangent[a.index()].unwrap();
-                    let pv = b.ir.push(ty, PureOp::Sin(pa));
-                    let cos_a = b.ir.push(ty, PureOp::Cos(pa));
-                    let tv = b.mul(ty, cos_a, ta);
+                    let pv = b.ir.push(ty, PureOp::Sin(pa), alloc);
+                    let cos_a = b.ir.push(ty, PureOp::Cos(pa), alloc);
+                    let tv = b.mul(ty, cos_a, ta, alloc);
                     (pv, Some(tv))
                 }
                 PureOp::Cos(a) => {
                     let pa = primal[a.index()];
                     let ta = tangent[a.index()].unwrap();
-                    let pv = b.ir.push(ty, PureOp::Cos(pa));
-                    let sin_a = b.ir.push(ty, PureOp::Sin(pa));
-                    let prod = b.mul(ty, sin_a, ta);
-                    let tv = b.neg(ty, prod);
+                    let pv = b.ir.push(ty, PureOp::Cos(pa), alloc);
+                    let sin_a = b.ir.push(ty, PureOp::Sin(pa), alloc);
+                    let prod = b.mul(ty, sin_a, ta, alloc);
+                    let tv = b.neg(ty, prod, alloc);
                     (pv, Some(tv))
                 }
                 PureOp::Sqrt(a) => {
                     let pa = primal[a.index()];
                     let ta = tangent[a.index()].unwrap();
-                    let pv = b.ir.push(ty, PureOp::Sqrt(pa));
-                    let two = b.const_float(ty, 2.0);
-                    let denom = b.mul(ty, two, pv);
-                    let tv = b.div(ty, ta, denom);
+                    let pv = b.ir.push(ty, PureOp::Sqrt(pa), alloc);
+                    let two = b.const_float(ty, 2.0, alloc);
+                    let denom = b.mul(ty, two, pv, alloc);
+                    let tv = b.div(ty, ta, denom, alloc);
                     (pv, Some(tv))
                 }
                 PureOp::PowI { base, exp } => {
                     let pb = primal[base.index()];
                     let tb = tangent[base.index()].unwrap();
-                    let pv = b.ir.push(ty, PureOp::PowI { base: pb, exp });
+                    let pv = b.ir.push(ty, PureOp::PowI { base: pb, exp }, alloc);
                     let tv = match exp {
-                        0 => b.const_float(ty, 0.0),
+                        0 => b.const_float(ty, 0.0, alloc),
                         1 => tb,
                         2 => {
-                            let two = b.const_float(ty, 2.0);
-                            let two_x = b.mul(ty, two, pb);
-                            b.mul(ty, two_x, tb)
+                            let two = b.const_float(ty, 2.0, alloc);
+                            let two_x = b.mul(ty, two, pb, alloc);
+                            b.mul(ty, two_x, tb, alloc)
                         }
                         other => {
                             let km1 = other.checked_sub(1).ok_or(AutodiffError::ExponentOverflow {
                                 node: idx.trunc_u32(),
                                 exp: other,
                             })?;
-                            let k_const = b.const_float(ty, f64::from(other));
-                            let pow_km1 = b.ir.push(ty, PureOp::PowI { base: pb, exp: km1 });
-                            let deriv = b.mul(ty, k_const, pow_km1);
-                            b.mul(ty, deriv, tb)
+                            let k_const = b.const_float(ty, f64::from(other), alloc);
+                            let pow_km1 = b.ir.push(ty, PureOp::PowI { base: pb, exp: km1 }, alloc);
+                            let deriv = b.mul(ty, k_const, pow_km1, alloc);
+                            b.mul(ty, deriv, tb, alloc)
                         }
                     };
                     (pv, Some(tv))
                 }
             };
-            primal.push(pv);
-            tangent.push(tv);
+            primal.push(pv, alloc);
+            tangent.push(tv, alloc);
         }
 
         for &ret_id in src.returns.iter() {
-            b.ir.push_return(primal[ret_id.index()]);
-            b.ir.push_return(tangent[ret_id.index()].unwrap());
+            b.ir.push_return(primal[ret_id.index()], alloc);
+            b.ir.push_return(tangent[ret_id.index()].unwrap(), alloc);
         }
 
         let sb = LinearGuard::dismiss(b);
@@ -1572,28 +1583,29 @@ fn iv_div(
     ah: PureValId,
     bl: PureValId,
     bh: PureValId,
-) -> (PureValId, PureValId) using alloc: Alloc<'_> {
-    let q1 = b.div(ty, al, bl);
-    let q2 = b.div(ty, al, bh);
-    let q3 = b.div(ty, ah, bl);
-    let q4 = b.div(ty, ah, bh);
-    let mn1 = b.min(ty, q1, q2);
-    let mn2 = b.min(ty, q3, q4);
-    let mx1 = b.max(ty, q1, q2);
-    let mx2 = b.max(ty, q3, q4);
-    let safe_lo = b.min(ty, mn1, mn2);
-    let safe_hi = b.max(ty, mx1, mx2);
+    alloc: Alloc<'_>,
+) -> (PureValId, PureValId) {
+    let q1 = b.div(ty, al, bl, alloc);
+    let q2 = b.div(ty, al, bh, alloc);
+    let q3 = b.div(ty, ah, bl, alloc);
+    let q4 = b.div(ty, ah, bh, alloc);
+    let mn1 = b.min(ty, q1, q2, alloc);
+    let mn2 = b.min(ty, q3, q4, alloc);
+    let mx1 = b.max(ty, q1, q2, alloc);
+    let mx2 = b.max(ty, q3, q4, alloc);
+    let safe_lo = b.min(ty, mn1, mn2, alloc);
+    let safe_hi = b.max(ty, mx1, mx2, alloc);
 
     // If 0 is inside [bl, bh] (neither bh < 0 nor 0 < bl), widen soundly to [-inf, +inf].
-    let zero = b.const_float(ty, 0.0);
-    let neg_inf = b.const_float(ty, f64::NEG_INFINITY);
-    let pos_inf = b.const_float(ty, f64::INFINITY);
-    let all_neg = b.ir.push(PureTy::Bool, PureOp::CmpLt(bh, zero));
-    let all_pos = b.ir.push(PureTy::Bool, PureOp::CmpLt(zero, bl));
-    let lo_pos = b.ir.push(ty, PureOp::Select { cond: all_pos, then_val: safe_lo, else_val: neg_inf });
-    let hi_pos = b.ir.push(ty, PureOp::Select { cond: all_pos, then_val: safe_hi, else_val: pos_inf });
-    let lo = b.ir.push(ty, PureOp::Select { cond: all_neg, then_val: safe_lo, else_val: lo_pos });
-    let hi = b.ir.push(ty, PureOp::Select { cond: all_neg, then_val: safe_hi, else_val: hi_pos });
+    let zero = b.const_float(ty, 0.0, alloc);
+    let neg_inf = b.const_float(ty, f64::NEG_INFINITY, alloc);
+    let pos_inf = b.const_float(ty, f64::INFINITY, alloc);
+    let all_neg = b.ir.push(PureTy::Bool, PureOp::CmpLt(bh, zero), alloc);
+    let all_pos = b.ir.push(PureTy::Bool, PureOp::CmpLt(zero, bl), alloc);
+    let lo_pos = b.ir.push(ty, PureOp::Select { cond: all_pos, then_val: safe_lo, else_val: neg_inf }, alloc);
+    let hi_pos = b.ir.push(ty, PureOp::Select { cond: all_pos, then_val: safe_hi, else_val: pos_inf }, alloc);
+    let lo = b.ir.push(ty, PureOp::Select { cond: all_neg, then_val: safe_lo, else_val: lo_pos }, alloc);
+    let hi = b.ir.push(ty, PureOp::Select { cond: all_neg, then_val: safe_hi, else_val: hi_pos }, alloc);
     (lo, hi)
 }
 
@@ -1603,28 +1615,29 @@ fn iv_pow_pos(
     al: PureValId,
     ah: PureValId,
     exp: i32,
-) -> (PureValId, PureValId) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> (PureValId, PureValId) {
     if exp == 0 {
-        let one = b.const_float(ty, 1.0);
+        let one = b.const_float(ty, 1.0, alloc);
         return (one, one);
     }
     if exp == 1 {
         return (al, ah);
     }
-    let pl = b.ir.push(ty, PureOp::PowI { base: al, exp });
-    let ph = b.ir.push(ty, PureOp::PowI { base: ah, exp });
+    let pl = b.ir.push(ty, PureOp::PowI { base: al, exp }, alloc);
+    let ph = b.ir.push(ty, PureOp::PowI { base: ah, exp }, alloc);
     if exp % 2 != 0 {
         // Odd positive powers are strictly increasing on all reals.
         (pl, ph)
     } else {
         // Even positive powers attain minimum 0 when the interval straddles 0.
-        let zero = b.const_float(ty, 0.0);
-        let min_p = b.min(ty, pl, ph);
-        let max_p = b.max(ty, pl, ph);
-        let lo_neg = b.ir.push(PureTy::Bool, PureOp::CmpLt(al, zero));
-        let hi_pos = b.ir.push(PureTy::Bool, PureOp::CmpLt(zero, ah));
-        let inner = b.ir.push(ty, PureOp::Select { cond: hi_pos, then_val: zero, else_val: min_p });
-        let lo = b.ir.push(ty, PureOp::Select { cond: lo_neg, then_val: inner, else_val: min_p });
+        let zero = b.const_float(ty, 0.0, alloc);
+        let min_p = b.min(ty, pl, ph, alloc);
+        let max_p = b.max(ty, pl, ph, alloc);
+        let lo_neg = b.ir.push(PureTy::Bool, PureOp::CmpLt(al, zero), alloc);
+        let hi_pos = b.ir.push(PureTy::Bool, PureOp::CmpLt(zero, ah), alloc);
+        let inner = b.ir.push(ty, PureOp::Select { cond: hi_pos, then_val: zero, else_val: min_p }, alloc);
+        let lo = b.ir.push(ty, PureOp::Select { cond: lo_neg, then_val: inner, else_val: min_p }, alloc);
         (lo, max_p)
     }
 }
@@ -1632,8 +1645,8 @@ fn iv_pow_pos(
 impl PureTransform for IntervalBounds {
     type Error = AutodiffError;
 
-    fn transform(&self, input: &VerifiedPureIr<'_>) -> Result<PureIr, AutodiffError>
-    using alloc: Alloc<'_> {
+    fn transform(&self, input: &VerifiedPureIr<'_>, alloc: Alloc<'_>) -> Result<PureIr, AutodiffError>
+{
         let src = input.as_ir();
         for (p_idx, &p_ty) in src.params.iter().enumerate() {
             if !p_ty.is_float() {
@@ -1653,16 +1666,16 @@ impl PureTransform for IntervalBounds {
 
         let mut b = LinearGuard::new(SimpBuilder::new(), |sb: SimpBuilder| sb.drop_with(alloc));
         for &p_ty in src.params.iter() {
-            b.ir.params.push(p_ty);
-            b.ir.params.push(p_ty);
+            b.ir.params.push(p_ty, alloc);
+            b.ir.params.push(p_ty, alloc);
         }
 
         let mut lo_map = LinearGuard::new(
-            Vec::<Option<PureValId>>::with_capacity(src.nodes.len()),
+            Vec::<Option<PureValId>>::with_capacity(src.nodes.len(), alloc),
             |v: Vec<Option<PureValId>>| v.drop_with(alloc),
         );
         let mut hi_map = LinearGuard::new(
-            Vec::<Option<PureValId>>::with_capacity(src.nodes.len()),
+            Vec::<Option<PureValId>>::with_capacity(src.nodes.len(), alloc),
             |v: Vec<Option<PureValId>>| v.drop_with(alloc),
         );
 
@@ -1674,70 +1687,72 @@ impl PureTransform for IntervalBounds {
             } else {
                 match op {
                     PureOp::Param(p) => {
-                        let raw_a = b.ir.push(ty, PureOp::Param(2 * p));
-                        let raw_b = b.ir.push(ty, PureOp::Param(2 * p + 1));
-                        let lo = b.min(ty, raw_a, raw_b);
-                        let hi = b.max(ty, raw_a, raw_b);
+                        let raw_a = b.ir.push(ty, PureOp::Param(2 * p), alloc);
+                        let raw_b = b.ir.push(ty, PureOp::Param(2 * p + 1), alloc);
+                        let lo = b.min(ty, raw_a, raw_b, alloc);
+                        let hi = b.max(ty, raw_a, raw_b, alloc);
                         Some((lo, hi))
                     }
                     PureOp::ConstF32(bits) => {
-                        let c = b.ir.push(PureTy::F32, PureOp::ConstF32(bits));
+                        let c = b.ir.push(PureTy::F32, PureOp::ConstF32(bits), alloc);
                         Some((c, c))
                     }
                     PureOp::ConstF64(bits) => {
-                        let c = b.ir.push(PureTy::F64, PureOp::ConstF64(bits));
+                        let c = b.ir.push(PureTy::F64, PureOp::ConstF64(bits), alloc);
                         Some((c, c))
                     }
                     PureOp::ConstI64(_) | PureOp::ConstBool(_) | PureOp::CmpLt(_, _) => None,
                     PureOp::Add(a, c) => {
-                        let lo = b.add(ty, lo_map[a.index()].unwrap(), lo_map[c.index()].unwrap());
-                        let hi = b.add(ty, hi_map[a.index()].unwrap(), hi_map[c.index()].unwrap());
+                        let lo = b.add(ty, lo_map[a.index()].unwrap(), lo_map[c.index()].unwrap(), alloc);
+                        let hi = b.add(ty, hi_map[a.index()].unwrap(), hi_map[c.index()].unwrap(), alloc);
                         Some((lo, hi))
                     }
                     PureOp::Sub(a, c) => {
-                        let lo = b.sub(ty, lo_map[a.index()].unwrap(), hi_map[c.index()].unwrap());
-                        let hi = b.sub(ty, hi_map[a.index()].unwrap(), lo_map[c.index()].unwrap());
+                        let lo = b.sub(ty, lo_map[a.index()].unwrap(), hi_map[c.index()].unwrap(), alloc);
+                        let hi = b.sub(ty, hi_map[a.index()].unwrap(), lo_map[c.index()].unwrap(), alloc);
                         Some((lo, hi))
                     }
                     PureOp::Mul(a, c) => {
                         let (al, ah) = (lo_map[a.index()].unwrap(), hi_map[a.index()].unwrap());
                         let (cl, ch) = (lo_map[c.index()].unwrap(), hi_map[c.index()].unwrap());
-                        let p1 = b.mul(ty, al, cl);
-                        let p2 = b.mul(ty, al, ch);
-                        let p3 = b.mul(ty, ah, cl);
-                        let p4 = b.mul(ty, ah, ch);
-                        let mn1 = b.min(ty, p1, p2);
-                        let mn2 = b.min(ty, p3, p4);
-                        let mx1 = b.max(ty, p1, p2);
-                        let mx2 = b.max(ty, p3, p4);
-                        Some((b.min(ty, mn1, mn2), b.max(ty, mx1, mx2)))
+                        let p1 = b.mul(ty, al, cl, alloc);
+                        let p2 = b.mul(ty, al, ch, alloc);
+                        let p3 = b.mul(ty, ah, cl, alloc);
+                        let p4 = b.mul(ty, ah, ch, alloc);
+                        let mn1 = b.min(ty, p1, p2, alloc);
+                        let mn2 = b.min(ty, p3, p4, alloc);
+                        let mx1 = b.max(ty, p1, p2, alloc);
+                        let mx2 = b.max(ty, p3, p4, alloc);
+                        Some((b.min(ty, mn1, mn2, alloc), b.max(ty, mx1, mx2, alloc)))
                     }
                     PureOp::Div(a, c) => {
                         let (al, ah) = (lo_map[a.index()].unwrap(), hi_map[a.index()].unwrap());
                         let (cl, ch) = (lo_map[c.index()].unwrap(), hi_map[c.index()].unwrap());
-                        Some(iv_div(&mut b, ty, al, ah, cl, ch))
+                        Some(iv_div(&mut b, ty, al, ah, cl, ch, alloc))
                     }
                     PureOp::Neg(a) => {
-                        let lo = b.neg(ty, hi_map[a.index()].unwrap());
-                        let hi = b.neg(ty, lo_map[a.index()].unwrap());
+                        let lo = b.neg(ty, hi_map[a.index()].unwrap(), alloc);
+                        let hi = b.neg(ty, lo_map[a.index()].unwrap(), alloc);
                         Some((lo, hi))
                     }
                     PureOp::Abs(a) => {
                         let (al, ah) = (lo_map[a.index()].unwrap(), hi_map[a.index()].unwrap());
-                        let abs_l = b.ir.push(ty, PureOp::Abs(al));
-                        let abs_h = b.ir.push(ty, PureOp::Abs(ah));
-                        let hi = b.max(ty, abs_l, abs_h);
-                        let min_abs = b.min(ty, abs_l, abs_h);
-                        let zero = b.const_float(ty, 0.0);
-                        let lo_neg = b.ir.push(PureTy::Bool, PureOp::CmpLt(al, zero));
-                        let hi_pos = b.ir.push(PureTy::Bool, PureOp::CmpLt(zero, ah));
+                        let abs_l = b.ir.push(ty, PureOp::Abs(al), alloc);
+                        let abs_h = b.ir.push(ty, PureOp::Abs(ah), alloc);
+                        let hi = b.max(ty, abs_l, abs_h, alloc);
+                        let min_abs = b.min(ty, abs_l, abs_h, alloc);
+                        let zero = b.const_float(ty, 0.0, alloc);
+                        let lo_neg = b.ir.push(PureTy::Bool, PureOp::CmpLt(al, zero), alloc);
+                        let hi_pos = b.ir.push(PureTy::Bool, PureOp::CmpLt(zero, ah), alloc);
                         let inner = b.ir.push(
                             ty,
                             PureOp::Select { cond: hi_pos, then_val: zero, else_val: min_abs },
+                            alloc,
                         );
                         let lo = b.ir.push(
                             ty,
                             PureOp::Select { cond: lo_neg, then_val: inner, else_val: min_abs },
+                            alloc,
                         );
                         Some((lo, hi))
                     }
@@ -1746,69 +1761,76 @@ impl PureTransform for IntervalBounds {
                             ty,
                             lo_map[then_val.index()].unwrap(),
                             lo_map[else_val.index()].unwrap(),
+                            alloc,
                         );
                         let hi = b.max(
                             ty,
                             hi_map[then_val.index()].unwrap(),
                             hi_map[else_val.index()].unwrap(),
+                            alloc,
                         );
                         Some((lo, hi))
                     }
                     PureOp::Exp(a) => {
-                        let lo = b.ir.push(ty, PureOp::Exp(lo_map[a.index()].unwrap()));
-                        let hi = b.ir.push(ty, PureOp::Exp(hi_map[a.index()].unwrap()));
+                        let lo = b.ir.push(ty, PureOp::Exp(lo_map[a.index()].unwrap()), alloc);
+                        let hi = b.ir.push(ty, PureOp::Exp(hi_map[a.index()].unwrap()), alloc);
                         Some((lo, hi))
                     }
                     PureOp::Ln(a) => {
                         let (al, ah) = (lo_map[a.index()].unwrap(), hi_map[a.index()].unwrap());
-                        let zero = b.const_float(ty, 0.0);
-                        let neg_inf = b.const_float(ty, f64::NEG_INFINITY);
-                        let al_pos = b.ir.push(PureTy::Bool, PureOp::CmpLt(zero, al));
-                        let ln_l = b.ir.push(ty, PureOp::Ln(al));
+                        let zero = b.const_float(ty, 0.0, alloc);
+                        let neg_inf = b.const_float(ty, f64::NEG_INFINITY, alloc);
+                        let al_pos = b.ir.push(PureTy::Bool, PureOp::CmpLt(zero, al), alloc);
+                        let ln_l = b.ir.push(ty, PureOp::Ln(al), alloc);
                         let lo = b.ir.push(
                             ty,
                             PureOp::Select { cond: al_pos, then_val: ln_l, else_val: neg_inf },
+                            alloc,
                         );
-                        let hi = b.ir.push(ty, PureOp::Ln(ah));
+                        let hi = b.ir.push(ty, PureOp::Ln(ah), alloc);
                         Some((lo, hi))
                     }
                     PureOp::Sqrt(a) => {
-                        let zero = b.const_float(ty, 0.0);
-                        let cl = b.max(ty, lo_map[a.index()].unwrap(), zero);
-                        let ch = b.max(ty, hi_map[a.index()].unwrap(), zero);
-                        let lo = b.ir.push(ty, PureOp::Sqrt(cl));
-                        let hi = b.ir.push(ty, PureOp::Sqrt(ch));
+                        let zero = b.const_float(ty, 0.0, alloc);
+                        let cl = b.max(ty, lo_map[a.index()].unwrap(), zero, alloc);
+                        let ch = b.max(ty, hi_map[a.index()].unwrap(), zero, alloc);
+                        let lo = b.ir.push(ty, PureOp::Sqrt(cl), alloc);
+                        let hi = b.ir.push(ty, PureOp::Sqrt(ch), alloc);
                         Some((lo, hi))
                     }
                     PureOp::Sin(a) => {
                         let (al, ah) = (lo_map[a.index()].unwrap(), hi_map[a.index()].unwrap());
-                        let is_wide = b.ir.push(PureTy::Bool, PureOp::CmpLt(al, ah));
-                        let pt = b.ir.push(ty, PureOp::Sin(al));
-                        let neg_one = b.const_float(ty, -1.0);
-                        let pos_one = b.const_float(ty, 1.0);
+                        let is_wide = b.ir.push(PureTy::Bool, PureOp::CmpLt(al, ah), alloc);
+                        let pt = b.ir.push(ty, PureOp::Sin(al), alloc);
+                        let neg_one = b.const_float(ty, -1.0, alloc);
+                        let pos_one = b.const_float(ty, 1.0, alloc);
                         let lo = b.ir.push(
                             ty,
                             PureOp::Select { cond: is_wide, then_val: neg_one, else_val: pt },
+                            alloc,
                         );
                         let hi = b.ir.push(
                             ty,
                             PureOp::Select { cond: is_wide, then_val: pos_one, else_val: pt },
+                            alloc,
                         );
                         Some((lo, hi))
                     }
                     PureOp::Cos(a) => {
                         let (al, ah) = (lo_map[a.index()].unwrap(), hi_map[a.index()].unwrap());
-                        let is_wide = b.ir.push(PureTy::Bool, PureOp::CmpLt(al, ah));
-                        let pt = b.ir.push(ty, PureOp::Cos(al));
-                        let neg_one = b.const_float(ty, -1.0);
-                        let pos_one = b.const_float(ty, 1.0);
+                        let is_wide = b.ir.push(PureTy::Bool, PureOp::CmpLt(al, ah), alloc);
+                        let pt = b.ir.push(ty, PureOp::Cos(al), alloc);
+                        let neg_one = b.const_float(ty, -1.0, alloc);
+                        let pos_one = b.const_float(ty, 1.0, alloc);
                         let lo = b.ir.push(
                             ty,
                             PureOp::Select { cond: is_wide, then_val: neg_one, else_val: pt },
+                            alloc,
                         );
                         let hi = b.ir.push(
                             ty,
                             PureOp::Select { cond: is_wide, then_val: pos_one, else_val: pt },
+                            alloc,
                         );
                         Some((lo, hi))
                     }
@@ -1816,27 +1838,27 @@ impl PureTransform for IntervalBounds {
                         let (al, ah) =
                             (lo_map[base.index()].unwrap(), hi_map[base.index()].unwrap());
                         if exp >= 0 {
-                            Some(iv_pow_pos(&mut b, ty, al, ah, exp))
+                            Some(iv_pow_pos(&mut b, ty, al, ah, exp, alloc))
                         } else {
                             // Reciprocate the base interval first, matching `powi_f64`'s
                             // evaluation order and preventing spurious overflow of `x^|k|`.
                             let pos_exp = exp.checked_neg().ok_or(
                                 AutodiffError::ExponentOverflow { node: idx.trunc_u32(), exp },
                             )?;
-                            let one = b.const_float(ty, 1.0);
-                            let (inv_l, inv_h) = iv_div(&mut b, ty, one, one, al, ah);
-                            Some(iv_pow_pos(&mut b, ty, inv_l, inv_h, pos_exp))
+                            let one = b.const_float(ty, 1.0, alloc);
+                            let (inv_l, inv_h) = iv_div(&mut b, ty, one, one, al, ah, alloc);
+                            Some(iv_pow_pos(&mut b, ty, inv_l, inv_h, pos_exp, alloc))
                         }
                     }
                 }
             };
-            lo_map.push(pair.map(|(l, _)| l));
-            hi_map.push(pair.map(|(_, h)| h));
+            lo_map.push(pair.map(|(l, _)| l), alloc);
+            hi_map.push(pair.map(|(_, h)| h), alloc);
         }
 
         for &ret_id in src.returns.iter() {
-            b.ir.push_return(lo_map[ret_id.index()].unwrap());
-            b.ir.push_return(hi_map[ret_id.index()].unwrap());
+            b.ir.push_return(lo_map[ret_id.index()].unwrap(), alloc);
+            b.ir.push_return(hi_map[ret_id.index()].unwrap(), alloc);
         }
 
         let sb = LinearGuard::dismiss(b);
@@ -1927,7 +1949,8 @@ fn powi_f64(base: f64, exp: i32) -> f64 {
 pub fn eval_pure_ir(
     verified: &VerifiedPureIr<'_>,
     args: &[PureVal],
-) -> Result<Vec<PureVal>, PureEvalError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<PureVal>, PureEvalError> {
     let ir = verified.as_ir();
     if args.len() != ir.params.len() {
         return Err(PureEvalError::ArgCountMismatch {
@@ -1944,7 +1967,7 @@ pub fn eval_pure_ir(
 
     // Mark nodes reachable from `ir.returns` so dead integer divisions cannot fault evaluation.
     let mut live = LinearGuard::new(
-        Vec::<bool>::from_elem(false, ir.nodes.len()),
+        Vec::<bool>::from_elem(false, ir.nodes.len(), alloc),
         |v: Vec<bool>| v.drop_with(alloc),
     );
     for &ret_id in ir.returns.iter() {
@@ -1987,13 +2010,13 @@ pub fn eval_pure_ir(
     }
 
     let mut vals = LinearGuard::new(
-        Vec::<PureVal>::with_capacity(ir.nodes.len()),
+        Vec::<PureVal>::with_capacity(ir.nodes.len(), alloc),
         |v: Vec<PureVal>| v.drop_with(alloc),
     );
 
     for (idx, &PureNode { ty: _, op }) in ir.nodes.iter().enumerate() {
         if !live[idx] {
-            vals.push(PureVal::Bool(false));
+            vals.push(PureVal::Bool(false), alloc);
             continue;
         }
         let v = match op {
@@ -2117,15 +2140,15 @@ pub fn eval_pure_ir(
                 PureVal::I64(_) | PureVal::Bool(_) => unreachable!("verified PowI operand"),
             },
         };
-        vals.push(v);
+        vals.push(v, alloc);
     }
 
     let mut out = LinearGuard::new(
-        Vec::<PureVal>::with_capacity(ir.returns.len()),
+        Vec::<PureVal>::with_capacity(ir.returns.len(), alloc),
         |v: Vec<PureVal>| v.drop_with(alloc),
     );
     for &ret_id in ir.returns.iter() {
-        out.push(vals[ret_id.index()]);
+        out.push(vals[ret_id.index()], alloc);
     }
     Ok(LinearGuard::dismiss(out))
 }
@@ -2142,34 +2165,34 @@ mod tests {
         apply_pure_transform, decode_pure_ir_v1, encode_pure_ir_v1, eval_pure_ir, verify_pure_ir,
     };
 
-    fn build_diamond_dag() -> PureIr using alloc: Alloc<'_> {
+    fn build_diamond_dag(alloc: Alloc<'_>) -> PureIr {
         // f(x, y) = (x * y + sin(x)) * (x + y)
         let mut ir = PureIr::new();
-        let x = ir.add_param(PureTy::F64);
-        let y = ir.add_param(PureTy::F64);
-        let xy = ir.push(PureTy::F64, PureOp::Mul(x, y));
-        let sx = ir.push(PureTy::F64, PureOp::Sin(x));
-        let lhs = ir.push(PureTy::F64, PureOp::Add(xy, sx));
-        let rhs = ir.push(PureTy::F64, PureOp::Add(x, y));
-        let res = ir.push(PureTy::F64, PureOp::Mul(lhs, rhs));
-        ir.set_returns(&[res]);
+        let x = ir.add_param(PureTy::F64, alloc);
+        let y = ir.add_param(PureTy::F64, alloc);
+        let xy = ir.push(PureTy::F64, PureOp::Mul(x, y), alloc);
+        let sx = ir.push(PureTy::F64, PureOp::Sin(x), alloc);
+        let lhs = ir.push(PureTy::F64, PureOp::Add(xy, sx), alloc);
+        let rhs = ir.push(PureTy::F64, PureOp::Add(x, y), alloc);
+        let res = ir.push(PureTy::F64, PureOp::Mul(lhs, rhs), alloc);
+        ir.set_returns(&[res], alloc);
         ir
     }
 
     #[test]
     fn diamond_dag_reverse_grad_and_forward_jvp_agree_to_1e_12() {
         let alloc = heap().alloc();
-        let f = LinearGuard::new(with alloc = alloc { build_diamond_dag() }, |ir: PureIr| {
+        let f = LinearGuard::new({ build_diamond_dag(alloc) }, |ir: PureIr| {
             ir.drop_with(alloc);
         });
         let vf = verify_pure_ir(&f).expect("valid diamond DAG");
 
         let grad = LinearGuard::new(
-            with alloc = alloc { apply_pure_transform(&vf, &ReverseGrad::new()).expect("VJP") },
+            { apply_pure_transform(&vf, &ReverseGrad::new(), alloc).expect("VJP") },
             |g| g.drop_with(alloc),
         );
         let jvp = LinearGuard::new(
-            with alloc = alloc { apply_pure_transform(&vf, &ForwardJvp::new()).expect("JVP") },
+            { apply_pure_transform(&vf, &ForwardJvp::new(), alloc).expect("JVP") },
             |j| j.drop_with(alloc),
         );
 
@@ -2194,8 +2217,8 @@ mod tests {
             let exact_dy = x * (x + y) + (x * y + blaze_math::sin(x));
 
             let g_out = LinearGuard::new(
-                with alloc = alloc {
-                    eval_pure_ir(&grad.verified(), &[PureVal::F64(x), PureVal::F64(y)])
+                {
+                    eval_pure_ir(&grad.verified(), &[PureVal::F64(x), PureVal::F64(y)], alloc)
                         .expect("eval grad")
                 },
                 |v: Vec<PureVal>| v.drop_with(alloc),
@@ -2206,10 +2229,11 @@ mod tests {
             assert!((dy - exact_dy).abs() < 1e-12, "dy mismatch: {dy} vs {exact_dy}");
 
             let j_out = LinearGuard::new(
-                with alloc = alloc {
+                {
                     eval_pure_ir(
                         &jvp.verified(),
                         &[PureVal::F64(x), PureVal::F64(y), PureVal::F64(vx), PureVal::F64(vy)],
+                        alloc,
                     )
                     .expect("eval jvp")
                 },
@@ -2228,33 +2252,33 @@ mod tests {
         let alloc = heap().alloc();
         // f(x) = x^3 + sin(x) => f'(x) = 3x^2 + cos(x) => f''(x) = 6x - sin(x)
         let f = LinearGuard::new(
-            with alloc = alloc {
+            {
                 let mut ir = PureIr::new();
-                let x = ir.add_param(PureTy::F64);
-                let x3 = ir.push(PureTy::F64, PureOp::PowI { base: x, exp: 3 });
-                let sx = ir.push(PureTy::F64, PureOp::Sin(x));
-                let res = ir.push(PureTy::F64, PureOp::Add(x3, sx));
-                ir.set_returns(&[res]);
+                let x = ir.add_param(PureTy::F64, alloc);
+                let x3 = ir.push(PureTy::F64, PureOp::PowI { base: x, exp: 3 }, alloc);
+                let sx = ir.push(PureTy::F64, PureOp::Sin(x), alloc);
+                let res = ir.push(PureTy::F64, PureOp::Add(x3, sx), alloc);
+                ir.set_returns(&[res], alloc);
                 ir
             },
             |ir: PureIr| ir.drop_with(alloc),
         );
         let vf = verify_pure_ir(&f).expect("valid f");
         let df = LinearGuard::new(
-            with alloc = alloc { apply_pure_transform(&vf, &ReverseGrad::new()).expect("f'") },
+            { apply_pure_transform(&vf, &ReverseGrad::new(), alloc).expect("f'") },
             |g| g.drop_with(alloc),
         );
         let d2f = LinearGuard::new(
-            with alloc = alloc {
-                apply_pure_transform(&df.verified(), &ReverseGrad::new()).expect("f''")
+            {
+                apply_pure_transform(&df.verified(), &ReverseGrad::new(), alloc).expect("f''")
             },
             |g| g.drop_with(alloc),
         );
 
         for x in [-1.7_f64, 0.0, 0.9, 2.3] {
             let out = LinearGuard::new(
-                with alloc = alloc {
-                    eval_pure_ir(&d2f.verified(), &[PureVal::F64(x)]).expect("eval f''")
+                {
+                    eval_pure_ir(&d2f.verified(), &[PureVal::F64(x)], alloc).expect("eval f''")
                 },
                 |v: Vec<PureVal>| v.drop_with(alloc),
             );
@@ -2270,29 +2294,29 @@ mod tests {
 
         // g(x) = x^2 - 2x + 3 on [1, 3]
         let g = LinearGuard::new(
-            with alloc = alloc {
+            {
                 let mut ir = PureIr::new();
-                let x = ir.add_param(PureTy::F64);
-                let x2 = ir.push(PureTy::F64, PureOp::PowI { base: x, exp: 2 });
-                let two = ir.const_f64(2.0);
-                let two_x = ir.push(PureTy::F64, PureOp::Mul(two, x));
-                let diff = ir.push(PureTy::F64, PureOp::Sub(x2, two_x));
-                let three = ir.const_f64(3.0);
-                let res = ir.push(PureTy::F64, PureOp::Add(diff, three));
-                ir.set_returns(&[res]);
+                let x = ir.add_param(PureTy::F64, alloc);
+                let x2 = ir.push(PureTy::F64, PureOp::PowI { base: x, exp: 2 }, alloc);
+                let two = ir.const_f64(2.0, alloc);
+                let two_x = ir.push(PureTy::F64, PureOp::Mul(two, x), alloc);
+                let diff = ir.push(PureTy::F64, PureOp::Sub(x2, two_x), alloc);
+                let three = ir.const_f64(3.0, alloc);
+                let res = ir.push(PureTy::F64, PureOp::Add(diff, three), alloc);
+                ir.set_returns(&[res], alloc);
                 ir
             },
             |ir: PureIr| ir.drop_with(alloc),
         );
         let vg = verify_pure_ir(&g).expect("valid g");
         let iv = LinearGuard::new(
-            with alloc = alloc { apply_pure_transform(&vg, &IntervalBounds::new()).expect("iv") },
+            { apply_pure_transform(&vg, &IntervalBounds::new(), alloc).expect("iv") },
             |v| v.drop_with(alloc),
         );
 
         let bounds = LinearGuard::new(
-            with alloc = alloc {
-                eval_pure_ir(&iv.verified(), &[PureVal::F64(1.0), PureVal::F64(3.0)])
+            {
+                eval_pure_ir(&iv.verified(), &[PureVal::F64(1.0), PureVal::F64(3.0)], alloc)
                     .expect("eval iv")
             },
             |v: Vec<PureVal>| v.drop_with(alloc),
@@ -2309,23 +2333,23 @@ mod tests {
 
         // Zero-crossing even power: x^2 on [-2, 3] must include 0.0 -> [0.0, 9.0].
         let sq = LinearGuard::new(
-            with alloc = alloc {
+            {
                 let mut ir = PureIr::new();
-                let x = ir.add_param(PureTy::F64);
-                let x2 = ir.push(PureTy::F64, PureOp::PowI { base: x, exp: 2 });
-                ir.set_returns(&[x2]);
+                let x = ir.add_param(PureTy::F64, alloc);
+                let x2 = ir.push(PureTy::F64, PureOp::PowI { base: x, exp: 2 }, alloc);
+                ir.set_returns(&[x2], alloc);
                 ir
             },
             |ir: PureIr| ir.drop_with(alloc),
         );
         let vsq = verify_pure_ir(&sq).expect("valid sq");
         let iv_sq = LinearGuard::new(
-            with alloc = alloc { apply_pure_transform(&vsq, &IntervalBounds::new()).expect("iv sq") },
+            { apply_pure_transform(&vsq, &IntervalBounds::new(), alloc).expect("iv sq") },
             |v| v.drop_with(alloc),
         );
         let sq_bounds = LinearGuard::new(
-            with alloc = alloc {
-                eval_pure_ir(&iv_sq.verified(), &[PureVal::F64(-2.0), PureVal::F64(3.0)])
+            {
+                eval_pure_ir(&iv_sq.verified(), &[PureVal::F64(-2.0), PureVal::F64(3.0)], alloc)
                     .expect("eval sq bounds")
             },
             |v: Vec<PureVal>| v.drop_with(alloc),
@@ -2337,7 +2361,7 @@ mod tests {
     #[test]
     fn planted_buggy_transform_and_wire_corruption_rejected() {
         let alloc = heap().alloc();
-        let f = LinearGuard::new(with alloc = alloc { build_diamond_dag() }, |ir: PureIr| {
+        let f = LinearGuard::new({ build_diamond_dag(alloc) }, |ir: PureIr| {
             ir.drop_with(alloc);
         });
         let vf = verify_pure_ir(&f).expect("valid diamond DAG");
@@ -2346,38 +2370,38 @@ mod tests {
         struct BuggyTransform;
         impl PureTransform for BuggyTransform {
             type Error = ();
-            fn transform(&self, _input: &super::VerifiedPureIr<'_>) -> Result<PureIr, ()>
-            using alloc: Alloc<'_> {
+            fn transform(&self, _input: &super::VerifiedPureIr<'_>, alloc: Alloc<'_>) -> Result<PureIr, ()>
+{
                 let mut ir = PureIr::new();
-                ir.params.push(PureTy::F64);
-                ir.nodes.push(PureNode { ty: PureTy::F64, op: PureOp::Sin(PureValId(1)) });
-                ir.nodes.push(PureNode { ty: PureTy::F64, op: PureOp::Param(0) });
-                ir.set_returns(&[PureValId(0)]);
+                ir.params.push(PureTy::F64, alloc);
+                ir.nodes.push(PureNode { ty: PureTy::F64, op: PureOp::Sin(PureValId(1)) }, alloc);
+                ir.nodes.push(PureNode { ty: PureTy::F64, op: PureOp::Param(0) }, alloc);
+                ir.set_returns(&[PureValId(0)], alloc);
                 Ok(ir)
             }
         }
-        let err = with alloc = alloc {
-            apply_pure_transform(&vf, &BuggyTransform).unwrap_err()
+        let err = {
+            apply_pure_transform(&vf, &BuggyTransform, alloc).unwrap_err()
         };
         assert_eq!(err, TransformError::Verify(PureIrError::OutOfOrderRef { node: 0, target: 1 }));
 
         // Wire round-trip + bad magic rejection.
         let wire = LinearGuard::new(
-            with alloc = alloc { encode_pure_ir_v1(&vf) },
+            { encode_pure_ir_v1(&vf, alloc) },
             |w: Vec<u8>| w.drop_with(alloc),
         );
         let decoded = LinearGuard::new(
-            with alloc = alloc { decode_pure_ir_v1(wire.as_slice()).expect("decode") },
+            { decode_pure_ir_v1(wire.as_slice(), alloc).expect("decode") },
             |d| d.drop_with(alloc),
         );
         assert_eq!(decoded.as_ir(), &*f);
 
         let mut bad = LinearGuard::new(
-            with alloc = alloc { wire.clone_in() },
+            { wire.clone_in(alloc) },
             |w: Vec<u8>| w.drop_with(alloc),
         );
         bad[0] = b'!';
-        let werr = with alloc = alloc { decode_pure_ir_v1(bad.as_slice()).unwrap_err() };
+        let werr = { decode_pure_ir_v1(bad.as_slice(), alloc).unwrap_err() };
         assert_eq!(werr, PureIrWireError::BadMagic);
     }
 }

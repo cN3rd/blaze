@@ -97,7 +97,7 @@ impl<'a> Lower<'_, '_, 'a> {
         Ok(self.builder.bv_const(low_u64_of_i128(value) & bv_mask_u64(bits), bits))
     }
 
-    fn var(&mut self, var: VarId) -> Result<BvId, BvLowerError> using alloc: Alloc<'a> {
+    fn var(&mut self, var: VarId, alloc: Alloc<'a>) -> Result<BvId, BvLowerError> {
         if let Some(&id) = self.vars.0.get(&var) {
             return Ok(id);
         }
@@ -124,36 +124,36 @@ impl<'a> Lower<'_, '_, 'a> {
                 self.builder.add_assume(domain);
             }
         }
-        let _ = self.vars.0.insert(var, id);
+        let _ = self.vars.0.insert(var, id, alloc);
         Ok(id)
     }
 
-    fn expr(&mut self, id: ExprId, depth: u32) -> Result<BvId, BvLowerError>
-    using alloc: Alloc<'a> {
+    fn expr(&mut self, id: ExprId, depth: u32, alloc: Alloc<'a>) -> Result<BvId, BvLowerError>
+{
         self.visit(depth)?;
         if let Some(&term) = self.terms.0.get(&id) {
             return Ok(term);
         }
         let child = depth + 1;
         let term = match self.ir.expr(id)? {
-            Expr::Var(var) => self.var(var)?,
+            Expr::Var(var) => self.var(var, alloc)?,
             Expr::Len(var) => return Err(BvLowerError::UnboundedLength(var)),
             Expr::Const(value) => self.literal(value)?,
             Expr::Neg(inner) => {
-                let inner = self.expr(inner, child)?;
+                let inner = self.expr(inner, child, alloc)?;
                 self.builder.bv_un(BvUnOp::Neg, inner)
             }
-            Expr::Add(l, r) => self.binary(BvBinOp::Add, l, r, child)?,
-            Expr::Sub(l, r) => self.binary(BvBinOp::Sub, l, r, child)?,
-            Expr::Mul(l, r) => self.binary(BvBinOp::Mul, l, r, child)?,
+            Expr::Add(l, r) => self.binary(BvBinOp::Add, l, r, child, alloc)?,
+            Expr::Sub(l, r) => self.binary(BvBinOp::Sub, l, r, child, alloc)?,
+            Expr::Mul(l, r) => self.binary(BvBinOp::Mul, l, r, child, alloc)?,
             Expr::Ite { cond, then_expr, else_expr } => {
-                let test = self.pred(cond, child)?;
-                let yes = self.expr(then_expr, child)?;
-                let no = self.expr(else_expr, child)?;
+                let test = self.pred(cond, child, alloc)?;
+                let yes = self.expr(then_expr, child, alloc)?;
+                let no = self.expr(else_expr, child, alloc)?;
                 self.builder.bv_ite(test, yes, no)
             }
             Expr::Bool(pred) => {
-                let test = self.pred(pred, child)?;
+                let test = self.pred(pred, child, alloc)?;
                 let yes = self.literal(1)?;
                 let no = self.literal(0)?;
                 self.builder.bv_ite(test, yes, no)
@@ -164,26 +164,26 @@ impl<'a> Lower<'_, '_, 'a> {
                 if actual.len() != usize::from(args_len) || actual.len() != expected {
                     return Err(VerifyError::InvalidSpecDef { func }.into());
                 }
-                let mut args = Scratch::with_capacity(expected.min(4096));
+                let mut args = Scratch::with_capacity(expected.min(4096), alloc);
                 for &arg in actual {
-                    args.push(self.expr(arg, child)?);
+                    args.push(self.expr(arg, child, alloc)?, alloc);
                 }
-                self.application(func, args, u32::from(args_len))?
+                self.application(func, args, u32::from(args_len), alloc)?
             }
         };
-        let _ = self.terms.0.insert(id, term);
+        let _ = self.terms.0.insert(id, term, alloc);
         Ok(term)
     }
 
-    fn binary(&mut self, op: BvBinOp, l: ExprId, r: ExprId, depth: u32)
-        -> Result<BvId, BvLowerError> using alloc: Alloc<'a> {
-        let lhs = self.expr(l, depth)?;
-        let rhs = self.expr(r, depth)?;
+    fn binary(&mut self, op: BvBinOp, l: ExprId, r: ExprId, depth: u32, alloc: Alloc<'a>)
+        -> Result<BvId, BvLowerError> {
+        let lhs = self.expr(l, depth, alloc)?;
+        let rhs = self.expr(r, depth, alloc)?;
         Ok(self.builder.bv_bin(op, lhs, rhs))
     }
 
-    fn pred(&mut self, id: PredId, depth: u32) -> Result<BvPredId, BvLowerError>
-    using alloc: Alloc<'a> {
+    fn pred(&mut self, id: PredId, depth: u32, alloc: Alloc<'a>) -> Result<BvPredId, BvLowerError>
+{
         self.visit(depth)?;
         if let Some(&pred) = self.preds.0.get(&id) {
             return Ok(pred);
@@ -194,17 +194,17 @@ impl<'a> Lower<'_, '_, 'a> {
             Pred::True => self.builder.pred_const(true),
             Pred::False => self.builder.pred_const(false),
             Pred::Cmp { op, lhs, rhs } => {
-                let l = self.expr(lhs, child)?;
-                let r = self.expr(rhs, child)?;
+                let l = self.expr(lhs, child, alloc)?;
+                let r = self.expr(rhs, child, alloc)?;
                 self.builder.cmp(self.width.cmp(op), l, r)
             }
             Pred::Not(p) => {
-                let inner = self.pred(p, child)?;
+                let inner = self.pred(p, child, alloc)?;
                 self.builder.pred_not(inner)
             }
             Pred::And(l, r) | Pred::Or(l, r) | Pred::Implies(l, r) => {
-                let a = self.pred(l, child)?;
-                let b = self.pred(r, child)?;
+                let a = self.pred(l, child, alloc)?;
+                let b = self.pred(r, child, alloc)?;
                 if matches!(node, Pred::And(..)) {
                     self.builder.pred_and(a, b)
                 } else if matches!(node, Pred::Or(..)) {
@@ -214,18 +214,18 @@ impl<'a> Lower<'_, '_, 'a> {
                 }
             }
         };
-        let _ = self.preds.0.insert(id, pred);
+        let _ = self.preds.0.insert(id, pred, alloc);
         Ok(pred)
     }
 
     // Each call sees only earlier applications of the same symbol. Precharge
     // the full argument comparison and axiom before doing either. On refusal
     // the caller discards the builder, never solving with a partial axiom set.
-    fn application(&mut self, func: FuncSymId, args: Scratch<'a, BvId>, arity: u32)
-        -> Result<BvId, BvLowerError> using alloc: Alloc<'a> {
-        let mut calls = match self.calls.0.remove(&func) {
+    fn application(&mut self, func: FuncSymId, args: Scratch<'a, BvId>, arity: u32, alloc: Alloc<'a>)
+        -> Result<BvId, BvLowerError> {
+        let mut calls = match self.calls.0.remove(&func, alloc) {
             Some(calls) => calls,
-            None => Scratch::new(),
+            None => Scratch::new(alloc),
         };
         for old in calls.as_slice() {
             self.steps.charge(1 + arity).map_err(|(_, limit)| BvLowerError::PairLimit {
@@ -233,7 +233,7 @@ impl<'a> Lower<'_, '_, 'a> {
             })?;
             if args == old.args {
                 let result = old.result;
-                let _ = self.calls.0.insert(func, calls);
+                let _ = self.calls.0.insert(func, calls, alloc);
                 return Ok(result);
             }
         }
@@ -249,8 +249,8 @@ impl<'a> Lower<'_, '_, 'a> {
             let axiom = self.builder.pred_implies(same, equal);
             self.builder.add_assume(axiom);
         }
-        calls.push(Application { args, result });
-        let _ = self.calls.0.insert(func, calls);
+        calls.push(Application { args, result }, alloc);
+        let _ = self.calls.0.insert(func, calls, alloc);
         Ok(result)
     }
 }
@@ -296,7 +296,7 @@ fn lower_with_residual<'id, 'a>(
         preds: guard(BTreeMap::new(), alloc),
         calls: guard(BTreeMap::new(), alloc),
     };
-    let goal = with alloc = alloc { lower.pred(goal, 0) }?;
+    let goal = { lower.pred(goal, 0, alloc) }?;
     lower.builder.set_goal(goal);
     Ok((lower.builder, residual))
 }
@@ -332,11 +332,9 @@ pub fn prove_verify_pred_bv_lrat<'id, 'a>(
                     format_args!("Unfolding {name} exhausted fuel {fuel:?}"), alloc,
                 );
             }
-            let mut signed = with alloc = alloc { Scratch::with_capacity(ce.bv_values.len().min(4096)) };
-            with alloc = alloc {
-                for _ in ce.bv_values.as_slice() {
-                    signed.push(width.signed);
-                }
+            let mut signed = { Scratch::with_capacity(ce.bv_values.len().min(4096), alloc) };
+            for _ in ce.bv_values.as_slice() {
+                signed.push(width.signed, alloc);
             }
             ObligationReport {
                 counterexample: Some(format_bv_counterexample(&ce, Some(signed.as_slice()), alloc)),
@@ -397,8 +395,8 @@ mod tests {
                 panic!("congruence failed: {verdict:?}");
             };
             assert!(cert.fresh_verified);
-            with alloc = alloc {
-                if let Err(error) = verify_lrat_text(cert.cnf_text.as_str(), cert.lrat_text.as_str()) {
+            {
+                if let Err(error) = verify_lrat_text(cert.cnf_text.as_str(), cert.lrat_text.as_str(), alloc) {
                     panic!("recheck congruence LRAT: {error:?}");
                 }
             }

@@ -79,7 +79,7 @@ struct Tok<'t> {
     at: u32,
 }
 
-fn tokens<'t, 'a>(text: &'t str) -> Option<Guarded<'a, Vec<Tok<'t>>>> using alloc: Alloc<'a> {
+fn tokens<'t, 'a>(text: &'t str, alloc: Alloc<'a>) -> Option<Guarded<'a, Vec<Tok<'t>>>> {
     if u32::try_from(text.len()).is_err() {
         return None;
     }
@@ -100,7 +100,7 @@ fn tokens<'t, 'a>(text: &'t str) -> Option<Guarded<'a, Vec<Tok<'t>>>> using allo
             continue;
         }
         let Ok(offset) = u32::try_from(start) else { return None };
-        if out.try_push(Tok { kind: token.kind, text: t, at: offset }).is_err() {
+        if out.try_push(Tok { kind: token.kind, text: t, at: offset }, alloc).is_err() {
             return None;
         }
     }
@@ -252,7 +252,7 @@ pub fn call_path<'t>(
     alloc: Alloc<'_>,
 ) -> Option<(WrittenPath<'t>, bool)> {
     let own = Range::new(call.range.start, call.path.end).get(text)?;
-    let t = with alloc = alloc { tokens(own)? };
+    let t = { tokens(own, alloc)? };
     let (at, inert) = skip_attrs(&t, 0)?;
     let (path, end) = path_at(&t, at)?;
     (end == t.len()).then_some((path, inert))
@@ -276,12 +276,12 @@ pub enum InputMark<'t> {
 /// Record group ends once, on the first nested call. Only words and colons can
 /// start paths, so openers' offsets are free to hold their closing byte ends.
 /// As in group_end, count all delimiters alike. Unclosed groups reach EOF.
-fn index_group_ends(t: &mut [Tok<'_>], eof: u32) -> bool using alloc: Alloc<'_> {
+fn index_group_ends(t: &mut [Tok<'_>], eof: u32, alloc: Alloc<'_>) -> bool {
     let mut ends = vector::<u32>(alloc);
     for token in t.iter_mut().rev() {
         match path_token(token.kind) {
             PathToken::Close => {
-                if ends.try_push(token.at.saturating_add(1)).is_err() {
+                if ends.try_push(token.at.saturating_add(1), alloc).is_err() {
                     return false;
                 }
             }
@@ -310,7 +310,7 @@ pub fn input_mark<'t>(
         return Some(InputMark::Unread);
     };
     let base = call.path.end;
-    let scanned = with alloc = alloc { tokens(own) };
+    let scanned = { tokens(own, alloc) };
     let Some(mut t) = scanned else { return Some(InputMark::Unread) };
     // `t[0]` is the call's `!`; its input starts after it.
     if !kind_is(t.first(), TokenKind::Bang) {
@@ -351,7 +351,7 @@ pub fn input_mark<'t>(
             if !indexed {
                 let Ok(eof) = u32::try_from(own.len()) else { return Some(InputMark::Unread) };
                 let Some(group) = t.get_mut(end + 1..) else { return Some(InputMark::Unread) };
-                indexed = with alloc = alloc { index_group_ends(group, eof) };
+                indexed = index_group_ends(group, eof, alloc);
                 if !indexed {
                     return Some(InputMark::Unread);
                 }
@@ -390,7 +390,7 @@ pub fn use_bindings<'t>(
     alloc: Alloc<'_>,
     each: &mut dyn FnMut(UseBinding<'t>),
 ) -> bool {
-    let scanned = with alloc = alloc { tokens(item) };
+    let scanned = { tokens(item, alloc) };
     let Some(t) = scanned else { return false };
     let Some((at, _)) = skip_attrs(&t, 0) else { return false };
     let Some(at) = skip_vis(&t, at) else { return false };
@@ -559,7 +559,7 @@ pub fn item_name<'t>(item: &'t str, kind: NestedKind, alloc: Alloc<'_>) -> Optio
             return None;
         }
     };
-    let t = with alloc = alloc { tokens(item)? };
+    let t = { tokens(item, alloc)? };
     let (at, _) = skip_attrs(&t, 0)?;
     let at = skip_vis(&t, at)?;
     // The keyword is the first word that is the kind's own (`const fn f`: `fn`'s, then `f`).
@@ -587,7 +587,7 @@ pub fn item_name<'t>(item: &'t str, kind: NestedKind, alloc: Alloc<'_>) -> Optio
 /// A `macro_rules!` item statement's name and its rules (the text from the bracket after the
 /// name to the item's end), after its attributes; `None` for a text not of that form.
 pub fn macro_rules_parts<'t>(item: &'t str, alloc: Alloc<'_>) -> Option<(&'t str, &'t str)> {
-    let t = with alloc = alloc { tokens(item)? };
+    let t = { tokens(item, alloc)? };
     let (at, _) = skip_attrs(&t, 0)?;
     if !word_is(t.get(at), "macro_rules") || !kind_is(t.get(at + 1), TokenKind::Bang) {
         return None;

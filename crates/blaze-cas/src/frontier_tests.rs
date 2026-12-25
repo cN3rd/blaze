@@ -21,9 +21,9 @@ fn key(n: u64) -> [u8; 32] {
     ContentId::of("blaze frontier test key", &n.to_le_bytes()).0
 }
 
-fn key_range(range: core::ops::Range<u64>) -> Vec<[u8; 32]> using alloc: Alloc<'_> {
+fn key_range(range: core::ops::Range<u64>, alloc: Alloc<'_>) -> Vec<[u8; 32]> {
     let mut keys = Vec::new();
-    keys.extend_from_iter(range.map(key));
+    keys.extend_from_iter(range.map(key), alloc);
     keys
 }
 
@@ -75,8 +75,8 @@ fn lthash_incremental_matches_recompute() {
 #[test]
 fn ribbon_round_trip_is_deterministic_at_block_boundaries() {
     let frame = crate::plain::test_root();
-    with alloc = Alloc::of(&frame) {
-        let keys = key_range(0..65_536);
+    { let alloc = Alloc::of(&frame);
+        let keys = key_range(0..65_536, alloc);
         for width in [Width::Eight, Width::Ten] {
             for n in [0, 1, 7, 61, 62, 63, 125, 126, 1024, keys.len()] {
                 let members = &keys[..n];
@@ -85,7 +85,7 @@ fn ribbon_round_trip_is_deterministic_at_block_boundaries() {
                 assert_eq!(filter.as_bytes(), again.as_bytes());
                 let view = must_some(RibbonFilterRef::from_bytes(filter.as_bytes()), "read Ribbon");
                 assert!(members.iter().all(|key| view.may_contain(key)));
-                let mut legacy = Vec::from_slice(filter.as_bytes());
+                let mut legacy = Vec::from_slice(filter.as_bytes(), alloc);
                 for tag in [0, 0x80] {
                     legacy[4] = tag | width.bits();
                     assert!(RibbonFilterRef::from_bytes(&legacy).is_none());
@@ -98,9 +98,9 @@ fn ribbon_round_trip_is_deterministic_at_block_boundaries() {
 #[test]
 fn ribbon_size_and_false_positive_rate() {
     let frame = crate::plain::test_root();
-    with alloc = Alloc::of(&frame) {
-        let keys = key_range(0..10_000);
-        let negatives = key_range(10_000..410_000);
+    { let alloc = Alloc::of(&frame);
+        let keys = key_range(0..10_000, alloc);
+        let negatives = key_range(10_000..410_000, alloc);
         for (width, limit, bloom_bits) in [(Width::Eight, 8.3, 12.0), (Width::Ten, 10.4, 15.0)] {
             let empty = must_some(RibbonFilter::build(&[], width, &frame), "build empty Ribbon");
             assert!(!empty.as_ref().may_contain(&keys[0]));
@@ -128,14 +128,14 @@ fn ribbon_size_and_false_positive_rate() {
 #[test]
 fn ptrhash_builds_100k_bounded() {
     let frame = crate::plain::test_root();
-    with alloc = Alloc::of(&frame) {
-        let keys = key_range(0..100_000);
+    { let alloc = Alloc::of(&frame);
+        let keys = key_range(0..100_000, alloc);
         let start = std::time::Instant::now();
         let hash = must_some(PtrHash::build(&keys, &frame), "build PtrHash at 100k");
         let elapsed = start.elapsed();
         let view = must_some(PtrHashRef::from_bytes(hash.as_bytes()), "valid PtrHash");
         let mut occupied = Vec::new();
-        occupied.resize(keys.len(), false);
+        occupied.resize(keys.len(), false, alloc);
         for key in keys.iter() {
             let at = view.index(key);
             assert!(!occupied[at]);
@@ -152,12 +152,12 @@ fn ptrhash_builds_100k_bounded() {
 #[test]
 fn ptrhash_remap_decodes_across_u16_boundary() {
     let frame = crate::plain::test_root();
-    with alloc = Alloc::of(&frame) {
+    { let alloc = Alloc::of(&frame);
         for (count, width) in [(65_536u32, 2), (65_537, 3)] {
             let buckets = crate::ceil_ratio(blaze_int::idx(count) * 4, 13);
             let remap = 8 + buckets;
             let mut bytes = Vec::new();
-            bytes.resize(remap + blaze_int::idx(count) / 50 * width, 0u8);
+            bytes.resize(remap + blaze_int::idx(count) / 50 * width, 0u8, alloc);
             bytes[..4].copy_from_slice(&count.to_le_bytes());
             bytes[7] = 0xc0;
             bytes[remap..remap + width].copy_from_slice(&(count - 1).to_le_bytes()[..width]);
@@ -174,19 +174,19 @@ fn ptrhash_remap_decodes_across_u16_boundary() {
 #[test]
 fn ptrhash_round_trip_is_bijective() {
     let frame = crate::plain::test_root();
-    with alloc = Alloc::of(&frame) {
-        let keys = key_range(0..20_000);
+    { let alloc = Alloc::of(&frame);
+        let keys = key_range(0..20_000, alloc);
         assert!(PtrHash::build(&[keys[0]; 2], &frame).is_none());
         for n in [0, 1, 17, 1000, 20_000] {
             let hash = must_some(PtrHash::build(&keys[..n], &frame), "build PtrHash");
             let mapped = mmap("ptrhash", hash.as_bytes());
             assert!(PtrHashRef::from_bytes(&mapped.bytes()[..mapped.bytes().len() - 1]).is_none());
             let view = must_some(PtrHashRef::from_bytes(mapped.bytes()), "borrow mapped PtrHash bytes");
-            let mut legacy = Vec::from_slice(hash.as_bytes());
+            let mut legacy = Vec::from_slice(hash.as_bytes(), alloc);
             legacy[7] = 0;
             assert!(PtrHashRef::from_bytes(&legacy).is_none());
             if n == 1000 {
-                let mut corrupt = Vec::from_slice(mapped.bytes());
+                let mut corrupt = Vec::from_slice(mapped.bytes(), alloc);
                 let end = corrupt.len();
                 corrupt[end - 2..].fill(0xff);
                 assert!(PtrHashRef::from_bytes(&corrupt).is_none());
@@ -196,7 +196,7 @@ fn ptrhash_round_trip_is_bijective() {
                 continue;
             }
             let mut occupied = Vec::new();
-            occupied.resize(n, false);
+            occupied.resize(n, false, alloc);
             for key in &keys[..n] {
                 let at = view.index(key);
                 assert!(!occupied[at], "collision at {at} for {n} keys");

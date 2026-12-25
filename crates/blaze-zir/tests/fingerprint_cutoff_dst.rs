@@ -105,7 +105,7 @@ fn causal_500_item_file_line1_edit_and_body_only_and_exported_sig() -> Result<()
     let moved = parse(&moved_source, alloc).map_err(|e| format!("expected valid shifted source: {e}"))?;
     let moved_bytes = blaze_format::to_bytes(&*moved, blaze_format::Own(alloc));
     let moved = moved.view();
-    let plan = guarded(with alloc = alloc { verify_early_cutoff(old, moved) }, alloc);
+    let plan = guarded({ verify_early_cutoff(old, moved, alloc) }, alloc);
     assert_eq!(plan.stats, unchanged(500));
     assert_eq!(plan.decisions.len(), 500);
     for decision in plan.decisions.iter() {
@@ -125,7 +125,7 @@ fn causal_500_item_file_line1_edit_and_body_only_and_exported_sig() -> Result<()
     let stored_moved = stored_items(
         ZirView::read(&moved_bytes).map_err(|e| format!("reading moved record: {e:?}"))?,
     )?;
-    let surface = with alloc = alloc { verify_file_items_cutoff(stored_old, stored_moved) };
+    let surface = { verify_file_items_cutoff(stored_old, stored_moved, alloc) };
     assert_eq!(surface, unchanged(500));
 
     for (name, head, body, verdict) in [
@@ -139,7 +139,7 @@ fn causal_500_item_file_line1_edit_and_body_only_and_exported_sig() -> Result<()
         let edited = causal_source(Some((name, head, body))).map_err(|e| format!("formatting source: {e}"))?;
         let file = parse(&edited, alloc).map_err(|e| format!("expected a valid edit: {e}"))?;
         let new = file.view();
-        let plan = guarded(with alloc = alloc { verify_early_cutoff(old, new) }, alloc);
+        let plan = guarded({ verify_early_cutoff(old, new, alloc) }, alloc);
         let mut expected = unchanged(499);
         if verdict == ItemCutoff::BodyOnly {
             expected.zir_cutoff_body_only_items = 1;
@@ -257,7 +257,7 @@ fn raw_line_col(text: &str, byte: u32) -> (u32, u32) {
 
 fn check_spans(view: ZirView<'_>, alloc: Alloc<'static>) -> Result<(), CutoffFailure> {
     let borrowed = view.span_map();
-    let owned = guarded(with alloc = alloc { SpanMap::from_view(view) }, alloc);
+    let owned = guarded({ SpanMap::from_view(view, alloc) }, alloc);
     let outline = view.outline();
     let text = outline.source();
     for item in outline.items() {
@@ -390,11 +390,11 @@ fn case(tape: &Tape, plant: impl Planted<CutoffPlant>) -> Result<(), CutoffFailu
     }
     let old = old.view();
     let moved = moved.view();
-    let plan = guarded(with alloc = alloc {
+    let plan = guarded({
         if plant.has(CutoffPlant::LeakAbsoluteSpan) {
-            verify_early_cutoff_with::<LeakAbsoluteSpanPolicy>(old, moved)
+            verify_early_cutoff_with::<LeakAbsoluteSpanPolicy>(old, moved, alloc)
         } else {
-            verify_early_cutoff(old, moved)
+            verify_early_cutoff(old, moved, alloc)
         }
     }, alloc);
     if plan.decisions.len() != old.item_kind.len() {
@@ -436,11 +436,11 @@ fn case(tape: &Tape, plant: impl Planted<CutoffPlant>) -> Result<(), CutoffFailu
     record_roundtrip(&edited, alloc)?;
     let edited = edited.view();
     check_spans(edited, alloc)?;
-    let plan = guarded(with alloc = alloc {
+    let plan = guarded({
         if plant.has(CutoffPlant::OmitInlineBodyFromSig) {
-            verify_early_cutoff_with::<OmitInlineBodyFromSigPolicy>(moved, edited)
+            verify_early_cutoff_with::<OmitInlineBodyFromSigPolicy>(moved, edited, alloc)
         } else {
-            verify_early_cutoff(moved, edited)
+            verify_early_cutoff(moved, edited, alloc)
         }
     }, alloc);
     edited_decisions(moved, edited, &plan, name, exports)

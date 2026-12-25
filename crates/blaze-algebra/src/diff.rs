@@ -170,8 +170,8 @@ pub fn eval_dual<A: Allocator + Copy>(
 ) -> Result<Dual, AlgebraError> {
     let n = g.root_len(root)?;
     let storage = Erased::new(g.alloc());
-    with alloc = storage.handle() {
-        let mut cache = filled_table::<Option<Dual>>(n, None)?;
+    { let alloc = storage.handle();
+        let mut cache = filled_table::<Option<Dual>>(n, None, alloc)?;
         let get_d = |cache: &[Option<Dual>], e: ExprId| -> Dual {
             cache
                 .get(u32_to_usize(e.0))
@@ -181,7 +181,7 @@ pub fn eval_dual<A: Allocator + Copy>(
         };
         // State: 0 = visit, 1 = evaluate op (or select condition), 2 = finalize select branch.
         let mut stack = cap::Vec::<(ExprId, u8)>::new();
-        stack.push((root, 0));
+        stack.push((root, 0), alloc);
         while let Some((id, state)) = stack.pop() {
             let idx = u32_to_usize(id.0);
             if cache.get(idx).copied().flatten().is_some() {
@@ -212,27 +212,27 @@ pub fn eval_dual<A: Allocator + Copy>(
                     | Op::Sqrt(a)
                     | Op::Tanh(a)
                     | Op::Abs(a) => {
-                        stack.push((id, 1));
-                        stack.push((a, 0));
+                        stack.push((id, 1), alloc);
+                        stack.push((a, 0), alloc);
                     },
                     Op::Add(a, b)
                     | Op::Sub(a, b)
                     | Op::Mul(a, b)
                     | Op::Div(a, b)
                     | Op::Pow(a, b) => {
-                        stack.push((id, 1));
-                        stack.push((b, 0));
-                        stack.push((a, 0));
+                        stack.push((id, 1), alloc);
+                        stack.push((b, 0), alloc);
+                        stack.push((a, 0), alloc);
                     },
                     Op::Select(c, _, _) => {
-                        stack.push((id, 1));
-                        stack.push((c, 0));
+                        stack.push((id, 1), alloc);
+                        stack.push((c, 0), alloc);
                     },
                     Op::Fma(a, b, c) => {
-                        stack.push((id, 1));
-                        stack.push((c, 0));
-                        stack.push((b, 0));
-                        stack.push((a, 0));
+                        stack.push((id, 1), alloc);
+                        stack.push((c, 0), alloc);
+                        stack.push((b, 0), alloc);
+                        stack.push((a, 0), alloc);
                     },
                 }
                 continue;
@@ -246,8 +246,8 @@ pub fn eval_dual<A: Allocator + Copy>(
                             *slot = Some(hit);
                         }
                     } else {
-                        stack.push((id, 2));
-                        stack.push((branch, 0));
+                        stack.push((id, 2), alloc);
+                        stack.push((branch, 0), alloc);
                     }
                     continue;
                 }
@@ -326,8 +326,8 @@ pub fn diff_with_plant<A: Allocator + Copy>(
     plant: AlgebraPlant,
 ) -> Result<ExprId, AlgebraError> {
     let storage = Erased::new(g.alloc());
-    with alloc = storage.handle() {
-        forward(g, root, plant, |g, v| g.lit(if v == wrt { 1.0 } else { 0.0 }))
+    { let alloc = storage.handle();
+        forward(g, root, plant, |g, v| g.lit(if v == wrt { 1.0 } else { 0.0 }), alloc)
     }
 }
 
@@ -338,9 +338,10 @@ fn forward<A: Allocator + Copy>(
     root: ExprId,
     plant: AlgebraPlant,
     seed: impl Fn(&mut ExprGraph<A>, VarId) -> ExprId,
-) -> Result<ExprId, AlgebraError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<ExprId, AlgebraError> {
     let n = g.root_len(root)?;
-    let mut cache = filled_table::<Option<ExprId>>(n, None)?;
+    let mut cache = filled_table::<Option<ExprId>>(n, None, alloc)?;
     let zero = g.lit(0.0);
     let get_d = |cache: &[Option<ExprId>], e: ExprId| -> ExprId {
         cache.get(u32_to_usize(e.0)).copied().flatten().unwrap_or(zero)
@@ -349,7 +350,7 @@ fn forward<A: Allocator + Copy>(
         if a == zero { b } else if b == zero { a } else { g.add(a, b) }
     };
     let mut stack = cap::Vec::<(ExprId, bool)>::new();
-    stack.push((root, false));
+    stack.push((root, false), alloc);
     while let Some((id, ready)) = stack.pop() {
         let idx = u32_to_usize(id.0);
         if cache.get(idx).copied().flatten().is_some() {
@@ -368,8 +369,8 @@ fn forward<A: Allocator + Copy>(
                 | Op::Sqrt(u)
                 | Op::Tanh(u)
                 | Op::Abs(u) => {
-                    stack.push((id, true));
-                    stack.push((u, false));
+                    stack.push((id, true), alloc);
+                    stack.push((u, false), alloc);
                     continue;
                 },
                 Op::Add(u, v)
@@ -378,16 +379,16 @@ fn forward<A: Allocator + Copy>(
                 | Op::Div(u, v)
                 | Op::Select(_, u, v)
                 | Op::Pow(u, v) => {
-                    stack.push((id, true));
-                    stack.push((v, false));
-                    stack.push((u, false));
+                    stack.push((id, true), alloc);
+                    stack.push((v, false), alloc);
+                    stack.push((u, false), alloc);
                     continue;
                 },
                 Op::Fma(a, b, c) => {
-                    stack.push((id, true));
-                    stack.push((c, false));
-                    stack.push((b, false));
-                    stack.push((a, false));
+                    stack.push((id, true), alloc);
+                    stack.push((c, false), alloc);
+                    stack.push((b, false), alloc);
+                    stack.push((a, false), alloc);
                     continue;
                 },
             }
@@ -565,13 +566,14 @@ pub fn grad<A: Allocator + Copy>(
     g: &mut ExprGraph<A>,
     root: ExprId,
     vars: &[VarId],
-) -> Result<cap::Vec<ExprId>, AlgebraError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<cap::Vec<ExprId>, AlgebraError> {
     g.node(root)?;
     let limit = crate::table_limit::<ExprId>(vars.len())?;
-    let mut out = cap::Vec::try_with_capacity(vars.len().min(crate::INITIAL_CAPACITY))
+    let mut out = cap::Vec::try_with_capacity(vars.len().min(crate::INITIAL_CAPACITY), alloc)
         .map_err(|_| AlgebraError::SaturationBoundHit { limit })?;
     for &v in vars {
-        out.try_push(diff(g, root, v)?).map_err(|_| AlgebraError::SaturationBoundHit { limit })?;
+        out.try_push(diff(g, root, v)?, alloc).map_err(|_| AlgebraError::SaturationBoundHit { limit })?;
     }
     Ok(out)
 }
@@ -583,8 +585,9 @@ pub fn grad_reverse<A: Allocator + Copy>(
     g: &mut ExprGraph<A>,
     root: ExprId,
     vars: &[VarId],
-) -> Result<cap::Vec<ExprId>, AlgebraError> using alloc: Alloc<'_> {
-    grad_reverse_with_plant(g, root, vars, AlgebraPlant::None)
+    alloc: Alloc<'_>,
+) -> Result<cap::Vec<ExprId>, AlgebraError> {
+    grad_reverse_with_plant(g, root, vars, AlgebraPlant::None, alloc)
 }
 
 /// Reverse-mode symbolic gradient with explicit [`AlgebraPlant`] for oracle controls.
@@ -593,9 +596,10 @@ pub fn grad_reverse_with_plant<A: Allocator + Copy>(
     root: ExprId,
     vars: &[VarId],
     plant: AlgebraPlant,
-) -> Result<cap::Vec<ExprId>, AlgebraError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<cap::Vec<ExprId>, AlgebraError> {
     let mut out = cap::Vec::new();
-    reverse_into(g, root, vars, plant, &mut out)?;
+    reverse_into(g, root, vars, plant, &mut out, alloc)?;
     Ok(out)
 }
 
@@ -605,18 +609,19 @@ fn reverse_into<A: Allocator + Copy>(
     vars: &[VarId],
     plant: AlgebraPlant,
     out: &mut cap::Vec<ExprId>,
-) -> Result<(), AlgebraError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), AlgebraError> {
     let n = g.root_len(root)?;
     // 1. Collect reachable nodes in post-order (children always precede parents).
-    let mut visited = filled_table(n, false)?;
+    let mut visited = filled_table(n, false, alloc)?;
     let mut order = cap::Vec::<ExprId>::new();
-    collect_reachable_postorder(g, root, &mut visited, &mut order)?;
+    collect_reachable_postorder(g, root, &mut visited, &mut order, alloc)?;
 
     // 2. Initialize symbolic adjoint table over the original nodes `[0..n)`.
     // Store a path predicate alongside each adjoint. A numerically zero adjoint
     // alone cannot mask an inactive branch's singular local derivative.
     type Adjoint = Option<(ExprId, ExprId)>;
-    let mut adj = filled_table::<Adjoint>(n, None)?;
+    let mut adj = filled_table::<Adjoint>(n, None, alloc)?;
     let always = g.lit(1.0);
     let zero = g.lit(0.0);
     if let Some(slot) = adj.get_mut(u32_to_usize(root.0)) {
@@ -764,13 +769,13 @@ fn reverse_into<A: Allocator + Copy>(
     // 4. Read off each requested variable's accumulated symbolic adjoint.
     let limit = crate::table_limit::<ExprId>(vars.len())?;
     if out.capacity() == 0 {
-        out.try_reserve_exact(vars.len().min(crate::INITIAL_CAPACITY))
+        out.try_reserve_exact(vars.len().min(crate::INITIAL_CAPACITY), alloc)
             .map_err(|_| AlgebraError::SaturationBoundHit { limit })?;
     }
     for &v in vars {
         let var_node = g.intern(Op::Var(v));
         let deriv = adj.get(u32_to_usize(var_node.0)).copied().flatten().map_or(zero, |(d, _)| d);
-        out.try_push(deriv).map_err(|_| AlgebraError::SaturationBoundHit { limit })?;
+        out.try_push(deriv, alloc).map_err(|_| AlgebraError::SaturationBoundHit { limit })?;
     }
     Ok(())
 }
@@ -780,13 +785,14 @@ pub(super) fn collect_reachable_postorder<A: Allocator + Copy>(
     root: ExprId,
     visited: &mut [bool],
     order: &mut cap::Vec<ExprId>,
-) -> Result<(), AlgebraError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), AlgebraError> {
     let mut stack = cap::Vec::<(ExprId, bool)>::new();
-    stack.push((root, false));
+    stack.push((root, false), alloc);
     while let Some((id, expanded)) = stack.pop() {
         let idx = u32_to_usize(id.0);
         if expanded {
-            order.push(id);
+            order.push(id, alloc);
             continue;
         }
         if visited.get(idx).copied().unwrap_or(true) {
@@ -795,7 +801,7 @@ pub(super) fn collect_reachable_postorder<A: Allocator + Copy>(
         if let Some(slot) = visited.get_mut(idx) {
             *slot = true;
         }
-        stack.push((id, true));
+        stack.push((id, true), alloc);
         match g.node(id)? {
             Op::Const(_) | Op::Var(_) => {}
             Op::Neg(a)
@@ -806,19 +812,19 @@ pub(super) fn collect_reachable_postorder<A: Allocator + Copy>(
             | Op::Ln(a)
             | Op::Sqrt(a)
             | Op::Tanh(a)
-            | Op::Abs(a) => stack.push((a, false)),
+            | Op::Abs(a) => stack.push((a, false), alloc),
             Op::Add(a, b)
             | Op::Sub(a, b)
             | Op::Mul(a, b)
             | Op::Div(a, b)
             | Op::Pow(a, b) => {
-                stack.push((b, false));
-                stack.push((a, false));
+                stack.push((b, false), alloc);
+                stack.push((a, false), alloc);
             },
             Op::Select(c, t, e) | Op::Fma(c, t, e) => {
-                stack.push((e, false));
-                stack.push((t, false));
-                stack.push((c, false));
+                stack.push((e, false), alloc);
+                stack.push((t, false), alloc);
+                stack.push((c, false), alloc);
             },
         }
     }
@@ -831,7 +837,8 @@ pub fn jacobian<A: Allocator + Copy>(
     g: &mut ExprGraph<A>,
     outputs: &[ExprId],
     vars: &[VarId],
-) -> Result<cap::Vec<ExprId>, AlgebraError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<cap::Vec<ExprId>, AlgebraError> {
     // Validate against the original DAG before earlier rows can create new IDs.
     for &f in outputs {
         g.node(f)?;
@@ -840,11 +847,11 @@ pub fn jacobian<A: Allocator + Copy>(
     let cells = outputs.len().checked_mul(vars.len())
         .filter(|&count| count <= limit)
         .ok_or(AlgebraError::SaturationBoundHit { limit })?;
-    let mut out = cap::Vec::try_with_capacity(cells.min(crate::INITIAL_CAPACITY))
+    let mut out = cap::Vec::try_with_capacity(cells.min(crate::INITIAL_CAPACITY), alloc)
         .map_err(|_| AlgebraError::SaturationBoundHit { limit })?;
     if cells != 0 {
         for &f in outputs {
-            reverse_into(g, f, vars, AlgebraPlant::None, &mut out)?;
+            reverse_into(g, f, vars, AlgebraPlant::None, &mut out, alloc)?;
         }
     }
     Ok(out)
@@ -856,9 +863,10 @@ pub fn hessian<A: Allocator + Copy>(
     g: &mut ExprGraph<A>,
     root: ExprId,
     vars: &[VarId],
-) -> Result<cap::Vec<ExprId>, AlgebraError> using alloc: Alloc<'_> {
-    let first = grad_reverse(g, root, vars)?;
-    jacobian(g, &first, vars)
+    alloc: Alloc<'_>,
+) -> Result<cap::Vec<ExprId>, AlgebraError> {
+    let first = grad_reverse(g, root, vars, alloc)?;
+    jacobian(g, &first, vars, alloc)
 }
 
 /// Single-sweep O(|V|) forward-mode directional derivative (Jacobian-Vector Product)
@@ -879,10 +887,11 @@ pub fn jvp<A: Allocator + Copy>(
         seeds.insert(var, seed);
     }
     let storage = Erased::new(g.alloc());
-    with alloc = storage.handle() {
+    { let alloc = storage.handle();
         forward(g, root, AlgebraPlant::None, |g, v| {
             seeds.get(&v).copied().unwrap_or_else(|| g.lit(0.0))
-        })
+        },
+        alloc)
     }
 }
 
@@ -894,9 +903,10 @@ pub fn hvp<A: Allocator + Copy>(
     root: ExprId,
     vars: &[VarId],
     dir: &[ExprId],
-) -> Result<cap::Vec<ExprId>, AlgebraError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<cap::Vec<ExprId>, AlgebraError> {
     let directional = jvp(g, root, vars, dir)?;
-    grad_reverse(g, directional, vars)
+    grad_reverse(g, directional, vars, alloc)
 }
 
 /// O(|V|) DAG sparsity detection: returns a boolean mask of length `nvars` where entry `i` is
@@ -905,14 +915,15 @@ pub fn active_vars<A: Allocator + Copy>(
     g: &ExprGraph<A>,
     root: ExprId,
     nvars: usize,
-) -> Result<cap::Vec<bool>, AlgebraError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<cap::Vec<bool>, AlgebraError> {
     let n = g.root_len(root)?;
     crate::table_limit::<bool>(nvars)?;
-    let mut visited = filled_table(n, false)?;
+    let mut visited = filled_table(n, false, alloc)?;
     let mut order = cap::Vec::<ExprId>::new();
-    collect_reachable_postorder(g, root, &mut visited, &mut order)?;
+    collect_reachable_postorder(g, root, &mut visited, &mut order, alloc)?;
 
-    let mut active = filled_table(nvars, false)?;
+    let mut active = filled_table(nvars, false, alloc)?;
     for &id in order.iter() {
         let Op::Var(v) = g.node(id)? else { continue };
         if let Some(slot) = active.get_mut(u32_to_usize(v.0)) {
@@ -940,7 +951,7 @@ pub fn taylor<A: Allocator + Copy>(
     // Horner form uses dx/k at each level instead of materializing k!
     // (infinite from 171 onward) and dx^k separately.
     let storage = Erased::new(g.alloc());
-    with alloc = storage.handle() {
+    { let alloc = storage.handle();
         let mut lower = cap::Vec::new();
         for k in 1..=order {
             charge(g.root_len(deriv)?)?;
@@ -949,7 +960,7 @@ pub fn taylor<A: Allocator + Copy>(
                 break;
             }
             charge(g.root_len(deriv)?)?;
-            lower.push((k, sum));
+            lower.push((k, sum), alloc);
             sum = g.substitute(deriv, wrt, center)?;
         }
         while let Some((k, at_c)) = lower.pop() {

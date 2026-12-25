@@ -25,10 +25,11 @@
 //! reached them (`git log --diff-filter=D -- crates/blaze-resolve` finds the commit; the tree
 //! before it holds them).
 
-#![feature(allocator_api)]
+#![feature(register_tool)]
 // The lock reader regression walks the host workspace in test builds.
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
+#![register_tool(blaze)]
 
 #[cfg(test)]
 extern crate alloc;

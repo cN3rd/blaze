@@ -40,20 +40,18 @@ impl fmt::Display for Report<'_> {
 
 fn rec<'a>(code: &[u32], sites: &[(u32, Target)], outside: &[(u32, &str)], alloc: Alloc<'a>) -> Result<RecordBytes<'a>, FormError> {
     let mut r = Emitted::new_in(alloc);
-    with alloc = alloc {
-        for &inst in code {
-            r.code.extend_from_slice(&inst.to_le_bytes());
-        }
-        for &(at, target) in sites {
-            let index = r.target(target);
-            r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 });
-            r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 });
-        }
-        for &(at, name) in outside {
-            let index = r.outside(name);
-            r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 });
-            r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 });
-        }
+    for &inst in code {
+        r.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+    }
+    for &(at, target) in sites {
+        let index = r.target(target);
+        r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 }, alloc);
+        r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 }, alloc);
+    }
+    for &(at, name) in outside {
+        let index = r.outside(name);
+        r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 }, alloc);
+        r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 }, alloc);
     }
     declare(&mut r, &BasicDeclares)?;
     Ok(encoded(&seal(r)?, alloc))
@@ -130,7 +128,7 @@ fn export_smoke(platform: Platform, alloc: Alloc<'_>) -> Result<ExitCode, FormEr
         producer: None,
     };
     let mut file = LinearGuard::new(Vec::new(), move |bytes: Vec<u8>| bytes.drop_with(alloc));
-    let exported = match with alloc = alloc { export_records(&program, platform, &mut file) } {
+    let exported = match { export_records(&program, platform, &mut file, alloc) } {
         Ok(exported) => exported,
         Err(error) => {
             eprintln!("export_smoke: {error}");

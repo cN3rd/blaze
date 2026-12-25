@@ -159,14 +159,14 @@ fn pinned_name(name: &str) -> &str {
     }
 }
 
-fn own_tool(tool: &Tool) -> Tool using alloc: Alloc<'_> {
-    Tool { name: String::from_str(tool.name.as_str()), digest: tool.digest, guest_path: String::from_str(tool.guest_path.as_str()) }
+fn own_tool(tool: &Tool, alloc: Alloc<'_>) -> Tool {
+    Tool { name: String::from_str(tool.name.as_str(), alloc), digest: tool.digest, guest_path: String::from_str(tool.guest_path.as_str(), alloc) }
 }
 
-fn own_input(input: &Input) -> Input using alloc: Alloc<'_> {
+fn own_input(input: &Input, alloc: Alloc<'_>) -> Input {
     match input {
-        Input::File { path, digest } => Input::File { path: String::from_str(path.as_str()), digest: *digest },
-        Input::Tree { path, digest } => Input::Tree { path: String::from_str(path.as_str()), digest: *digest },
+        Input::File { path, digest } => Input::File { path: String::from_str(path.as_str(), alloc), digest: *digest },
+        Input::Tree { path, digest } => Input::Tree { path: String::from_str(path.as_str(), alloc), digest: *digest },
     }
 }
 
@@ -226,7 +226,7 @@ fn rule(error: &RequestError) -> RequestRule {
 
 /// Makes one `Outputs::c_requests` entry (argv joined by NUL) a spawn request for the
 /// deterministic sandbox. Pure: the same text and context give the same request, so one key.
-pub fn to_spawn(argv_nul: &str, at: &CContext<'_>) -> Result<SpawnRequest, CRequestError> using alloc: Alloc<'_> {
+pub fn to_spawn(argv_nul: &str, at: &CContext<'_>, alloc: Alloc<'_>) -> Result<SpawnRequest, CRequestError> {
     let offset = |n| len32(n).map_err(CRequestError::TooLong);
     offset(argv_nul.len())?;
     let mut start = 0usize;
@@ -289,37 +289,38 @@ pub fn to_spawn(argv_nul: &str, at: &CContext<'_>) -> Result<SpawnRequest, CRequ
     };
     // Bound speculative allocation while retaining all validated entries.
     const INITIAL_ENTRIES: usize = 1024;
-    let mut tools = Vec::with_capacity(at.tools.len().min(INITIAL_ENTRIES));
+    let mut tools = Vec::with_capacity(at.tools.len().min(INITIAL_ENTRIES), alloc);
     for tool in at.tools {
-        tools.push(own_tool(tool));
+        tools.push(own_tool(tool, alloc), alloc);
     }
-    let mut args = Vec::with_capacity(argument_count.min(INITIAL_ENTRIES));
+    let mut args = Vec::with_capacity(argument_count.min(INITIAL_ENTRIES), alloc);
     for arg in argv_nul.split('\0').skip(1) {
-        args.push(String::from_str(arg));
+        args.push(String::from_str(arg, alloc), alloc);
     }
-    let mut reads = Vec::with_capacity(2);
-    reads.push(Input::Tree { path: String::from_str(at.seen.mount()), digest: at.package_tree });
-    reads.push(own_input(&at.sysroot));
-    let mut writes = Vec::with_capacity(1);
-    writes.push(String::from_str(OUT));
-    let mut present = Vec::with_capacity(at.out_present.len().min(INITIAL_ENTRIES));
+    let mut reads = Vec::with_capacity(2, alloc);
+    reads.push(Input::Tree { path: String::from_str(at.seen.mount(), alloc), digest: at.package_tree }, alloc);
+    reads.push(own_input(&at.sysroot, alloc), alloc);
+    let mut writes = Vec::with_capacity(1, alloc);
+    writes.push(String::from_str(OUT, alloc), alloc);
+    let mut present = Vec::with_capacity(at.out_present.len().min(INITIAL_ENTRIES), alloc);
     for &(path, digest) in at.out_present {
-        present.push((String::from_str(path), digest));
+        present.push((String::from_str(path, alloc), digest), alloc);
     }
     SpawnRequest::new(
         at.step,
         Personality::Xnu,
         MACHINE_V1,
         at.userland,
-        own_tool(pinned),
+        own_tool(pinned, alloc),
         tools,
         args,
         Vec::new(),
-        String::from_str(at.cwd),
+        String::from_str(at.cwd, alloc),
         Vec::new(),
         reads,
         writes,
         present,
+        alloc,
     )
     .map_err(|error| {
         let refused = CRequestError::Request(rule(&error));

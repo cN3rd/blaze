@@ -146,9 +146,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         let at = self.fields.len();
         let refused = (self.rows.len() >= MOST_ADTS).then_some(AdtFactsRefusal::TooMany);
         h.tag(u8::from(refused.is_some()));
-        with alloc = self.alloc {
-            self.rows.push(InRow { key, lang, lifetimes, generics, declared: (0, 0), fields: (at, at), input: h, refused, orefused: None });
-        }
+        self.rows.push(InRow { key, lang, lifetimes, generics, declared: (0, 0), fields: (at, at), input: h, refused, orefused: None }, self.alloc);
     }
 
     /// ADT `key` has no facts, for `why`.
@@ -159,9 +157,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         h.tag(0xff);
         hash_refusal(&mut h, why);
         let at = self.fields.len();
-        with alloc = self.alloc {
-            self.rows.push(InRow { key, lang: AdtLang::Plain, lifetimes: 0, generics: 0, declared: (0, 0), fields: (at, at), input: h, refused: Some(why), orefused: None });
-        }
+        self.rows.push(InRow { key, lang: AdtLang::Plain, lifetimes: 0, generics: 0, declared: (0, 0), fields: (at, at), input: h, refused: Some(why), orefused: None }, self.alloc);
     }
 
     /// Lays `ty` over `col` for the ADT begun last, its nodes and column hashed into its input
@@ -211,9 +207,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         let Some(row) = self.rows.last_mut() else { return };
         match laid {
             Ok((laid, col)) => {
-                with alloc = self.alloc {
-                    fields.push(FieldIn { laid, col });
-                }
+                fields.push(FieldIn { laid, col }, self.alloc);
                 row.fields.1 = fields.len();
             }
             Err(why) => row.refused = Some(why),
@@ -233,9 +227,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         match laid {
             Ok((laid, col)) => {
                 let seq = decls.len();
-                with alloc = self.alloc {
-                    decls.push(Decl { owner: row.key, seq, kind: DeclKind::Type { laid, col, region } });
-                }
+                decls.push(Decl { owner: row.key, seq, kind: DeclKind::Type { laid, col, region } }, self.alloc);
             }
             Err(why) => row.orefused = Some(why),
         }
@@ -262,9 +254,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         hash_region(&mut row.input, short);
         let owner = row.key;
         let seq = self.decls.len();
-        with alloc = self.alloc {
-            self.decls.push(Decl { owner, seq, kind: DeclKind::Region { long, short } });
-        }
+        self.decls.push(Decl { owner, seq, kind: DeclKind::Region { long, short } }, self.alloc);
     }
 
     /// Both declaration assertions and borrow checking read the same field columns.
@@ -276,17 +266,15 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
             use blaze_zir::TypeParamVariance;
             let from = self.declared.len();
             current.input.tag(0xfa);
-            with alloc = self.alloc {
-                for declared in row.declared_variance.iter() {
-                    let constraint = match declared {
-                        TypeParamVariance::Inferred => Solving::Bi,
-                        TypeParamVariance::Covariant => Solving::Co,
-                        TypeParamVariance::Contravariant => Solving::Contra,
-                        TypeParamVariance::Invariant => Solving::In,
-                    };
-                    current.input.tag(constraint.tag());
-                    self.declared.push(constraint);
-                }
+            for declared in row.declared_variance.iter() {
+                let constraint = match declared {
+                    TypeParamVariance::Inferred => Solving::Bi,
+                    TypeParamVariance::Covariant => Solving::Co,
+                    TypeParamVariance::Contravariant => Solving::Contra,
+                    TypeParamVariance::Invariant => Solving::In,
+                };
+                current.input.tag(constraint.tag());
+                self.declared.push(constraint, self.alloc);
             }
             current.declared = (from, self.declared.len());
         }
@@ -344,9 +332,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
     /// Retain the laid fields for a diagnostic if a covariance assertion fails.
     pub(super) fn solve_asserted(&mut self) -> AdtFactsTable<'a> {
         let alloc = self.alloc;
-        with alloc = alloc {
-            self.solve_inner()
-        }
+        self.solve_inner(alloc)
     }
 
     /// Replay only the failing ADT against the settled variances. The first
@@ -357,13 +343,13 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         let row = self.rows.as_slice().get(at)?;
         let fields = self.fields.as_slice().get(row.fields.0..row.fields.1)?;
         let look = Look { rows: &self.rows, table };
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             let mut ctx = guard(Vec::new(), self.alloc);
             let mut out = guard(Vec::new(), self.alloc);
-            out.0.resize(table.variances(key)?.len(), Solving::Bi);
+            out.0.resize(table.variances(key)?.len(), Solving::Bi, alloc);
             for (index, field) in fields.iter().enumerate() {
                 let laid = self.laid.as_slice().get(field.laid.0..field.laid.1)?;
-                constrain_field(laid, field.col, row.lifetimes, row.generics, &look, &mut ctx.0, &mut out.0).ok()?;
+                constrain_field(laid, field.col, row.lifetimes, row.generics, &look, &mut ctx.0, &mut out.0, alloc).ok()?;
                 if matches!(*out.0.as_slice().get(slot)?, Solving::In | Solving::Contra) {
                     return Some(index);
                 }
@@ -372,23 +358,23 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         None
     }
 
-    fn solve_inner(&mut self) -> AdtFactsTable<'a> using alloc: Alloc<'a> {
+    fn solve_inner(&mut self, alloc: Alloc<'a>) -> AdtFactsTable<'a> {
         self.rows.sort_unstable_by_key(|r| r.key);
         let mut previous = None;
         self.rows.retain_mut(|row| previous.replace(row.key) != Some(row.key));
         self.decls.sort_unstable_by_key(|d| (d.owner, d.seq));
         let mut table = AdtFactsTable {
-            rows: Covariant::new(Vec::with_capacity(self.rows.len().min(MOST_ADTS)), alloc),
+            rows: Covariant::new(Vec::with_capacity(self.rows.len().min(MOST_ADTS), alloc), alloc),
             variances: Covariant::new(Vec::new(), alloc),
             params: Covariant::new(Vec::new(), alloc),
             regions: Covariant::new(Vec::new(), alloc),
         };
         for row in self.rows.iter() {
             let input = row.input.finish();
-            table.rows.push(FactsRow { key: row.key, input, state: RowState::Pending, at: (0, 0), ostate: RowState::Pending, oat: ((0, 0), (0, 0)), result: 0 });
+            table.rows.push(FactsRow { key: row.key, input, state: RowState::Pending, at: (0, 0), ostate: RowState::Pending, oat: ((0, 0), (0, 0)), result: 0 }, alloc);
         }
         // An unrepresentable graph or a missing slot invalidates the whole fixed point.
-        if self.solve_groups(&mut table).is_none() {
+        if self.solve_groups(&mut table, alloc).is_none() {
             // All refusals depend on the entire input when grouping fails.
             let mut group = StableHasher::new(GROUP_DOMAIN);
             group.u32(ADT_FACTS_VERSION);
@@ -413,10 +399,10 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         table
     }
 
-    fn solve_groups(&self, table: &mut AdtFactsTable<'a>) -> Option<()> using alloc: Alloc<'a> {
+    fn solve_groups(&self, table: &mut AdtFactsTable<'a>, alloc: Alloc<'a>) -> Option<()> {
         let n = self.rows.len().min(MOST_ADTS);
         // Each ADT's edges: the given ADTs its fields name, sorted, no repeats.
-        let mut edge_at = guard(Vec::with_capacity(n), alloc);
+        let mut edge_at = guard(Vec::with_capacity(n, alloc), alloc);
         let mut edges = guard(Vec::new(), alloc);
         for row in self.rows.iter() {
             let lo = edges.0.len();
@@ -424,7 +410,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
                 for l in self.laid.as_slice().get(f.laid.0..f.laid.1)? {
                     if let tc::PNode::Adt(k, _) = l.node {
                         if let Ok(at) = self.rows.binary_search_by_key(&k.0, |r| r.key) {
-                            edges.0.push(u32::try_from(at).ok()?);
+                            edges.0.push(u32::try_from(at).ok()?, alloc);
                         }
                     }
                 }
@@ -441,16 +427,16 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
                 }
             }
             edges.0.truncate(lo + w);
-            edge_at.0.push((u32::try_from(lo).ok()?, u32::try_from(edges.0.len()).ok()?));
+            edge_at.0.push((u32::try_from(lo).ok()?, u32::try_from(edges.0.len()).ok()?), alloc);
         }
-        let groups = tarjan(&edge_at.0, &edges.0)?;
+        let groups = tarjan(&edge_at.0, &edges.0, alloc)?;
         let mut ctx = guard(Vec::new(), alloc);
         let mut next = guard(Vec::new(), alloc);
         for g in groups.groups.iter() {
             let members = groups.members.as_slice().get(usize::try_from(g.0).ok()?..usize::try_from(g.1).ok()?)?;
             let group_key = self.group_key(members, &edge_at.0, &edges.0, table)?;
-            self.solve_variances(members, table, &mut ctx.0, &mut next.0)?;
-            self.solve_outlives(members, table)?;
+            self.solve_variances(members, table, &mut ctx.0, &mut next.0, alloc)?;
+            self.solve_outlives(members, table, alloc)?;
             for &m in members.iter() {
                 let result = table.result_digest(usize::try_from(m).ok()?, group_key)?;
                 table.rows.as_mut_slice().get_mut(usize::try_from(m).ok()?)?.result = result;
@@ -484,13 +470,13 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
     /// The variances of a group: the fixed point from all-bivariant down (Jacobi rounds: each
     /// round reads the last round's answers). A member whose constraints cannot be taken is
     /// refused and the rounds start again without it: at most one restart per member.
-    fn solve_variances(&self, members: &[u32], table: &mut AdtFactsTable<'a>, ctx: &mut Vec<Solving>, next: &mut Vec<Solving>) -> Option<()> using alloc: Alloc<'a> {
+    fn solve_variances(&self, members: &[u32], table: &mut AdtFactsTable<'a>, ctx: &mut Vec<Solving>, next: &mut Vec<Solving>, alloc: Alloc<'a>) -> Option<()> {
         for &m in members.iter() {
             let row = self.rows.as_slice().get(usize::try_from(m).ok()?)?;
             let lo = u32::try_from(table.variances.len()).ok()?;
             let slots = row.lifetimes.checked_add(row.generics)?;
             let hi = lo.checked_add(slots)?;
-            table.variances.resize(usize::try_from(hi).ok()?, Solving::Bi);
+            table.variances.resize(usize::try_from(hi).ok()?, Solving::Bi, alloc);
             let t = table.rows.as_mut_slice().get_mut(usize::try_from(m).ok()?)?;
             t.at = (lo, hi);
             t.state = match row.refused {
@@ -535,7 +521,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
                     let row = self.rows.as_slice().get(usize::try_from(m).ok()?)?;
                     let from = next.len();
                     let len = usize::try_from(t.at.1.checked_sub(t.at.0)?).ok()?;
-                    next.resize(from.checked_add(len)?, Solving::Bi);
+                    next.resize(from.checked_add(len)?, Solving::Bi, alloc);
                     match lang_variances(row.lang, row.lifetimes, row.generics) {
                         Err(why) => {
                             failed = Some((m, why));
@@ -558,7 +544,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
                     types.get_mut(..declared.len())?.copy_from_slice(declared);
                     for f in self.fields.as_slice().get(row.fields.0..row.fields.1)? {
                         let laid = self.laid.as_slice().get(f.laid.0..f.laid.1)?;
-                        if let Err(why) = constrain_field(laid, f.col, row.lifetimes, row.generics, &look, ctx, output) {
+                        if let Err(why) = constrain_field(laid, f.col, row.lifetimes, row.generics, &look, ctx, output, alloc) {
                             failed = Some((m, why));
                             break;
                         }
@@ -609,14 +595,14 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
     /// The outlives requirements of a group (declared and inferred): the fixed point from the
     /// empty set up (Jacobi rounds; the sets only grow), a member that cannot be read refused
     /// and the rounds started again without it.
-    fn solve_outlives(&self, members: &[u32], table: &mut AdtFactsTable<'a>) -> Option<()> using alloc: Alloc<'a> {
+    fn solve_outlives(&self, members: &[u32], table: &mut AdtFactsTable<'a>, alloc: Alloc<'a>) -> Option<()> {
         let capacity = members.len().min(MOST_ADTS);
-        let mut old = guard(Vec::with_capacity(capacity), alloc);
-        let mut new = guard(Vec::with_capacity(capacity), alloc);
+        let mut old = guard(Vec::with_capacity(capacity, alloc), alloc);
+        let mut new = guard(Vec::with_capacity(capacity, alloc), alloc);
         let mut most_rounds = 2u32;
         for &m in members.iter() {
-            old.0.push(OutlivesBuf::new_in(alloc));
-            new.0.push(OutlivesBuf::new_in(alloc));
+            old.0.push(OutlivesBuf::new_in(alloc), alloc);
+            new.0.push(OutlivesBuf::new_in(alloc), alloc);
             let row = self.rows.as_slice().get(usize::try_from(m).ok()?)?;
             // Each round adds at least one requirement, of at most this many.
             let regions = row.lifetimes.saturating_add(1);
@@ -689,9 +675,9 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
                 RowState::Solving | RowState::Made => {
                     let bounds = old.0.as_slice().get(j)?;
                     let p = u32::try_from(table.params.len()).ok()?;
-                    table.params.extend_from_slice(&bounds.params);
+                    table.params.extend_from_slice(&bounds.params, alloc);
                     let r = u32::try_from(table.regions.len()).ok()?;
-                    table.regions.extend_from_slice(&bounds.regions);
+                    table.regions.extend_from_slice(&bounds.regions, alloc);
                     t.oat = ((p, u32::try_from(table.params.len()).ok()?), (r, u32::try_from(table.regions.len()).ok()?));
                     t.ostate = RowState::Made;
                 }
@@ -964,9 +950,7 @@ impl<'a> ImpliedInput<'a> {
                 let mut h = StableHasher::new(IMPLIED_DOMAIN);
                 h.u32(ADT_FACTS_VERSION);
                 h.u128(who);
-                with alloc = self.alloc {
-                    self.whos.push((who, h));
-                }
+                self.whos.push((who, h), self.alloc);
                 self.whos.len() - 1
             }
         }
@@ -990,10 +974,8 @@ impl<'a> ImpliedInput<'a> {
             return;
         }
         let c0 = self.cols.len();
-        with alloc = self.alloc {
-            self.cols.extend_from_slice(col);
-            self.pieces.push(((lo, self.laid.len()), (c0, self.cols.len())));
-        }
+        self.cols.extend_from_slice(col, self.alloc);
+        self.pieces.push(((lo, self.laid.len()), (c0, self.cols.len())), self.alloc);
     }
 
     /// Each item a piece was read of, and the digest of what was read: one `BorrowHead` row
@@ -1041,11 +1023,11 @@ struct Groups<'a> {
 
 const UNSEEN: u32 = u32::MAX;
 
-fn tarjan<'a>(edge_at: &[(u32, u32)], edges: &[u32]) -> Option<Groups<'a>> using alloc: Alloc<'a> {
+fn tarjan<'a>(edge_at: &[(u32, u32)], edges: &[u32], alloc: Alloc<'a>) -> Option<Groups<'a>> {
     let n = edge_at.len();
-    let mut index = Covariant::new(Vec::from_elem(UNSEEN, n), alloc);
-    let mut low = Covariant::new(Vec::from_elem(0u32, n), alloc);
-    let mut on = Covariant::new(Vec::from_elem(false, n), alloc);
+    let mut index = Covariant::new(Vec::from_elem(UNSEEN, n, alloc), alloc);
+    let mut low = Covariant::new(Vec::from_elem(0u32, n, alloc), alloc);
+    let mut on = Covariant::new(Vec::from_elem(false, n, alloc), alloc);
     let mut stack = Covariant::new(Vec::new(), alloc);
     let mut calls = Covariant::new(Vec::new(), alloc);
     let mut out = Groups {
@@ -1057,11 +1039,11 @@ fn tarjan<'a>(edge_at: &[(u32, u32)], edges: &[u32]) -> Option<Groups<'a>> using
         if *index.as_slice().get(usize::try_from(root).ok()?)? != UNSEEN {
             continue;
         }
-        calls.push((root, edge_at.get(usize::try_from(root).ok()?)?.0));
+        calls.push((root, edge_at.get(usize::try_from(root).ok()?)?.0), alloc);
         *index.as_mut_slice().get_mut(usize::try_from(root).ok()?)? = next;
         *low.as_mut_slice().get_mut(usize::try_from(root).ok()?)? = next;
         next += 1;
-        stack.push(root);
+        stack.push(root, alloc);
         *on.as_mut_slice().get_mut(usize::try_from(root).ok()?)? = true;
         while let Some(&(v, pos)) = calls.last() {
             let hi = edge_at.get(usize::try_from(v).ok()?)?.1;
@@ -1075,9 +1057,9 @@ fn tarjan<'a>(edge_at: &[(u32, u32)], edges: &[u32]) -> Option<Groups<'a>> using
                     *seen = next;
                     *low.as_mut_slice().get_mut(usize::try_from(w).ok()?)? = next;
                     next += 1;
-                    stack.push(w);
+                    stack.push(w, alloc);
                     *on.as_mut_slice().get_mut(usize::try_from(w).ok()?)? = true;
-                    calls.push((w, edge_at.get(usize::try_from(w).ok()?)?.0));
+                    calls.push((w, edge_at.get(usize::try_from(w).ok()?)?.0), alloc);
                 } else if *on.as_slice().get(usize::try_from(w).ok()?)? {
                     let node_low = low.as_mut_slice().get_mut(usize::try_from(v).ok()?)?;
                     *node_low = (*node_low).min(*seen);
@@ -1094,13 +1076,13 @@ fn tarjan<'a>(edge_at: &[(u32, u32)], edges: &[u32]) -> Option<Groups<'a>> using
                 let lo = out.members.len();
                 while let Some(w) = stack.pop() {
                     *on.as_mut_slice().get_mut(usize::try_from(w).ok()?)? = false;
-                    out.members.push(w);
+                    out.members.push(w, alloc);
                     if w == v {
                         break;
                     }
                 }
                 out.members.as_mut_slice().get_mut(lo..)?.sort_unstable();
-                out.groups.push((u32::try_from(lo).ok()?, u32::try_from(out.members.len()).ok()?));
+                out.groups.push((u32::try_from(lo).ok()?, u32::try_from(out.members.len()).ok()?), alloc);
             }
         }
     }
@@ -1118,7 +1100,7 @@ fn lay_hashed<F: Arity + ?Sized>(
     }
     let lo = laid.len();
     let len = u32::try_from(col.len()).unwrap_or(u32::MAX);
-    let result = with alloc = alloc { lay_out(tys, ty, arity, len, laid) };
+    let result = { lay_out(tys, ty, arity, len, laid, alloc) };
     h.u64(blaze_own::Int::widen_to::<u64>(laid.len() - lo));
     for node in laid.as_slice().get(lo..).ok_or(LaidError::Bound { ty })? {
         hash_node(h, node);

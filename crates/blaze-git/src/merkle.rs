@@ -259,8 +259,9 @@ fn valid_tree_child(mode: u32, name: &[u8], b3: B3Id, sha1: Oid) -> bool {
 pub fn encode_b3_tree(
     entries: &[B3TreeBuildEntry<'_>],
     out: &mut CapVec<u8>,
-) -> Result<DualId, GitError> using alloc: Alloc<'_> {
-    encode_b3_tree_into_planted(entries, out, NoPlant)
+    alloc: Alloc<'_>,
+) -> Result<DualId, GitError> {
+    encode_b3_tree_into_planted(entries, out, NoPlant, alloc)
 }
 
 /// Encodes `entries` into canonical `B3Tree` binary format with an optional planted bug control.
@@ -268,7 +269,8 @@ pub fn encode_b3_tree_into_planted<P: Planted<GitEnginePlant>>(
     entries: &[B3TreeBuildEntry<'_>],
     out: &mut CapVec<u8>,
     plant: P,
-) -> Result<DualId, GitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<DualId, GitError> {
     if entries.len() > MAX_TREE_ENTRIES {
         return Err(GitError { file: GitFile::MerkleTree, at: 0, kind: ErrorKind::BudgetExceeded });
     }
@@ -291,8 +293,8 @@ pub fn encode_b3_tree_into_planted<P: Planted<GitEnginePlant>>(
         }
     }
 
-    let mut order = Scratch::with_capacity(entries.len());
-    order.extend_from_iter(entries.iter().enumerate());
+    let mut order = Scratch::with_capacity(entries.len(), alloc);
+    order.extend_from_iter(entries.iter().enumerate(), alloc);
     // A file and directory with the same name can straddle "name-x" in Git order.
     order.sort_unstable_by(|a, b| a.1.name.cmp(b.1.name));
     for (left, right) in order.iter().zip(order.iter().skip(1)) {
@@ -349,12 +351,12 @@ pub fn encode_b3_tree_into_planted<P: Planted<GitEnginePlant>>(
         .filter(|&n| n <= MAX_OBJECT_BYTES)
         .ok_or(GitError { file: GitFile::MerkleTree, at: 0, kind: ErrorKind::BudgetExceeded })?;
     out.clear();
-    out.reserve(total_bytes);
+    out.reserve(total_bytes, alloc);
 
     // Header (16B).
-    out.extend_from_slice(&count.to_le_bytes());
-    out.extend_from_slice(&subtree_files.to_le_bytes());
-    out.extend_from_slice(&subtree_bytes.to_le_bytes());
+    out.extend_from_slice(&count.to_le_bytes(), alloc);
+    out.extend_from_slice(&subtree_files.to_le_bytes(), alloc);
+    out.extend_from_slice(&subtree_bytes.to_le_bytes(), alloc);
 
     // Stream both BLAKE3 (TREE_DOMAIN) and Git SHA-1 ("tree <len>\0...") in one pass.
     let mut b3_hasher = blaze_blake3::Hasher::new_derive_key(TREE_DOMAIN);
@@ -369,12 +371,12 @@ pub fn encode_b3_tree_into_planted<P: Planted<GitEnginePlant>>(
         let name_len: u16 = crate::narrow(e.name.len(), GitError {
             file: GitFile::MerkleTree, at: crate::offset(idx), kind: ErrorKind::BudgetExceeded,
         })?;
-        out.extend_from_slice(&e.mode.to_le_bytes());
-        out.extend_from_slice(&name_off.to_le_bytes());
-        out.extend_from_slice(&name_len.to_le_bytes());
-        out.extend_from_slice(&0u16.to_le_bytes());
-        out.extend_from_slice(&e.child_b3.0);
-        out.extend_from_slice(&e.child_sha1.0);
+        out.extend_from_slice(&e.mode.to_le_bytes(), alloc);
+        out.extend_from_slice(&name_off.to_le_bytes(), alloc);
+        out.extend_from_slice(&name_len.to_le_bytes(), alloc);
+        out.extend_from_slice(&0u16.to_le_bytes(), alloc);
+        out.extend_from_slice(&e.child_b3.0, alloc);
+        out.extend_from_slice(&e.child_sha1.0, alloc);
         name_off += u32::from(name_len);
 
         // BLAKE3 canonical tree entry encoding: mode(u32 LE) || name_len(u16 LE) || name || child_b3(32B).
@@ -394,7 +396,7 @@ pub fn encode_b3_tree_into_planted<P: Planted<GitEnginePlant>>(
 
     // Name arena.
     for &(_, e) in order.iter() {
-        out.extend_from_slice(e.name);
+        out.extend_from_slice(e.name, alloc);
     }
 
     let b3 = B3Id(b3_hasher.finalize());
@@ -576,8 +578,8 @@ impl<'b> B3TreeView<'b> {
     /// Reconstructs the exact canonical Git tree body (`<octal-mode> <name>\0<20-byte-sha1>`) into
     /// `out` (cleared first) directly from this `B3TreeView`'s sorted entries — zero sorting and
     /// zero child reads!
-    pub fn encode_git_tree(&self, out: &mut CapVec<u8>) -> Result<(), GitError> using alloc: Alloc<'_> {
-        encode_git_tree_from_b3(self, out)
+    pub fn encode_git_tree(&self, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), GitError> {
+        encode_git_tree_from_b3(self, out, alloc)
     }
 
     /// Computes this tree's exact Git SHA-1 [`Oid`] in streaming fashion with zero heap allocation.
@@ -635,16 +637,17 @@ impl<'b> B3TreeView<'b> {
 pub fn encode_git_tree_from_b3(
     view: &B3TreeView<'_>,
     out: &mut CapVec<u8>,
-) -> Result<(), GitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), GitError> {
     out.clear();
     let mut octal_buf = [0u8; 11];
     for i in 0..view.len() {
         let e = view.entry(i)?;
-        out.extend_from_slice(format_octal_mode(e.mode, &mut octal_buf));
-        out.push(b' ');
-        out.extend_from_slice(e.name);
-        out.push(0);
-        out.extend_from_slice(&e.child_sha1.0);
+        out.extend_from_slice(format_octal_mode(e.mode, &mut octal_buf), alloc);
+        out.push(b' ', alloc);
+        out.extend_from_slice(e.name, alloc);
+        out.push(0, alloc);
+        out.extend_from_slice(&e.child_sha1.0, alloc);
     }
     Ok(())
 }
@@ -683,8 +686,8 @@ fn commit_metadata_suffix(raw_git_commit: &[u8]) -> &[u8] {
 
 /// Strips non-standard commit headers (only invoked when `GitEnginePlant::DropCommitExtraHeaders`
 /// is active in a DST planted-bug control!).
-fn strip_extra_commit_headers<'a>(raw: &[u8]) -> Scratch<'a, u8> using alloc: Alloc<'a> {
-    let mut out = Scratch::with_capacity(raw.len());
+fn strip_extra_commit_headers<'a>(raw: &[u8], alloc: Alloc<'a>) -> Scratch<'a, u8> {
+    let mut out = Scratch::with_capacity(raw.len(), alloc);
     let mut skipping_continuation = false;
     let mut body = false;
     for line in raw.split_inclusive(|&b| b == b'\n') {
@@ -698,7 +701,7 @@ fn strip_extra_commit_headers<'a>(raw: &[u8]) -> Scratch<'a, u8> using alloc: Al
                 || line.starts_with(b"committer "));
         }
         if body || !skipping_continuation {
-            out.extend_from_slice(line);
+            out.extend_from_slice(line, alloc);
         }
     }
     out
@@ -708,8 +711,9 @@ fn strip_extra_commit_headers<'a>(raw: &[u8]) -> Scratch<'a, u8> using alloc: Al
 pub fn encode_b3_commit(
     input: &B3CommitInput<'_>,
     out: &mut CapVec<u8>,
-) -> Result<DualId, GitError> using alloc: Alloc<'_> {
-    encode_b3_commit_planted(input, out, NoPlant)
+    alloc: Alloc<'_>,
+) -> Result<DualId, GitError> {
+    encode_b3_commit_planted(input, out, NoPlant, alloc)
 }
 
 /// Encodes a `B3Commit` canonical record with an optional planted bug control.
@@ -717,7 +721,8 @@ pub fn encode_b3_commit_planted<P: Planted<GitEnginePlant>>(
     input: &B3CommitInput<'_>,
     out: &mut CapVec<u8>,
     plant: P,
-) -> Result<DualId, GitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<DualId, GitError> {
     let parent_count: u16 = crate::narrow(input.parent_b3s.len(), GitError {
         file: GitFile::CommitObject(ZERO_OID),
         at: 0,
@@ -728,7 +733,7 @@ pub fn encode_b3_commit_planted<P: Planted<GitEnginePlant>>(
         return Err(GitError { file: GitFile::CommitObject(ZERO_OID), at: 0, kind: ErrorKind::BudgetExceeded });
     }
     let stripped_opt = if plant.has(GitEnginePlant::DropCommitExtraHeaders) {
-        Some(strip_extra_commit_headers(input.raw_git_commit))
+        Some(strip_extra_commit_headers(input.raw_git_commit, alloc))
     } else {
         None
     };
@@ -738,14 +743,14 @@ pub fn encode_b3_commit_planted<P: Planted<GitEnginePlant>>(
         .filter(|&n| n <= MAX_OBJECT_BYTES)
         .ok_or(GitError { file: GitFile::CommitObject(ZERO_OID), at: 0, kind: ErrorKind::BudgetExceeded })?;
     out.clear();
-    out.reserve(total);
-    out.extend_from_slice(&input.tree_b3.0);
-    out.extend_from_slice(&parent_count.to_le_bytes());
-    out.extend_from_slice(&0u16.to_le_bytes());
+    out.reserve(total, alloc);
+    out.extend_from_slice(&input.tree_b3.0, alloc);
+    out.extend_from_slice(&parent_count.to_le_bytes(), alloc);
+    out.extend_from_slice(&0u16.to_le_bytes(), alloc);
     for p in input.parent_b3s {
-        out.extend_from_slice(&p.0);
+        out.extend_from_slice(&p.0, alloc);
     }
-    out.extend_from_slice(git_body);
+    out.extend_from_slice(git_body, alloc);
     canonical_id(ObjectKind::Commit, out.as_slice())
 }
 
@@ -782,14 +787,15 @@ pub fn build_b3_commit(
     committer: Signature<'_>,
     message: &str,
     out: &mut CapVec<u8>,
-) -> Result<DualId, GitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<DualId, GitError> {
     check_commit_size(parents.len(), author, committer, message)?;
-    let mut parent_sha1s = Scratch::with_capacity(parents.len());
-    let mut parent_b3s = Scratch::with_capacity(parents.len());
-    parent_sha1s.extend_from_iter(parents.iter().map(|p| p.sha1));
-    parent_b3s.extend_from_iter(parents.iter().map(|p| p.b3));
-    let mut raw_commit = Scratch::new();
-    encode_commit_into(tree.sha1, &parent_sha1s, author, committer, message, &mut raw_commit);
+    let mut parent_sha1s = Scratch::with_capacity(parents.len(), alloc);
+    let mut parent_b3s = Scratch::with_capacity(parents.len(), alloc);
+    parent_sha1s.extend_from_iter(parents.iter().map(|p| p.sha1), alloc);
+    parent_b3s.extend_from_iter(parents.iter().map(|p| p.b3), alloc);
+    let mut raw_commit = Scratch::new(alloc);
+    encode_commit_into(tree.sha1, &parent_sha1s, author, committer, message, &mut raw_commit, alloc);
     encode_b3_commit(
         &B3CommitInput {
             tree_b3: tree.b3,
@@ -797,6 +803,7 @@ pub fn build_b3_commit(
             raw_git_commit: &raw_commit,
         },
         out,
+        alloc,
     )
 }
 
@@ -873,8 +880,8 @@ pub struct B3TagInput<'b> {
 }
 
 /// Encodes a canonical `B3Tag` record into `out` (cleared first) and returns its [`DualId`].
-pub fn encode_b3_tag(input: &B3TagInput<'_>, out: &mut CapVec<u8>) -> Result<DualId, GitError>
-using alloc: Alloc<'_> {
+pub fn encode_b3_tag(input: &B3TagInput<'_>, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<DualId, GitError>
+{
     out.clear();
     let file = GitFile::TagObject(ZERO_OID);
     if input.raw_git_tag.len() > MAX_OBJECT_BYTES - B3_TAG_PREFIX_LEN {
@@ -890,10 +897,10 @@ using alloc: Alloc<'_> {
     let b3 = B3Id(b3_h.finalize());
     let sha1 = oid_of(ObjectKind::Tag, input.raw_git_tag);
 
-    out.try_reserve(B3_TAG_PREFIX_LEN + input.raw_git_tag.len())
+    out.try_reserve(B3_TAG_PREFIX_LEN + input.raw_git_tag.len(), alloc)
         .map_err(|why| GitError::allocation(file, 0, why))?;
-    out.extend_from_slice(&input.target_b3.0);
-    out.extend_from_slice(input.raw_git_tag);
+    out.extend_from_slice(&input.target_b3.0, alloc);
+    out.extend_from_slice(input.raw_git_tag, alloc);
     Ok(DualId { b3, sha1 })
 }
 
@@ -990,15 +997,17 @@ pub trait DualObjectStore<'a> {
         &'s self,
         id: &B3Id,
         out: &mut CapVec<u8>,
-    ) -> Result<Option<(ObjectKind, SlabPayload<'s>)>, GitError> using alloc: Alloc<'a>;
+        alloc: Alloc<'a>,
+    ) -> Result<Option<(ObjectKind, SlabPayload<'s>)>, GitError>;
 
     /// Reads a canonical tree view using a capability-backed scratch buffer.
     fn read_tree_b3_into<'s>(
         &'s self,
         id: &B3Id,
         out: &'s mut CapVec<u8>,
-    ) -> Result<Option<B3TreeView<'s>>, GitError> using alloc: Alloc<'a> {
-        let Some((kind, payload)) = read_verified_b3(self, id, out)? else {
+        alloc: Alloc<'a>,
+    ) -> Result<Option<B3TreeView<'s>>, GitError> {
+        let Some((kind, payload)) = read_verified_b3(self, id, out, alloc)? else {
             return Ok(None);
         };
         let slice = match payload {
@@ -1013,13 +1022,14 @@ pub trait DualObjectStore<'a> {
         &self,
         id: &B3Id,
         out: &mut CapVec<u8>,
-    ) -> Result<Option<ObjectKind>, GitError> using alloc: Alloc<'a> {
-        let Some((kind, payload)) = read_verified_b3(self, id, out)? else {
+        alloc: Alloc<'a>,
+    ) -> Result<Option<ObjectKind>, GitError> {
+        let Some((kind, payload)) = read_verified_b3(self, id, out, alloc)? else {
             return Ok(None);
         };
         if let SlabPayload::Borrowed(bytes) = payload {
             out.clear();
-            out.extend_from_slice(bytes);
+            out.extend_from_slice(bytes, alloc);
         }
         Ok(Some(kind))
     }
@@ -1029,10 +1039,11 @@ pub trait DualObjectStore<'a> {
         &self,
         id: &B3Id,
         out: &mut CapVec<u8>,
-    ) -> Result<Option<ObjectKind>, GitError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Option<ObjectKind>, GitError> {
         out.clear();
-        let mut scratch = Scratch::new();
-        let Some((kind, payload)) = read_verified_b3(self, id, &mut scratch)? else {
+        let mut scratch = Scratch::new(alloc);
+        let Some((kind, payload)) = read_verified_b3(self, id, &mut scratch, alloc)? else {
             return Ok(None);
         };
         let canonical = match payload {
@@ -1040,10 +1051,10 @@ pub trait DualObjectStore<'a> {
             SlabPayload::InOut => scratch.as_slice(),
         };
         match kind {
-            ObjectKind::Blob => out.extend_from_slice(canonical),
-            ObjectKind::Tree => encode_git_tree_from_b3(&B3TreeView::parse(canonical)?, out)?,
-            ObjectKind::Commit => out.extend_from_slice(B3CommitView::parse(canonical)?.raw_git_commit()),
-            ObjectKind::Tag => out.extend_from_slice(B3TagView::parse(canonical)?.raw_git_tag()),
+            ObjectKind::Blob => out.extend_from_slice(canonical, alloc),
+            ObjectKind::Tree => encode_git_tree_from_b3(&B3TreeView::parse(canonical)?, out, alloc)?,
+            ObjectKind::Commit => out.extend_from_slice(B3CommitView::parse(canonical)?.raw_git_commit(), alloc),
+            ObjectKind::Tag => out.extend_from_slice(B3TagView::parse(canonical)?.raw_git_tag(), alloc),
         }
         Ok(Some(kind))
     }
@@ -1074,9 +1085,9 @@ pub trait DualObjectStore<'a> {
         entries: &[B3TreeBuildEntry<'_>],
         alloc: Alloc<'a>,
     ) -> Result<DualId, GitError> {
-        with alloc = alloc {
-            let mut buf = Scratch::new();
-            let id = encode_b3_tree_into_planted(entries, &mut buf, NoPlant)?;
+        {
+            let mut buf = Scratch::new(alloc);
+            let id = encode_b3_tree_into_planted(entries, &mut buf, NoPlant, alloc)?;
             if !already_stored(self, id)? {
                 self.write_raw_dual(id, ObjectKind::Tree, &buf)?;
             }
@@ -1091,9 +1102,9 @@ pub trait DualObjectStore<'a> {
         alloc: Alloc<'a>,
         plant: P,
     ) -> Result<DualId, GitError> {
-        with alloc = alloc {
-            let mut buf = Scratch::new();
-            let id = encode_b3_tree_into_planted(entries, &mut buf, plant)?;
+        {
+            let mut buf = Scratch::new(alloc);
+            let id = encode_b3_tree_into_planted(entries, &mut buf, plant, alloc)?;
             if !already_stored(self, id)? {
                 self.write_raw_dual(id, ObjectKind::Tree, &buf)?;
             }
@@ -1107,9 +1118,9 @@ pub trait DualObjectStore<'a> {
         commit: &B3CommitInput<'_>,
         alloc: Alloc<'a>,
     ) -> Result<DualId, GitError> {
-        with alloc = alloc {
-            let mut buf = Scratch::new();
-            let id = encode_b3_commit(commit, &mut buf)?;
+        {
+            let mut buf = Scratch::new(alloc);
+            let id = encode_b3_commit(commit, &mut buf, alloc)?;
             if !already_stored(self, id)? {
                 self.write_raw_dual(id, ObjectKind::Commit, &buf)?;
             }
@@ -1124,9 +1135,9 @@ pub trait DualObjectStore<'a> {
         alloc: Alloc<'a>,
         plant: P,
     ) -> Result<DualId, GitError> {
-        with alloc = alloc {
-            let mut buf = Scratch::new();
-            let id = encode_b3_commit_planted(commit, &mut buf, plant)?;
+        {
+            let mut buf = Scratch::new(alloc);
+            let id = encode_b3_commit_planted(commit, &mut buf, plant, alloc)?;
             if !already_stored(self, id)? {
                 self.write_raw_dual(id, ObjectKind::Commit, &buf)?;
             }
@@ -1136,9 +1147,9 @@ pub trait DualObjectStore<'a> {
 
     /// Encodes and stores a canonical `B3Tag`.
     fn write_tag(&mut self, tag: &B3TagInput<'_>, alloc: Alloc<'a>) -> Result<DualId, GitError> {
-        with alloc = alloc {
-            let mut buf = Scratch::new();
-            let id = encode_b3_tag(tag, &mut buf)?;
+        {
+            let mut buf = Scratch::new(alloc);
+            let id = encode_b3_tag(tag, &mut buf, alloc)?;
             if !already_stored(self, id)? {
                 self.write_raw_dual(id, ObjectKind::Tag, &buf)?;
             }
@@ -1147,7 +1158,7 @@ pub trait DualObjectStore<'a> {
     }
 
     /// Appends all stored [`DualId`]s into `out` in deterministic order.
-    fn list_dual_ids(&self, out: &mut CapVec<DualId>) -> Result<(), GitError> using alloc: Alloc<'a>;
+    fn list_dual_ids(&self, out: &mut CapVec<DualId>, alloc: Alloc<'a>) -> Result<(), GitError>;
 }
 
 /// Bind the borrowed or decompressed payload to the requested key before exposing it.
@@ -1155,9 +1166,10 @@ pub(crate) fn read_verified_b3<'s, 'a, S: DualObjectStore<'a> + ?Sized>(
     store: &'s S,
     id: &B3Id,
     out: &mut CapVec<u8>,
-) -> Result<Option<(ObjectKind, SlabPayload<'s>)>, GitError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<Option<(ObjectKind, SlabPayload<'s>)>, GitError> {
     out.clear();
-    let (kind, payload) = match store.read_b3_cap(id, out) {
+    let (kind, payload) = match store.read_b3_cap(id, out, alloc) {
         Ok(Some(record)) => record,
         Ok(None) => {
             out.clear();
@@ -1226,13 +1238,13 @@ impl<'a, S: DualObjectStore<'a> + ?Sized> ObjectStore<'a> for DualAsGitStore<'_,
         self.store.has_sha1(oid)
     }
 
-    fn read_object_into(&self, oid: &Oid, out: &mut CapVec<u8>) -> Result<Option<ObjectKind>, GitError>
-    using alloc: Alloc<'a> {
+    fn read_object_into(&self, oid: &Oid, out: &mut CapVec<u8>, alloc: Alloc<'a>) -> Result<Option<ObjectKind>, GitError>
+{
         let Some(b3) = self.store.sha1_to_b3(oid) else {
             out.clear();
             return Ok(None);
         };
-        let kind = self.store.read_git_body_by_b3(&b3, out)?;
+        let kind = self.store.read_git_body_by_b3(&b3, out, alloc)?;
         if let Some(actual) = kind {
             if oid_of(actual, out.as_slice()) != *oid {
                 out.clear();
@@ -1246,12 +1258,12 @@ impl<'a, S: DualObjectStore<'a> + ?Sized> ObjectStore<'a> for DualAsGitStore<'_,
         Err(GitError { file: GitFile::Slab, at: 0, kind: ErrorKind::UnexpectedReply })
     }
 
-    fn list_oids_into(&self, out: &mut CapVec<Oid>) -> Result<(), GitError> using alloc: Alloc<'a> {
-        let mut duals = Scratch::new();
-        self.store.list_dual_ids(&mut duals)?;
+    fn list_oids_into(&self, out: &mut CapVec<Oid>, alloc: Alloc<'a>) -> Result<(), GitError> {
+        let mut duals = Scratch::new(alloc);
+        self.store.list_dual_ids(&mut duals, alloc)?;
         let start = out.len();
         for d in &duals {
-            out.push(d.sha1);
+            out.push(d.sha1, alloc);
         }
         out.get_mut(start..).ok_or(GitError {
             file: GitFile::Slab, at: crate::offset(start), kind: ErrorKind::Malformed,
@@ -1281,11 +1293,11 @@ impl<'a> SimDualStore<'a> {
             sha1_index: guard(Map::with_hasher(BuildKeyHasher::default()), alloc),
         };
         // Seed canonical empty tree so empty roots always resolve cleanly.
-        with alloc = alloc {
+        {
             let id = empty_tree_dual();
             let body = Scratch::from_slice_in(&[0u8; B3_TREE_HEADER_LEN], alloc);
-            store.by_b3.0.insert(id.b3, StoredDual { sha1: id.sha1, kind: ObjectKind::Tree, body });
-            store.sha1_index.0.insert(id.sha1, id.b3);
+            store.by_b3.0.insert(id.b3, StoredDual { sha1: id.sha1, kind: ObjectKind::Tree, body }, alloc);
+            store.sha1_index.0.insert(id.sha1, id.b3, alloc);
         }
         store
     }
@@ -1322,7 +1334,8 @@ impl<'a> DualObjectStore<'a> for SimDualStore<'a> {
         &'s self,
         id: &B3Id,
         _out: &mut CapVec<u8>,
-    ) -> Result<Option<(ObjectKind, SlabPayload<'s>)>, GitError> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Result<Option<(ObjectKind, SlabPayload<'s>)>, GitError> {
         let _ = alloc;
         Ok(self.by_b3.0.get(id).map(|obj| (obj.kind, SlabPayload::Borrowed(obj.body.as_slice()))))
     }
@@ -1350,19 +1363,19 @@ impl<'a> DualObjectStore<'a> for SimDualStore<'a> {
         if self.sha1_index.0.contains_key(&id.sha1) {
             return Err(mismatch);
         }
-        with alloc = self.alloc {
-            let mut copy = Scratch::with_capacity(canonical_body.len());
-            copy.extend_from_slice(canonical_body);
-            self.by_b3.0.insert(id.b3, StoredDual { sha1: id.sha1, kind, body: copy });
-            self.sha1_index.0.insert(id.sha1, id.b3);
+        { let alloc = self.alloc;
+            let mut copy = Scratch::with_capacity(canonical_body.len(), alloc);
+            copy.extend_from_slice(canonical_body, alloc);
+            self.by_b3.0.insert(id.b3, StoredDual { sha1: id.sha1, kind, body: copy }, alloc);
+            self.sha1_index.0.insert(id.sha1, id.b3, alloc);
         }
         Ok(())
     }
 
-    fn list_dual_ids(&self, out: &mut CapVec<DualId>) -> Result<(), GitError> using alloc: Alloc<'a> {
+    fn list_dual_ids(&self, out: &mut CapVec<DualId>, alloc: Alloc<'a>) -> Result<(), GitError> {
         let start = out.len();
         for (&b3, obj) in self.by_b3.0.iter() {
-            out.push(DualId { b3, sha1: obj.sha1 });
+            out.push(DualId { b3, sha1: obj.sha1 }, alloc);
         }
         out.get_mut(start..).ok_or(GitError {
             file: GitFile::Slab, at: crate::offset(start), kind: ErrorKind::Malformed,

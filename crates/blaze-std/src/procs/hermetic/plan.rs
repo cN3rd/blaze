@@ -64,7 +64,7 @@ pub struct Rule<'p> {
 }
 
 /// The most rules of one plan (a table has a cap, rule 18).
-pub const MOST_RULES: u32 = 1 << 16;
+pub(super) const MOST_RULES: u32 = 1 << 16;
 
 /// The fields of a [`Plan`].
 pub struct PlanOpts<'a, 's> {
@@ -92,26 +92,26 @@ impl DropWith<Alloc<'_>> for Plan {
 
 impl Plan {
     pub fn new<P: Planted<HermeticPlant>>(opts: PlanOpts<'_, '_>, plant: P) -> Result<Plan, Fault> {
-        with alloc = opts.alloc { Self::build(opts, plant) }
+        { let alloc = opts.alloc; Self::build(opts, plant, alloc) }
     }
 
-    fn build<P: Planted<HermeticPlant>>(opts: PlanOpts<'_, '_>, plant: P) -> Result<Plan, Fault> using alloc: Alloc<'_> {
+    fn build<P: Planted<HermeticPlant>>(opts: PlanOpts<'_, '_>, plant: P, alloc: Alloc<'_>) -> Result<Plan, Fault> {
         let spec = opts.spec;
         let mut plan = LinearGuard::new(Plan { text: Vec::new(), rows: Vec::new() }, move |plan| plan.drop_with(alloc));
         if let Program::Stored { path, .. } = spec.program() {
-            plan.push(&[path.as_bytes()], false, Access::Exec, Why::Program)?;
+            plan.push(&[path.as_bytes()], false, Access::Exec, Why::Program, alloc)?;
         }
         for helper in spec.helpers() {
-            plan.push(&[helper.as_bytes()], false, Access::Exec, Why::Helper)?;
+            plan.push(&[helper.as_bytes()], false, Access::Exec, Why::Helper, alloc)?;
         }
         // Checked by the spec: each under the output root, so its programs are the run's own.
         for folder in spec.helper_folders() {
-            plan.push(&[folder.as_bytes()], true, Access::Exec, Why::HelperFolder)?;
+            plan.push(&[folder.as_bytes()], true, Access::Exec, Why::HelperFolder, alloc)?;
         }
         // Checked by the spec: each outside every mount. A folder is written beneath; a file
         // (a fifo) is the one file (the backend asks the kernel which it is).
         for channel in spec.channels() {
-            plan.push(&[channel.as_bytes()], true, Access::Write, Why::Channel)?;
+            plan.push(&[channel.as_bytes()], true, Access::Write, Why::Channel, alloc)?;
         }
         let roots = spec.roots();
         for (id, root) in roots.iter() {
@@ -119,44 +119,44 @@ impl Plan {
                 return Err(Fault::Unmounted { root: id });
             };
             match root.kind {
-                RootKind::Tree { .. } => plan.push(&[mount], true, Access::Read, Why::TreeRoot(id))?,
-                RootKind::Output => plan.push(&[mount], true, Access::Write, Why::Output(id))?,
+                RootKind::Tree { .. } => plan.push(&[mount], true, Access::Read, Why::TreeRoot(id), alloc)?,
+                RootKind::Output => plan.push(&[mount], true, Access::Write, Why::Output(id), alloc)?,
                 RootKind::Package { .. } => {
                     opts.files.package_files(id, &mut |path, _digest, _len| {
                         if path.is_root() {
-                            plan.push(&[mount], false, Access::Read, Why::PackageFile(id))
+                            plan.push(&[mount], false, Access::Read, Why::PackageFile(id), alloc)
                         } else {
-                            plan.push(&[mount, b"/", path.as_str().as_bytes()], false, Access::Read, Why::PackageFile(id))
+                            plan.push(&[mount, b"/", path.as_str().as_bytes()], false, Access::Read, Why::PackageFile(id), alloc)
                         }
                     })?;
                 }
             }
         }
         for folder in opts.system {
-            plan.push(&[folder.as_bytes()], true, Access::Read, Why::System)?;
+            plan.push(&[folder.as_bytes()], true, Access::Read, Why::System, alloc)?;
         }
-        plan.push(&[b"/dev/null"], false, Access::Write, Why::Null)?;
+        plan.push(&[b"/dev/null"], false, Access::Write, Why::Null, alloc)?;
         if plant.has(HermeticPlant::HoleInPlan) {
-            plan.push(&[b"/"], true, Access::Read, Why::System)?;
+            plan.push(&[b"/"], true, Access::Read, Why::System, alloc)?;
         }
         Ok(LinearGuard::dismiss(plan))
     }
 
-    fn push(&mut self, parts: &[&[u8]], subtree: bool, access: Access, why: Why) -> Result<(), Fault> using alloc: Alloc<'_> {
+    fn push(&mut self, parts: &[&[u8]], subtree: bool, access: Access, why: Why, alloc: Alloc<'_>) -> Result<(), Fault> {
         let at = u32::try_from(self.rows.len()).map_err(|_| Fault::PlanOver { most: MOST_RULES })?;
         if at >= MOST_RULES {
             return Err(Fault::PlanOver { most: MOST_RULES });
         }
         let start = self.text.len();
         for part in parts {
-            self.text.try_extend_from_slice(part).map_err(|_| Fault::OutOfMemory)?;
+            self.text.try_extend_from_slice(part, alloc).map_err(|_| Fault::OutOfMemory)?;
         }
         let path = &self.text[start..];
         if !one_spelling(path) {
             self.text.truncate(start);
             return Err(Fault::PathRefused { at });
         }
-        self.rows.try_push((start, self.text.len(), subtree, access, why)).map_err(|_| Fault::OutOfMemory)?;
+        self.rows.try_push((start, self.text.len(), subtree, access, why), alloc).map_err(|_| Fault::OutOfMemory)?;
         Ok(())
     }
 

@@ -29,7 +29,7 @@ impl ExplorerResponse {
     /// Free response body bytes via `using alloc: Alloc<'_>`.
     #[inline]
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 }
@@ -54,9 +54,10 @@ pub fn handle_request<'a>(
     method: &str,
     path: &str,
     body: &[u8],
+    alloc: Alloc<'a>,
 ) -> Result<ExplorerResponse, AllocFailure>
-using alloc: Alloc<'a> {
-    handle_request_with_wasm(world, method, path, body, None)
+{
+    handle_request_with_wasm(world, method, path, body, None, alloc)
 }
 
 /// Handle a single Explorer API, UI, or `/explorer.wasm` request against `world` with zero ambient
@@ -67,8 +68,9 @@ pub fn handle_request_with_wasm<'a>(
     path: &str,
     body: &[u8],
     wasm: Option<&[u8]>,
+    alloc: Alloc<'a>,
 ) -> Result<ExplorerResponse, AllocFailure>
-using alloc: Alloc<'a> {
+{
     if method == "OPTIONS" {
         return Ok(ExplorerResponse {
             status: 204,
@@ -80,43 +82,43 @@ using alloc: Alloc<'a> {
     let (route_path, query_str) = path.split_once('?').unwrap_or((path, ""));
 
     if method == "GET" && (route_path == "/" || route_path == "/index.html") {
-        return bytes_response(200, CT_HTML, EXPLORER_HTML.as_bytes());
+        return bytes_response(200, CT_HTML, EXPLORER_HTML.as_bytes(), alloc);
     }
 
     if method == "GET" && route_path == "/explorer.wasm" {
         return match wasm {
-            Some(bytes) => bytes_response(200, CT_WASM, bytes),
-            None => json_error(404, "explorer.wasm not attached"),
+            Some(bytes) => bytes_response(200, CT_WASM, bytes, alloc),
+            None => json_error(404, "explorer.wasm not attached", alloc),
         };
     }
 
     if method == "GET" && matches!(route_path, "/api/world" | "/api/world.tab") {
-        let val = match world.world_to_value() {
+        let val = match world.world_to_value(alloc) {
             Ok(v) => v,
-            Err(err) => return reflect_error_response(err),
+            Err(err) => return reflect_error_response(err, alloc),
         };
         if route_path == "/api/world" {
-            return json_value_response(200, &val);
+            return json_value_response(200, &val, alloc);
         }
         return match blaze_tab::write_pretty(&val, alloc) {
-            Ok(text) => bytes_response(200, CT_TEXT, text.as_str().as_bytes()),
-            Err(err) => formatted_error(500, err),
+            Ok(text) => bytes_response(200, CT_TEXT, text.as_str().as_bytes(), alloc),
+            Err(err) => formatted_error(500, err, alloc),
         };
     }
 
     if method == "GET" && route_path == "/api/query" {
-        return handle_query(world, query_str);
+        return handle_query(world, query_str, alloc);
     }
 
     if method == "POST" && route_path == "/api/entity" {
-        return handle_post_entity(world, body);
+        return handle_post_entity(world, body, alloc);
     }
 
     if let Some(rest) = route_path.strip_prefix("/api/entity/") {
-        return handle_entity_subroute(world, method, rest, body);
+        return handle_entity_subroute(world, method, rest, body, alloc);
     }
 
-    json_error(404, "not found")
+    json_error(404, "not found", alloc)
 }
 
 /// Parse a raw HTTP/1.1 request, dispatch it through [`handle_request`], and serialize a full
@@ -124,12 +126,13 @@ using alloc: Alloc<'a> {
 pub fn handle_http_request<'a>(
     world: &mut World<'a>,
     raw_http: &[u8],
+    alloc: Alloc<'a>,
 ) -> Result<CapVec<u8>, AllocFailure>
-using alloc: Alloc<'a> {
+{
     let response = guard(
         match parse_http_request(raw_http) {
-            Some((method, target, req_body)) => handle_request(world, method, target, req_body)?,
-            None => json_error(400, "malformed HTTP/1.1 request")?,
+            Some((method, target, req_body)) => handle_request(world, method, target, req_body, alloc)?,
+            None => json_error(400, "malformed HTTP/1.1 request", alloc)?,
         },
         alloc,
     );
@@ -155,14 +158,14 @@ using alloc: Alloc<'a> {
         );
         w.finish()?;
         if formatted.is_err() {
-            return CapVec::try_from_slice(b"HTTP/1.1 500 Header Formatting Failed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            return CapVec::try_from_slice(b"HTTP/1.1 500 Header Formatting Failed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", alloc);
         }
     }
 
     let total_len = head.0.len().saturating_add(response.0.body.len());
-    let mut wire = guard(CapVec::<u8>::try_with_capacity(total_len)?, alloc);
-    wire.0.try_extend_from_slice(head.0.as_str().as_bytes())?;
-    wire.0.try_extend_from_slice(response.0.body.as_slice())?;
+    let mut wire = guard(CapVec::<u8>::try_with_capacity(total_len, alloc)?, alloc);
+    wire.0.try_extend_from_slice(head.0.as_str().as_bytes(), alloc)?;
+    wire.0.try_extend_from_slice(response.0.body.as_slice(), alloc)?;
     Ok(dismiss(wire))
 }
 
@@ -186,170 +189,172 @@ fn handle_entity_subroute<'a>(
     method: &str,
     rest: &str,
     body: &[u8],
+    alloc: Alloc<'a>,
 ) -> Result<ExplorerResponse, AllocFailure>
-using alloc: Alloc<'a> {
+{
     let mut parts = rest.split('/');
     let Some(slot_str) = parts.next() else {
-        return json_error(404, "not found");
+        return json_error(404, "not found", alloc);
     };
     let entity = match route_entity(world, slot_str) {
         Ok(Some(e)) => e,
-        Ok(None) => return json_error(404, "entity not found or stale"),
-        Err(_) => return json_error(400, "invalid entity slot or generation"),
+        Ok(None) => return json_error(404, "entity not found or stale", alloc),
+        Err(_) => return json_error(400, "invalid entity slot or generation", alloc),
     };
     let slot = entity.slot();
     let Some(seg1) = parts.next() else {
         // `/api/entity/<slot>`
         if method == "GET" {
-            return entity_json_response(world, 200, entity);
+            return entity_json_response(world, 200, entity, alloc);
         }
         if method == "DELETE" {
-            return match world.despawn(entity) {
+            return match world.despawn(entity, alloc) {
                 Ok(()) => {
                     let mut map = Map::new_in(alloc);
                     let _: Option<_> = map.insert(
                         OwnString::try_from_str_in("deleted", alloc)?,
                         Value::Int(Int::from_u64(u64::from(slot))),
                     );
-                    json_value_response(200, &Value::Map(map))
+                    json_value_response(200, &Value::Map(map), alloc)
                 }
-                Err(err) => ecs_error_response(err),
+                Err(err) => ecs_error_response(err, alloc),
             };
         }
-        return json_error(404, "not found");
+        return json_error(404, "not found", alloc);
     };
 
     match seg1 {
         "component" => {
             let Some(raw_name) = parts.next() else {
-                return json_error(404, "not found");
+                return json_error(404, "not found", alloc);
             };
             if parts.next().is_some() || raw_name.is_empty() {
-                return json_error(404, "not found");
+                return json_error(404, "not found", alloc);
             }
             if method != "PATCH" && method != "PUT" {
-                return json_error(404, "not found");
+                return json_error(404, "not found", alloc);
             }
-            let Some(comp_name) = percent_decode(raw_name)? else {
-                return json_error(400, "invalid percent encoding or UTF-8");
+            let Some(comp_name) = percent_decode(raw_name, alloc)? else {
+                return json_error(400, "invalid percent encoding or UTF-8", alloc);
             };
             let comp_name = guard(comp_name, alloc);
             if world.component_ids_by_name(comp_name.0.as_str()).len() > 1 {
-                return json_error(400, "ambiguous component name");
+                return json_error(400, "ambiguous component name", alloc);
             }
             let patch_val = match blaze_json::read_in(body, JsonLimits::SHIPPED, alloc) {
                 Ok(v) => v,
-                Err(err) => return formatted_error(400, err),
+                Err(err) => return formatted_error(400, err, alloc),
             };
             let result = if method == "PATCH" {
-                world.patch_component_by_name(entity, comp_name.0.as_str(), &patch_val)
+                world.patch_component_by_name(entity, comp_name.0.as_str(), &patch_val, alloc)
             } else {
-                world.set_component_from_value(entity, comp_name.0.as_str(), &patch_val)
+                world.set_component_from_value(entity, comp_name.0.as_str(), &patch_val, alloc)
             };
             match result {
-                Ok(()) => entity_json_response(world, 200, entity),
-                Err(err) => reflect_error_response(err),
+                Ok(()) => entity_json_response(world, 200, entity, alloc),
+                Err(err) => reflect_error_response(err, alloc),
             }
         }
         "tag" => {
             let Some(raw_tag) = parts.next() else {
-                return json_error(404, "not found");
+                return json_error(404, "not found", alloc);
             };
             if parts.next().is_some() || raw_tag.is_empty() {
-                return json_error(404, "not found");
+                return json_error(404, "not found", alloc);
             }
-            let Some(tag_name) = percent_decode(raw_tag)? else {
-                return json_error(400, "invalid percent encoding or UTF-8");
+            let Some(tag_name) = percent_decode(raw_tag, alloc)? else {
+                return json_error(400, "invalid percent encoding or UTF-8", alloc);
             };
             let tag_name = guard(tag_name, alloc);
             if tag_name.0.is_empty() {
-                return json_error(400, "tag name cannot be empty");
+                return json_error(400, "tag name cannot be empty", alloc);
             }
             if method == "POST" {
-                return match add_named_tag(world, entity, tag_name.0.as_str()) {
-                    Ok(()) => entity_json_response(world, 200, entity),
-                    Err(err) => ecs_error_response(err),
+                return match add_named_tag(world, entity, tag_name.0.as_str(), alloc) {
+                    Ok(()) => entity_json_response(world, 200, entity, alloc),
+                    Err(err) => ecs_error_response(err, alloc),
                 };
             }
             if method == "DELETE" {
                 if let Some(tag_ent) = world.entity_by_name(tag_name.0.as_str()) {
-                    if let Err(err) = world.remove_tag(entity, tag_ent) {
-                        return ecs_error_response(err);
+                    if let Err(err) = world.remove_tag(entity, tag_ent, alloc) {
+                        return ecs_error_response(err, alloc);
                     }
                 }
-                return entity_json_response(world, 200, entity);
+                return entity_json_response(world, 200, entity, alloc);
             }
-            json_error(404, "not found")
+            json_error(404, "not found", alloc)
         }
         "parent" => {
             // Preserve the hierarchy storage chosen by the application.
             let component_parent = match world.parent_component_of(entity) {
                 Ok(parent) => parent,
-                Err(err) => return ecs_error_response(err),
+                Err(err) => return ecs_error_response(err, alloc),
             };
             let rel = world.child_of();
-            let pair = match world.targets_of(entity, rel) {
+            let pair = match world.targets_of(entity, rel, alloc) {
                 Ok(targets) => guard(targets, alloc),
-                Err(err) => return ecs_error_response(err),
+                Err(err) => return ecs_error_response(err, alloc),
             };
             if pair.0.len() > 1 || (!pair.0.is_empty() && component_parent.is_some()) {
-                return json_error(400, "ambiguous hierarchy: multiple parents");
+                return json_error(400, "ambiguous hierarchy: multiple parents", alloc);
             }
             if method == "DELETE" && parts.next().is_none() {
                 if let Some(&parent) = pair.0.as_slice().first() {
-                    if let Err(err) = world.remove_pair(entity, rel, parent) {
-                        return ecs_error_response(err);
+                    if let Err(err) = world.remove_pair(entity, rel, parent, alloc) {
+                        return ecs_error_response(err, alloc);
                     }
                 } else if component_parent.is_some() {
-                    if let Err(err) = world.remove_parent(entity) {
-                        return ecs_error_response(err);
+                    if let Err(err) = world.remove_parent(entity, alloc) {
+                        return ecs_error_response(err, alloc);
                     }
                 }
-                return entity_json_response(world, 200, entity);
+                return entity_json_response(world, 200, entity, alloc);
             }
             if method == "POST" {
                 let Some(parent_str) = parts.next() else {
-                    return json_error(404, "not found");
+                    return json_error(404, "not found", alloc);
                 };
                 if parts.next().is_some() {
-                    return json_error(404, "not found");
+                    return json_error(404, "not found", alloc);
                 }
 
                 let parent = match route_entity(world, parent_str) {
                     Ok(Some(e)) => e,
-                    Ok(None) => return json_error(404, "parent entity not found or stale"),
-                    Err(_) => return json_error(400, "invalid parent slot or generation"),
+                    Ok(None) => return json_error(404, "parent entity not found or stale", alloc),
+                    Err(_) => return json_error(400, "invalid parent slot or generation", alloc),
                 };
                 let result = if component_parent.is_some() {
-                    world.set_parent(entity, parent)
+                    world.set_parent(entity, parent, alloc)
                 } else {
-                    world.add_pair(entity, rel, parent)
+                    world.add_pair(entity, rel, parent, alloc)
                 };
                 return match result {
-                    Ok(()) => entity_json_response(world, 200, entity),
-                    Err(err) => ecs_error_response(err),
+                    Ok(()) => entity_json_response(world, 200, entity, alloc),
+                    Err(err) => ecs_error_response(err, alloc),
                 };
             }
-            json_error(404, "not found")
+            json_error(404, "not found", alloc)
         }
-        _ => json_error(404, "not found"),
+        _ => json_error(404, "not found", alloc),
     }
 }
 
-fn add_named_tag<'a>(world: &mut World<'a>, entity: Entity, name: &str) -> Result<(), EcsError>
-using alloc: Alloc<'a> {
+fn add_named_tag<'a>(world: &mut World<'a>, entity: Entity, name: &str, alloc: Alloc<'a>) -> Result<(), EcsError>
+{
     let tag = match world.entity_by_name(name) {
         Some(existing) => existing,
-        None => world.spawn_named(name)?,
+        None => world.spawn_named(name, alloc)?,
     };
-    world.add_tag(entity, tag)
+    world.add_tag(entity, tag, alloc)
 }
 
 fn handle_post_entity<'a>(
     world: &mut World<'a>,
     body: &[u8],
+    alloc: Alloc<'a>,
 ) -> Result<ExplorerResponse, AllocFailure>
-using alloc: Alloc<'a> {
+{
     let mut trimmed = body;
     while let Some((first, rest)) = trimmed.split_first() {
         if !first.is_ascii_whitespace() { break; }
@@ -364,12 +369,12 @@ using alloc: Alloc<'a> {
     } else {
         match blaze_json::read_in(trimmed, JsonLimits::SHIPPED, alloc) {
             Ok(v) => v,
-            Err(err) => return formatted_error(400, err),
+            Err(err) => return formatted_error(400, err, alloc),
         }
     };
 
     let Some(map) = parsed_doc.as_map() else {
-        return json_error(400, "expected JSON object");
+        return json_error(400, "expected JSON object", alloc);
     };
 
     // Pre-validate name, parent, prefab, tags, and components before mutating the world.
@@ -377,11 +382,11 @@ using alloc: Alloc<'a> {
     if let Some(name_val) = map.get("name") {
         if !name_val.is_null() {
             let Some(s) = name_val.as_str() else {
-                return json_error(400, "field `name` must be a string");
+                return json_error(400, "field `name` must be a string", alloc);
             };
             if !s.is_empty() {
                 if world.entity_by_name(s).is_some() {
-                    return json_error(400, "entity name is already in use");
+                    return json_error(400, "entity name is already in use", alloc);
                 }
                 name_opt = Some(s);
             }
@@ -397,12 +402,12 @@ using alloc: Alloc<'a> {
             "prefab slot out of range", "prefab entity not found"),
     ] {
         let Some(value) = map.get(key).filter(|v| !v.is_null()) else { continue };
-        let Some(slot) = value.as_u64() else { return json_error(400, invalid) };
-        let Ok(slot) = u32::try_from(slot) else { return json_error(400, overflow) };
-        let Some(entity) = world.entity_by_slot(slot) else { return json_error(400, missing) };
+        let Some(slot) = value.as_u64() else { return json_error(400, invalid, alloc) };
+        let Ok(slot) = u32::try_from(slot) else { return json_error(400, overflow, alloc) };
+        let Some(entity) = world.entity_by_slot(slot) else { return json_error(400, missing, alloc) };
         if let Some(generation) = map.get(gen_key) {
             if generation.as_u64() != Some(u64::from(entity.generation())) {
-                return json_error(400, "stale parent or prefab generation");
+                return json_error(400, "stale parent or prefab generation", alloc);
             }
         }
         *dst = Some(entity);
@@ -412,14 +417,14 @@ using alloc: Alloc<'a> {
     if let Some(tags_val) = map.get("tags") {
         if !tags_val.is_null() {
             let Some(list) = tags_val.as_list() else {
-                return json_error(400, "field `tags` must be a list of strings");
+                return json_error(400, "field `tags` must be a list of strings", alloc);
             };
             for item in list {
                 let Some(tag_s) = item.as_str() else {
-                    return json_error(400, "every entry in `tags` must be a string");
+                    return json_error(400, "every entry in `tags` must be a string", alloc);
                 };
                 if !tag_s.is_empty() {
-                    tag_names.0.try_push(tag_s).map_err(|r| r.why)?;
+                    tag_names.0.try_push(tag_s, alloc).map_err(|r| r.why)?;
                 }
             }
         }
@@ -428,7 +433,7 @@ using alloc: Alloc<'a> {
     let comps_map = match map.get("components") {
         Some(v) if !v.is_null() => match v.as_map() {
             Some(m) => Some(m),
-            None => return json_error(400, "field `components` must be an object"),
+            None => return json_error(400, "field `components` must be an object", alloc),
         },
         Some(_) | None => None,
     };
@@ -436,77 +441,78 @@ using alloc: Alloc<'a> {
     if let Some(cm) = comps_map {
         for (cname, cval) in cm.iter() {
             let &[cid] = world.component_ids_by_name(cname) else {
-                return json_error(400, "unknown or ambiguous component name");
+                return json_error(400, "unknown or ambiguous component name", alloc);
             };
             let Some(meta) = world.component_meta(cid) else {
-                return json_error(400, "unknown component");
+                return json_error(400, "unknown component", alloc);
             };
             if meta.is_sparse {
-                return reflect_error_response(ReflectError::NotReflected(cid));
+                return reflect_error_response(ReflectError::NotReflected(cid), alloc);
             }
             if let Err(err) = meta.validate_value(cval, alloc) {
-                return reflect_error_response(err);
+                return reflect_error_response(err, alloc);
             }
         }
     }
 
     // Spawn or instantiate from prefab.
     let spawned = match prefab_opt {
-        Some(prefab_ent) => world.instantiate(prefab_ent),
-        None => world.spawn(),
+        Some(prefab_ent) => world.instantiate(prefab_ent, alloc),
+        None => world.spawn(alloc),
     };
     let entity = match spawned {
         Ok(e) => e,
-        Err(err) => return ecs_error_response(err),
+        Err(err) => return ecs_error_response(err, alloc),
     };
 
     if let Some(name) = name_opt {
-        if let Err(err) = world.set_name(entity, name) {
-            if let Err(cleanup) = world.despawn(entity) {
-                return ecs_error_response(cleanup);
+        if let Err(err) = world.set_name(entity, name, alloc) {
+            if let Err(cleanup) = world.despawn(entity, alloc) {
+                return ecs_error_response(cleanup, alloc);
             }
-            return ecs_error_response(err);
+            return ecs_error_response(err, alloc);
         }
     }
 
     if let Some(parent_ent) = parent_opt {
         let rel = world.child_of();
-        if let Err(err) = world.add_pair(entity, rel, parent_ent) {
-            if let Err(cleanup) = world.despawn(entity) {
-                return ecs_error_response(cleanup);
+        if let Err(err) = world.add_pair(entity, rel, parent_ent, alloc) {
+            if let Err(cleanup) = world.despawn(entity, alloc) {
+                return ecs_error_response(cleanup, alloc);
             }
-            return ecs_error_response(err);
+            return ecs_error_response(err, alloc);
         }
     }
 
     for &tag_s in tag_names.0.as_slice() {
-        if let Err(err) = add_named_tag(world, entity, tag_s) {
-            if let Err(cleanup) = world.despawn(entity) {
-                return ecs_error_response(cleanup);
+        if let Err(err) = add_named_tag(world, entity, tag_s, alloc) {
+            if let Err(cleanup) = world.despawn(entity, alloc) {
+                return ecs_error_response(cleanup, alloc);
             }
-            return ecs_error_response(err);
+            return ecs_error_response(err, alloc);
         }
     }
 
     if let Some(cm) = comps_map {
         for (cname, cval) in cm.iter() {
-            if let Err(err) = world.set_component_from_value(entity, cname, cval) {
-                if let Err(cleanup) = world.despawn(entity) {
-                    return ecs_error_response(cleanup);
+            if let Err(err) = world.set_component_from_value(entity, cname, cval, alloc) {
+                if let Err(cleanup) = world.despawn(entity, alloc) {
+                    return ecs_error_response(cleanup, alloc);
                 }
-                return reflect_error_response(err);
+                return reflect_error_response(err, alloc);
             }
         }
     }
 
-    entity_json_response(world, 201, entity)
+    entity_json_response(world, 201, entity, alloc)
 }
 
 fn handle_query<'a>(
     world: &World<'a>,
     query_str: &str,
+    alloc: Alloc<'a>,
 ) -> Result<ExplorerResponse, AllocFailure>
-using alloc: Alloc<'a> {
+{
     let mut with_raw: Option<&str> = None;
     let mut without_raw: Option<&str> = None;
     let mut include_prefabs = false;
@@ -532,8 +538,8 @@ using alloc: Alloc<'a> {
     for (required, raw) in [(true, with_raw), (false, without_raw)] {
         let Some(raw) = raw else { continue };
         for tok in raw.split(',') {
-            let Some(decoded) = percent_decode(tok)? else {
-                return json_error(400, "invalid percent encoding or UTF-8");
+            let Some(decoded) = percent_decode(tok, alloc)? else {
+                return json_error(400, "invalid percent encoding or UTF-8", alloc);
             };
             let decoded = guard(decoded, alloc);
             let name = decoded.0.as_str().trim();
@@ -545,7 +551,7 @@ using alloc: Alloc<'a> {
             }
             let components = world.component_ids_by_name(name);
             if components.len() > 1 {
-                return json_error(400, "ambiguous component name");
+                return json_error(400, "ambiguous component name", alloc);
             }
             let id = if let Some(&cid) = components.first() {
                 Id::Component(cid)
@@ -561,10 +567,10 @@ using alloc: Alloc<'a> {
                 continue;
             }
             let current = dismiss(spec);
-            let updated = if required { current.with(id) } else { current.without(id) };
+            let updated = if required { current.with(id, alloc) } else { current.without(id, alloc) };
             spec = match updated {
                 Ok(updated) => guard(updated, alloc),
-                Err(err) => return ecs_error_response(err),
+                Err(err) => return ecs_error_response(err, alloc),
             };
         }
     }
@@ -575,9 +581,9 @@ using alloc: Alloc<'a> {
     let mut entities = blaze_own::Vec::new_in(alloc);
     if !impossible {
         let mut ents = guard(
-            match world.query_entities(&spec.0) {
+            match world.query_entities(&spec.0, alloc) {
                 Ok(v) => v,
-                Err(err) => return ecs_error_response(err),
+                Err(err) => return ecs_error_response(err, alloc),
             },
             alloc,
         );
@@ -585,8 +591,9 @@ using alloc: Alloc<'a> {
         entities.try_reserve(ents.0.len())?;
         if let Err(err) = world.for_each_entity_value(ents.0.as_slice(), |value| {
             entities.try_push(value).map_err(|r| ReflectError::Alloc(r.why))
-        }) {
-            return reflect_error_response(err);
+        },
+        alloc) {
+            return reflect_error_response(err, alloc);
         }
     }
     let count = entities.len();
@@ -599,7 +606,7 @@ using alloc: Alloc<'a> {
         OwnString::try_from_str_in("entities", alloc)?,
         Value::List(entities),
     );
-    json_value_response(200, &Value::Map(out_map))
+    json_value_response(200, &Value::Map(out_map), alloc)
 }
 
 // -----------------------------------------------------------------------------
@@ -678,9 +685,9 @@ fn status_reason(status: u16) -> &'static str {
     }
 }
 
-fn percent_decode(input: &str) -> Result<Option<CapString>, AllocFailure> using alloc: Alloc<'_> {
+fn percent_decode(input: &str, alloc: Alloc<'_>) -> Result<Option<CapString>, AllocFailure> {
     let bytes = input.as_bytes();
-    let mut raw = guard(CapVec::<u8>::try_with_capacity(bytes.len())?, alloc);
+    let mut raw = guard(CapVec::<u8>::try_with_capacity(bytes.len(), alloc)?, alloc);
     let mut i = 0usize;
     while let Some(&b) = bytes.get(i) {
         if b == b'%' {
@@ -688,18 +695,18 @@ fn percent_decode(input: &str) -> Result<Option<CapString>, AllocFailure> using 
                 (bytes.get(i.saturating_add(1)), bytes.get(i.saturating_add(2)))
             {
                 if let (Some(hi), Some(lo)) = (blaze_hex::nibble(h), blaze_hex::nibble(l)) {
-                    raw.0.try_push((hi << 4) | lo).map_err(|r| r.why)?;
+                    raw.0.try_push((hi << 4) | lo, alloc).map_err(|r| r.why)?;
                     i = i.saturating_add(3);
                     continue;
                 }
             }
             return Ok(None);
         }
-        raw.0.try_push(b).map_err(|r| r.why)?;
+        raw.0.try_push(b, alloc).map_err(|r| r.why)?;
         i = i.saturating_add(1);
     }
     match core::str::from_utf8(raw.0.as_slice()) {
-        Ok(valid) => CapString::try_from_str(valid).map(Some),
+        Ok(valid) => CapString::try_from_str(valid, alloc).map(Some),
         Err(_) => Ok(None),
     }
 }
@@ -708,11 +715,12 @@ fn entity_json_response<'a>(
     world: &World<'a>,
     status: u16,
     entity: Entity,
+    alloc: Alloc<'a>,
 ) -> Result<ExplorerResponse, AllocFailure>
-using alloc: Alloc<'a> {
-    match world.entity_to_value(entity) {
-        Ok(val) => json_value_response(status, &val),
-        Err(err) => reflect_error_response(err),
+{
+    match world.entity_to_value(entity, alloc) {
+        Ok(val) => json_value_response(status, &val, alloc),
+        Err(err) => reflect_error_response(err, alloc),
     }
 }
 
@@ -720,33 +728,35 @@ fn bytes_response(
     status: u16,
     content_type: &'static str,
     bytes: &[u8],
+    alloc: Alloc<'_>,
 ) -> Result<ExplorerResponse, AllocFailure>
-using alloc: Alloc<'_> {
+{
     let mut body = guard(CapVec::<u8>::new(), alloc);
-    body.0.try_extend_from_slice(bytes)?;
+    body.0.try_extend_from_slice(bytes, alloc)?;
     Ok(ExplorerResponse { status, content_type, body: dismiss(body) })
 }
 
 fn json_value_response<'a>(
     status: u16,
     val: &Value<Alloc<'a>>,
+    alloc: Alloc<'a>,
 ) -> Result<ExplorerResponse, AllocFailure>
-using alloc: Alloc<'a> {
+{
     match blaze_json::to_string_in(val, JsonWriteOptions::COMPACT, alloc) {
-        Ok(s) => bytes_response(status, CT_JSON, s.as_str().as_bytes()),
-        Err(err) => formatted_error(500, err),
+        Ok(s) => bytes_response(status, CT_JSON, s.as_str().as_bytes(), alloc),
+        Err(err) => formatted_error(500, err, alloc),
     }
 }
 
-fn json_error(status: u16, msg: &str) -> Result<ExplorerResponse, AllocFailure>
-using alloc: Alloc<'_> {
+fn json_error(status: u16, msg: &str, alloc: Alloc<'_>) -> Result<ExplorerResponse, AllocFailure>
+{
     let mut map = Map::new_in(alloc);
     let _: Option<_> = map.insert(
         OwnString::try_from_str_in("error", alloc)?,
         Value::Text(OwnString::try_from_str_in(msg, alloc)?),
     );
     match blaze_json::to_string_in(&Value::Map(map), JsonWriteOptions::COMPACT, alloc) {
-        Ok(s) => bytes_response(status, CT_JSON, s.as_str().as_bytes()),
+        Ok(s) => bytes_response(status, CT_JSON, s.as_str().as_bytes(), alloc),
         // Do not recurse into the failed JSON encoder to report its own error.
         Err(err) => {
             let mut text = guard(CapString::new(), alloc);
@@ -754,15 +764,15 @@ using alloc: Alloc<'_> {
             let formatted = write!(w, "{err}");
             w.finish()?;
             if formatted.is_err() {
-                return bytes_response(500, CT_TEXT, b"Failed to format JSON encoder error");
+                return bytes_response(500, CT_TEXT, b"Failed to format JSON encoder error", alloc);
             }
             Ok(ExplorerResponse { status: 500, content_type: CT_TEXT, body: dismiss(text).into_bytes() })
         }
     }
 }
 
-fn reflect_error_response(err: ReflectError) -> Result<ExplorerResponse, AllocFailure>
-using alloc: Alloc<'_> {
+fn reflect_error_response(err: ReflectError, alloc: Alloc<'_>) -> Result<ExplorerResponse, AllocFailure>
+{
     let status = match err {
         ReflectError::Alloc(a) => return Err(a),
         ReflectError::EntityNotFound(_)
@@ -774,11 +784,11 @@ using alloc: Alloc<'_> {
         | ReflectError::NotFinite
         | ReflectError::Ecs(_) => 400,
     };
-    formatted_error(status, err)
+    formatted_error(status, err, alloc)
 }
 
-fn ecs_error_response(err: EcsError) -> Result<ExplorerResponse, AllocFailure>
-using alloc: Alloc<'_> {
+fn ecs_error_response(err: EcsError, alloc: Alloc<'_>) -> Result<ExplorerResponse, AllocFailure>
+{
     let status = match err {
         EcsError::Alloc(a) => return Err(a),
         EcsError::DeadEntity(_)
@@ -805,21 +815,21 @@ using alloc: Alloc<'_> {
         | EcsError::ReservedEntity(_)
         | EcsError::InvalidSnapshot { .. } => 400,
     };
-    formatted_error(status, err)
+    formatted_error(status, err, alloc)
 }
 
-fn formatted_error(status: u16, err: impl core::fmt::Display) -> Result<ExplorerResponse, AllocFailure>
-using alloc: Alloc<'_> {
+fn formatted_error(status: u16, err: impl core::fmt::Display, alloc: Alloc<'_>) -> Result<ExplorerResponse, AllocFailure>
+{
     let mut msg = guard(CapString::new(), alloc);
     {
         let mut w = CapStringWriter::new(&mut msg.0, alloc);
         let formatted = write!(w, "{err}");
         w.finish()?;
         if formatted.is_err() {
-            return bytes_response(500, CT_TEXT, b"Failed to format request error");
+            return bytes_response(500, CT_TEXT, b"Failed to format request error", alloc);
         }
     }
-    json_error(status, msg.0.as_str())
+    json_error(status, msg.0.as_str(), alloc)
 }
 
 // -----------------------------------------------------------------------------

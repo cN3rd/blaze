@@ -308,29 +308,29 @@ const JSON: WriteOptions =
 
 /// `report` as one line of JSON in `alloc`, without its newline: every field, nothing
 /// shortened.
-pub fn json(report: &Report) -> cap::String using alloc: Alloc<'_> {
-    json_text(&report.to_value(alloc))
+pub fn json(report: &Report, alloc: Alloc<'_>) -> cap::String {
+    json_text(&report.to_value(alloc), alloc)
 }
 
 /// `report` as a `--message-format=json` line in `alloc`, without its newline:
 /// `{"reason":"blaze-report","report":{...}}`.
-pub fn json_message(report: &Report) -> cap::String using alloc: Alloc<'_> {
+pub fn json_message(report: &Report, alloc: Alloc<'_>) -> cap::String {
     let message = crate::data::map_of(
         [("reason", "blaze-report".to_value(alloc)), ("report", report.to_value(alloc))],
         alloc,
     );
-    json_text(&message)
+    json_text(&message, alloc)
 }
 
 // The JSON writer still produces its own allocator-bound string.
-fn json_text(value: &Value<Alloc<'_>>) -> cap::String using alloc: Alloc<'_> {
+fn json_text(value: &Value<Alloc<'_>>, alloc: Alloc<'_>) -> cap::String {
     match blaze_json::to_string_in(value, JSON, alloc) {
-        Ok(text) => cap::String::from_str(text.as_str()),
+        Ok(text) => cap::String::from_str(text.as_str(), alloc),
         Err(error) => {
             use blaze_text::Writes;
             let mut line = crate::frame::Buffer::new(alloc);
             line.str(r#"{"reason":"blaze-report-error","error":"#).json_str(&error.to_string()).str("}");
-            cap::String::from_str(line.as_str())
+            cap::String::from_str(line.as_str(), alloc)
         }
     }
 }
@@ -449,11 +449,12 @@ fn fixes(out: &mut String, report: &Report, caps: Caps, roots: &Roots<'_>, inden
             && fix.lines.is_empty() && !fix.patches().is_empty())
         {
             let heap = blaze_own::Erased::new(std::alloc::Global);
-            with alloc = heap.handle() {
+            { let alloc = heap.handle();
                 wrap_preserving_spaces(label.trim_start(), cols, |row, _| {
                     painted(out, caps, DIM, row);
                     out.push('\n');
-                });
+                },
+                alloc);
             }
             first = false;
         } else {
@@ -488,7 +489,7 @@ fn fixes(out: &mut String, report: &Report, caps: Caps, roots: &Roots<'_>, inden
                 let room = cols - patch_indent;
                 let heap = blaze_own::Erased::new(std::alloc::Global);
                 let mut continuation = false;
-                with alloc = heap.handle() {
+                { let alloc = heap.handle();
                     wrap_preserving_spaces(&line, room, |row, _| {
                         if continuation {
                             out.push('\n');
@@ -496,7 +497,8 @@ fn fixes(out: &mut String, report: &Report, caps: Caps, roots: &Roots<'_>, inden
                         }
                         out.push_str(row);
                         continuation = true;
-                    });
+                    },
+                    alloc);
                 }
             } else {
                 patch_line(out, patch, caps, roots);

@@ -298,9 +298,9 @@ impl<'a> CrateEnv<'a> {
                 return Err(CrateEnvError::Version { krate: facts.crate_name, version });
             }
         }
-        with alloc = alloc {
+        {
             #[cfg(feature = "build-script")]
-            let result = Self::build(facts, facts.seen, facts.script);
+            let result = Self::build(facts, facts.seen, facts.script, alloc);
             #[cfg(not(feature = "build-script"))]
             let result = Self::build(facts, facts.seen);
             Ok(result)
@@ -312,12 +312,13 @@ impl<'a> CrateEnv<'a> {
         facts: EnvFacts<'f>,
         seen: SeenRoot<'a>,
         #[cfg(feature = "build-script")] script: Option<OutputsRef<'a>>,
-    ) -> CrateEnv<'a> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> CrateEnv<'a> {
         // (name, value, the order it was given in): a later pair of one name wins.
         let mut given = guard(Vec::new(), alloc);
         let put_owned = |given: &mut Vec<Given<'a>>, name: GuardedString<'a>, value: GuardedString<'a>| {
             let order = given.len();
-            given.push((name, value, order));
+            given.push((name, value, order), alloc);
         };
         let text = |s: &str| GuardedString::from_str_in(s, alloc);
         let put = |given: &mut Vec<Given<'a>>, name: &str, value: &str| put_owned(given, text(name), text(value));
@@ -373,7 +374,7 @@ impl<'a> CrateEnv<'a> {
                 put(&mut given.0, name, value);
             }
         }
-        let vars = collect_vars(&mut given.0);
+        let vars = collect_vars(&mut given.0, alloc);
         let has = |name: &str| vars.binary_search_by(|v| v.0.as_str().cmp(name)).is_ok();
         let mut unknown: GuardedVec<'a, &'static str> = GuardedVec::new_in(alloc);
         for &name in CARGO_ALWAYS {
@@ -501,8 +502,8 @@ impl<'a> CrateEnv<'a> {
             SeenRoot::Git { dir } => SeenRoot::Git { dir: bump.alloc_str(dir) },
             SeenRoot::Member { dir } => SeenRoot::Member { dir: bump.alloc_str(dir) },
         };
-        with alloc = bump.alloc() {
-            CrateEnv::build(self.facts(), seen, Some(script))
+        { let alloc = bump.alloc();
+            CrateEnv::build(self.facts(), seen, Some(script), alloc)
         }
     }
 
@@ -739,8 +740,8 @@ impl<'a> PackageBins<'a> {
 
 type Given<'a> = (GuardedString<'a>, GuardedString<'a>, usize);
 
-fn collect_vars<'a>(given: &mut Vec<Given<'a>>) -> GuardedVec<'a, (GuardedString<'a>, GuardedString<'a>)>
-using alloc: Alloc<'a> {
+fn collect_vars<'a>(given: &mut Vec<Given<'a>>, alloc: Alloc<'a>) -> GuardedVec<'a, (GuardedString<'a>, GuardedString<'a>)>
+{
     // Pop in ascending (name, order) order, moving each string out of the scratch table.
     given.sort_unstable_by(|a, b| b.0.as_str().cmp(a.0.as_str()).then(b.2.cmp(&a.2)));
     let mut vars: GuardedVec<'a, (GuardedString<'a>, GuardedString<'a>)> = GuardedVec::with_capacity_in(given.len(), alloc);
@@ -917,7 +918,7 @@ mod tests {
         let printed = "cargo:rustc-env=VERSION=7\ncargo:rustc-env=CARGO_PKG_NAME=renamed\ncargo:rustc-env=CARGO_PKG_LICENSE=MIT\n";
         let out = blaze_build_script::Outputs::read(printed.as_bytes(), "/out", blaze_build_script::instr::OutputLimits::DEFAULT, alloc).expect("the instructions read");
         let mut bytes = super::guard(super::Vec::new(), alloc);
-        with alloc = alloc { out.encode(&mut bytes.0) }
+        out.encode(&mut bytes.0, alloc);
         let record = blaze_build_script::OutputsRef::open(bump.alloc_slice_copy(&bytes.0)).expect("an outputs record");
         let bare = CrateEnv::of(EnvFacts { build_script: true, ..facts("1.0.0") }, alloc).expect("a SemVer version");
         assert_eq!(bare.get("OUT_DIR"), Err(EnvUnknown), "OUT_DIR is unknown before the join");
@@ -931,7 +932,7 @@ mod tests {
         assert!(joined.script().is_some());
         let empty = blaze_build_script::Outputs::read(b"", "/new", blaze_build_script::instr::OutputLimits::DEFAULT, alloc).expect("empty output");
         let mut replacement = super::guard(super::Vec::new(), alloc);
-        with alloc = alloc { empty.encode(&mut replacement.0) }
+        empty.encode(&mut replacement.0, alloc);
         let next = blaze_build_script::OutputsRef::open(bump.alloc_slice_copy(&replacement.0)).expect("new record");
         let updated = joined.joined(next, bump);
         assert_eq!(updated.get("CARGO_PKG_NAME"), Ok(Some("tempo-node")));

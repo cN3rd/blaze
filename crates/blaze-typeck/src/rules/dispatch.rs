@@ -627,7 +627,7 @@ pub(crate) fn run<'a, W: World, C: TypeCtx>(
         const_paths: &mut const_paths,
     };
     if enabled(lints.active.0, WhileImmutableCondition) && !pass.machine.defs.is_empty() {
-        with alloc = alloc { pass.const_paths.try_resize(body.exprs.len(), false) }.map_err(table_alloc)?;
+        ({ pass.const_paths.try_resize(body.exprs.len(), false, alloc) }).map_err(table_alloc)?;
         for &(at, def) in pass.machine.defs.iter() {
             if let crate::diag::At::Expr(e) = at {
                 let slot = pass.const_paths.get_mut(e.ix())
@@ -639,13 +639,13 @@ pub(crate) fn run<'a, W: World, C: TypeCtx>(
     if lints.active.0 & LOCAL_BLOCK_RULES != 0
         || (lints.source.is_some() && enabled(lints.active.0, UnusedVariables))
     {
-        with alloc = alloc { pass.used.try_resize(body.pats.len(), 0) }.map_err(table_alloc)?;
+        ({ pass.used.try_resize(body.pats.len(), 0, alloc) }).map_err(table_alloc)?;
     }
     if lints.active.0 & (BINARY_RULES | OutOfBoundsIndexing.bit() | ManualMemcpy.bit()
         | InvertedSaturatingSub.bit() | UninitVec.bit()) != 0
         && !body.call_arg_ints.is_empty()
     {
-        with alloc = alloc { pass.ints.try_resize(body.exprs.len(), LintRow::MISSING) }.map_err(table_alloc)?;
+        ({ pass.ints.try_resize(body.exprs.len(), LintRow::MISSING, alloc) }).map_err(table_alloc)?;
         for (i, &(expr, _)) in body.call_arg_ints.iter().enumerate() {
             if let Some(slot) = pass.ints.get_mut(expr.ix()) {
                 *slot = LintRow::new(i)?;
@@ -737,7 +737,7 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, '_, W, C> {
                 }
                 let local = mask & LOCAL_BLOCK_RULES;
                 if local != 0 {
-                    with alloc = self.machine.alloc { pending_blocks.try_push((stmts, tail, local)) }
+                    ({ let alloc = self.machine.alloc; pending_blocks.try_push((stmts, tail, local), alloc) })
                         .map_err(|r| table_alloc(r.why))?;
                 }
             }
@@ -787,36 +787,36 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, '_, W, C> {
         }
     }
 
-    pub fn report(&mut self, rule: Rule, at: Range) {
+    pub(super) fn report(&mut self, rule: Rule, at: Range) {
         if self.failure.is_none() {
             let row = TypedLintFinding { lint: rule.id(), at };
-            if let Err(r) = (with alloc = self.machine.alloc { self.findings.try_push(row) }) {
+            if let Err(r) = { let alloc = self.machine.alloc; self.findings.try_push(row, alloc) } {
                 self.failure = Some(r.why);
             }
         }
     }
 
-    pub fn report_expr(&mut self, rule: Rule, expr: ExprId) {
+    pub(super) fn report_expr(&mut self, rule: Rule, expr: ExprId) {
         self.report(rule, self.machine.body.expr_range(expr));
     }
 
-    pub fn expr_ty(&mut self, e: ExprId) -> Result<Ty, Stop> {
+    pub(super) fn expr_ty(&mut self, e: ExprId) -> Result<Ty, Stop> {
         let ty = self.machine.checked_expr_ty(e)?;
         Ok(self.machine.ty.shallow_resolve(ty))
     }
 
-    pub fn view(&mut self, e: ExprId) -> TyView {
+    pub(super) fn view(&mut self, e: ExprId) -> TyView {
         match self.machine.checked_expr_ty(e) {
             Ok(ty) => self.machine.view(ty),
             Err(_) => TyView::Error,
         }
     }
 
-    pub fn text(&self, range: Range) -> Option<&str> {
+    pub(super) fn text(&self, range: Range) -> Option<&str> {
         self.source?.get(idx(range.start)..idx(range.end))
     }
 
-    pub fn callee(&self, e: ExprId) -> Option<ItemKey> {
+    pub(super) fn callee(&self, e: ExprId) -> Option<ItemKey> {
         if !self.read_callees {
             return None;
         }
@@ -824,7 +824,7 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, '_, W, C> {
         self.machine.last_callee(e).map(|(item, _)| item)
     }
 
-    pub fn uint_literal(&self, e: ExprId) -> Option<u128> {
+    pub(super) fn uint_literal(&self, e: ExprId) -> Option<u128> {
         if !matches!(self.machine.body.expr(e).ok()?, Expr::Lit(Lit::Int(_))) {
             return None;
         }

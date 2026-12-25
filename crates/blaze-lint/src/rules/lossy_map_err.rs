@@ -130,7 +130,7 @@ impl<'u> Bindings<'u> {
 
     // An evaluated block can introduce a matcher or import before the first
     // handler and keep it across several handlers.
-    pub(crate) fn observe_macro_scope(&mut self, v: &View<'u, '_>, i: usize, scope_end: usize) using alloc: Alloc<'_> {
+    pub(crate) fn observe_macro_scope(&mut self, v: &View<'u, '_>, i: usize, scope_end: usize, alloc: Alloc<'_>) {
         if self.refused.is_some() {
             return;
         }
@@ -142,19 +142,19 @@ impl<'u> Bindings<'u> {
                 if let Some(name) = binding {
                     // Formatting and token macros share the same identity import rule.
                     if !MacroSet::Formatting.canonical_import(path, binding) {
-                        with alloc = alloc { self.shadow_macro(name, scope_end); }
+                        self.shadow_macro(name, scope_end, alloc);
                     }
                 }
             });
         } else if let (Some(name), Some(end)) = (v.path_ident(i + 2), v.closing(i + 3)) {
             if !super::disabled_cfg(v, i) {
-                self.shadow_macro(name, scope_end);
+                self.shadow_macro(name, scope_end, alloc);
             }
             self.header_end = self.header_end.max(end + 1);
         }
     }
 
-    fn shadow_macro(&mut self, name: &'u str, scope_end: usize) using alloc: Alloc<'_> {
+    fn shadow_macro(&mut self, name: &'u str, scope_end: usize, alloc: Alloc<'_>) {
         if self.refused.is_some()
             || (MacroSet::Tokens.bit(Some(name)) == 0 && MacroSet::Formatting.bit(Some(name)) == 0)
         {
@@ -165,22 +165,22 @@ impl<'u> Bindings<'u> {
             return;
         }
         // Queue the exit first so a refused insertion needs only a non-allocating pop.
-        if let Err(blaze_own::Refused { why, .. }) = self.macro_shadow_exits.try_push((scope_end, name, previous)) {
+        if let Err(blaze_own::Refused { why, .. }) = self.macro_shadow_exits.try_push((scope_end, name, previous), alloc) {
             self.refused = Some(LintError::Refused(why));
-        } else if let Err(blaze_own::Refused { why, .. }) = self.macro_shadows.try_insert(name, scope_end) {
+        } else if let Err(blaze_own::Refused { why, .. }) = self.macro_shadows.try_insert(name, scope_end, alloc) {
             let _uncommitted = self.macro_shadow_exits.pop();
             self.refused = Some(LintError::Refused(why));
         }
     }
 
-    pub(crate) fn end_macro_scope(&mut self, i: usize) using alloc: Alloc<'_> {
+    pub(crate) fn end_macro_scope(&mut self, i: usize, alloc: Alloc<'_>) {
         if self.refused.is_some() {
             return;
         }
         while self.macro_shadow_exits.last().is_some_and(|&(end, ..)| end <= i) {
             let Some((_, name, previous)) = self.macro_shadow_exits.pop() else { break };
             if let Some(parent) = previous {
-                if let Err(blaze_own::Refused { why, .. }) = self.macro_shadows.try_insert(name, parent) {
+                if let Err(blaze_own::Refused { why, .. }) = self.macro_shadows.try_insert(name, parent, alloc) {
                     self.refused = Some(LintError::Refused(why));
                     return;
                 }
@@ -190,7 +190,7 @@ impl<'u> Bindings<'u> {
         }
     }
 
-    pub(crate) fn check(&mut self, v: &View<'u, '_>, i: usize, rules: &RuleSet, test: TestBits) using alloc: Alloc<'_> {
+    pub(crate) fn check(&mut self, v: &View<'u, '_>, i: usize, rules: &RuleSet, test: TestBits, alloc: Alloc<'_>) {
         if self.refused.is_some() {
             return;
         }
@@ -221,7 +221,7 @@ impl<'u> Bindings<'u> {
             if !v.after_pipe(root) {
                 let Some(comma) = argument_end(v, start, close) else { return };
                 if comma < close && !not_an_error(v, comma - 1) {
-                    record_growth(&mut self.refused, self.pending.try_push((comma, close, template)));
+                    record_growth(&mut self.refused, self.pending.try_push((comma, close, template), alloc));
                 }
                 return;
             }
@@ -232,11 +232,11 @@ impl<'u> Bindings<'u> {
             last
         };
         if !not_an_error(v, receiver) {
-            self.handler(v, start, close, template);
+            self.handler(v, start, close, template, alloc);
         }
     }
 
-    fn handler(&mut self, v: &View<'u, '_>, mut start: usize, close: usize, template: Template) using alloc: Alloc<'_> {
+    fn handler(&mut self, v: &View<'u, '_>, mut start: usize, close: usize, template: Template, alloc: Alloc<'_>) {
         let mut end = close - usize::from(v.punct(close - 1, b','));
         // Parentheses around the entire closure preserve its parameter.
         while start < end && v.punct(start, b'(') && v.closing(start) == Some(end - 1) {
@@ -252,7 +252,7 @@ impl<'u> Bindings<'u> {
             return;
         }
         let Some(body) = body_start(v, bar + 1, end) else { return };
-        if body >= end || self.diverges(v, body, end) || self.refused.is_some() {
+        if body >= end || self.diverges(v, body, end, alloc) || self.refused.is_some() {
             return;
         }
         // A wildcard can re-tag a unit allocation failure. Require the path to
@@ -262,7 +262,7 @@ impl<'u> Bindings<'u> {
             && super::path_end(v, body) == Some((end - 1, end))
         {
             if self.alloc_failure_shadows.is_none() {
-                self.alloc_failure_shadows = Some(shadows_alloc_failure(v, &mut self.refused));
+                self.alloc_failure_shadows = Some(shadows_alloc_failure(v, &mut self.refused, alloc));
             }
             let owner = if body == end - 1 {
                 None
@@ -279,42 +279,43 @@ impl<'u> Bindings<'u> {
         // A second closure can begin immediately after this parameter list.
         self.closures.body = Some(body);
         if !self.stack.is_empty() {
-            record_growth(&mut self.refused, self.branches.try_push((close, Arm::Conditional)));
+            record_growth(&mut self.refused, self.branches.try_push((close, Arm::Conditional), alloc));
         }
-        self.track(v, param..stop, v.span(param, stop - 1), template, 0, body, close);
+        self.track(v, param..stop, v.span(param, stop - 1), template, 0, body, close, alloc);
     }
 
     /// Any component can carry the cause. Report the whole pattern once.
     pub(super) fn track(
         &mut self, v: &View<'u, '_>, pattern: core::ops::Range<usize>, span: Span,
         template: Template, kind: u8, body: usize, close: usize,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         if self.refused.is_some() {
             return;
         }
         let index = self.checks.len();
-        if let Err(error) = self.checks.try_push(Check { span, template, kind, used: false }) {
+        if let Err(error) = self.checks.try_push(Check { span, template, kind, used: false }, alloc) {
             self.refused = Some(error.into());
             return;
         }
         self.header_end = body;
         each_pattern_name(v, pattern.start, pattern.end, |at| {
             if let Some(name) = v.path_ident(at) {
-                with alloc = alloc { self.bind(name, body, End::Token(close), Some(index)); }
+                self.bind(name, body, End::Token(close), Some(index), alloc);
             }
         });
     }
 
-    fn bind(&mut self, name: &'u str, body: usize, end: End, check: Option<usize>) using alloc: Alloc<'_> {
+    fn bind(&mut self, name: &'u str, body: usize, end: End, check: Option<usize>, alloc: Alloc<'_>) {
         if self.refused.is_some() {
             return;
         }
         let index = self.stack.len();
         let previous = self.names.get(name).copied();
         let binding = Binding { name, previous, body, end, check, overwritten_until: 0 };
-        if let Err(error) = self.stack.try_push(binding) {
+        if let Err(error) = self.stack.try_push(binding, alloc) {
             self.refused = Some(error.into());
-        } else if let Err(error) = self.names.try_insert(name, index) {
+        } else if let Err(error) = self.names.try_insert(name, index, alloc) {
             let _uncommitted = self.stack.pop();
             self.refused = Some(error.into());
         }
@@ -353,7 +354,7 @@ impl<'u> Bindings<'u> {
         }
     }
 
-    fn assign(&mut self, name: &str, i: usize) using alloc: Alloc<'_> {
+    fn assign(&mut self, name: &str, i: usize, alloc: Alloc<'_>) {
         // A guard may already have overwritten this binding locally. A second
         // write in the body still counts toward the exhaustive match.
         let Some(index) = self.binding_index(name, i) else { return };
@@ -372,7 +373,7 @@ impl<'u> Bindings<'u> {
                         if *last {
                             continue;
                         }
-                        record_growth(&mut self.refused, self.writes.try_insert((*end, index)));
+                        record_growth(&mut self.refused, self.writes.try_insert((*end, index), alloc));
                     }
                 }
             }
@@ -380,10 +381,10 @@ impl<'u> Bindings<'u> {
             break;
         }
         // The original value remains visible throughout the RHS.
-        record_growth(&mut self.refused, self.locals.try_push((self.depth, Statement::Assign { index, until })));
+        record_growth(&mut self.refused, self.locals.try_push((self.depth, Statement::Assign { index, until }), alloc));
     }
 
-    pub(crate) fn observe(&mut self, v: &View<'u, '_>, i: usize, tok: Tok) using alloc: Alloc<'_> {
+    pub(crate) fn observe(&mut self, v: &View<'u, '_>, i: usize, tok: Tok, alloc: Alloc<'_>) {
         let closing = matches!(tok.k, K::P(b')' | b']' | b'}'));
         // Each entry is popped once. A local shadows only after its initializer.
         while self.stack.last().is_some_and(|binding| match binding.end {
@@ -392,14 +393,14 @@ impl<'u> Bindings<'u> {
         }) {
             let Some(binding) = self.stack.pop() else { break };
             if let Some(previous) = binding.previous {
-                record_growth(&mut self.refused, self.names.try_insert(binding.name, previous));
+                record_growth(&mut self.refused, self.names.try_insert(binding.name, previous, alloc));
             } else {
                 let _expired = self.names.remove(binding.name);
             }
         }
         if self.pending.last().is_some_and(|&(comma, ..)| comma == i) {
             if let Some((_, close, template)) = self.pending.pop() {
-                self.handler(v, i + 1, close, template);
+                self.handler(v, i + 1, close, template, alloc);
             }
         }
         if self.stack.is_empty() {
@@ -426,7 +427,7 @@ impl<'u> Bindings<'u> {
                 match statement {
                     Statement::Local(name) => {
                         if !closing {
-                            self.bind(name, i + 1, End::Block(depth), None);
+                            self.bind(name, i + 1, End::Block(depth), None, alloc);
                         }
                     }
                     Statement::Assign { index, until } => {
@@ -447,7 +448,7 @@ impl<'u> Bindings<'u> {
             && (super::macro_attr(v, i, "cfg") || super::macro_attr(v, i, "cfg_attr"));
         if cfg_gated {
             let end = super::scope_track::annotated_end(v, i);
-            record_growth(&mut self.refused, self.branches.try_push((end + 1, Arm::CfgGated)));
+            record_growth(&mut self.refused, self.branches.try_push((end + 1, Arm::CfgGated), alloc));
         }
         if closing {
             self.depth = self.depth.saturating_sub(1);
@@ -464,7 +465,7 @@ impl<'u> Bindings<'u> {
                         && matches!(prev, Some(K::Ident | K::Raw | K::Lit | K::P(b')' | b']' | b'}' | b'?')));
                     let block = tok.k == K::P(b'{') && !matches!(prev, Some(K::Ident | K::Raw | K::P(b'>')));
                     if !index && !block {
-                        self.destructure(v, i, close);
+                        self.destructure(v, i, close, alloc);
                     }
                 }
             }
@@ -492,13 +493,13 @@ impl<'u> Bindings<'u> {
         }
         if let Some(control) = self.controls.remove(&i) {
             match control {
-                Control::Branch(end, arm) => record_growth(&mut self.refused, self.branches.try_push((end, arm))),
+                Control::Branch(end, arm) => record_growth(&mut self.refused, self.branches.try_push((end, arm), alloc)),
                 Control::GuardEnd(body) => {
                     if let Some((_, arm)) = self.branches.last_mut() {
                         *arm = body;
                     }
                 }
-                Control::Format { fmt, close } => self.literal_captures(v.str_at(fmt), close),
+                Control::Format { fmt, close } => self.literal_captures(v.str_at(fmt), close, alloc),
                 Control::Quote { close } => {
                     // Only interpolations read bindings, even inside nested groups.
                     for at in i + 1..close {
@@ -512,11 +513,11 @@ impl<'u> Bindings<'u> {
                 }
                 Control::Pattern { to, start, end, arm } => {
                     if let Some(arm) = arm {
-                        record_growth(&mut self.refused, self.branches.try_push((end, arm)));
+                        record_growth(&mut self.refused, self.branches.try_push((end, arm), alloc));
                     }
                     // The guard keyword does not introduce an ordinary if body.
                     self.header_end = to + usize::from(to == start && v.is_ident(to, "if"));
-                    self.shadow(v, i, to, start, end);
+                    self.shadow(v, i, to, start, end, alloc);
                 }
             }
             return;
@@ -524,7 +525,7 @@ impl<'u> Bindings<'u> {
         // Loops and labeled blocks run unconditionally up to the first split or exit.
         let labeled_block = tok.k == K::P(b':') && i > 0
             && v.kind(i - 1) == Some(K::Life) && v.punct(i + 1, b'{');
-        let closure = match self.closures.at(v, i, v.len()) {
+        let closure = match self.closures.at(v, i, v.len(), alloc) {
             Ok(closure) => closure,
             Err(error) => {
                 self.refused = Some(error);
@@ -556,7 +557,7 @@ impl<'u> Bindings<'u> {
                 } else {
                     Arm::Conditional
                 };
-                record_growth(&mut self.refused, self.branches.try_push((end, arm)));
+                record_growth(&mut self.refused, self.branches.try_push((end, arm), alloc));
             }
         } else if matches!(v.ident(i), Some("if" | "while" | "for")) {
             // The condition or iterator is evaluated before entering the body.
@@ -564,14 +565,14 @@ impl<'u> Bindings<'u> {
                 if let Some(end) = v.closing(open) {
                     let previous = i.checked_sub(2).filter(|&prev| v.is_ident(prev + 1, "else"));
                     if previous.is_some() {
-                        record_growth(&mut self.refused, self.branches.try_push((open, Arm::Conditional)));
+                        record_growth(&mut self.refused, self.branches.try_push((open, Arm::Conditional), alloc));
                     }
                     let arm = if v.is_ident(i, "if") && v.is_ident(end + 1, "else") {
                         Arm::Alternative { previous, last: false }
                     } else {
                         Arm::Conditional
                     };
-                    record_growth(&mut self.refused, self.controls.try_insert(open, Control::Branch(end, arm)));
+                    record_growth(&mut self.refused, self.controls.try_insert(open, Control::Branch(end, arm), alloc));
                 }
             }
         }
@@ -586,9 +587,7 @@ impl<'u> Bindings<'u> {
                     previous = Some(end);
                     if v.is_ident(to, "if") {
                         if let Some(arrow) = super::string_dispatch::find_top_level_arrow(v, to + 1, end) {
-                            with alloc = alloc {
-                                record_growth(&mut self.refused, self.controls.try_insert(arrow, Control::GuardEnd(body)));
-                            }
+                            record_growth(&mut self.refused, self.controls.try_insert(arrow, Control::GuardEnd(body), alloc));
                         }
                         Some(Arm::Conditional)
                     } else {
@@ -597,9 +596,9 @@ impl<'u> Bindings<'u> {
                 } else {
                     None
                 };
-                with alloc = alloc {
+                {
                     let control = Control::Pattern { to, start, end, arm };
-                    record_growth(&mut self.refused, self.controls.try_insert(from, control));
+                    record_growth(&mut self.refused, self.controls.try_insert(from, control, alloc));
                 }
             });
         } else if v.is_ident(i, "let") && !conditional_let(v, i) {
@@ -613,18 +612,16 @@ impl<'u> Bindings<'u> {
             }
             each_pattern_name(v, i + 1, top_colon(v, i + 1, eq).unwrap_or(eq), |at| {
                 if let Some(name) = v.path_ident(at).filter(|name| self.names.get(*name).is_some()) {
-                    with alloc = alloc {
-                        record_growth(&mut self.refused, self.locals.try_push((self.depth, Statement::Local(name))));
-                    }
+                    record_growth(&mut self.refused, self.locals.try_push((self.depth, Statement::Local(name)), alloc));
                 }
             });
         } else if v.is_ident(i, "fn") {
             if let Some((_, _, _, end)) = super::find_fn_parts(v, i) {
-                record_growth(&mut self.refused, self.items.try_push((end, self.stack.len())));
+                record_growth(&mut self.refused, self.items.try_push((end, self.stack.len()), alloc));
             }
         } else if let Some((body, last)) = closure {
-            record_growth(&mut self.refused, self.branches.try_push((last + 1, Arm::Conditional)));
-            self.parameters(v, i, body - 1, body, last + 1);
+            record_growth(&mut self.refused, self.branches.try_push((last + 1, Arm::Conditional), alloc));
+            self.parameters(v, i, body - 1, body, last + 1, alloc);
         } else if lazy {
             // Skip whole groups, including calls with block arguments. Stop at
             // the next lazy operator so each flat operand is scanned just once.
@@ -649,9 +646,9 @@ impl<'u> Bindings<'u> {
                     end = v.closing(end).unwrap_or(end) + 1;
                 }
             }
-            record_growth(&mut self.refused, self.branches.try_push((end, Arm::Conditional)));
+            record_growth(&mut self.refused, self.branches.try_push((end, Arm::Conditional), alloc));
         } else if tok.k == K::P(b'!') && i > 0 {
-            self.macro_args(v, i);
+            self.macro_args(v, i, alloc);
         } else if let Some(name) = v.path_ident(i) {
             if !self.skipped_names.remove(&i) && !tok.after_dot() && !tok.after_colons() && !tok.is_decl_name()
                 && !v.punct(i + 1, b':') && !(v.punct(i + 1, b'!') && !v.punct(i + 2, b'='))
@@ -659,7 +656,7 @@ impl<'u> Bindings<'u> {
                 if !assigns(v, i + 1) || i > 0 && v.punct(i - 1, b'*') {
                     self.read(name, i);
                 } else {
-                    self.assign(name, i);
+                    self.assign(name, i, alloc);
                 }
             }
         }
@@ -667,9 +664,9 @@ impl<'u> Bindings<'u> {
 
     /// Queue bare places at the assignment depth so the RHS still sees the
     /// original binding. The normal walk reads projections and dereferences.
-    fn destructure(&mut self, v: &View<'u, '_>, open: usize, close: usize) using alloc: Alloc<'_> {
+    fn destructure(&mut self, v: &View<'u, '_>, open: usize, close: usize, alloc: Alloc<'_>) {
         let mut groups = Vec::new();
-        record_growth(&mut self.refused, groups.try_push((open, close)));
+        record_growth(&mut self.refused, groups.try_push((open, close), alloc));
         while let Some((start, end)) = groups.pop() {
             if self.refused.is_some() {
                 break;
@@ -683,41 +680,40 @@ impl<'u> Bindings<'u> {
                 } else {
                     from
                 };
-                with alloc = alloc {
+                {
                     if at + 1 == to {
                         if let Some(name) = v.path_ident(at) {
-                            record_growth(&mut self.refused, self.skipped_names.try_insert(at));
-                            self.assign(name, at);
+                            record_growth(&mut self.refused, self.skipped_names.try_insert(at, alloc));
+                            self.assign(name, at, alloc);
                         }
                     } else if let Some(group) = assignee_group(v, at).filter(|&(_, last)| last + 1 == to) {
-                        record_growth(&mut self.refused, groups.try_push(group));
+                        record_growth(&mut self.refused, groups.try_push(group, alloc));
                     }
                 }
             });
         }
-        groups.free();
+        groups.free(alloc);
     }
 
     fn parameters(
         &mut self, v: &View<'u, '_>, open: usize, close: usize, body: usize, end: usize,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         self.header_end = body;
         each_part(v, open + 1, close, |from, to| {
-            with alloc = alloc {
-                self.shadow(v, from, top_colon(v, from, to).unwrap_or(to), body, end);
-            }
+            self.shadow(v, from, top_colon(v, from, to).unwrap_or(to), body, end, alloc);
         });
     }
 
-    fn shadow(&mut self, v: &View<'u, '_>, from: usize, to: usize, start: usize, end: usize) using alloc: Alloc<'_> {
+    fn shadow(&mut self, v: &View<'u, '_>, from: usize, to: usize, start: usize, end: usize, alloc: Alloc<'_>) {
         each_pattern_name(v, from, to, |at| {
             if let Some(name) = v.path_ident(at).filter(|name| self.names.get(*name).is_some()) {
-                with alloc = alloc { self.bind(name, start, End::Token(end), None); }
+                self.bind(name, start, End::Token(end), None, alloc);
             }
         });
     }
 
-    fn diverges(&mut self, v: &View<'u, '_>, mut at: usize, mut end: usize) -> bool using alloc: Alloc<'_> {
+    fn diverges(&mut self, v: &View<'u, '_>, mut at: usize, mut end: usize, alloc: Alloc<'_>) -> bool {
         // Peel only groups enclosing the entire result.
         while at < end && (v.punct(at, b'{') || v.punct(at, b'(')) && v.closing(at) == Some(end - 1) {
             at += 1;
@@ -725,17 +721,17 @@ impl<'u> Bindings<'u> {
         }
         matches!(v.ident(at), Some("panic" | "unreachable" | "todo" | "unimplemented"))
             && v.punct(at + 1, b'!')
-            && self.known_macro(v, at + 1, MacroSet::Formatting)
+            && self.known_macro(v, at + 1, MacroSet::Formatting, alloc)
     }
 
-    fn known_macro(&mut self, v: &View<'u, '_>, bang: usize, set: MacroSet) -> bool using alloc: Alloc<'_> {
+    fn known_macro(&mut self, v: &View<'u, '_>, bang: usize, set: MacroSet, alloc: Alloc<'_>) -> bool {
         let leaf = v.path_ident(bang - 1);
         if !v.has_path_prefix(bang - 1) && leaf.is_some_and(|name| self.macro_shadows.contains_key(name)) {
             return false;
         }
         let masks = if matches!(set, MacroSet::Tokens) { &mut self.token_macros } else { &mut self.format_macros };
         if masks.is_none() {
-            match super::macro_masks(v, set) {
+            match super::macro_masks(v, set, alloc) {
                 Ok(local) => *masks = Some(local),
                 Err(error) => {
                     self.refused = Some(error);
@@ -746,11 +742,11 @@ impl<'u> Bindings<'u> {
         masks.as_ref().is_some_and(|local| super::known_macro(v, bang, local))
     }
 
-    fn macro_args(&mut self, v: &View<'u, '_>, bang: usize) using alloc: Alloc<'_> {
+    fn macro_args(&mut self, v: &View<'u, '_>, bang: usize, alloc: Alloc<'_>) {
         let Some(close) = v.closing(bang + 1) else { return };
         let leaf = v.path_ident(bang - 1);
         if MacroSet::Tokens.bit(leaf) != 0 {
-            if !self.known_macro(v, bang, MacroSet::Tokens) {
+            if !self.known_macro(v, bang, MacroSet::Tokens, alloc) {
                 return;
             }
             if let Some(name @ ("quote" | "quote_spanned")) = leaf {
@@ -761,14 +757,14 @@ impl<'u> Bindings<'u> {
                 } else {
                     bang + 1
                 };
-                record_growth(&mut self.refused, self.controls.try_insert(start, Control::Quote { close }));
+                record_growth(&mut self.refused, self.controls.try_insert(start, Control::Quote { close }, alloc));
             } else {
                 // Built-in token macros cannot read or overwrite a runtime binding.
                 self.header_end = close + 1;
             }
             return;
         }
-        if MacroSet::Formatting.bit(leaf) == 0 || !self.known_macro(v, bang, MacroSet::Formatting) {
+        if MacroSet::Formatting.bit(leaf) == 0 || !self.known_macro(v, bang, MacroSet::Formatting, alloc) {
             return;
         }
         let (preceding, conditional_message) = match leaf {
@@ -777,7 +773,7 @@ impl<'u> Bindings<'u> {
             Some(name @ ("debug_assert" | "debug_assert_eq" | "debug_assert_ne")) => {
                 // Disabled debug assertions skip even the operands, with or without a message.
                 let branch = Control::Branch(close + 1, Arm::Conditional);
-                record_growth(&mut self.refused, self.controls.try_insert(bang + 1, branch));
+                record_growth(&mut self.refused, self.controls.try_insert(bang + 1, branch, alloc));
                 (1 + usize::from(name != "debug_assert"), false)
             }
             Some("write" | "writeln") => (1, false),
@@ -798,7 +794,7 @@ impl<'u> Bindings<'u> {
         // Keep assertion branches live through the capture read at close.
         if conditional_message {
             let branch = Control::Branch(close + 1, Arm::Conditional);
-            record_growth(&mut self.refused, self.controls.try_insert(fmt - 1, branch));
+            record_growth(&mut self.refused, self.controls.try_insert(fmt - 1, branch, alloc));
         }
         let Some(fmt_end) = argument_end(v, fmt, close) else { return };
         // Register labels before the walk can mistake them for assignments.
@@ -807,19 +803,19 @@ impl<'u> Bindings<'u> {
             let Some(end) = argument_end(v, at, close) else { break };
             if assigns(v, at + 1) {
                 if let Some(name) = v.path_ident(at) {
-                    record_growth(&mut self.refused, self.format_labels.try_insert((close, name)));
-                    record_growth(&mut self.refused, self.skipped_names.try_insert(at));
+                    record_growth(&mut self.refused, self.format_labels.try_insert((close, name), alloc));
+                    record_growth(&mut self.refused, self.skipped_names.try_insert(at, alloc));
                 }
             }
             at = end + 1;
         }
         // Implicit captures read the binding after every explicit argument.
         if fmt_end == fmt + 1 && v.kind(fmt) == Some(K::Lit) {
-            record_growth(&mut self.refused, self.controls.try_insert(close, Control::Format { fmt, close }));
+            record_growth(&mut self.refused, self.controls.try_insert(close, Control::Format { fmt, close }, alloc));
         }
     }
 
-    fn literal_captures(&mut self, literal: &str, i: usize) using alloc: Alloc<'_> {
+    fn literal_captures(&mut self, literal: &str, i: usize, alloc: Alloc<'_>) {
         if self.refused.is_some() {
             return;
         }
@@ -832,8 +828,8 @@ impl<'u> Bindings<'u> {
             return;
         }
         let mut joined = blaze_own::cap::String::new();
-        let parsed = match Self::fold_continuations(literal, &mut joined) {
-            Ok(quoted) => blaze_text::parse_quoted(quoted),
+        let parsed = match Self::fold_continuations(literal, &mut joined, alloc) {
+            Ok(quoted) => blaze_text::parse_quoted(quoted, alloc),
             Err(failure) => Err(blaze_own::ParseIn::Refused(failure)),
         };
         match parsed {
@@ -841,35 +837,36 @@ impl<'u> Bindings<'u> {
                 if suffix.is_empty() {
                     self.captures(decoded.as_str(), i);
                 }
-                decoded.free();
+                decoded.free(alloc);
             }
             Err(blaze_own::ParseIn::Invalid(_)) => {}
             Err(blaze_own::ParseIn::Refused(why)) => self.refused = Some(LintError::Refused(why)),
         }
-        joined.free();
+        joined.free(alloc);
     }
 
     // Consume paired backslashes together so a literal backslash immediately
     // before a newline cannot start a continuation.
     fn fold_continuations<'a>(
         mut rest: &'a str, joined: &'a mut blaze_own::cap::String,
-    ) -> Result<&'a str, blaze_own::AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<&'a str, blaze_own::AllocFailure> {
         if !rest.contains("\\\n") && !rest.contains("\\\r\n") {
             return Ok(rest);
         }
         while let Some((prefix, tail)) = rest.split_once('\\') {
-            joined.try_push_str(prefix)?;
+            joined.try_push_str(prefix, alloc)?;
             if let Some(after) = tail.strip_prefix('\n').or_else(|| tail.strip_prefix("\r\n")) {
                 rest = after.trim_start_matches([' ', '\t', '\r', '\n']);
             } else if let Some(after) = tail.strip_prefix('\\') {
-                joined.try_push_str("\\\\")?;
+                joined.try_push_str("\\\\", alloc)?;
                 rest = after;
             } else {
-                joined.try_push('\\')?;
+                joined.try_push('\\', alloc)?;
                 rest = tail;
             }
         }
-        joined.try_push_str(rest)?;
+        joined.try_push_str(rest, alloc)?;
         Ok(joined.as_str())
     }
 
@@ -913,7 +910,7 @@ impl<'u> Bindings<'u> {
         }
     }
 
-    pub(crate) fn finish(self, cands: &mut Vec<Cand>) -> Result<(), LintError> using alloc: Alloc<'_> {
+    pub(crate) fn finish(self, cands: &mut Vec<Cand>, alloc: Alloc<'_>) -> Result<(), LintError> {
         let mut refused = None;
         if self.refused.is_none() {
             for check in self.checks.iter() {
@@ -925,29 +922,29 @@ impl<'u> Bindings<'u> {
                 }
             }
         }
-        self.checks.free();
-        self.pending.free();
-        self.stack.free();
-        self.names.free();
-        self.locals.free();
+        self.checks.free(alloc);
+        self.pending.free(alloc);
+        self.stack.free(alloc);
+        self.names.free(alloc);
+        self.locals.free(alloc);
         if let Some(shadows) = self.alloc_failure_shadows {
-            shadows.free();
+            shadows.free(alloc);
         }
-        self.macro_shadows.free();
-        self.macro_shadow_exits.free();
-        self.skipped_names.free();
-        self.format_labels.free();
-        self.branches.free();
-        self.writes.free();
-        self.items.free();
-        self.controls.free();
+        self.macro_shadows.free(alloc);
+        self.macro_shadow_exits.free(alloc);
+        self.skipped_names.free(alloc);
+        self.format_labels.free(alloc);
+        self.branches.free(alloc);
+        self.writes.free(alloc);
+        self.items.free(alloc);
+        self.controls.free(alloc);
         if let Some(local) = self.token_macros {
-            local.free();
+            local.free(alloc);
         }
         if let Some(local) = self.format_macros {
-            local.free();
+            local.free(alloc);
         }
-        self.closures.free();
+        self.closures.free(alloc);
         match self.refused.or_else(|| refused.map(LintError::Refused)) {
             Some(error) => Err(error),
             None => Ok(()),
@@ -992,7 +989,8 @@ fn index_shadows(shadows: &mut [AllocFailureShadow<'_>]) {
 // tracked cause, so collect their visibility ranges once alongside the items.
 fn shadows_alloc_failure<'u>(
     v: &View<'u, '_>, refused: &mut Option<LintError>,
-) -> Vec<AllocFailureShadow<'u>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Vec<AllocFailureShadow<'u>> {
     let mut shadows = Vec::new();
     let mut owners: Vec<OwnerAlias<'u>> = Vec::new();
     let mut modules: Vec<(usize, usize)> = Vec::new();
@@ -1015,7 +1013,7 @@ fn shadows_alloc_failure<'u>(
             });
             if renamed {
                 let (start, end, _) = blocks.last().copied().unwrap_or((0, v.len(), None));
-                record_growth(refused, shadows.try_push(AllocFailureShadow { owner: None, scope: start..end }));
+                record_growth(refused, shadows.try_push(AllocFailureShadow { owner: None, scope: start..end }, alloc));
             }
         } else if v.punct(i, b'}') {
             let _closed = blocks.pop();
@@ -1025,10 +1023,10 @@ fn shadows_alloc_failure<'u>(
         } else if v.punct(i, b'{') {
             let end = v.closing(i).unwrap_or(v.len());
             if super::module_open(v, i) {
-                record_growth(refused, modules.try_push((i + 1, end)));
+                record_growth(refused, modules.try_push((i + 1, end), alloc));
             }
             let owner = owners.last().filter(|s| s.scope.start == i + 1).map(|s| s.target);
-            record_growth(refused, blocks.try_push((i + 1, end, owner)));
+            record_growth(refused, blocks.try_push((i + 1, end, owner), alloc));
         } else if matches!(v.ident(i), Some("impl" | "trait"))
             && (i == 0 || matches!(v.kind(i - 1), Some(K::P(b'{' | b'}' | b';' | b']' | b')') | K::Hole))
                 || matches!(v.ident(i - 1), Some("pub" | "unsafe" | "default" | "auto")))
@@ -1042,13 +1040,14 @@ fn shadows_alloc_failure<'u>(
                 if let Some(open) = v.opening(end) {
                     record_growth(refused, owners.try_push(OwnerAlias {
                         name: "Self", target: name, scope: open + 1..end,
-                    }));
+                    },
+                    alloc));
                 }
             }
         } else if v.is_ident(i, "type") && v.punct(i + 2, b'=') && v.punct(i + 4, b';') {
             let (start, end, owner) = blocks.last().copied().unwrap_or((0, v.len(), None));
             if let (None, Some(name), Some(target)) = (owner, v.path_ident(i + 1), v.path_ident(i + 3)) {
-                record_growth(refused, owners.try_push(OwnerAlias { name, target, scope: start..end }));
+                record_growth(refused, owners.try_push(OwnerAlias { name, target, scope: start..end }, alloc));
             }
         }
         // Module paths bypass local values. Save the target module at the use
@@ -1063,7 +1062,7 @@ fn shadows_alloc_failure<'u>(
             } else {
                 modules.last().map_or(0, |&(start, _)| start)
             };
-            record_growth(refused, qualified.try_push((i, target)));
+            record_growth(refused, qualified.try_push((i, target), alloc));
         }
         if matches!(v.ident(i), Some("static" | "const"))
             && v.path_ident(i + 1 + usize::from(v.is_ident(i + 1, "mut"))) == Some("AllocFailure")
@@ -1072,17 +1071,18 @@ fn shadows_alloc_failure<'u>(
             let parent = blocks.len().checked_sub(2).and_then(|at| blocks.get(at))
                 .map_or(0..v.len(), |&(left, right, _)| left..right);
             if start == modules.last().map_or(0, |&(open, _)| open) {
-                record_growth(refused, module_constants.try_insert(start));
+                record_growth(refused, module_constants.try_insert(start, alloc));
                 // A named module is visible in its enclosing block, including
                 // before its declaration. Keep the bare value inside the module.
                 if let Some(name) = start.checked_sub(2).and_then(|at| v.path_ident(at)) {
                     record_growth(refused, shadows.try_push(AllocFailureShadow {
                         owner: Some(name), scope: parent.clone(),
-                    }));
+                    },
+                    alloc));
                 }
             }
             let scope = if owner.is_some() { parent } else { start..end };
-            record_growth(refused, shadows.try_push(AllocFailureShadow { owner, scope }));
+            record_growth(refused, shadows.try_push(AllocFailureShadow { owner, scope }, alloc));
         }
         let mut pattern = |from, to, start, end: Option<usize>| {
             let mut binds = false;
@@ -1091,9 +1091,7 @@ fn shadows_alloc_failure<'u>(
             });
             if binds {
                 let end = end.unwrap_or_else(|| blocks.last().map_or(v.len(), |&(_, close, _)| close));
-                with alloc = alloc {
-                    record_growth(refused, shadows.try_push(AllocFailureShadow { owner: None, scope: start..end }));
-                }
+                record_growth(refused, shadows.try_push(AllocFailureShadow { owner: None, scope: start..end }, alloc));
             }
         };
         if v.is_ident(i, "fn") {
@@ -1101,7 +1099,7 @@ fn shadows_alloc_failure<'u>(
                 each_part(v, open + 1, close, |from, to| pattern(from, to, body, Some(end)));
             }
         } else if v.punct(i, b'|') {
-            match closures.at(v, i, v.len()) {
+            match closures.at(v, i, v.len(), alloc) {
                 Ok(Some((body, last))) => {
                     each_part(v, i + 1, body - 1, |from, to| pattern(from, to, body, Some(last + 1)));
                 }
@@ -1121,18 +1119,19 @@ fn shadows_alloc_failure<'u>(
             }
         }
     }
-    closures.free();
-    blocks.free();
-    modules.free();
+    closures.free(alloc);
+    blocks.free(alloc);
+    modules.free(alloc);
     for &(at, target) in qualified.iter() {
         if module_constants.contains(&target) {
             record_growth(refused, shadows.try_push(AllocFailureShadow {
                 owner: v.ident(at), scope: at..at + 1,
-            }));
+            },
+            alloc));
         }
     }
-    qualified.free();
-    module_constants.free();
+    qualified.free(alloc);
+    module_constants.free(alloc);
     index_shadows(&mut shadows);
     // Resolve each hop where the alias was declared, independent of item order.
     // Bound cyclic or excessively deep chains in incomplete source.
@@ -1146,7 +1145,8 @@ fn shadows_alloc_failure<'u>(
             if shadows.get(..indexed).is_some_and(|items| has_shadow(items, Some(target), at)) {
                 record_growth(refused, shadows.try_push(AllocFailureShadow {
                     owner: Some(owner.name), scope: owner.scope.clone(),
-                }));
+                },
+                alloc));
                 break;
             }
             let end = owners.partition_point(|s| (s.name, s.scope.start) <= (target, at));
@@ -1155,7 +1155,7 @@ fn shadows_alloc_failure<'u>(
             alias = next;
         }
     }
-    owners.free();
+    owners.free(alloc);
     if shadows.len() != indexed {
         index_shadows(&mut shadows);
     }
@@ -1255,16 +1255,16 @@ fn body_start(v: &View<'_, '_>, at: usize, close: usize) -> Option<usize> {
 pub(crate) fn captures_without_space(literal: &str) -> Result<bool, LintError> {
     let empty = blaze_own::Inline::<0>::new();
     let decoder = blaze_own::Erased::new(&empty);
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         let mut bindings = Bindings::new();
         let check = Check { span: Span::new(0, 1), template: Template::LossyMapErr, kind: 0, used: false };
-        record_growth(&mut bindings.refused, bindings.checks.try_push(check));
-        bindings.bind("e", 0, End::Token(1), Some(0));
-        with alloc = decoder.handle() { bindings.literal_captures(literal, 0); }
+        record_growth(&mut bindings.refused, bindings.checks.try_push(check, alloc));
+        bindings.bind("e", 0, End::Token(1), Some(0), alloc);
+        { let alloc = decoder.handle(); bindings.literal_captures(literal, 0, alloc); }
         let mut findings = Vec::new();
-        let result = bindings.finish(&mut findings);
+        let result = bindings.finish(&mut findings, alloc);
         let captured = findings.is_empty();
-        findings.free();
+        findings.free(alloc);
         result.map(|()| captured)
     }
 }
@@ -1350,12 +1350,12 @@ mod tests {
     fn binding_growth_refusal_reaches_finish() {
         let empty = blaze_own::Inline::<0>::new();
         let storage = blaze_own::Erased::new(&empty);
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             let mut bindings = super::Bindings::new();
-            bindings.bind("e", 0, super::End::Token(1), None);
+            bindings.bind("e", 0, super::End::Token(1), None, alloc);
             let mut findings = blaze_own::cap::Vec::new();
-            let result = bindings.finish(&mut findings);
-            findings.free();
+            let result = bindings.finish(&mut findings, alloc);
+            findings.free(alloc);
             assert!(matches!(result, Err(crate::LintError::Refused(blaze_own::AllocFailure::Refused { .. }))));
         }
     }

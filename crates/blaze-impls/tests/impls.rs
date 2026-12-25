@@ -13,7 +13,8 @@
 //! - the graph's closure, `depends_on` and `dependents` equal a naive traversal.
 
 #![no_std]
-#![feature(allocator_api)]
+#![feature(register_tool)]
+#![register_tool(blaze)]
 
 extern crate alloc;
 
@@ -741,7 +742,7 @@ fn bytes_are_the_same_under_any_order() {
             let same = first.directory == second.directory
                 && first.no_impls_of == second.no_impls_of
                 && first.buckets.len() == second.buckets.len()
-                && first.buckets.iter().zip(&second.buckets).all(|(a, b)| a.bytes == b.bytes);
+                && first.buckets.iter().zip(second.buckets.iter()).all(|(a, b)| a.bytes == b.bytes);
             if !same {
                 return Err(Broke::Oracle(format!("the impl index of {krate} moved with its rows' order")));
             }

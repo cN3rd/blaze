@@ -435,21 +435,21 @@ pub struct BloomHaveIndex {
 impl BloomHaveIndex {
     /// Allocates an empty [`BloomHaveIndex`] with `block_count` 256-bit split blocks
     /// (`1..=MAX_BLOOM_BLOCKS`).
-    pub fn try_new(block_count: usize) -> Result<Self, RemoteCasError> using alloc: Alloc<'_> {
+    pub fn try_new(block_count: usize, alloc: Alloc<'_>) -> Result<Self, RemoteCasError> {
         validate_block_count(block_count)?;
-        let blocks = Vec::try_from_elem(BloomBlock::ZERO, block_count)
+        let blocks = Vec::try_from_elem(BloomBlock::ZERO, block_count, alloc)
             .map_err(RemoteCasError::allocation)?;
         Ok(BloomHaveIndex { blocks })
     }
 
     /// Allocates an empty 64 KiB [`BloomHaveIndex`] (`DEFAULT_BLOCKS = 2048` blocks).
-    pub fn try_default_64k() -> Result<Self, RemoteCasError> using alloc: Alloc<'_> {
-        Self::try_new(DEFAULT_BLOCKS)
+    pub fn try_default_64k(alloc: Alloc<'_>) -> Result<Self, RemoteCasError> {
+        Self::try_new(DEFAULT_BLOCKS, alloc)
     }
 
     /// Frees the backing block vector in `alloc`.
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 
@@ -499,7 +499,7 @@ impl BloomHaveIndex {
     ///
     /// Commutative (`A | B == B | A`), associative (`(A | B) | C == A | (B | C)`), idempotent
     /// (`A | A == A`), and monotone across CI shards.
-    pub fn union_in(&self, other: &Self) -> Result<Self, RemoteCasError> using alloc: Alloc<'_> {
+    pub fn union_in(&self, other: &Self, alloc: Alloc<'_>) -> Result<Self, RemoteCasError> {
         let count = self.blocks.len();
         if count != other.blocks.len() {
             return Err(RemoteCasError::BloomBlockCountMismatch {
@@ -508,14 +508,14 @@ impl BloomHaveIndex {
             });
         }
         let mut out = LinearGuard::new(
-            Vec::try_with_capacity(count)
+            Vec::try_with_capacity(count, alloc)
                 .map_err(RemoteCasError::allocation)?,
             move |v: Vec<BloomBlock>| v.drop_with(alloc),
         );
         let left = self.blocks.as_slice();
         let right = other.blocks.as_slice();
         for (&a, &b) in left.iter().zip(right.iter()) {
-            out.try_push(a.union(b)).map_err(RemoteCasError::insertion)?;
+            out.try_push(a.union(b), alloc).map_err(RemoteCasError::insertion)?;
         }
         Ok(BloomHaveIndex { blocks: LinearGuard::dismiss(out) })
     }
@@ -982,8 +982,9 @@ impl<'a> VerifiedPullBatchReq<'a> {
 /// Encodes a `BLZBAT01` 1-RTT pull batch request (`1..=MAX_BATCH_KEYS` keys + BLAKE3 trailer).
 pub fn encode_pull_batch_req(
     keys: &[[u8; 32]],
-) -> Result<Vec<u8>, RemoteCasError> using alloc: Alloc<'_> {
-    encode_items(BATCH_KIND_PULL_REQ, keys, 0, |key| (key, None, &[]))
+    alloc: Alloc<'_>,
+) -> Result<Vec<u8>, RemoteCasError> {
+    encode_items(BATCH_KIND_PULL_REQ, keys, 0, |key| (key, None, &[]), alloc)
 }
 
 /// Decodes and verifies a `BLZBAT01` 1-RTT pull batch request (zero-copy).
@@ -1054,10 +1055,12 @@ impl<'b, 'a, 'id, A: Allocator> DropWith<&'b BrandedAlloc<'id, A>> for DecodedPu
 pub fn encode_pull_batch_resp(
     items: &[BatchRespItem<'_>],
     max_payload_bytes: usize,
-) -> Result<Vec<u8>, RemoteCasError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<u8>, RemoteCasError> {
     encode_items(BATCH_KIND_PULL_RESP, items, max_payload_bytes, |item| {
         (&item.key, Some((item.status, item.signature_verified)), item.payload)
-    })
+    },
+    alloc)
 }
 
 /// Decodes and verifies a `BLZBAT01` 1-RTT pull batch response (zero-copy payload slices).
@@ -1067,7 +1070,7 @@ pub fn decode_pull_batch_resp<'a, 'id, A: Allocator>(
     alloc: &BrandedAlloc<'id, A>,
 ) -> Result<DecodedPullBatchResp<'a, 'id>, RemoteCasError> {
     let erased = Erased::new(alloc.alloc());
-    let (items, trailer) = with alloc = erased.handle() {
+    let (items, trailer) = { let alloc = erased.handle();
         decode_items(
             bytes,
             BATCH_KIND_PULL_RESP,
@@ -1094,6 +1097,7 @@ pub fn decode_pull_batch_resp<'a, 'id, A: Allocator>(
                 Ok((payload_len, (status, verified)))
             },
             |key, (status, signature_verified), payload| BatchRespItem { key, status, signature_verified, payload },
+            alloc,
         )?
     };
     Ok(DecodedPullBatchResp { items, trailer, _brand: alloc.brand() })
@@ -1144,10 +1148,12 @@ impl<'b, 'a, 'id, A: Allocator> DropWith<&'b BrandedAlloc<'id, A>> for DecodedPu
 pub fn encode_push_batch_req(
     items: &[BatchPushItem<'_>],
     max_payload_bytes: usize,
-) -> Result<Vec<u8>, RemoteCasError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<u8>, RemoteCasError> {
     encode_items(BATCH_KIND_PUSH_REQ, items, max_payload_bytes, |item| {
         (&item.key, None, item.payload)
-    })
+    },
+    alloc)
 }
 
 /// Decodes and verifies a `BLZBAT01` delta-only push batch request (zero-copy payload slices).
@@ -1157,7 +1163,7 @@ pub fn decode_push_batch_req<'a, 'id, A: Allocator>(
     alloc: &BrandedAlloc<'id, A>,
 ) -> Result<DecodedPushBatchReq<'a, 'id>, RemoteCasError> {
     let erased = Erased::new(alloc.alloc());
-    let (items, trailer) = with alloc = erased.handle() {
+    let (items, trailer) = { let alloc = erased.handle();
         decode_items(
             bytes,
             BATCH_KIND_PUSH_REQ,
@@ -1170,6 +1176,7 @@ pub fn decode_push_batch_req<'a, 'id, A: Allocator>(
                 Ok((len, ()))
             },
             |key, (), payload| BatchPushItem { key, payload },
+            alloc,
         )?
     };
     Ok(DecodedPushBatchReq { items, trailer, _brand: alloc.brand() })
@@ -1392,7 +1399,7 @@ pub struct RemoteCasSync {
 }
 
 impl RemoteCasSync {
-    pub fn start(config: RemoteCasSyncConfig) -> Result<Self, RemoteCasError> using alloc: Alloc<'_> {
+    pub fn start(config: RemoteCasSyncConfig, alloc: Alloc<'_>) -> Result<Self, RemoteCasError> {
         let pgo_url = match config.org_id {
             Some(org_id) if config.prefetch_pgo => Some(org_private_pgo_url(org_id.as_str())?),
             Some(_) | None => None,
@@ -1404,23 +1411,24 @@ impl RemoteCasSync {
             flush_window_ms: config.flush_window_ms.max(1),
             initial_iblt_symbols: DEFAULT_INITIAL_IBLT_SYMBOLS,
             require_signed_public: true,
-        })?;
+        },
+        alloc)?;
         Ok(Self {
             delta, pgo_url, ribbon_bytes: None, pgo_bytes: None,
             already_cached_push_skipped: 0, already_cached_push_bytes_saved: 0,
         })
     }
 
-    pub fn on_boot_ribbon_received(&mut self, raw_ribbon_bytes: &[u8]) -> Result<(), RemoteCasError>
-    using alloc: Alloc<'_> {
+    pub fn on_boot_ribbon_received(&mut self, raw_ribbon_bytes: &[u8], alloc: Alloc<'_>) -> Result<(), RemoteCasError>
+{
         let len = u64::try_from(raw_ribbon_bytes.len()).map_err(RemoteCasError::length_overflow)?;
-        self.delta.on_ribbon_received(raw_ribbon_bytes)?;
+        self.delta.on_ribbon_received(raw_ribbon_bytes, alloc)?;
         self.ribbon_bytes = Some(len);
         Ok(())
     }
 
-    pub fn on_boot_ribbon_absent(&mut self) -> Result<(), RemoteCasError> using alloc: Alloc<'_> {
-        self.delta.on_ribbon_absent().map_err(RemoteCasError::from)
+    pub fn on_boot_ribbon_absent(&mut self, alloc: Alloc<'_>) -> Result<(), RemoteCasError> {
+        self.delta.on_ribbon_absent(alloc).map_err(RemoteCasError::from)
     }
 
     pub fn on_boot_pgo_received(&mut self, pgo_byte_len: u64) {
@@ -1429,8 +1437,9 @@ impl RemoteCasSync {
 
     pub fn begin_iblt_reconcile(
         &mut self, local_keys: &[[u8; 32]], seed: u32, initial_symbols: u32,
-    ) -> Result<u32, RemoteCasError> using alloc: Alloc<'_> {
-        self.delta.begin_iblt_reconcile(local_keys, seed, initial_symbols).map_err(RemoteCasError::from)
+        alloc: Alloc<'_>,
+    ) -> Result<u32, RemoteCasError> {
+        self.delta.begin_iblt_reconcile(local_keys, seed, initial_symbols, alloc).map_err(RemoteCasError::from)
     }
 
     pub fn reconcile_req_bytes(&self, frame_id: u32) -> Option<&[u8]> {
@@ -1443,8 +1452,9 @@ impl RemoteCasSync {
 
     pub fn on_iblt_reconcile_response(
         &mut self, resp_wire: &[u8], local_keys: &[[u8; 32]], ns: RecordNamespace, now_ms: u64,
-    ) -> Result<ReconcileStep, RemoteCasError> using alloc: Alloc<'_> {
-        self.delta.on_iblt_reconcile_response(resp_wire, local_keys, ns, now_ms).map_err(RemoteCasError::from)
+        alloc: Alloc<'_>,
+    ) -> Result<ReconcileStep, RemoteCasError> {
+        self.delta.on_iblt_reconcile_response(resp_wire, local_keys, ns, now_ms, alloc).map_err(RemoteCasError::from)
     }
 
     /// Plans a function-granular `BZWC01` `CodeRecord` delta upgrade via rateless IBLT (+ optional
@@ -1455,26 +1465,28 @@ impl RemoteCasSync {
         local_store_index: LocalStoreIndex<'_>,
         remote_manifest: RemoteReleaseManifest<'_>,
         now_ms: u64,
-    ) -> Result<FunctionDeltaUpgradePlan, RemoteCasError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<FunctionDeltaUpgradePlan, RemoteCasError> {
         let plan = LinearGuard::new(
             plan_function_delta_upgrade(
                 local_store_index,
                 remote_manifest,
                 DeltaSyncLimits::SHIPPED,
+                alloc,
             )?,
             move |p: FunctionDeltaUpgradePlan| p.drop_with(alloc),
         );
         let mut keys = LinearGuard::new(
-            Vec::try_with_capacity(plan.missing_functions().len())
+            Vec::try_with_capacity(plan.missing_functions().len(), alloc)
                 .map_err(RemoteCasError::allocation)?,
             move |v: Vec<[u8; 32]>| v.drop_with(alloc),
         );
         for missing in plan.missing_functions() {
-            keys.try_push(missing.key)
+            keys.try_push(missing.key, alloc)
                 .map_err(RemoteCasError::insertion)?;
         }
         self.delta
-            .queue_confirmed_missing_keys(remote_manifest.namespace, keys.as_slice(), now_ms)?;
+            .queue_confirmed_missing_keys(remote_manifest.namespace, keys.as_slice(), now_ms, alloc)?;
         Ok(LinearGuard::dismiss(plan))
     }
 
@@ -1484,7 +1496,8 @@ impl RemoteCasSync {
         plan: &FunctionDeltaUpgradePlan,
         coordinator: &mut SpeculativeRaceCoordinator,
         now_us: u64,
-    ) -> Result<usize, RaceError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<usize, RaceError> {
         let mut dispatched = 0usize;
         for missing in plan.missing_functions() {
             // A manifest length outside the race protocol's range is a
@@ -1497,7 +1510,8 @@ impl RemoteCasSync {
                 byte_offset: 0,
                 byte_len,
                 now_us,
-            })?;
+            },
+            alloc)?;
             if matches!(status, RaceStartStatus::Dispatched { .. }) {
                 dispatched = dispatched.saturating_add(1);
             }
@@ -1507,13 +1521,14 @@ impl RemoteCasSync {
 
     pub fn on_key_needed(
         &mut self, key: [u8; 32], ns: RecordNamespace, is_local_hit: bool, now_ms: u64,
-    ) -> Result<DeltaKeyResolution, RemoteCasError> using alloc: Alloc<'_> {
-        self.delta.on_key_needed(NamespacedKey { key, namespace: ns }, is_local_hit, now_ms)
+        alloc: Alloc<'_>,
+    ) -> Result<DeltaKeyResolution, RemoteCasError> {
+        self.delta.on_key_needed(NamespacedKey { key, namespace: ns }, is_local_hit, now_ms, alloc)
             .map_err(RemoteCasError::from)
     }
 
-    pub fn on_tick(&mut self, now_ms: u64) -> Result<(), RemoteCasError> using alloc: Alloc<'_> {
-        self.delta.on_tick(now_ms).map_err(RemoteCasError::from)
+    pub fn on_tick(&mut self, now_ms: u64, alloc: Alloc<'_>) -> Result<(), RemoteCasError> {
+        self.delta.on_tick(now_ms, alloc).map_err(RemoteCasError::from)
     }
 
     pub fn on_remote_record_received<'a>(
@@ -1533,8 +1548,9 @@ impl RemoteCasSync {
 
     pub fn on_record_produced(
         &mut self, record: ProducedRecord, auth: PushAuth<'_>, now_ms: u64,
-    ) -> Result<PushEnqueueOutcome, RemoteCasError> using alloc: Alloc<'_> {
-        let outcome = self.delta.on_record_produced(record, auth, now_ms)?;
+        alloc: Alloc<'_>,
+    ) -> Result<PushEnqueueOutcome, RemoteCasError> {
+        let outcome = self.delta.on_record_produced(record, auth, now_ms, alloc)?;
         if outcome == PushEnqueueOutcome::SkippedAlreadyCached {
             self.already_cached_push_skipped = self.already_cached_push_skipped.saturating_add(1);
             self.already_cached_push_bytes_saved =
@@ -1543,17 +1559,17 @@ impl RemoteCasSync {
         Ok(outcome)
     }
 
-    pub fn finish_build(&mut self) -> Result<(), RemoteCasError> using alloc: Alloc<'_> {
-        self.delta.finish_build().map_err(RemoteCasError::from)
+    pub fn finish_build(&mut self, alloc: Alloc<'_>) -> Result<(), RemoteCasError> {
+        self.delta.finish_build(alloc).map_err(RemoteCasError::from)
     }
 
-    pub fn drain_actions(&mut self) -> Result<Vec<RemoteCasAction>, RemoteCasError> using alloc: Alloc<'_> {
+    pub fn drain_actions(&mut self, alloc: Alloc<'_>) -> Result<Vec<RemoteCasAction>, RemoteCasError> {
         let pending = self.delta.pending_actions();
         if pending.len() > MAX_BATCH_PAYLOAD_BYTES / core::mem::size_of::<RemoteCasAction>() {
             return Err(RemoteCasError::DeltaSync(DeltaSyncError::BatchLimitExceeded));
         }
         let mut actions = LinearGuard::new(
-            Vec::try_with_capacity(pending.len()).map_err(RemoteCasError::allocation)?,
+            Vec::try_with_capacity(pending.len(), alloc).map_err(RemoteCasError::allocation)?,
             move |v: Vec<RemoteCasAction>| v.drop_with(alloc),
         );
         for &action in pending {
@@ -1567,7 +1583,7 @@ impl RemoteCasSync {
                 DeltaSyncAction::PushDeltaBatch { batch_id, namespace, endpoint_url, record_count, total_bytes, requires_oidc } =>
                     RemoteCasAction::PushDeltaBatch { batch_id, namespace, endpoint_url, record_count, total_bytes, requires_oidc },
             };
-            actions.try_push(action).map_err(RemoteCasError::insertion)?;
+            actions.try_push(action, alloc).map_err(RemoteCasError::insertion)?;
         }
         self.delta.drain_actions().drop_with(alloc);
         Ok(LinearGuard::dismiss(actions))
@@ -1614,7 +1630,7 @@ impl RemoteCasSync {
     }
 
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 }
@@ -1737,7 +1753,8 @@ fn encode_items<T>(
     items: &[T],
     max_payload_bytes: usize,
     parts: impl Fn(&T) -> (&[u8; 32], Option<(BatchItemStatus, bool)>, &[u8]),
-) -> Result<Vec<u8>, RemoteCasError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<u8>, RemoteCasError> {
     let count = batch_count(items.len(), kind)?;
     let mut total = 0;
     let header_bytes = if kind == BATCH_KIND_PULL_REQ {
@@ -1758,7 +1775,7 @@ fn encode_items<T>(
         .and_then(|n| n.checked_add(BATCH_HEADER_BYTES + BATCH_TRAILER_BYTES))
         .ok_or(RemoteCasError::LengthOverflow)?;
     let mut out = LinearGuard::new(
-        Vec::try_with_capacity(total_len)
+        Vec::try_with_capacity(total_len, alloc)
             .map_err(RemoteCasError::allocation)?,
         move |v: Vec<u8>| v.drop_with(alloc),
     );
@@ -1767,7 +1784,7 @@ fn encode_items<T>(
     {
         let mut write = |bytes: &[u8]| {
             hasher.update(bytes);
-            out.try_extend_from_slice(bytes).map_err(RemoteCasError::allocation)
+            out.try_extend_from_slice(bytes, alloc).map_err(RemoteCasError::allocation)
         };
         write(&BATCH_MAGIC)?;
         write(&BATCH_VERSION.to_le_bytes())?;
@@ -1794,7 +1811,7 @@ fn encode_items<T>(
             write(payload)?;
         }
     }
-    out.try_extend_from_slice(&hasher.finalize())
+    out.try_extend_from_slice(&hasher.finalize(), alloc)
         .map_err(RemoteCasError::allocation)?;
     Ok(LinearGuard::dismiss(out))
 }
@@ -1805,7 +1822,8 @@ fn decode_items<'a, T: Copy, M>(
     max_payload_bytes: usize,
     read_meta: impl Fn(&[u8]) -> Result<(u32, M), RemoteCasError>,
     make_item: impl Fn([u8; 32], M, &'a [u8]) -> T,
-) -> Result<(Vec<T>, [u8; 32]), RemoteCasError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(Vec<T>, [u8; 32]), RemoteCasError> {
     let (count, body, trailer) = parse_batch_envelope(bytes, kind)?;
     batch_count(count, kind)?;
     let headers = count.checked_mul(ITEM_HEADER_BYTES).ok_or(RemoteCasError::LengthOverflow)?;
@@ -1815,7 +1833,7 @@ fn decode_items<'a, T: Copy, M>(
     })?;
     add_payload(0, payload_bytes, max_payload_bytes)?;
     let mut items = LinearGuard::new(
-        Vec::try_with_capacity(count)
+        Vec::try_with_capacity(count, alloc)
             .map_err(RemoteCasError::allocation)?,
         move |v: Vec<T>| v.drop_with(alloc),
     );
@@ -1836,7 +1854,7 @@ fn decode_items<'a, T: Copy, M>(
         total = add_payload(total, len, max_payload_bytes)?;
         cursor = head_end.checked_add(len).ok_or(RemoteCasError::LengthOverflow)?;
         let payload = body.get(head_end..cursor).ok_or_else(|| truncated(cursor))?;
-        items.try_push(make_item(key, meta, payload))
+        items.try_push(make_item(key, meta, payload), alloc)
             .map_err(RemoteCasError::insertion)?;
     }
     if cursor != body.len() {
@@ -1953,13 +1971,13 @@ mod tests {
     fn swarm_bloom_membership_and_union() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let mut left = LinearGuard::new(
-                must_ok(BloomHaveIndex::try_default_64k(), "left Bloom index"),
+                must_ok(BloomHaveIndex::try_default_64k(alloc), "left Bloom index"),
                 move |b: BloomHaveIndex| b.drop_with(alloc),
             );
             let mut right = LinearGuard::new(
-                must_ok(BloomHaveIndex::try_default_64k(), "right Bloom index"),
+                must_ok(BloomHaveIndex::try_default_64k(alloc), "right Bloom index"),
                 move |b: BloomHaveIndex| b.drop_with(alloc),
             );
             assert!(left.body_bytes() == 65_536);
@@ -1972,7 +1990,7 @@ mod tests {
                 }
             }
             let union = LinearGuard::new(
-                must_ok(left.union_in(&right), "Bloom union"),
+                must_ok(left.union_in(&right, alloc), "Bloom union"),
                 move |b: BloomHaveIndex| b.drop_with(alloc),
             );
             must_ok(left.merge_from(&right), "in-place Bloom union");
@@ -1998,7 +2016,7 @@ mod tests {
             let erased = Erased::new(&counting);
             let grant = erased.handle();
             let req_wire = LinearGuard::new(
-                must_ok(with alloc = grant { encode_pull_batch_req(&[k0, k1, k2]) }, "enc pull req"),
+                must_ok({ let alloc = grant; encode_pull_batch_req(&[k0, k1, k2], alloc) }, "enc pull req"),
                 |v| v.drop_with(grant),
             );
             let req_dec = must_ok(decode_pull_batch_req(req_wire.as_slice()), "dec pull req");
@@ -2007,9 +2025,9 @@ mod tests {
             assert!(req_dec.key(1) == Some(k1));
             assert!(req_dec.key(2) == Some(k2));
 
-            let mut bad_req = with alloc = grant {
+            let mut bad_req = { let alloc = grant;
                 LinearGuard::new(
-                    must_ok(Vec::try_from_slice(req_wire.as_slice()), "clone pull req"),
+                    must_ok(Vec::try_from_slice(req_wire.as_slice(), alloc), "clone pull req"),
                     move |v: Vec<u8>| v.drop_with(grant),
                 )
             };
@@ -2042,7 +2060,7 @@ mod tests {
             ];
             let resp_wire = LinearGuard::new(
                 must_ok(
-                    with alloc = grant { encode_pull_batch_resp(&resp_items, MAX_BATCH_PAYLOAD_BYTES) },
+                    { let alloc = grant; encode_pull_batch_resp(&resp_items, MAX_BATCH_PAYLOAD_BYTES, alloc) },
                     "enc pull resp",
                 ),
                 |v| v.drop_with(grant),
@@ -2066,7 +2084,7 @@ mod tests {
             ];
             let push_wire = LinearGuard::new(
                 must_ok(
-                    with alloc = grant { encode_push_batch_req(&push_items, MAX_BATCH_PAYLOAD_BYTES) },
+                    { let alloc = grant; encode_push_batch_req(&push_items, MAX_BATCH_PAYLOAD_BYTES, alloc) },
                     "enc push req",
                 ),
                 |v| v.drop_with(grant),
@@ -2160,11 +2178,11 @@ mod tests {
     fn ribbon_batch_singleflight_across_namespaces() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let ns = must_ok(RecordNamespace::org_private("acme"), "private namespace");
             let config = must_ok(RemoteCasSyncConfig::try_new(Some("acme")), "sync config");
-            let mut sync = must_ok(RemoteCasSync::start(config), "sync start");
-            let actions = must_ok(sync.drain_actions(), "boot action");
+            let mut sync = must_ok(RemoteCasSync::start(config, alloc), "sync start");
+            let actions = must_ok(sync.drain_actions(alloc), "boot action");
             let [RemoteCasAction::PrefetchBootIndex { ribbon_url, pgo_url, requires_oidc }] = actions.as_slice()
                 else { panic!("expected Ribbon prefetch") };
             assert!(ribbon_url.as_str() == "https://pkg.ix.dev/orgs/acme/v1/cas/ribbon");
@@ -2175,16 +2193,16 @@ mod tests {
             let key = blaze_ids::b3::hash(payload);
             let other = blaze_ids::b3::hash(b"second private record");
             let public = blaze_ids::b3::hash(b"public CAS record");
-            let ribbon = must_ok(RibbonFilter::from_keys(&[key, other]), "build Ribbon");
-            let wire = must_ok(ribbon.encode(), "encode Ribbon");
+            let ribbon = must_ok(RibbonFilter::from_keys(&[key, other], alloc), "build Ribbon");
+            let wire = must_ok(ribbon.encode(alloc), "encode Ribbon");
             assert!(wire.as_slice().starts_with(b"BLZRIB01"));
-            assert!(must_ok(sync.on_key_needed(key, ns, false, 0), "boot pull") == DeltaKeyResolution::QueuedRemoteFetch);
-            assert!(must_ok(sync.on_key_needed(key, ns, false, 0), "coalesced pull") == DeltaKeyResolution::CoalescedInFlight);
-            must_ok(sync.on_boot_ribbon_received(wire.as_slice()), "load Ribbon");
-            must_ok(sync.on_key_needed(other, ns, false, 0), "second private pull");
-            must_ok(sync.on_key_needed(public, RecordNamespace::PublicOss, false, 0), "public pull");
-            must_ok(sync.on_tick(config.flush_window_ms), "flush batches");
-            let actions = must_ok(sync.drain_actions(), "batch actions");
+            assert!(must_ok(sync.on_key_needed(key, ns, false, 0, alloc), "boot pull") == DeltaKeyResolution::QueuedRemoteFetch);
+            assert!(must_ok(sync.on_key_needed(key, ns, false, 0, alloc), "coalesced pull") == DeltaKeyResolution::CoalescedInFlight);
+            must_ok(sync.on_boot_ribbon_received(wire.as_slice(), alloc), "load Ribbon");
+            must_ok(sync.on_key_needed(other, ns, false, 0, alloc), "second private pull");
+            must_ok(sync.on_key_needed(public, RecordNamespace::PublicOss, false, 0, alloc), "public pull");
+            must_ok(sync.on_tick(config.flush_window_ms, alloc), "flush batches");
+            let actions = must_ok(sync.drain_actions(alloc), "batch actions");
             assert!(actions.len() == 2);
             for action in actions.as_slice() {
                 let RemoteCasAction::FetchBatch { batch_id, namespace, endpoint_url, key_count, requires_oidc } = action
@@ -2210,10 +2228,10 @@ mod tests {
             assert!(must_err(sync.on_remote_record_received(
                 &public, RecordNamespace::PublicOss, b"public CAS record", RecordTrust::Unsigned, &[],
             ), "unsigned public refused") == RemoteCasError::DeltaSync(DeltaSyncError::UntrustedRecord));
-            assert!(must_ok(sync.on_key_needed(public, RecordNamespace::PublicOss, false, 10), "retry")
+            assert!(must_ok(sync.on_key_needed(public, RecordNamespace::PublicOss, false, 10, alloc), "retry")
                 == DeltaKeyResolution::QueuedRemoteFetch);
-            must_ok(sync.on_tick(10 + config.flush_window_ms), "flush retry");
-            let retry = must_ok(sync.drain_actions(), "retry actions");
+            must_ok(sync.on_tick(10 + config.flush_window_ms, alloc), "flush retry");
+            let retry = must_ok(sync.drain_actions(alloc), "retry actions");
             let [RemoteCasAction::FetchBatch { batch_id, .. }] = retry.as_slice()
                 else { panic!("expected one retry batch") };
             assert!(sync.pull_batch_keys(*batch_id) == Some(&[public][..]));
@@ -2224,8 +2242,8 @@ mod tests {
             assert!(stats.sync_batch_frames_sent == 3 && stats.sync_singleflight_coalesced == 1);
             assert!(stats.sync_verified_records == 1 && stats.sync_rejected_untrusted == 1);
             wire.drop_with(alloc);
-            ribbon.free();
-            sync.free();
+            ribbon.free(alloc);
+            sync.free(alloc);
         }
         counting.assert_empty();
     }
@@ -2234,16 +2252,17 @@ mod tests {
     fn iblt_reconcile_emits_canonical_request_and_batches_peeled_delta() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let mut sync = must_ok(RemoteCasSync::start(
                 must_ok(RemoteCasSyncConfig::try_new(None), "public config"),
+                alloc,
             ), "sync start");
             let local = [[1; 32]];
             let server_only = [2; 32];
             let seed = 7;
             let symbols = 64;
-            let frame_id = must_ok(sync.begin_iblt_reconcile(&local, seed, symbols), "begin reconcile");
-            let actions = must_ok(sync.drain_actions(), "reconcile actions");
+            let frame_id = must_ok(sync.begin_iblt_reconcile(&local, seed, symbols, alloc), "begin reconcile");
+            let actions = must_ok(sync.drain_actions(alloc), "reconcile actions");
             assert!(matches!(actions.as_slice(), [
                 RemoteCasAction::PrefetchBootIndex { .. },
                 RemoteCasAction::PostIbltReconcile { reconcile_url, frame_id: posted_id, symbol_count, requires_oidc: false },
@@ -2251,26 +2270,26 @@ mod tests {
             actions.drop_with(alloc);
             let req_wire = sync.reconcile_req_bytes(frame_id).expect("IBLT request");
             assert!(req_wire.starts_with(b"BLZIBL01"));
-            let request = must_ok(decode_iblt_message(req_wire, DeltaSyncLimits::SHIPPED), "decode request");
+            let request = must_ok(decode_iblt_message(req_wire, DeltaSyncLimits::SHIPPED, alloc), "decode request");
             let IbltMessage::ReconcileReq(client) = &request else { panic!("expected reconcile request") };
-            let server = must_ok(RatelessSketch::from_keys(&[local[0], server_only], 0, symbols, seed), "server sketch");
-            let difference = must_ok(server.subtract(client), "subtract sketches");
-            let response = IbltMessage::ReconcileResp { seed, outcome: must_ok(difference.peel(), "peel delta") };
-            let wire = must_ok(encode_iblt_message(&response), "encode reconcile response");
-            let step = must_ok(sync.on_iblt_reconcile_response(wire.as_slice(), &local, RecordNamespace::PublicOss, 0), "apply delta");
+            let server = must_ok(RatelessSketch::from_keys(&[local[0], server_only], 0, symbols, seed, alloc), "server sketch");
+            let difference = must_ok(server.subtract(client, alloc), "subtract sketches");
+            let response = IbltMessage::ReconcileResp { seed, outcome: must_ok(difference.peel(alloc), "peel delta") };
+            let wire = must_ok(encode_iblt_message(&response, alloc), "encode reconcile response");
+            let step = must_ok(sync.on_iblt_reconcile_response(wire.as_slice(), &local, RecordNamespace::PublicOss, 0, alloc), "apply delta");
             assert!(step == (ReconcileStep::Complete { missing_on_local: 1, missing_on_remote: 0 }));
-            let actions = must_ok(sync.drain_actions(), "peeled batch");
+            let actions = must_ok(sync.drain_actions(alloc), "peeled batch");
             let [RemoteCasAction::FetchBatch { batch_id, .. }] = actions.as_slice() else { panic!("expected one batch") };
             assert!(sync.pull_batch_keys(*batch_id) == Some(&[server_only][..]));
             assert!(sync.stats().sync_iblt_decoded_deltas == 1 && sync.stats().sync_rtt_count == 1);
 
             actions.drop_with(alloc);
             wire.drop_with(alloc);
-            response.free();
-            difference.free();
-            server.free();
-            request.free();
-            sync.free();
+            response.free(alloc);
+            difference.free(alloc);
+            server.free(alloc);
+            request.free(alloc);
+            sync.free(alloc);
         }
         counting.assert_empty();
     }
@@ -2279,17 +2298,17 @@ mod tests {
     fn remote_cas_function_delta_upgrade_wired_with_bloom_and_speculative_race() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let mut bloom = LinearGuard::new(
-                must_ok(BloomHaveIndex::try_default_64k(), "bloom"),
+                must_ok(BloomHaveIndex::try_default_64k(alloc), "bloom"),
                 move |b: BloomHaveIndex| b.drop_with(alloc),
             );
             let ns = must_ok(RecordNamespace::org_private("acme"), "acme ns");
             let RecordNamespace::OrgPrivate { org_id } = ns else { panic!("expected org") };
             let config = must_ok(RemoteCasSyncConfig::try_new(Some("acme")), "config");
-            let mut sync = must_ok(RemoteCasSync::start(config), "sync start");
-            must_ok(sync.drain_actions(), "drain boot").drop_with(alloc);
-            must_ok(sync.on_boot_ribbon_absent(), "ribbon absent");
+            let mut sync = must_ok(RemoteCasSync::start(config, alloc), "sync start");
+            must_ok(sync.drain_actions(alloc), "drain boot").drop_with(alloc);
+            must_ok(sync.on_boot_ribbon_absent(alloc), "ribbon absent");
 
             // 500 functions (~5 MB segment); only function #42 is edited (~4 KB BZWC01 payload).
             const FN_COUNT: u32 = 500;
@@ -2297,17 +2316,17 @@ mod tests {
             const CHANGED_LEN: usize = 4_096;
 
             let mut local_keys = must_ok(
-                Vec::try_with_capacity(usize::try_from(FN_COUNT).unwrap_or(500)),
+                Vec::try_with_capacity(usize::try_from(FN_COUNT).unwrap_or(500), alloc),
                 "local_keys",
             );
             let mut manifest_fns = must_ok(
-                Vec::try_with_capacity(usize::try_from(FN_COUNT).unwrap_or(500)),
+                Vec::try_with_capacity(usize::try_from(FN_COUNT).unwrap_or(500), alloc),
                 "manifest_fns",
             );
             for fn_id in 0..FN_COUNT {
                 let key = blaze_ids::b3::hash(&fn_id.to_le_bytes());
                 bloom.insert(&key);
-                must_ok(local_keys.try_push(key), "push local key");
+                must_ok(local_keys.try_push(key, alloc), "push local key");
                 if fn_id != CHANGED_FN {
                     must_ok(
                         manifest_fns.try_push(FunctionCodeRecordRef {
@@ -2315,16 +2334,17 @@ mod tests {
                             key,
                             wire_bytes: 10_000,
                             namespace: ns,
-                        }),
+                        },
+                        alloc),
                         "push unchanged fn",
                     );
                 }
             }
 
             // Construct the single canonical 4 KB BZWC01 CodeRecord for edited function #42.
-            let mut bzwc01_payload = must_ok(Vec::try_with_capacity(CHANGED_LEN), "payload");
+            let mut bzwc01_payload = must_ok(Vec::try_with_capacity(CHANGED_LEN, alloc), "payload");
             for _ in 0..CHANGED_LEN {
-                must_ok(bzwc01_payload.try_push(0u8), "push zero");
+                must_ok(bzwc01_payload.try_push(0u8, alloc), "push zero");
             }
             {
                 let slice = bzwc01_payload.as_mut_slice();
@@ -2351,7 +2371,8 @@ mod tests {
                     key: changed_key,
                     wire_bytes: u64::try_from(CHANGED_LEN).unwrap_or(0),
                     namespace: ns,
-                }),
+                },
+                alloc),
                 "push changed fn",
             );
 
@@ -2370,6 +2391,7 @@ mod tests {
                         require_signed_public: true,
                     },
                     0,
+                    alloc,
                 ),
                 "plan upgrade",
             );
@@ -2379,8 +2401,8 @@ mod tests {
             assert!(plan.delta_bytes() * 100 < plan.full_segment_bytes());
 
             // Flush RemoteCasSync: ONLY the single changed CodeRecord key is queued for fetch.
-            must_ok(sync.on_tick(config.flush_window_ms), "flush tick");
-            let cas_actions = must_ok(sync.drain_actions(), "cas actions");
+            must_ok(sync.on_tick(config.flush_window_ms, alloc), "flush tick");
+            let cas_actions = must_ok(sync.drain_actions(alloc), "cas actions");
             assert!(cas_actions.len() == 1);
             let [RemoteCasAction::FetchBatch { batch_id, key_count, namespace, .. }] =
                 cas_actions.as_slice()
@@ -2398,6 +2420,7 @@ mod tests {
                     SourceId(1),
                     RaceTransport::LanIxtp01UdpFec,
                     crate::p2p_swarm::PeerStats::default_lan_peer(),
+                    alloc,
                 ),
                 "reg lan",
             );
@@ -2406,11 +2429,12 @@ mod tests {
                     SourceId(2),
                     RaceTransport::CloudflareR2Http3,
                     crate::p2p_swarm::PeerStats::default_origin_cdn(),
+                    alloc,
                 ),
                 "reg r2",
             );
             let raced = must_ok(
-                RemoteCasSync::race_missing_code_records(&plan, &mut coord, 0),
+                RemoteCasSync::race_missing_code_records(&plan, &mut coord, 0, alloc),
                 "race missing",
             );
             assert!(raced == 1);
@@ -2441,7 +2465,8 @@ mod tests {
                     trusted_pubkeys: &[],
                     require_signed_public: true,
                     now_us: 300,
-                }),
+                },
+                alloc),
                 "lan win",
             );
             assert!(won);
@@ -2479,12 +2504,12 @@ mod tests {
                 DeltaSyncError::InvalidDigest | DeltaSyncError::RecordDigestMismatch
             ));
 
-            coord.free();
-            plan.free();
+            coord.free(alloc);
+            plan.free(alloc);
             bzwc01_payload.drop_with(alloc);
             manifest_fns.drop_with(alloc);
             local_keys.drop_with(alloc);
-            sync.free();
+            sync.free(alloc);
         }
         counting.assert_empty();
     }

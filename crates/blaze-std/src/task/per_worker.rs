@@ -266,14 +266,13 @@ impl<T, A: Allocator + Clone, S> PerWorker<T, A, S> {
 
     /// Every slot's value, in worker order, each slot left `T::default()`: the merge at the end
     /// of a reduction (per-worker result buffers, findings, counters), in the active allocator.
-    pub fn take_all(&mut self) -> cap::Vec<T>
-    using alloc: Alloc<'_>
+    pub fn take_all(&mut self, alloc: Alloc<'_>) -> cap::Vec<T>
     where
         T: Default,
     {
-        let mut all = LinearGuard::new(cap::Vec::<T>::with_capacity(self.slots.len()), move |v| v.drop_with(alloc));
+        let mut all = LinearGuard::new(cap::Vec::<T>::with_capacity(self.slots.len(), alloc), move |v| v.drop_with(alloc));
         for slot in self.slots.iter_mut() {
-            all.push(core::mem::take(slot.0.value.get_mut()));
+            all.push(core::mem::take(slot.0.value.get_mut()), alloc);
         }
         LinearGuard::dismiss(all)
     }
@@ -313,11 +312,11 @@ impl<T, A: Allocator + Clone, S> PerWorker<T, A, S> {
         // alloc: the fold's scratch, in the calling task's frame: freed when the task ends.
         let alloc = Alloc::of(cx.frame());
         let mut visits = LinearGuard::new(
-            with alloc = alloc { cap::Vec::<threads::Queued<Option<V>>>::with_capacity(idx(workers)) },
+            { cap::Vec::<threads::Queued<Option<V>>>::with_capacity(idx(workers), alloc) },
             move |v| v.drop_with(alloc),
         );
         let mut read = LinearGuard::new(
-            with alloc = alloc { cap::Vec::<Ran<Option<V>>>::with_capacity(idx(workers)) },
+            { cap::Vec::<Ran<Option<V>>>::with_capacity(idx(workers), alloc) },
             move |v| v.drop_with(alloc),
         );
         for at in 0..workers {
@@ -349,12 +348,12 @@ impl<T, A: Allocator + Clone, S> PerWorker<T, A, S> {
             if let Err(Full(job)) = pool.spawn_on(at, job) {
                 pool.run_now(cx.here(), job);
             }
-            with alloc = alloc { visits.push(queued); }
+            { visits.push(queued, alloc); }
         }
         // Both scratch vectors were reserved before publishing the first borrowed visit.
         for queued in visits.as_slice() {
             outlast(cx, pool, &tally, "bstd.per_worker.fold", cx.deadline(), || queued.done());
-            with alloc = alloc { read.push(queued.take()); }
+            read.push(queued.take(), alloc);
         }
         if let Some((_, error)) = tally.take_failed() {
             return Err(FoldError::Visit(error));

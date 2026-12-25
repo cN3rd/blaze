@@ -206,19 +206,19 @@ mod tests {
     fn deeply_nested_cfg_attr_uses_the_token_walk() {
         let depth = 4096usize;
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut src = blaze_own::cap::String::new();
-            src.push_str("#[");
+            src.push_str("#[", alloc);
             for _ in 0..depth {
-                src.push_str("cfg_attr(a, ");
+                src.push_str("cfg_attr(a, ", alloc);
             }
-            src.push_str("expect(too_many_arguments)");
+            src.push_str("expect(too_many_arguments)", alloc);
             for _ in 0..depth {
-                src.push(')');
+                src.push(')', alloc);
             }
-            src.push_str("] fn f() {}");
+            src.push_str("] fn f() {}", alloc);
             assert_eq!(kinds(R, src.as_str()), ["expect-too-many-args"]);
-            src.free();
+            src.free(alloc);
         }
     }
 

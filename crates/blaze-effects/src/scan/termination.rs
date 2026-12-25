@@ -270,7 +270,8 @@ pub(super) fn bounded<F: EffectFacts>(
     body: AirBodyView<'_>, facts: &F, header: usize, members: &[usize],
     inside: &[bool], graph: &Graph, incoming: &mut [[bool; 2]], safe: &mut [bool],
     summary: &[LocalSummary],
-) -> Step<bool, F> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Step<bool, F> {
     if iterator::bounded(body, facts, header, members, inside, summary) {
         return Ok(true);
     }
@@ -287,7 +288,7 @@ pub(super) fn bounded<F: EffectFacts>(
     }
     let mut work = guard(Vec::new(), alloc);
     let mut checks = guard(Vec::new(), alloc);
-    append(&mut work, (header, false))?;
+    append(&mut work, (header, false), alloc)?;
     while let Some((b, mut advanced)) = work.pop() {
         let statements = rows(body, b).ok_or(Exit::LIMIT)?;
         // Only the first update can safely follow temporaries. A later one
@@ -324,7 +325,7 @@ pub(super) fn bounded<F: EffectFacts>(
                     Progress::Guarded | Progress::Shrink(_) => {}
                     Progress::Checked { pred, safe } => {
                         if safe {
-                            append(&mut checks, (b, pred))?;
+                            append(&mut checks, (b, pred), alloc)?;
                         }
                     }
                 }
@@ -344,7 +345,7 @@ pub(super) fn bounded<F: EffectFacts>(
                     .ok_or(Exit::LIMIT)?;
                 if !*seen {
                     *seen = true;
-                    append(&mut work, (to, advanced))?;
+                    append(&mut work, (to, advanced), alloc)?;
                 }
             }
         }

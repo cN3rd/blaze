@@ -55,8 +55,9 @@ impl<'o, 'a> Assembled<'o, 'a> {
     /// and a diagnostic. No partial assembly is published.
     pub fn new(
         parts: impl Iterator<Item = (u32, &'o Outline<'a>)>,
-    ) -> Assembled<'o, 'a> using alloc: Alloc<'a> {
-        if let Some(assembled) = Self::try_new(parts) {
+        alloc: Alloc<'a>,
+    ) -> Assembled<'o, 'a> {
+        if let Some(assembled) = Self::try_new(parts, alloc) {
             return assembled;
         }
         // A valid empty parts list has no flags.
@@ -68,7 +69,8 @@ impl<'o, 'a> Assembled<'o, 'a> {
 
     fn try_new(
         parts: impl Iterator<Item = (u32, &'o Outline<'a>)>,
-    ) -> Option<Self> using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Option<Self> {
         let mut placed = vector::<Placed<'o, 'a>>(alloc);
         let mut disambiguators = vector::<(ItemIndex, u32)>(alloc);
         let mut siblings = guard(Map::<ContentId, u32, BuildKeyHasher>::with_hasher(
@@ -103,16 +105,16 @@ impl<'o, 'a> Assembled<'o, 'a> {
                 occupied_end = occupied_end.max(error.range.checked_shifted(base)?.end);
             }
             for &(at, key) in outline.keys.iter() {
-                let seen = siblings.entry(key).or_insert(0);
+                let seen = siblings.entry(key, alloc).or_insert(0);
                 let item = outline.items.get(at.at())?;
                 occupied_end = occupied_end.max(item.range.checked_shifted(base)?.end);
                 let own = item.disambiguator;
                 if *seen != own {
-                    disambiguators.push((ItemIndex(at.0.checked_add(items)?), *seen));
+                    disambiguators.push((ItemIndex(at.0.checked_add(items)?), *seen), alloc);
                 }
                 *seen = seen.checked_add(1)?;
             }
-            placed.push(Placed { base, items, attrs, outline });
+            placed.push(Placed { base, items, attrs, outline }, alloc);
             items = next_items;
             attrs = next_attrs;
             flags |= outline.flags;
@@ -230,13 +232,13 @@ impl<'o, 'a> Assembled<'o, 'a> {
     }
 
     /// The outline of the whole file, copied out: equal to the whole file's walk.
-    pub fn to_outline<'b>(&self) -> Outline<'b> using alloc: Alloc<'b> {
+    pub fn to_outline<'b>(&self, alloc: Alloc<'b>) -> Outline<'b> {
         let items = self.len().min(super::INITIAL_ROWS);
         let attrs = wide(self.attrs).min(super::INITIAL_ROWS);
         let mut out = Outline {
-            items: guard(Vec::with_capacity(items), alloc),
+            items: guard(Vec::with_capacity(items, alloc), alloc),
             topology: None,
-            attrs: guard(Vec::with_capacity(attrs), alloc),
+            attrs: guard(Vec::with_capacity(attrs, alloc), alloc),
             file_attrs: self
                 .parts
                 .first()
@@ -244,7 +246,7 @@ impl<'o, 'a> Assembled<'o, 'a> {
             errors: vector(alloc),
             messages: vector(alloc),
             keys: vector(alloc),
-            names: guard(Vec::with_capacity(items), alloc),
+            names: guard(Vec::with_capacity(items, alloc), alloc),
             file_names: self.parts.first().map_or_else(
                 || crate::names_digest::file_names_digest("", &[]),
                 |part| part.outline.file_names,
@@ -258,19 +260,21 @@ impl<'o, 'a> Assembled<'o, 'a> {
                 .first()
                 .map_or(parser::Extensions::NONE, |part| part.outline.extensions),
         };
-        out.items.extend_from_iter(self.items());
-        out.topology = Some(BpTree::from_items(&out.items));
+        out.items.extend_from_iter(self.items(), alloc);
+        out.topology = Some(BpTree::from_items(&out.items, alloc));
         for part in self.parts.iter() {
-            out.attrs.extend_from_slice(&part.outline.attrs);
+            out.attrs.extend_from_slice(&part.outline.attrs, alloc);
             // A names digest holds no position and no parent's place: a part's are the file's.
-            out.names.extend_from_slice(&part.outline.names);
+            out.names.extend_from_slice(&part.outline.names, alloc);
             out.keys.extend_from_iter(
                 part.outline.keys.iter().map(|&(at, key)| (ItemIndex(at.0.saturating_add(part.items)), key)),
+                alloc,
             );
         }
         for (error, message) in self.errors() {
             super::walk::push_error(
                 &mut out.errors, &mut out.messages, error.range, error.origin, message,
+                alloc,
             );
         }
         out

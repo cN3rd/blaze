@@ -376,11 +376,10 @@ fn expansion_path(outline: Outline<'_>, plant: impl Planted<ZirPlant>, alloc: Al
 }
 
 fn lower_expansion(expansion: &Expansion<'_>, fragment: Fragment, alloc: Alloc<'static>) -> Result<ZirSlab, Failure> {
-    with alloc = alloc {
-        ZirSlab::from_expansion(
-            expansion, Edition::Edition2021, Extensions::NONE, VerificationEnabled::Disabled, fragment,
-        ).map_err(|_| Failure::Expansion)
-    }
+    ZirSlab::from_expansion(
+        expansion, Edition::Edition2021, Extensions::NONE, VerificationEnabled::Disabled, fragment,
+        alloc,
+    ).map_err(|_| Failure::Expansion)
 }
 
 fn expansion_view<'a>(

@@ -336,10 +336,10 @@ pub fn validate_rule<A: Allocator + Copy>(
     let alloc = owner.handle();
     match *rule {
         RuleKind::TokenPattern { pattern, replace } => {
-            with alloc = alloc { with_token_pattern(pattern, replace, |_| Ok(())) }?;
+            ({ with_token_pattern(pattern, replace, |_| Ok(()), alloc) })?;
         }
         RuleKind::RenamePath { from, to } => {
-            with alloc = alloc { with_path_pattern(from, to, |_| Ok(())) }?;
+            ({ with_path_pattern(from, to, |_| Ok(()), alloc) })?;
         }
         RuleKind::StringLiteral { match_kind, replace_expr, .. } => {
             if matches!(match_kind, StringMatch::Prefix("")) {
@@ -379,26 +379,29 @@ pub fn apply_rule_to_file_in<A: Allocator + Copy>(
     let grant = owner.handle();
     let mut edits = scratch(grant);
     let output = alloc;
-    with alloc = grant {
+    { let alloc = grant;
         match *rule {
             RuleKind::TokenPattern { pattern, replace } => {
                 with_token_pattern(pattern, replace, |compiled| {
                     let tokens = tokenize_source(src, grant)?;
-                    with alloc = grant {
-                        find_token_pattern_edits(src, tokens.as_slice(), compiled, &mut edits, output)
+                    { let alloc = grant;
+                        find_token_pattern_edits(src, tokens.as_slice(), compiled, &mut edits, output, alloc)
                     }
-                })?;
+                },
+                alloc)?;
             }
             RuleKind::RenamePath { from, to } => {
                 with_path_pattern(from, to, |path_pat| {
                     let tokens = tokenize_source(src, grant)?;
                     let labels = argument_labels(src, tokens.as_slice(), grant)?;
-                    with alloc = grant {
+                    { let alloc = grant;
                         find_rename_path_edits(
                             src, tokens.as_slice(), labels.as_slice(), path_pat, to.trim(), &mut edits, output,
+                            alloc,
                         )
                     }
-                })?;
+                },
+                alloc)?;
             }
             RuleKind::StringLiteral { match_kind, replace_expr, skip_attrs } => {
                 if matches!(match_kind, StringMatch::Prefix("")) {
@@ -408,6 +411,7 @@ pub fn apply_rule_to_file_in<A: Allocator + Copy>(
                 let tokens = tokenize_source(src, grant)?;
                 find_string_literal_edits(
                     src, tokens.as_slice(), match_kind, replace_expr, skip_attrs, &mut edits, output,
+                    alloc,
                 )?;
             }
             RuleKind::Builtin(BuiltinRule::MigrateUsingAlloc) => {
@@ -415,6 +419,7 @@ pub fn apply_rule_to_file_in<A: Allocator + Copy>(
                 let labels = argument_labels(src, tokens.as_slice(), grant)?;
                 find_migrate_using_alloc_edits_depth(
                     src, tokens.as_slice(), labels.as_slice(), 0, tokens.len(), 0, &mut edits, output,
+                    alloc,
                 )?;
             }
         }
@@ -664,9 +669,9 @@ pub fn splice_span_edits<A: Allocator + Copy>(
 ) -> Result<SpliceOutcome<A>, CodemodError> {
     let owner = Erased::new(alloc);
     let mut hunks = MatchHunks { source: String::new_in(alloc), entries: Vec::new() };
-    with alloc = owner.handle() {
-        hunks.entries.try_reserve_exact(edits.len().min(INITIAL_EDIT_LIMIT))
-    }?;
+    ({ let alloc = owner.handle();
+        hunks.entries.try_reserve_exact(edits.len().min(INITIAL_EDIT_LIMIT), alloc)
+    })?;
     let mut newlines = src.match_indices('\n').peekable();
     let mut line_start = 0;
     let mut line = 1u32;
@@ -691,15 +696,16 @@ pub fn splice_span_edits<A: Allocator + Copy>(
                 end -= 1;
             }
             let replacement = String::try_from_str_in(replacement, alloc)?;
-            with alloc = owner.handle() {
+            ({ let alloc = owner.handle();
                 hunks.entries.try_push(MatchHunk {
                     line: first_line,
                     lines: first..end,
                     replacement,
                     byte_start,
                     byte_end,
-                })
-            }.map_err(|r| r.why)?;
+                },
+                alloc)
+            }).map_err(|r| r.why)?;
             Ok(())
         },
         alloc,
@@ -743,10 +749,10 @@ fn splice_range<'a, A: Allocator + Copy, E>(
     let owner = Erased::new(alloc);
     let mut order = scratch(owner.handle());
     if (1..edits.len()).any(|i| key(i - 1) > key(i)) {
-        with alloc = owner.handle() {
-            order.try_reserve_exact(edits.len().min(INITIAL_EDIT_LIMIT))?;
+        { let alloc = owner.handle();
+            order.try_reserve_exact(edits.len().min(INITIAL_EDIT_LIMIT), alloc)?;
             for i in 0..edits.len() {
-                order.try_push(i).map_err(|r| r.why)?;
+                order.try_push(i, alloc).map_err(|r| r.why)?;
             }
         }
         order.as_mut_slice().sort_unstable_by_key(|&i| key(i));
@@ -1006,7 +1012,7 @@ fn split_commas<'a>(
         if tok.kind == TokenKind::Comma && angle_depth == 0 {
             return_type = false;
             if i > seg_start {
-                with alloc = alloc { args.try_push(segment(seg_start, i)?) }.map_err(|r| r.why)?;
+                ({ args.try_push(segment(seg_start, i)?, alloc) }).map_err(|r| r.why)?;
             }
             seg_start = i + 1;
         }
@@ -1017,7 +1023,7 @@ fn split_commas<'a>(
         return Err(CodemodError::UnbalancedDelimiters { token_index: end_idx });
     }
     if end_idx > seg_start {
-        with alloc = alloc { args.try_push(segment(seg_start, end_idx)?) }.map_err(|r| r.why)?;
+        ({ args.try_push(segment(seg_start, end_idx)?, alloc) }).map_err(|r| r.why)?;
     }
 
     Ok(args)
@@ -1185,7 +1191,7 @@ fn tokenize_at<'a>(
         if !joint_with_prev {
             operator_start = start;
         }
-        with alloc = alloc {
+        ({
             out.try_push(SignificantToken {
                 kind: tok.kind,
                 start,
@@ -1193,11 +1199,12 @@ fn tokenize_at<'a>(
                 matching_close: usize::MAX,
                 in_attr: is_doc_comment(tok.kind),
                 joint_with_prev,
-            })
-        }.map_err(|r| r.why)?;
+            },
+            alloc)
+        }).map_err(|r| r.why)?;
 
         if let Some(expected_close) = close_for_open(tok.kind) {
-            with alloc = alloc { open_stack.try_push((idx, expected_close)) }.map_err(|r| r.why)?;
+            ({ open_stack.try_push((idx, expected_close), alloc) }).map_err(|r| r.why)?;
         } else if is_close_delim(tok.kind) {
             match open_stack.pop() {
                 Some((open_idx, expected)) if expected == tok.kind => {
@@ -1317,7 +1324,7 @@ fn argument_labels<'a>(
     alloc: Alloc<'a>,
 ) -> Result<LinearGuard<Vec<LexTok>, impl FnOnce(Vec<LexTok>) + 'a>, CodemodError> {
     let mut labels = scratch::<LexTok>(alloc);
-    with alloc = alloc { labels.try_resize(tokens.len(), LexTok { is_argument_label: false }) }?;
+    ({ labels.try_resize(tokens.len(), LexTok { is_argument_label: false }, alloc) })?;
     let mut open = 0usize;
     while let Some(&paren) = tokens.get(open) {
         // Matchers and templates can look like calls before macro expansion.
@@ -1535,7 +1542,8 @@ fn with_token_pattern(
     pattern: &str,
     replace: &str,
     visit: impl FnOnce(CompiledPattern<'_>) -> Result<(), CodemodError>,
-) -> Result<(), CodemodError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), CodemodError> {
     let ptoks = rule_tokens(pattern, false, alloc)?;
     if ptoks.is_empty() {
         return Err(CodemodError::EmptyPattern);
@@ -1559,8 +1567,8 @@ fn with_token_pattern(
                         return Err(CodemodError::InvalidMetavar { byte_offset: cur.start });
                     }
                 }
-                captures.try_push((name, elems.len())).map_err(|r| r.why)?;
-                elems.try_push(PatElem::Capture { slot: 0, kind }).map_err(|r| r.why)?;
+                captures.try_push((name, elems.len()), alloc).map_err(|r| r.why)?;
+                elems.try_push(PatElem::Capture { slot: 0, kind }, alloc).map_err(|r| r.why)?;
                 prev_literal = false;
                 continue;
             }
@@ -1572,7 +1580,8 @@ fn with_token_pattern(
             kind: cur.kind,
             text: tok_str(pattern, cur),
             joint_with_prev,
-        })
+        },
+        alloc)
         .map_err(|r| r.why)?;
         prev_literal = true;
     }
@@ -1613,7 +1622,7 @@ fn with_token_pattern(
             continue;
         }
         if pos < cur.start {
-            template.try_push(TemplatePart::Text(checked_span(replace, pos, cur.start)?)).map_err(|r| r.why)?;
+            template.try_push(TemplatePart::Text(checked_span(replace, pos, cur.start)?), alloc).map_err(|r| r.why)?;
         }
         let part = if let Some((name, _)) = placeholder(replace, rtoks.as_slice(), &mut j)? {
             let invalid = CodemodError::InvalidMetavar { byte_offset: cur.start };
@@ -1627,12 +1636,12 @@ fn with_token_pattern(
         } else {
             TemplatePart::Text("$")
         };
-        template.try_push(part).map_err(|r| r.why)?;
+        template.try_push(part, alloc).map_err(|r| r.why)?;
         pos = rtoks.as_slice().get(j - 1)
             .ok_or(CodemodError::InvalidMetavar { byte_offset: cur.start })?.end;
     }
     if pos < replace.len() {
-        template.try_push(TemplatePart::Text(checked_span(replace, pos, replace.len())?)).map_err(|r| r.why)?;
+        template.try_push(TemplatePart::Text(checked_span(replace, pos, replace.len())?), alloc).map_err(|r| r.why)?;
     }
     // Release parser scratch before tokenizing the file. The visitor only
     // borrows the two remaining buffers, including on error or unwind.
@@ -1761,7 +1770,8 @@ fn find_token_pattern_edits<A: Allocator + Copy>(
     compiled: CompiledPattern<'_>,
     edits: &mut Vec<Edit<A>>,
     output: A,
-) -> Result<(), CodemodError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), CodemodError> {
     let pat = compiled.elems;
     let mut bindings = scratch(alloc);
     let mut choices = scratch(alloc);
@@ -1780,6 +1790,7 @@ fn find_token_pattern_edits<A: Allocator + Copy>(
         choices.clear();
         let Some(end_tok) = match_pattern_at(
             src, tokens, pat, i, &mut bindings, &mut choices, &mut fuel,
+            alloc,
         )? else {
             i += 1;
             continue;
@@ -1826,7 +1837,7 @@ fn find_token_pattern_edits<A: Allocator + Copy>(
             replacement.try_push_str(text)?;
         }
         if src.get(byte_start..byte_end) != Some(replacement.as_str()) {
-            edits.try_push(Edit { byte_start, byte_end, replacement }).map_err(|r| r.why)?;
+            edits.try_push(Edit { byte_start, byte_end, replacement }, alloc).map_err(|r| r.why)?;
         }
         i = end_tok;
     }
@@ -1841,7 +1852,8 @@ fn match_pattern_at(
     bindings: &mut Vec<Binding>,
     choices: &mut Vec<Choice>,
     fuel: &mut usize,
-) -> Result<Option<usize>, CodemodError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<usize>, CodemodError> {
     let limit = CodemodError::PatternLimit { token_index: start };
     let mut p = 0usize;
     let mut t = start;
@@ -1872,7 +1884,7 @@ fn match_pattern_at(
             }
             PatElem::Capture { slot, kind } => {
                 let candidate = Choice { pat: p, start: t, end: t, units: 0, bound: bindings.len() };
-                if let Some(end) = capture_end(tokens, kind, retry.take().unwrap_or(candidate), choices)? {
+                if let Some(end) = capture_end(tokens, kind, retry.take().unwrap_or(candidate), choices, alloc)? {
                     let lo = tokens.get(t).map_or(src.len(), |tok| tok.start);
                     let hi = if end == t {
                         lo
@@ -1887,7 +1899,7 @@ fn match_pattern_at(
                             false
                         }
                     } else {
-                        bindings.try_push(Binding { start: lo, end: hi, used: false }).map_err(|r| r.why)?;
+                        bindings.try_push(Binding { start: lo, end: hi, used: false }, alloc).map_err(|r| r.why)?;
                         true
                     };
                     if matched {
@@ -1914,7 +1926,8 @@ fn capture_end(
     kind: CaptureKind,
     choice: Choice,
     choices: &mut Vec<Choice>,
-) -> Result<Option<usize>, CodemodError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<usize>, CodemodError> {
     let Choice { start, mut end, mut units, .. } = choice;
     let limit = CodemodError::PatternLimit { token_index: start };
     if kind == CaptureKind::Variadic {
@@ -1929,7 +1942,7 @@ fn capture_end(
                 Some(end + 1)
             };
             if let Some(next) = next {
-                choices.try_push(Choice { end: next, units: units + 1, ..choice }).map_err(|r| r.why)?;
+                choices.try_push(Choice { end: next, units: units + 1, ..choice }, alloc).map_err(|r| r.why)?;
             }
         }
         return Ok(Some(end));
@@ -1964,7 +1977,7 @@ fn capture_end(
         }
     }
     if units > 1 {
-        choices.try_push(Choice { end: end - 3, units: units - 1, ..choice }).map_err(|r| r.why)?;
+        choices.try_push(Choice { end: end - 3, units: units - 1, ..choice }, alloc).map_err(|r| r.why)?;
     }
     Ok(Some(end))
 }
@@ -1983,7 +1996,8 @@ fn with_path_pattern(
     from: &str,
     to: &str,
     visit: impl FnOnce(PathPattern<'_>) -> Result<(), CodemodError>,
-) -> Result<(), CodemodError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), CodemodError> {
     if to.trim().is_empty() {
         return Err(CodemodError::EmptyReplacementPath);
     }
@@ -1999,7 +2013,7 @@ fn with_path_pattern(
     let start = path_start(slice)?;
     let mut segments = scratch(alloc);
     for &seg in slice.iter().skip(start).step_by(3) {
-        segments.try_push(tok_str(from, seg)).map_err(|r| r.why)?;
+        segments.try_push(tok_str(from, seg), alloc).map_err(|r| r.why)?;
     }
     drop(toks);
     visit(PathPattern {
@@ -2040,7 +2054,8 @@ fn find_rename_path_edits<A: Allocator + Copy>(
     to: &str,
     edits: &mut Vec<Edit<A>>,
     output: A,
-) -> Result<(), CodemodError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), CodemodError> {
     let segs = pat.segments;
     let Some(&first_seg) = segs.first() else {
         return Ok(());
@@ -2152,7 +2167,7 @@ fn find_rename_path_edits<A: Allocator + Copy>(
             }
             if src.get(byte_start..byte_end) != Some(replacement.as_str()) {
                 edits
-                    .try_push(Edit { byte_start, byte_end, replacement })
+                    .try_push(Edit { byte_start, byte_end, replacement }, alloc)
                     .map_err(|r| r.why)?;
             }
             i = pos;
@@ -2176,7 +2191,8 @@ fn find_string_literal_edits<A: Allocator + Copy>(
     skip_attrs: bool,
     edits: &mut Vec<Edit<A>>,
     output: A,
-) -> Result<(), CodemodError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), CodemodError> {
     let mut decoded = LinearGuard::new(cap::String::new(), move |s| s.drop_with(alloc));
 
     for &tok in tokens {
@@ -2191,7 +2207,7 @@ fn find_string_literal_edits<A: Allocator + Copy>(
             continue;
         }
         decoded.clear();
-        if !decode_rust_string_literal(raw, kind, &mut decoded)? {
+        if !decode_rust_string_literal(raw, kind, &mut decoded, alloc)? {
             continue;
         }
 
@@ -2216,7 +2232,8 @@ fn find_string_literal_edits<A: Allocator + Copy>(
                     byte_start: tok.start,
                     byte_end: tok.end,
                     replacement,
-                })
+                },
+                alloc)
                 .map_err(|r| r.why)?;
         }
     }
@@ -2228,7 +2245,8 @@ fn decode_rust_string_literal(
     raw: &str,
     kind: LiteralKind,
     out: &mut cap::String,
-) -> Result<bool, CodemodError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, CodemodError> {
     match kind {
         LiteralKind::RawStr { n_hashes: Some(n) } => {
             let hashes = usize::from(n);
@@ -2246,9 +2264,9 @@ fn decode_rust_string_literal(
                     if chars.next() != Some('\n') {
                         return Ok(false);
                     }
-                    out.try_push('\n')?;
+                    out.try_push('\n', alloc)?;
                 } else {
-                    out.try_push(ch)?;
+                    out.try_push(ch, alloc)?;
                 }
             }
             Ok(true)
@@ -2266,24 +2284,24 @@ fn decode_rust_string_literal(
                     if chars.next() != Some('\n') {
                         return Ok(false);
                     }
-                    out.try_push('\n')?;
+                    out.try_push('\n', alloc)?;
                     continue;
                 }
                 if ch != '\\' {
-                    out.try_push(ch)?;
+                    out.try_push(ch, alloc)?;
                     continue;
                 }
                 let Some(esc) = chars.next() else {
                     return Ok(false);
                 };
                 match esc {
-                    'n' => out.try_push('\n')?,
-                    'r' => out.try_push('\r')?,
-                    't' => out.try_push('\t')?,
-                    '\\' => out.try_push('\\')?,
-                    '\'' => out.try_push('\'')?,
-                    '"' => out.try_push('"')?,
-                    '0' => out.try_push('\0')?,
+                    'n' => out.try_push('\n', alloc)?,
+                    'r' => out.try_push('\r', alloc)?,
+                    't' => out.try_push('\t', alloc)?,
+                    '\\' => out.try_push('\\', alloc)?,
+                    '\'' => out.try_push('\'', alloc)?,
+                    '"' => out.try_push('"', alloc)?,
+                    '0' => out.try_push('\0', alloc)?,
                     '\n' | '\r' => {
                         if esc == '\r' && chars.next() != Some('\n') {
                             return Ok(false);
@@ -2314,7 +2332,7 @@ fn decode_rust_string_literal(
                             return Ok(false);
                         }
                         if let Some(c) = char::from_u32(val) {
-                            out.try_push(c)?;
+                            out.try_push(c, alloc)?;
                         }
                     }
                     'u' => {
@@ -2350,7 +2368,7 @@ fn decode_rust_string_literal(
                         let Some(c) = char::from_u32(code) else {
                             return Ok(false);
                         };
-                        out.try_push(c)?;
+                        out.try_push(c, alloc)?;
                     }
                     _ => return Ok(false),
                 }
@@ -2694,7 +2712,7 @@ fn use_tree_imports(
                     None
                 }
             });
-            with alloc = alloc { parents.try_push(matched) }.map_err(|r| r.why)?;
+            ({ parents.try_push(matched, alloc) }).map_err(|r| r.why)?;
         } else {
             if let Some(pos) = prefix {
                 if pos == path_len + 2 {
@@ -3233,7 +3251,8 @@ fn rewrite_migrate_subrange<A: Allocator + Copy>(
     byte_end: usize,
     depth: usize,
     output: A,
-) -> Result<String<A>, CodemodError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<String<A>, CodemodError> {
     let mut sub_edits = scratch(alloc);
     if depth >= MAX_MIGRATE_DEPTH {
         return Err(CodemodError::MigrationLimit);
@@ -3247,6 +3266,7 @@ fn rewrite_migrate_subrange<A: Allocator + Copy>(
         depth + 1,
         &mut sub_edits,
         output,
+        alloc,
     )?;
     splice_range(
         src,
@@ -3292,7 +3312,8 @@ fn find_migrate_using_alloc_edits_depth<A: Allocator + Copy>(
     depth: usize,
     edits: &mut Vec<SpanEdit<A>>,
     output: A,
-) -> Result<(), CodemodError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), CodemodError> {
     let clamped_end = end_idx.min(tokens.len());
     let mut i = start_idx;
     // Successful generic matches advance past the entire range. Bound repeated
@@ -3353,6 +3374,7 @@ fn find_migrate_using_alloc_edits_depth<A: Allocator + Copy>(
                 let kept = rewrite_migrate_subrange(
                     src, tokens, labels, open_idx + 1, kept_end, name.end,
                     tokens.get(kept_end).ok_or(invalid)?.start, depth, output,
+                    alloc,
                 )?;
                 repl.try_push_str(kept.as_str())?;
                 append_migration_comments(src, tokens.get(kept_end..=close_idx).ok_or(invalid)?, &mut repl)?;
@@ -3361,7 +3383,8 @@ fn find_migrate_using_alloc_edits_depth<A: Allocator + Copy>(
                         byte_start: name.start,
                         byte_end: tokens.get(close_idx).ok_or(invalid)?.start,
                         replacement: repl,
-                    })
+                    },
+                    alloc)
                     .map_err(|r| r.why)?;
                 i = close_idx + 1;
                 continue;
@@ -3391,7 +3414,8 @@ fn find_migrate_using_alloc_edits_depth<A: Allocator + Copy>(
                     byte_start: tok.start,
                     byte_end: tokens.get(i + 2).ok_or(invalid)?.end,
                     replacement,
-                })
+                },
+                alloc)
                 .map_err(|r| r.why)?;
             i += 3;
             continue;
@@ -3476,6 +3500,7 @@ fn find_migrate_using_alloc_edits_depth<A: Allocator + Copy>(
                                 arg.byte_end,
                                 depth,
                                 output,
+                                alloc,
                             )?;
                             repl.try_push_str(rewritten.as_str())?;
                             wrote += 1;
@@ -3488,7 +3513,8 @@ fn find_migrate_using_alloc_edits_depth<A: Allocator + Copy>(
                             byte_start: tok.start,
                             byte_end: tokens.get(gt_idx).ok_or(invalid)?.end,
                             replacement: repl,
-                        })
+                        },
+                        alloc)
                         .map_err(|r| r.why)?;
                     i = gt_idx + 1;
                     continue;
@@ -3501,7 +3527,8 @@ fn find_migrate_using_alloc_edits_depth<A: Allocator + Copy>(
                         byte_start: tok.start,
                         byte_end: tok.end,
                         replacement: repl,
-                    })
+                    },
+                    alloc)
                     .map_err(|r| r.why)?;
                 i += 1;
                 continue;

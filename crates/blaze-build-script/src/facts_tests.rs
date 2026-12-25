@@ -319,7 +319,7 @@ fn fact_shim_requires_searchable_probe_rows() {
     let alloc = Alloc::global();
     let mut empty = GuardedVec::new_in(alloc);
     encode_probes("", &Table::EMPTY, &mut empty);
-    let (host, rows) = (with alloc = alloc { decode_probes(empty.as_slice()) }).required("no-probe run");
+    let (host, rows) = ({ decode_probes(empty.as_slice(), alloc) }).required("no-probe run");
     assert!(host.is_empty() && rows.is_empty());
     let first = Row { key: blaze_ids::ContentId([1; 32]), accepted: true };
     for second in [
@@ -328,7 +328,7 @@ fn fact_shim_requires_searchable_probe_rows() {
     ] {
         let mut bytes = GuardedVec::new_in(alloc);
         encode_probes("aarch64-apple-darwin", &Table { rows: &[first, second] }, &mut bytes);
-        assert_eq!((with alloc = alloc { decode_probes(bytes.as_slice()) }).err(), Some(ShimError::Probes));
+        assert_eq!(({ decode_probes(bytes.as_slice(), alloc) }).err(), Some(ShimError::Probes));
     }
 }
 
@@ -387,22 +387,22 @@ fn facts_compiler_identity() {
 /// The record subjects: the whole question, one field per line, the program by name.
 #[test]
 fn facts_subjects() {
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         let pkg: &[&str] = &["--modversion", "libusb-1.0"];
-        assert_eq!(subject(&Fact::PkgConfig { args: pkg }).as_str(), "pkg-config\n--modversion\nlibusb-1.0");
-        assert_eq!(subject(&Fact::PkgConfig { args: &[] }).as_str(), "pkg-config");
+        assert_eq!(subject(&Fact::PkgConfig { args: pkg }, alloc).as_str(), "pkg-config\n--modversion\nlibusb-1.0");
+        assert_eq!(subject(&Fact::PkgConfig { args: &[] }, alloc).as_str(), "pkg-config");
         assert_eq!(
-            subject(&Fact::PkgConfig { args: &["--libs", "glib-2.0 >= 2.56"] }).as_str(),
+            subject(&Fact::PkgConfig { args: &["--libs", "glib-2.0 >= 2.56"] }, alloc).as_str(),
             "pkg-config\n--libs\nglib-2.0 >= 2.56"
         );
-        assert_eq!(subject(&Fact::SwVers { args: &["-productVersion"] }).as_str(), "sw_vers\n-productVersion");
-        assert_eq!(subject(&Fact::CompilerVersion { program: "/usr/bin/clang", arg: "--version" }).as_str(), "cc-version\nclang\n--version");
+        assert_eq!(subject(&Fact::SwVers { args: &["-productVersion"] }, alloc).as_str(), "sw_vers\n-productVersion");
+        assert_eq!(subject(&Fact::CompilerVersion { program: "/usr/bin/clang", arg: "--version" }, alloc).as_str(), "cc-version\nclang\n--version");
         assert_eq!(
-            subject(&Fact::RustcPrintTargetFeatures { target: Some("aarch64-unknown-linux-gnu") }).as_str(),
+            subject(&Fact::RustcPrintTargetFeatures { target: Some("aarch64-unknown-linux-gnu") }, alloc).as_str(),
             "rustc\n--print\ntarget-features\n--target\naarch64-unknown-linux-gnu"
         );
         assert_eq!(
-            subject(&Fact::RustcPrintTargetFeatures { target: None }).as_str(),
+            subject(&Fact::RustcPrintTargetFeatures { target: None }, alloc).as_str(),
             "rustc\n--print\ntarget-features"
         );
     }

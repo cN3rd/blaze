@@ -183,7 +183,7 @@ fn refusals_name_their_offset() {
 mod reference {
     use core::str::Split;
 
-    pub fn matches(pattern: &str, path: &str) -> bool {
+    pub(super) fn matches(pattern: &str, path: &str) -> bool {
         let mut names = path.split('/');
         if path.is_empty() {
             let _empty = names.next();
@@ -262,14 +262,14 @@ fn long_anchored_suffixes_and_disjoint_star_runs() {
     let a = storage.handle();
     let mut pattern = LinearGuard::new(cap::String::new(), move |s| s.drop_with(a));
     let mut longer = LinearGuard::new(cap::String::new(), move |s| s.drop_with(a));
-    with alloc = a {
-        pattern.push_str("**/");
+    { let alloc = a;
+        pattern.push_str("**/", alloc);
         for _ in 0..16_384 {
-            pattern.push_str("a/");
-            longer.push_str("a/a/");
+            pattern.push_str("a/", alloc);
+            longer.push_str("a/a/", alloc);
         }
-        pattern.push('b');
-        longer.push('c');
+        pattern.push('b', alloc);
+        longer.push('c', alloc);
     };
     assert!(pat(&pattern).matches(pattern.strip_prefix("**/").unwrap()));
     assert!(!pat(&pattern).matches(&longer));

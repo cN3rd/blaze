@@ -182,7 +182,8 @@ pub fn resolve_path<'a>(
     checkout_root: &str,
     temp_dir: &str,
     out: &'a mut String,
-) -> Where<'a> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Where<'a> {
     out.clear();
     if raw.is_empty() {
         return Where::Outside("");
@@ -199,10 +200,8 @@ pub fn resolve_path<'a>(
                     out.clear();
                 }
             } else {
-                with alloc = alloc {
-                    out.push('/');
-                    out.push_str(seg);
-                }
+                out.push('/', alloc);
+                out.push_str(seg, alloc);
             }
         }
     };
@@ -213,7 +212,7 @@ pub fn resolve_path<'a>(
         push_part(raw);
     }
     if out.is_empty() {
-        out.push('/');
+        out.push('/', alloc);
     }
 
     match out.as_str() {
@@ -782,28 +781,28 @@ mod tests {
         let cwd = "/Users/dev/worktrees/wt-a/crates/foo";
         let temp = "/tmp/blaze-test/row-0";
         let grant = blaze_own::testing::heap().alloc();
-        with alloc = grant {
+        { let alloc = grant;
             let mut buf = LinearGuard::new(String::new(), |v| v.drop_with(grant));
 
-            assert_eq!(resolve_path("../bar/./fixtures//a.json", cwd, root, temp, &mut buf), Where::Root("crates/bar/fixtures/a.json"));
+            assert_eq!(resolve_path("../bar/./fixtures//a.json", cwd, root, temp, &mut buf, alloc), Where::Root("crates/bar/fixtures/a.json"));
             assert!(is_valid_checkout_rel_path("crates/bar/fixtures/a.json"));
             assert!(!is_valid_checkout_rel_path("/Users/dev/worktrees/wt-a/Cargo.toml"));
             assert!(!is_valid_checkout_rel_path("../escape"));
 
-            assert_eq!(resolve_path("/Users/dev/worktrees/wt-a/Cargo.toml", cwd, root, temp, &mut buf), Where::Root("Cargo.toml"));
-            assert_eq!(resolve_path("/Users/dev/worktrees/wt-a", cwd, root, temp, &mut buf), Where::Root(""));
-            assert_eq!(resolve_path("/tmp/blaze-test/row-0/scratch.bin", cwd, root, temp, &mut buf), Where::Temp);
-            assert_eq!(resolve_path("/dev/null", cwd, root, temp, &mut buf), Where::Constant);
-            assert_eq!(resolve_path("/dev/urandom", cwd, root, temp, &mut buf), Where::Random);
-            assert_eq!(resolve_path("/etc/hosts", cwd, root, temp, &mut buf), Where::Outside("/etc/hosts"));
+            assert_eq!(resolve_path("/Users/dev/worktrees/wt-a/Cargo.toml", cwd, root, temp, &mut buf, alloc), Where::Root("Cargo.toml"));
+            assert_eq!(resolve_path("/Users/dev/worktrees/wt-a", cwd, root, temp, &mut buf, alloc), Where::Root(""));
+            assert_eq!(resolve_path("/tmp/blaze-test/row-0/scratch.bin", cwd, root, temp, &mut buf, alloc), Where::Temp);
+            assert_eq!(resolve_path("/dev/null", cwd, root, temp, &mut buf, alloc), Where::Constant);
+            assert_eq!(resolve_path("/dev/urandom", cwd, root, temp, &mut buf, alloc), Where::Random);
+            assert_eq!(resolve_path("/etc/hosts", cwd, root, temp, &mut buf, alloc), Where::Outside("/etc/hosts"));
             let host = "/private/Users/dev/worktrees/wt-a/Cargo.toml";
-            assert_eq!(resolve_path(host, cwd, root, temp, &mut buf), Where::Outside(host));
+            assert_eq!(resolve_path(host, cwd, root, temp, &mut buf, alloc), Where::Outside(host));
             let scratch = "/private/tmp/blaze-test/row-0/scratch.bin";
             let expected = if cfg!(target_os = "macos") { Where::Temp } else { Where::Outside(scratch) };
-            assert_eq!(resolve_path(scratch, cwd, root, temp, &mut buf), expected);
+            assert_eq!(resolve_path(scratch, cwd, root, temp, &mut buf, alloc), expected);
             let file = "/tmp/wt/src/a.rs";
             let expected = if cfg!(target_os = "macos") { Where::Root("src/a.rs") } else { Where::Outside(file) };
-            assert_eq!(resolve_path(file, cwd, "/private/tmp/wt", temp, &mut buf), expected);
+            assert_eq!(resolve_path(file, cwd, "/private/tmp/wt", temp, &mut buf, alloc), expected);
         }
     }
 

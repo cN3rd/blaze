@@ -24,7 +24,7 @@ pub struct Extra<'a> {
 
 impl<'a> Extra<'a> {
     /// The layout's target; `root` is its root relative to the package's directory.
-    pub fn of(target: &blaze_manifest::layout::ExtraTarget<'_>, root: Text<'a>) -> Extra<'a> using alloc: Alloc<'a> {
+    pub fn of(target: &blaze_manifest::layout::ExtraTarget<'_>, root: Text<'a>, alloc: Alloc<'a>) -> Extra<'a> {
         Extra {
             kind: target.kind,
             name: String::from_str_in(&target.name, alloc),

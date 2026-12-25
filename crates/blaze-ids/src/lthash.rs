@@ -122,8 +122,8 @@ impl LtHashSet {
         LtHash16::of_item("blaze v2 lthash16 member 1", &id.0)
     }
 
-    pub fn insert(&mut self, id: ContentId) -> bool using alloc: Alloc<'_> {
-        if !self.members.insert(id) {
+    pub fn insert(&mut self, id: ContentId, alloc: Alloc<'_>) -> bool {
+        if !self.members.insert(id, alloc) {
             return false;
         }
         self.state.add_item(&Self::item(&id));
@@ -184,9 +184,9 @@ impl LtHashMap {
     }
 
     /// Returns whether the binding changed. Both IDs belong to the same framed item.
-    pub fn insert(&mut self, key: ContentId, value: ContentId) -> bool using alloc: Alloc<'_> {
+    pub fn insert(&mut self, key: ContentId, value: ContentId, alloc: Alloc<'_>) -> bool {
         let item = || LtHash16::of_parts("blaze v2 lthash16 binding 1", &[&key.0, &value.0]);
-        match self.entries.entry(key) {
+        match self.entries.entry(key, alloc) {
             Entry::Occupied(entry) => {
                 let (previous, old) = entry.into_mut();
                 if *previous == value {
@@ -364,18 +364,18 @@ mod tests {
         let a = ContentId([1; 32]);
         let b = ContentId([2; 32]);
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let mut set = LtHashSet::new();
-            assert!(set.insert(a));
-            assert!(set.insert(b));
-            assert!(!set.insert(a));
+            assert!(set.insert(a, alloc));
+            assert!(set.insert(b, alloc));
+            assert!(!set.insert(a, alloc));
             assert!(set.remove(&a));
             assert!(!set.remove(&a));
             assert_eq!(set.len(), 1);
             assert!(set.contains(&b));
             assert!(!set.contains(&a));
             let mut fresh = LtHashSet::new();
-            assert!(fresh.insert(b));
+            assert!(fresh.insert(b, alloc));
             assert_eq!(set.state(), fresh.state());
             assert_eq!(set.finalize("set"), fresh.finalize("set"));
             set.clear();
@@ -392,25 +392,25 @@ mod tests {
         let b = ContentId([2; 32]);
         let c = ContentId([3; 32]);
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let mut map = LtHashMap::new();
-            assert!(map.insert(a, b));
-            assert!(map.insert(b, c));
-            assert!(map.insert(c, a));
-            assert!(map.insert(a, a));
-            assert!(!map.insert(a, a));
+            assert!(map.insert(a, b, alloc));
+            assert!(map.insert(b, c, alloc));
+            assert!(map.insert(c, a, alloc));
+            assert!(map.insert(a, a, alloc));
+            assert!(!map.insert(a, a, alloc));
             assert!(map.remove(&c));
             assert!(!map.remove(&c));
             assert_eq!(map.len(), 2);
             assert!(map.contains_key(&a));
             assert!(!map.contains_key(&c));
             let mut fresh = LtHashMap::new();
-            assert!(fresh.insert(b, c));
-            assert!(fresh.insert(a, a));
+            assert!(fresh.insert(b, c, alloc));
+            assert!(fresh.insert(a, a, alloc));
             assert_eq!(map.state(), fresh.state());
             assert_eq!(map.finalize("map"), fresh.finalize("map"));
-            assert!(map.insert(a, c));
-            assert!(map.insert(b, a));
+            assert!(map.insert(a, c, alloc));
+            assert!(map.insert(b, a, alloc));
             assert_ne!(map.state(), fresh.state());
             map.clear();
             assert!(map.is_empty());

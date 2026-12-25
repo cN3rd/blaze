@@ -161,9 +161,9 @@ impl<'u> LinearMethods<'u> {
         Self { functions: Vec::new(), evidence: BTreeMap::new() }
     }
 
-    pub(crate) fn finish(self) using alloc: Alloc<'_> {
-        self.functions.free();
-        self.evidence.free();
+    pub(crate) fn finish(self, alloc: Alloc<'_>) {
+        self.functions.free(alloc);
+        self.evidence.free(alloc);
     }
 
     fn function(&self) -> usize {
@@ -220,8 +220,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     ///
     /// Uses lex-time `TF_IN_LOOP` / `TF_AFTER_DOT` / `TF_IN_ATTR` flags + O(1) `match_pos` +
     /// shared `is_locally_allowed` so non-method / non-loop tokens take a single bit test.
-    pub(crate) fn linear_method_event(&mut self, i: usize, tok: Tok, state: &mut LinearMethods<'u>)
-    -> Result<(), LintError> using alloc: Alloc<'_> {
+    pub(crate) fn linear_method_event(&mut self, i: usize, tok: Tok, state: &mut LinearMethods<'u>, alloc: Alloc<'_>)
+    -> Result<(), LintError> {
         match tok.k {
             K::Ident if tok.word() == W_FN && !tok.after_dot() && !tok.in_attr() => {
                 let view = View {
@@ -233,7 +233,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     scope: self.scope,
                 };
                 if let Some((_, _, _, close)) = find_fn_parts(&view, i) {
-                    state.functions.try_push(close)?;
+                    state.functions.try_push(close, alloc)?;
                 }
             }
             K::P(b'}') if state.functions.last() == Some(&i) => {
@@ -242,11 +242,11 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             K::Ident if tok.in_attr() || tok.in_comptime() => {}
             K::Ident => {
                 if tok.in_loop() && tok.after_dot() && !tok.in_attr() {
-                    self.check_linear_method(i, tok, tok_str(self.text, tok), state)?;
+                    self.check_linear_method(i, tok, tok_str(self.text, tok), state, alloc)?;
                 }
                 if let Some(kind) = binding_kind(self.text, self.toks, self.match_pos, i) {
                     let key = (tok_str(self.text, tok), kind, state.function());
-                    let _previous = state.evidence.try_insert(key, ())?;
+                    let _previous = state.evidence.try_insert(key, (), alloc)?;
                 }
             }
             K::Raw | K::Life | K::Int | K::Float | K::Lit | K::P(_) | K::Hole | K::Other => {}
@@ -271,8 +271,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     }
 
     /// Checks a method call token `tok` (`w`, preceded by a single `.`) inside a loop.
-    fn check_linear_method(&mut self, i: usize, tok: Tok, w: &str, state: &LinearMethods<'u>)
-    -> Result<(), LintError> using alloc: Alloc<'_> {
+    fn check_linear_method(&mut self, i: usize, tok: Tok, w: &str, state: &LinearMethods<'u>, alloc: Alloc<'_>)
+    -> Result<(), LintError> {
         let Some(dot_idx) = i.checked_sub(1) else { return Ok(()) };
         let dot = self.toks[dot_idx];
         let next_open = self.toks.get(i + 1).is_some_and(|n| is_punct(*n, b'('));
@@ -289,7 +289,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     range: Span::new(dot.start, tok.end),
                     arg: None,
                     plan: Plan::None,
-                })?;
+                },
+                alloc)?;
             }
             // `.insert(0, ..)` on non-Map/Set receivers.
             "insert" if next_open => {
@@ -308,7 +309,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         range: Span::new(dot.start, comma.end),
                         arg: None,
                         plan: Plan::None,
-                    })?;
+                    },
+                    alloc)?;
                 }
             }
             // `.remove(0)` (literal `0`, never `&0`) on non-Map/Set receivers.
@@ -325,7 +327,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         range: Span::new(dot.start, close.end),
                         arg: None,
                         plan: Plan::None,
-                    })?;
+                    },
+                    alloc)?;
                 }
             }
             // find_map and all occur in existing core loops (expand/extent and launch/record).
@@ -347,7 +350,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         range: Span::new(self.toks[root].start, tok.end),
                         arg: None,
                         plan: Plan::None,
-                    })?;
+                    },
+                    alloc)?;
                 }
             }
             // Blaze-own's explicit linear scan `.scan_for(..)`.
@@ -361,7 +365,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     range: Span::new(dot.start, tok.end),
                     arg: None,
                     plan: Plan::None,
-                })?;
+                },
+                alloc)?;
             }
             // `.contains(..)` ONLY when the receiver is provably a local Vec/slice (never Map/Set/unknown).
             "contains" if next_open => {
@@ -372,7 +377,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         range: Span::new(dot.start, tok.end),
                         arg: None,
                         plan: Plan::None,
-                    })?;
+                    },
+                    alloc)?;
                 }
             }
             _ => {}

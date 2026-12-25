@@ -51,7 +51,7 @@ use core::hash::{Hash, Hasher};
 use crate::lower::{CallBounds, Facts, Form, Lower, MOST_POSITIONS, OutlivesType, Plant, Refusal, SigLife, TyD};
 use crate::relate::StructuralHash;
 
-pub use blaze_typeck::borrow_air::ParamOrigin;
+pub(super) use blaze_typeck::borrow_air::ParamOrigin;
 
 /// Body types index the laid signature. Once an equality is followed both
 /// the type and its region column come from the owner's clause instead.

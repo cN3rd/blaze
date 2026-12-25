@@ -417,7 +417,7 @@ fn form_of(id: TypeId, name: &'static str, align: usize) -> Form {
         None => refuse(name, "is not sized"),
     };
     // TypeKind is non-exhaustive. Only recognized layouts can be read directly.
-    let kind = &id.info().kind;
+    let kind = &id.info();
     if let TypeKind::Bool = kind {
         return Form::Bool;
     }

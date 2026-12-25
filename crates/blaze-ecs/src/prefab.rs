@@ -75,7 +75,7 @@ impl TreeSpawner {
     /// Free all backing buffers via `using alloc: Alloc<'_>`.
     #[inline]
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 }
@@ -127,7 +127,7 @@ impl TreeInstance {
     /// Free the handle's metadata buffers (the spawned entities remain live in `World`).
     #[inline]
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 }
@@ -149,8 +149,9 @@ pub(crate) trait AnyTemplateApply<'a> {
         world: &mut World<'a>,
         root: Entity,
         target: Entity,
+        alloc: Alloc<'a>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'a>;
+;
 }
 
 struct TypedTemplateApply<Prop: 'static, Out: 'static, F: Fn(&Prop) -> Out> {
@@ -166,13 +167,14 @@ impl<'a, Prop: 'static, Out: 'static, F: Fn(&Prop) -> Out> AnyTemplateApply<'a>
         world: &mut World<'a>,
         root: Entity,
         target: Entity,
+        alloc: Alloc<'a>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
-        let Some(prop_ref) = world.get_inherited::<Prop>(root)? else {
+{
+        let Some(prop_ref) = world.get_inherited::<Prop>(root, alloc)? else {
             return Ok(());
         };
         let computed = (self.compute)(prop_ref);
-        world.set_immediate(target, computed)
+        world.set_immediate(target, computed, alloc)
     }
 }
 
@@ -211,9 +213,10 @@ pub(crate) fn push_template_rule<'a, Prop: 'static, Out: 'static, F: Fn(&Prop) -
     prop_cid: ComponentId,
     slot_name: &str,
     compute: F,
+    alloc: Alloc<'a>,
 ) -> Result<(), EcsError>
-using alloc: Alloc<'a> {
-    let name = guard(CapString::try_from_str(slot_name)?, alloc);
+{
+    let name = guard(CapString::try_from_str(slot_name, alloc)?, alloc);
     let boxed: OwnBox<TypedTemplateApply<Prop, Out, F>, Alloc<'a>> =
         OwnBox::try_new_in(TypedTemplateApply { compute, _marker: PhantomData }, alloc)
             .map_err(|r| EcsError::Alloc(r.why))?;
@@ -224,5 +227,5 @@ using alloc: Alloc<'a> {
         slot_name: dismiss(name),
         applier: Some(applier),
     };
-    push_linear_in(rules, rule)
+    push_linear_in(rules, rule, alloc)
 }

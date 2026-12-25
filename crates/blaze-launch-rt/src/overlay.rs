@@ -179,7 +179,7 @@ pub unsafe fn apply_overlay_from_paths(
 
     let exe_path = std::env::current_exe().map_err(StartupOverlayError::CurrentExe)?;
     let alloc = crate::PROCESS_ALLOC.handle();
-    let bytes = with alloc = alloc { blaze_own::cap::Vec::try_from_elem(0u8, 64 * 1024) }
+    let bytes = { blaze_own::cap::Vec::try_from_elem(0u8, 64 * 1024, alloc) }
         .map_err(|cause| StartupOverlayError::Plan(OverlayApplyError::Allocation { what: "executable header", cause }))?;
     let mut exe_head = crate::guarded::guard(bytes, alloc);
     let read_error = |error| StartupOverlayError::ReadCurrentExe { path: exe_path.clone(), error };
@@ -523,7 +523,7 @@ impl GotPageRwGuard {
     ) -> Result<Self, StartupOverlayError> {
         let mask = !(page_size - 1);
         let alloc = crate::PROCESS_ALLOC.handle();
-        let pages = with alloc = alloc { blaze_own::cap::Vec::try_with_capacity(swaps.len()) }
+        let pages = { blaze_own::cap::Vec::try_with_capacity(swaps.len(), alloc) }
             .map_err(|cause| StartupOverlayError::Plan(OverlayApplyError::Allocation { what: "GOT pages", cause }))?;
         let mut guard = Self { pages: crate::guarded::guard(pages, alloc), unlocked: 0, page_size };
         let addrs = &mut guard.pages.get_mut().0;
@@ -533,7 +533,7 @@ impl GotPageRwGuard {
             let ptr = NonNull::new(core::ptr::with_exposed_provenance_mut::<u8>(page_addr)).ok_or(
                 StartupOverlayError::MprotectFailed { addr: page_addr, len: page_size, errno: 14 },
             )?;
-            with alloc = alloc { addrs.push(ptr); }
+            addrs.push(ptr, alloc);
         }
         // Swaps are in symbol order. Avoid scanning all prior pages for each slot.
         addrs.sort_unstable();
@@ -671,8 +671,8 @@ mod tests {
         entry: OverlayEntryIn<'_>,
     ) -> crate::guarded::Guarded<'static, blaze_own::cap::Vec<u8>> {
         let alloc = blaze_own::testing::heap().alloc();
-        let bytes = with alloc = alloc {
-            encode_overlay(slots.platform(), slots.binary_uuid(), slots.generation(), &[entry])
+        let bytes = {
+            encode_overlay(slots.platform(), slots.binary_uuid(), slots.generation(), &[entry], alloc)
                 .expect("encode BZOV01")
         };
         crate::guarded::guard(bytes, alloc)
@@ -681,16 +681,14 @@ mod tests {
     fn make_const_fn(platform: Platform, val: u16) -> blaze_tier::record::RecordBytes<'static> {
         let alloc = blaze_own::testing::heap().alloc();
         let mut rec = Emitted::new_in(alloc);
-        with alloc = alloc {
-            if platform.is_x86_64() {
-                rec.code.push(0xB8); // mov eax, imm32
-                rec.code.extend_from_slice(&u32::from(val).to_le_bytes());
-                rec.code.push(0xC3); // ret
-            } else {
-                let mov = 0x5280_0000u32 | (u32::from(val) << 5); // mov w0, #imm16
-                rec.code.extend_from_slice(&mov.to_le_bytes());
-                rec.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes()); // ret
-            }
+        if platform.is_x86_64() {
+            rec.code.push(0xB8, alloc); // mov eax, imm32
+            rec.code.extend_from_slice(&u32::from(val).to_le_bytes(), alloc);
+            rec.code.push(0xC3, alloc); // ret
+        } else {
+            let mov = 0x5280_0000u32 | (u32::from(val) << 5); // mov w0, #imm16
+            rec.code.extend_from_slice(&mov.to_le_bytes(), alloc);
+            rec.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc); // ret
         }
         declare(&mut rec, &BasicDeclares).expect("declare");
         let sealed = if platform.is_x86_64() { seal_x86_64(rec) } else { seal(rec) }.expect("seal");
@@ -864,9 +862,7 @@ mod tests {
         let slots = baseline(symbol);
         let slot = slots.slot_of(symbol).expect("slot");
         let mut rec = Emitted::new_in(alloc);
-        with alloc = alloc {
-            rec.code.extend_from_slice(&[0x55, 0x48, 0x89, 0xe5, 0x57, 0x56, 0x5e, 0x5f, 0x5d, 0xc3]);
-        }
+        rec.code.extend_from_slice(&[0x55, 0x48, 0x89, 0xe5, 0x57, 0x56, 0x5e, 0x5f, 0x5d, 0xc3], alloc);
         rec.frame = 16;
         rec.unwind_frame = Some(blaze_code::unwind::Frame { x_pairs: 0, d_pairs: 3 });
         let sealed = seal_x86_64(rec).expect("exportable Windows frame");

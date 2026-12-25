@@ -183,7 +183,7 @@ impl<'a> Vars<'a> {
         if self.plant == Plant::ForgetIntUndo && table == Table::Int {
             return;
         }
-        with alloc = self.alloc { self.log.push(Undo { table: table.code(), op, at, was }); }
+        { let alloc = self.alloc; self.log.push(Undo { table: table.code(), op, at, was }, alloc); }
     }
 
     /// The current universe (`InferCtxtLike::universe`).
@@ -205,11 +205,11 @@ impl<'a> Vars<'a> {
         let Some(id) = row(t.parent.len()) else {
             panic!("blaze-ty: a task's variable table is full (rule 18)")
         };
-        with alloc = self.alloc {
-            t.parent.push(id);
-            t.rank.push(0);
-            t.value.push(NONE);
-            t.universe.push(u.0);
+        { let alloc = self.alloc;
+            t.parent.push(id, alloc);
+            t.rank.push(0, alloc);
+            t.value.push(NONE, alloc);
+            t.universe.push(u.0, alloc);
         }
         self.note(table, OP_NEW, id, 0);
         id
@@ -220,10 +220,10 @@ impl<'a> Vars<'a> {
         let Some(id) = row(self.re_universe.len()) else {
             panic!("blaze-ty: a task's region variable table is full (rule 18)")
         };
-        with alloc = self.alloc {
-            self.re_universe.push(u.0);
+        { let alloc = self.alloc;
+            self.re_universe.push(u.0, alloc);
             if self.in_snapshot() {
-                self.log.push(Undo { table: 0, op: OP_NEW_REGION, at: id, was: 0 });
+                self.log.push(Undo { table: 0, op: OP_NEW_REGION, at: id, was: 0 }, alloc);
             }
         }
         id
@@ -281,7 +281,7 @@ impl<'a> Vars<'a> {
             Table::Float => VarKind::Float,
             Table::Const => VarKind::Const,
         };
-        with alloc = self.alloc { self.bound.push(VarId { kind, index: v }); }
+        { let alloc = self.alloc; self.bound.push(VarId { kind, index: v }, alloc); }
     }
 
     /// How many undo entries are logged: what a write-free read must leave unchanged.
@@ -408,7 +408,7 @@ impl<'a> Vars<'a> {
         let Some(next) = self.generation.checked_add(1) else { panic!("blaze-ty: snapshot generation overflow") };
         self.generation = next;
         let depth = self.open.len();
-        with alloc = self.alloc { self.open.push(self.generation); }
+        { let alloc = self.alloc; self.open.push(self.generation, alloc); }
         VarSnapshot { log, bound, universe: self.universe, depth, owner: self.owner, generation: self.generation }
     }
 

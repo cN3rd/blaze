@@ -48,11 +48,11 @@ pub(crate) fn diff_myers<T: Eq, A: Allocator + Copy>(
             let scratch = Erased::new(alloc);
             let grant = scratch.handle();
             let mut vf = LinearGuard::new(
-                with alloc = grant { cap::Vec::try_from_elem(0isize, scratch_len) }.map_err(DiffError::Alloc)?,
+                { cap::Vec::try_from_elem(0isize, scratch_len, grant) }.map_err(DiffError::Alloc)?,
                 move |v| v.drop_with(grant),
             );
             let mut vb = LinearGuard::new(
-                with alloc = grant { cap::Vec::try_from_elem(0isize, scratch_len) }.map_err(DiffError::Alloc)?,
+                { cap::Vec::try_from_elem(0isize, scratch_len, grant) }.map_err(DiffError::Alloc)?,
                 move |v| v.drop_with(grant),
             );
 
@@ -65,9 +65,9 @@ pub(crate) fn diff_myers<T: Eq, A: Allocator + Copy>(
                 budget,
                 ops: &mut ops,
             };
-            with alloc = grant {
-                ctx.conquer_iter(prefix, prefix + old_inner_len, prefix, prefix + new_inner_len)
-            }?;
+            ({
+                ctx.conquer_iter(prefix, prefix + old_inner_len, prefix, prefix + new_inner_len, grant)
+            })?;
         }
     }
 
@@ -118,7 +118,7 @@ pub(crate) fn edit_distance_myers<T: Eq, A: Allocator + Copy>(
     let scratch = Erased::new(alloc);
     let grant = scratch.handle();
     let mut v = LinearGuard::new(
-        with alloc = grant { cap::Vec::try_from_elem(0isize, v_len) }.map_err(DiffError::Alloc)?,
+        { cap::Vec::try_from_elem(0isize, v_len, grant) }.map_err(DiffError::Alloc)?,
         move |v| v.drop_with(grant),
     );
 
@@ -260,10 +260,11 @@ impl<T: Eq, A: Allocator + Copy> MyersCtx<'_, T, A> {
         old_end: usize,
         new_start: usize,
         new_end: usize,
-    ) -> Result<(), DiffError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), DiffError> {
         let mut stack = LinearGuard::new(cap::Vec::<WorkItem>::new(), move |v| v.drop_with(alloc));
         stack
-            .try_push(WorkItem::Range { old_start, old_end, new_start, new_end })
+            .try_push(WorkItem::Range { old_start, old_end, new_start, new_end }, alloc)
             .map_err(|r| DiffError::Alloc(r.why))?;
 
         while let Some(item) = stack.pop() {
@@ -292,7 +293,8 @@ impl<T: Eq, A: Allocator + Copy> MyersCtx<'_, T, A> {
                                 old_start: suffix_old_start,
                                 new_start: suffix_new_start,
                                 len: suffix,
-                            }))
+                            }),
+                            alloc)
                             .map_err(|r| DiffError::Alloc(r.why))?;
                     }
 
@@ -320,7 +322,8 @@ impl<T: Eq, A: Allocator + Copy> MyersCtx<'_, T, A> {
                                 old_end,
                                 new_start: mid_new_1,
                                 new_end,
-                            })
+                            },
+                            alloc)
                             .map_err(|r| DiffError::Alloc(r.why))?;
                         if snake.x1 > snake.x0 {
                             stack
@@ -328,7 +331,8 @@ impl<T: Eq, A: Allocator + Copy> MyersCtx<'_, T, A> {
                                     old_start: mid_old_0,
                                     new_start: mid_new_0,
                                     len: snake.x1 - snake.x0,
-                                }))
+                                }),
+                                alloc)
                                 .map_err(|r| DiffError::Alloc(r.why))?;
                         }
                         stack
@@ -337,7 +341,8 @@ impl<T: Eq, A: Allocator + Copy> MyersCtx<'_, T, A> {
                                 old_end: mid_old_0,
                                 new_start,
                                 new_end: mid_new_0,
-                            })
+                            },
+                            alloc)
                             .map_err(|r| DiffError::Alloc(r.why))?;
                     }
                 }

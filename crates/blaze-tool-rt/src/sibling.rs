@@ -227,21 +227,20 @@ fn parent_dir(exe_path: &str, sep: char) -> Option<&str> {
     }
 }
 
-fn join_path(out: &mut String, dir: &str, parts: &[&str], sep: char, suffix: &str)
-    using alloc: Alloc<'_>
+fn join_path(out: &mut String, dir: &str, parts: &[&str], sep: char, suffix: &str, alloc: Alloc<'_>)
 {
     out.clear();
-    out.push_str(dir.trim_end_matches(['/', sep]));
+    out.push_str(dir.trim_end_matches(['/', sep]), alloc);
     if out.is_empty() && dir.starts_with(['/', sep]) {
-        out.push(sep);
+        out.push(sep, alloc);
     }
     for part in parts {
         if !out.is_empty() && !out.as_str().ends_with(['/', sep]) {
-            out.push(sep);
+            out.push(sep, alloc);
         }
-        out.push_str(part);
+        out.push_str(part, alloc);
     }
-    out.push_str(suffix);
+    out.push_str(suffix, alloc);
 }
 
 /// Computes the deterministic candidate paths for `binary_name` (plus `exe_suffix`, e.g. `""` on
@@ -262,7 +261,7 @@ pub fn candidate_paths<'a>(
             .any(|input| input.len() > 128 * 1024 || input.contains('\0'))
         || [binary_name, exe_suffix].iter().any(|part| part.contains(['/', '\\', ':', '\0']))
     {
-        return CandidatePaths { paths: with alloc = alloc { Scratch::new() } };
+        return CandidatePaths { paths: { Scratch::new(alloc) } };
     }
     let sep = if exe_suffix == ".exe" { '\\' } else { '/' };
     let beside = [binary_name];
@@ -296,13 +295,13 @@ pub fn candidate_paths<'a>(
         })
         .filter(|dir| !dir.is_empty())
         .map(|dir| (dir, beside.as_slice()));
-    with alloc = alloc {
-        let mut paths: Scratch<'a, Guarded<'a, String>> = Scratch::with_capacity(2);
+    {
+        let mut paths: Scratch<'a, Guarded<'a, String>> = Scratch::with_capacity(2, alloc);
         for (dir, parts) in [local, home].into_iter().flatten() {
             let mut path = guard(String::new(), alloc);
-            join_path(&mut path.0, dir, parts, sep, exe_suffix);
+            join_path(&mut path.0, dir, parts, sep, exe_suffix, alloc);
             if !paths.as_slice().iter().any(|seen| seen.as_str() == path.as_str()) {
-                paths.push(path);
+                paths.push(path, alloc);
             }
         }
         let preferred = paths.len();
@@ -311,11 +310,11 @@ pub fn candidate_paths<'a>(
             // Index borrowed directory components before appending the binary name.
             // A nonempty all-separator directory always denotes the root.
             let normalized = dir.trim_end_matches(['/', sep]);
-            if seen.0.insert(normalized) {
+            if seen.0.insert(normalized, alloc) {
                 let mut path = guard(String::new(), alloc);
-                join_path(&mut path.0, dir, parts, sep, exe_suffix);
+                join_path(&mut path.0, dir, parts, sep, exe_suffix, alloc);
                 if !paths.as_slice().iter().take(preferred).any(|p| p.as_str() == path.as_str()) {
-                    paths.push(path);
+                    paths.push(path, alloc);
                 }
             }
         }
@@ -388,9 +387,7 @@ pub fn render_missing_tool_fix_box<'a>(
         command: missing.tool.build_command(),
         code_lines: &[],
     }];
-    with alloc = alloc {
-        fix_box(&mut rendered.0, &FixBox { title: "fix", options: &options }, caps);
-    }
+    fix_box(&mut rendered.0, &FixBox { title: "fix", options: &options }, caps, alloc);
     rendered
 }
 
@@ -437,7 +434,7 @@ pub fn resolve_external_with<'a>(
     alloc: Alloc<'a>,
 ) -> Result<Guarded<'a, String>, CandidatePaths<'a>> {
     if !valid_subcommand(subcommand) {
-        return Err(CandidatePaths { paths: with alloc = alloc { Scratch::new() } });
+        return Err(CandidatePaths { paths: { Scratch::new(alloc) } });
     }
     let binary = format_scratch(alloc, format_args!("blaze-{subcommand}"));
     let mut candidates = candidate_paths(
@@ -483,14 +480,14 @@ pub fn normalize_tool_argv<'a, 'b>(
     let already_has_sub = tail
         .first()
         .is_some_and(|first| accepted_subs.contains(first));
-    with alloc = alloc {
+    {
         let prefix = if already_has_sub { 1 } else { 2 };
-        let mut out = Scratch::with_capacity(tail.len().saturating_add(prefix));
-        out.push("blaze");
+        let mut out = Scratch::with_capacity(tail.len().saturating_add(prefix), alloc);
+        out.push("blaze", alloc);
         if !already_has_sub {
-            out.push(default_sub);
+            out.push(default_sub, alloc);
         }
-        out.extend_from_slice(tail);
+        out.extend_from_slice(tail, alloc);
         out
     }
 }

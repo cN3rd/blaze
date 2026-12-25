@@ -320,8 +320,8 @@ impl Drop for Decoder<'_> {
     }
 }
 
-fn zeroed(len: usize) -> Result<Vec<u8>, Error> using alloc: Alloc<'_> {
-    Vec::try_from_elem(0, len).map_err(|cause| match cause {
+fn zeroed(len: usize, alloc: Alloc<'_>) -> Result<Vec<u8>, Error> {
+    Vec::try_from_elem(0, len, alloc).map_err(|cause| match cause {
         AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. } => Error::Capacity,
     })
 }
@@ -337,10 +337,10 @@ impl<'a> Decoder<'a> {
         if bytes > 64 * 1024 * 1024 {
             return Err(Error::Capacity);
         }
-        with alloc = alloc {
-            let rows = LinearGuard::new(zeroed(rows)?, |v| v.drop_with(alloc));
-            let data = LinearGuard::new(zeroed(data)?, |v| v.drop_with(alloc));
-            let scratch = zeroed(scratch)?;
+        {
+            let rows = LinearGuard::new(zeroed(rows, alloc)?, |v| v.drop_with(alloc));
+            let data = LinearGuard::new(zeroed(data, alloc)?, |v| v.drop_with(alloc));
+            let scratch = zeroed(scratch, alloc)?;
             Ok(Self {
                 shape,
                 rank: 0,
@@ -669,13 +669,13 @@ mod tests {
         let symbols = 256;
         let mut source = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
         for _ in 0..symbols {
-            with alloc = alloc { source.push(iblt.next_symbol().unwrap()) };
+            source.push(iblt.next_symbol().unwrap(), alloc);
         }
         let mut batch = Vec::new_in(alloc);
         encode_batch(&source, &mut batch).unwrap();
         assert_eq!(batch.len(), batch_len(symbols).unwrap());
         let mut encoded = LinearGuard::new(cap::Vec::<u8>::new(), |v| v.drop_with(alloc));
-        encode_frame(&batch, |chunk| with alloc = alloc { encoded.try_extend_from_slice(chunk) }).unwrap();
+        encode_frame(&batch, |chunk| { encoded.try_extend_from_slice(chunk, alloc) }).unwrap();
         assert_eq!(encoded.len(), frame_len(symbols).unwrap());
         // This frame spans multiple generations. Damage an interior packet of the first.
         let damaged = encoded.len() / 4;

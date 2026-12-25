@@ -459,7 +459,7 @@ impl Optimizer {
                 Op::Call | Op::CallIndirect | Op::Invoke | Op::InvokeIndirect | Op::TailCall | Op::TailCallIndirect
             ) {
                 if let Ok(inst_u32) = u32::try_from(inst) {
-                    with alloc = alloc { misel_call_clobs.0.push((inst_u32, call_clobbers(inst))); }
+                    misel_call_clobs.0.push((inst_u32, call_clobbers(inst)), alloc);
                 }
             }
         }
@@ -1139,8 +1139,8 @@ fn run_opt_loop_and_late_passes_with_loops<'a>(
     let ifc_changed = if st.view().blocks() >= 3 || st.plants(MidendPass::IfConvert) {
         let cur_view = st.view();
         let o = if let Some((prof, body_key)) = bpg2.filter(|(prof, key)| !prof.body_branches(*key).is_empty()) {
-            let mut taken_permille = with alloc = alloc {
-                crate::scratch_vec(cap::Vec::with_capacity(cur_view.blocks()))
+            let mut taken_permille = {
+                crate::scratch_vec(cap::Vec::with_capacity(cur_view.blocks(), alloc), alloc)
             };
             for b in 0..cur_view.blocks() {
                 let permille = if let Some(entry) = prof.block_branch_policy(&cur_view, body_key, b)
@@ -1162,7 +1162,7 @@ fn run_opt_loop_and_late_passes_with_loops<'a>(
                 } else {
                     u16::MAX
                 };
-                with alloc = alloc { taken_permille.0.push(permille); }
+                taken_permille.0.push(permille, alloc);
             }
             let opts = IfConvOpts {
                 max_rounds: 32,
@@ -2342,9 +2342,9 @@ struct TrapColumns<'a> {
 
 impl Drop for TrapColumns<'_> {
     fn drop(&mut self) {
-        with alloc = self.alloc {
-            self.ops.clear_and_free();
-            self.data.clear_and_free();
+        { let alloc = self.alloc;
+            self.ops.clear_and_free(alloc);
+            self.data.clear_and_free(alloc);
         }
     }
 }
@@ -2370,14 +2370,14 @@ impl<'a> TrapColumns<'a> {
             return Ok(input);
         }
         let view = input.view();
-        with alloc = self.alloc {
-            self.ops.extend_from_slice(view.ops);
-            self.data.extend_from_slice(view.data);
+        { let alloc = self.alloc;
+            self.ops.extend_from_slice(view.ops, alloc);
+            self.data.extend_from_slice(view.data, alloc);
         }
         let too_many = RecordEmitError::Emit(EmitError::TooLarge { what: "trap identities" });
         let unreachables = bind_traps(&mut self.ops, &mut self.data, |origin| {
             let id = u32::try_from(origins.len()).ok()?;
-            with alloc = alloc { origins.0.push(origin); }
+            origins.0.push(origin, alloc);
             Some(id)
         }).ok_or(too_many)?;
         Self::validate_sources(traps, unreachables)?;
@@ -2405,14 +2405,14 @@ impl<'a> TrapColumns<'a> {
             return Ok(input);
         }
         let view = input.view();
-        with alloc = self.alloc {
-            self.ops.extend_from_slice(view.ops);
-            self.data.extend_from_slice(view.data);
+        { let alloc = self.alloc;
+            self.ops.extend_from_slice(view.ops, alloc);
+            self.data.extend_from_slice(view.data, alloc);
         }
         // x64 maps instructions back through RPO. Misel numbers Unreachable
         // in input order. Newly synthesized sinks have no original source.
         if arch == Arch::X86_64 {
-            with alloc = alloc { ordinals.0.resize(view.len(), u32::MAX); }
+            ordinals.0.resize(view.len(), u32::MAX, alloc);
         }
         let mut mapped = Some(());
         restore_traps(&mut self.ops, &mut self.data, origins, |i, _, source| {
@@ -2425,7 +2425,7 @@ impl<'a> TrapColumns<'a> {
                 };
                 *slot = ordinal;
             } else {
-                with alloc = alloc { ordinals.0.push(ordinal); }
+                ordinals.0.push(ordinal, alloc);
             }
         }).ok_or(RecordEmitError::Emit(EmitError::Record { why: "unknown LIR trap identity or ordinal overflow" }))?;
         mapped.ok_or(RecordEmitError::Emit(EmitError::Record { why: "trap instruction outside ordinal table" }))?;
@@ -2463,10 +2463,10 @@ pub fn apply_trap_sources<'a>(emitted: &mut Emitted<'a>, traps: &[TrapSource], a
     let traps_sorted = traps.is_sorted_by_key(|s| s.ordinal);
     let mut sorted_idx = crate::guard_scratch(cap::Vec::new(), alloc);
     if !traps_sorted {
-        with alloc = alloc {
-            sorted_idx.0.reserve(traps.len());
+        {
+            sorted_idx.0.reserve(traps.len(), alloc);
             for (idx, s) in traps.iter().enumerate() {
-                sorted_idx.0.push((s.ordinal, idx));
+                sorted_idx.0.push((s.ordinal, idx), alloc);
             }
         }
         sorted_idx.as_mut_slice().sort_unstable();
@@ -2675,7 +2675,7 @@ fn collect_misel_fast_calls<'a>(
             && internal_fast_callees.binary_search(&r.place).is_ok()
         {
             if let Ok(inst_u32) = u32::try_from(inst) {
-                with alloc = alloc { out.0.push(inst_u32); }
+                out.0.push(inst_u32, alloc);
             }
         }
     }
@@ -2949,7 +2949,7 @@ fn try_emit_opt_a64_core<'a>(
     if !opts.callee_clobbers.is_empty() {
         for inst in 0..full_view.len() {
             if let (Some(clob), Ok(inst_u32)) = (lookup_clobbers(inst), u32::try_from(inst)) {
-                with alloc = alloc { misel_call_clobs.0.push((inst_u32, clob)); }
+                misel_call_clobs.0.push((inst_u32, clob), alloc);
             }
         }
     }

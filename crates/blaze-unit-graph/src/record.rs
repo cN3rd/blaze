@@ -566,17 +566,15 @@ pub fn scan_units<'b, 'a>(bytes: &'b [u8], alloc: Alloc<'a>) -> Result<Scratch<'
                     return r.refuse("unknown target flags");
                 }
                 let nr = r.count(4)?;
-                with alloc = alloc {
-                    req_scratch.values_mut().try_reserve(nr).map_err(|error| r.allocation(error, "cannot allocate feature scan"))?;
-                    for _ in 0..nr {
-                        let required = r.str_ref()?;
-                        // Resolution::required_off already checked dep/feature before
-                        // admitting this target. Only local names occur in unit.features.
-                        if !required.split_once('/').is_some_and(|(dep, feature)| {
-                            !dep.is_empty() && !feature.is_empty() && !feature.contains('/')
-                        }) {
-                            req_scratch.push(required);
-                        }
+                req_scratch.values_mut().try_reserve(nr, alloc).map_err(|error| r.allocation(error, "cannot allocate feature scan"))?;
+                for _ in 0..nr {
+                    let required = r.str_ref()?;
+                    // Resolution::required_off already checked dep/feature before
+                    // admitting this target. Only local names occur in unit.features.
+                    if !required.split_once('/').is_some_and(|(dep, feature)| {
+                        !dep.is_empty() && !feature.is_empty() && !feature.contains('/')
+                    }) {
+                        req_scratch.push(required);
                     }
                 }
                 extra_info = Some((tag, target_name, flags & 1 != 0, flags & 2 != 0));
@@ -600,11 +598,9 @@ pub fn scan_units<'b, 'a>(bytes: &'b [u8], alloc: Alloc<'a>) -> Result<Scratch<'
             true
         } else {
             feat_scratch.clear();
-            with alloc = alloc {
-                feat_scratch.values_mut().try_reserve(nf).map_err(|error| r.allocation(error, "cannot allocate feature scan"))?;
-                for _ in 0..nf {
-                    feat_scratch.push(r.str_ref()?);
-                }
+            feat_scratch.values_mut().try_reserve(nf, alloc).map_err(|error| r.allocation(error, "cannot allocate feature scan"))?;
+            for _ in 0..nf {
+                feat_scratch.push(r.str_ref()?);
             }
             // Resolution sorts features, but encode also accepts hand-built graphs.
             // Order only the borrowed scratch column before searching it.
@@ -791,8 +787,8 @@ impl From<core::num::TryFromIntError> for NotItsCfg {
 
 impl Writer<'_> {
     fn bytes(&mut self, bytes: &[u8]) -> Result<(), NotItsCfg> {
-        with alloc = self.0.alloc() {
-            self.0.values_mut().try_extend_from_slice(bytes)?;
+        { let alloc = self.0.alloc();
+            self.0.values_mut().try_extend_from_slice(bytes, alloc)?;
             Ok(())
         }
     }
@@ -1043,7 +1039,7 @@ mod scan_tests {
                 root: s("src/lib.rs"),
                 features: scratch(alloc),
                 cfg: crate::must_ok(
-                    unit_cfg(&desc, &[], test: false, unwinds: false, proc_macro: false, alloc: alloc),
+                    unit_cfg(&desc, &[], false, false, false, alloc),
                     "lib cfg",
                 ),
                 deps,
@@ -1051,7 +1047,7 @@ mod scan_tests {
                 links: None,
             });
             let graph = UnitGraph { units, resolver: Resolver::V3, meta: scratch(alloc), left_out: scratch(alloc) };
-            encode(&graph, target: &desc, host: &desc, alloc: alloc)
+            encode(&graph, &desc, &desc, alloc)
         };
         for blaze in BlazeEdition::ALL {
             let edition = PackageEdition { syntax: blaze.rust(), blaze: Some(blaze) };
@@ -1078,7 +1074,7 @@ mod scan_tests {
             graph.meta.clear();
             graph.meta.push((LockId(1), PackageMeta::unstated(alloc)));
             graph.meta.push((second, PackageMeta::unstated(alloc)));
-            assert_eq!(encode(&graph, target: &desc, host: &desc, alloc: alloc).is_ok(), second > LockId(1));
+            assert_eq!(encode(&graph, &desc, &desc, alloc).is_ok(), second > LockId(1));
         }
         let omitted = |name: &str, features: &[&str]| {
             let mut off = scratch(alloc);
@@ -1088,14 +1084,14 @@ mod scan_tests {
             LeftOut { package: LockId(1), package_name: s("app"), kind: LeftOutKind::Bin, name: s(name), off }
         };
         graph.left_out.push(omitted("a", &[]));
-        assert!(encode(&graph, target: &desc, host: &desc, alloc: alloc).is_err());
+        assert!(encode(&graph, &desc, &desc, alloc).is_err());
         for second in ["a", "b", "c"] {
             graph.left_out.clear();
             graph.left_out.push(omitted("b", &["feature"]));
             graph.left_out.push(omitted(second, &["feature"]));
-            assert_eq!(encode(&graph, target: &desc, host: &desc, alloc: alloc).is_ok(), second > "b");
+            assert_eq!(encode(&graph, &desc, &desc, alloc).is_ok(), second > "b");
         }
-        let bytes = crate::must_ok(encode(&graph, target: &desc, host: &desc, alloc: alloc), "ordered rows");
+        let bytes = crate::must_ok(encode(&graph, &desc, &desc, alloc), "ordered rows");
         assert!(decode(bytes.as_slice(), alloc).is_ok());
         assert!(scan_units(bytes.as_slice(), alloc).is_ok());
     }

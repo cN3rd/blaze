@@ -107,28 +107,29 @@ pub(super) fn check(
     view: &View<'_, '_>,
     cands: &mut Vec<Cand>,
     fix_buf: &mut Vec<u8>,
-) -> Result<(), LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LintError> {
     if !view.scope.blaze_edition {
         return Ok(());
     }
-    let local = super::local_macro_masks(view)?;
+    let local = super::local_macro_masks(view, alloc)?;
     let mut scratch = Scratch {
         signatures: Vec::new(), params: Vec::new(), blocks: Vec::new(), non_calls: Vec::new(),
         closures: ClosureBounds::new(), associated: Vec::new(), shadows: Vec::new(),
         names: Vec::new(), args: Vec::new(), modules: Vec::new(),
     };
-    let result = scan(view, cands, fix_buf, &local, &mut scratch);
-    local.free();
-    scratch.closures.free();
-    scratch.blocks.free();
-    scratch.associated.free();
-    scratch.non_calls.free();
-    scratch.shadows.free();
-    scratch.args.free();
-    scratch.names.free();
-    scratch.params.free();
-    scratch.signatures.free();
-    scratch.modules.free();
+    let result = scan(view, cands, fix_buf, &local, &mut scratch, alloc);
+    local.free(alloc);
+    scratch.closures.free(alloc);
+    scratch.blocks.free(alloc);
+    scratch.associated.free(alloc);
+    scratch.non_calls.free(alloc);
+    scratch.shadows.free(alloc);
+    scratch.args.free(alloc);
+    scratch.names.free(alloc);
+    scratch.params.free(alloc);
+    scratch.signatures.free(alloc);
+    scratch.modules.free(alloc);
     result
 }
 
@@ -148,7 +149,8 @@ struct Scratch<'a> {
 fn scan<'a>(
     view: &View<'a, '_>, cands: &mut Vec<Cand>, fix_buf: &mut Vec<u8>, local: &super::LocalMacros,
     scratch: &mut Scratch<'a>,
-) -> Result<(), LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LintError> {
     let Scratch { signatures, params, blocks, non_calls, closures, associated, shadows, names, args, modules } = scratch;
     let mut type_end = 0;
     let mut in_use = false;
@@ -166,9 +168,9 @@ fn scan<'a>(
             in_use = !view.punct(i, b';');
             if matches!(view.kind(i + 1), Some(K::P(b',' | b'}' | b';'))) {
                 if view.punct(i, b'*') {
-                    shadows.try_push(Shadow { name: "*", kind: ShadowKind::Glob, start, end: limit, parent: None })?;
+                    shadows.try_push(Shadow { name: "*", kind: ShadowKind::Glob, start, end: limit, parent: None }, alloc)?;
                 } else if let Some(name) = view.path_ident(i) {
-                    shadows.try_push(Shadow { name, kind: ShadowKind::Item, start, end: limit, parent: None })?;
+                    shadows.try_push(Shadow { name, kind: ShadowKind::Item, start, end: limit, parent: None }, alloc)?;
                 }
             }
             continue;
@@ -179,7 +181,7 @@ fn scan<'a>(
         }
         if view.punct(i, b'{') {
             let owner = associated.last().and_then(|&(open, kind)| (open == i).then_some(kind));
-            blocks.try_push((i, view.closing(i).unwrap_or(view.len()), owner))?;
+            blocks.try_push((i, view.closing(i).unwrap_or(view.len()), owner), alloc)?;
             continue;
         }
         // Local items are visible throughout their block, even before the
@@ -202,14 +204,14 @@ fn scan<'a>(
                 if let Some(semi) = func_scan::find_stmt_semi(view, colon + 1, limit) {
                     if let Some(eq) = field_separator(view, colon + 1, semi, b'=') {
                         type_end = eq;
-                        non_calls.try_push(colon..eq)?;
+                        non_calls.try_push(colon..eq, alloc)?;
                     }
                 }
                 local_item
             };
             if defines_value {
                 if let Some(name) = view.path_ident(at) {
-                    shadows.try_push(Shadow { name, kind: ShadowKind::Item, start, end: limit, parent: None })?;
+                    shadows.try_push(Shadow { name, kind: ShadowKind::Item, start, end: limit, parent: None }, alloc)?;
                 }
             }
         }
@@ -219,7 +221,7 @@ fn scan<'a>(
         if matches!(view.ident(i), Some("enum" | "struct" | "union")) && view.path_ident(i + 1).is_some() {
             if let Some(body) = item_terminator(view, i + 2, false) {
                 type_end = if view.punct(body, b'{') { view.closing(body).unwrap_or(limit) } else { body };
-                non_calls.try_push(i + 1..type_end)?;
+                non_calls.try_push(i + 1..type_end, alloc)?;
             }
             continue;
         }
@@ -231,7 +233,7 @@ fn scan<'a>(
         {
             if let Some(end) = item_terminator(view, i + 1, false) {
                 type_end = end;
-                non_calls.try_push(i..end)?;
+                non_calls.try_push(i..end, alloc)?;
                 if assoc_item && view.punct(end, b'{') {
                     // Inherent methods can take precedence over trait methods on self.
                     let owner = if view.is_ident(i, "impl") && super::implemented_trait(view, i).is_none() {
@@ -239,7 +241,7 @@ fn scan<'a>(
                     } else {
                         Owner::Trait
                     };
-                    associated.try_push((end, owner))?;
+                    associated.try_push((end, owner), alloc)?;
                 }
             }
             continue;
@@ -247,11 +249,11 @@ fn scan<'a>(
         // Bounds also occur in expression type arguments and casts.
         if matches!(view.ident(i), Some("impl" | "dyn")) {
             type_end = bounds_end(view, i + 1, limit);
-            non_calls.try_push(i..type_end)?;
+            non_calls.try_push(i..type_end, alloc)?;
             continue;
         }
         if !view.is_ident(i, "fn") {
-            bindings(view, i, limit, closures, shadows, non_calls)?;
+            bindings(view, i, limit, closures, shadows, non_calls, alloc)?;
             continue;
         }
         let Some(name) = view.path_ident(i + 1) else { continue };
@@ -260,26 +262,24 @@ fn scan<'a>(
         // Even unsupported parameter patterns and bodyless declarations
         // can have parenthesized bounds anywhere in their signature.
         type_end = body;
-        non_calls.try_push(i..body)?;
+        non_calls.try_push(i..body, alloc)?;
         if let Some(end) = view.closing(body) {
             let mut outcome = Ok(());
             each_part(view, open + 1, close, |from, to| {
-                with alloc = alloc {
-                    if outcome.is_ok() {
-                        outcome = bind(view, from, top_colon(view, from, to).unwrap_or(to), body, end, shadows);
-                    }
+                if outcome.is_ok() {
+                    outcome = bind(view, from, top_colon(view, from, to).unwrap_or(to), body, end, shadows, alloc);
                 }
             });
             outcome?;
         }
         let first = params.len();
-        let Some(has_self) = parameters(view, open, close, params)? else {
+        let Some(has_self) = parameters(view, open, close, params, alloc)? else {
             params.truncate(first);
             // An unsupported pattern may hide a competing signature.
             if (open + 1..close).any(|at| view.is_ident(at, "self")) {
-                shadows.try_push(Shadow { name, kind: ShadowKind::Method, start, end: limit, parent: None })?;
+                shadows.try_push(Shadow { name, kind: ShadowKind::Method, start, end: limit, parent: None }, alloc)?;
             } else if !assoc {
-                shadows.try_push(Shadow { name, kind: ShadowKind::Item, start, end: limit, parent: None })?;
+                shadows.try_push(Shadow { name, kind: ShadowKind::Item, start, end: limit, parent: None }, alloc)?;
             }
             continue;
         };
@@ -288,20 +288,20 @@ fn scan<'a>(
             continue;
         }
         let scope = start..limit;
-        signatures.try_push(Signature { name, decl: i, first, end: params.len(), has_self, scope, parent: None })?;
+        signatures.try_push(Signature { name, decl: i, first, end: params.len(), has_self, scope, parent: None }, alloc)?;
     }
     blocks.clear();
     signatures.sort_unstable_by_key(Signature::key);
     for (next, sig) in signatures.iter().enumerate() {
         let key = (sig.name, sig.has_self);
         if !names.last().is_some_and(|entry| entry.key == key) {
-            names.try_push(Declarations { key, next, active: None, shadow: None })?;
+            names.try_push(Declarations { key, next, active: None, shadow: None }, alloc)?;
         }
     }
     if params.iter().any(|p| p.ambiguous) {
         // Activate bindings in scope order, so an initializer can call the
         // original function even when it contains its own nested bindings.
-        module_scopes(view, modules)?;
+        module_scopes(view, modules, alloc)?;
         shadows.sort_unstable_by_key(|shadow| (shadow.start, core::cmp::Reverse(shadow.end)));
         let mut pending = 0;
         let mut glob = None;
@@ -317,7 +317,7 @@ fn scan<'a>(
                 let _ = blocks.pop();
             }
             if let Some((open, owner)) = bodies.next_if(|&(open, _)| open == i) {
-                blocks.try_push((open, view.closing(open).unwrap_or(view.len()), Some(owner)))?;
+                blocks.try_push((open, view.closing(open).unwrap_or(view.len()), Some(owner)), alloc)?;
             }
             // Preserve the outer invocation's boundary across nested macros.
             if i >= macro_end {
@@ -371,7 +371,7 @@ fn scan<'a>(
                 continue;
             }
             args.clear();
-            if !arguments(view, open, args)? {
+            if !arguments(view, open, args, alloc)? {
                 continue;
             }
             let key = (name, method, scope, args.len());
@@ -397,9 +397,10 @@ fn scan<'a>(
                         plan: if i < macro_end {
                             Plan::None
                         } else {
-                            replacement(fix_buf, insert, &[view.str_at(param.name), ": "])?
+                            replacement(fix_buf, insert, &[view.str_at(param.name), ": "], alloc)?
                         },
-                    })?;
+                    },
+                    alloc)?;
                 }
             }
         }
@@ -443,15 +444,14 @@ struct Shadow<'a> {
 
 fn bind<'a>(
     view: &View<'a, '_>, from: usize, to: usize, start: usize, end: usize, shadows: &mut Vec<Shadow<'a>>,
-) -> Result<(), LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LintError> {
     let mut outcome = Ok(());
     each_pattern_name(view, from, to, |at| {
         if let Some(name) = view.path_ident(at) {
-            with alloc = alloc {
-                if outcome.is_ok() {
-                    outcome = shadows.try_push(Shadow { name, kind: ShadowKind::Binding, start, end, parent: None })
-                        .map_err(LintError::from);
-                }
+            if outcome.is_ok() {
+                outcome = shadows.try_push(Shadow { name, kind: ShadowKind::Binding, start, end, parent: None }, alloc)
+                    .map_err(LintError::from);
             }
         }
     });
@@ -461,11 +461,12 @@ fn bind<'a>(
 fn bindings<'a>(
     view: &View<'a, '_>, i: usize, limit: usize, closures: &mut ClosureBounds, shadows: &mut Vec<Shadow<'a>>,
     non_calls: &mut Vec<core::ops::Range<usize>>,
-) -> Result<(), LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LintError> {
     let mut outcome = Ok(());
     if matches!(view.ident(i), Some("match" | "for" | "if" | "while")) {
         control_patterns(view, i, limit, |from, to, start, end| {
-            with alloc = alloc {
+            {
                 // Conditional let bindings expose just the pattern to the
                 // name collector, but the annotation is also non-executable.
                 let header_end = if view.punct(to, b':') && !view.colons(to) {
@@ -474,9 +475,9 @@ fn bindings<'a>(
                     to
                 };
                 if outcome.is_ok() {
-                    outcome = non_calls.try_push(from..header_end).map_err(LintError::from);
+                    outcome = non_calls.try_push(from..header_end, alloc).map_err(LintError::from);
                     if outcome.is_ok() {
-                        outcome = bind(view, from, to, start, end, shadows);
+                        outcome = bind(view, from, to, start, end, shadows, alloc);
                     }
                 }
             }
@@ -487,15 +488,13 @@ fn bindings<'a>(
         }
         let Some(semi) = func_scan::find_stmt_semi(view, i + 1, limit) else { return Ok(()) };
         let Some(eq) = field_separator(view, i + 1, semi, b'=') else { return Ok(()) };
-        non_calls.try_push(i + 1..eq)?;
-        bind(view, i + 1, top_colon(view, i + 1, eq).unwrap_or(eq), semi, limit, shadows)?;
-    } else if let Some((body, last)) = closures.at(view, i, limit)? {
-        non_calls.try_push(i..body)?;
+        non_calls.try_push(i + 1..eq, alloc)?;
+        bind(view, i + 1, top_colon(view, i + 1, eq).unwrap_or(eq), semi, limit, shadows, alloc)?;
+    } else if let Some((body, last)) = closures.at(view, i, limit, alloc)? {
+        non_calls.try_push(i..body, alloc)?;
         each_part(view, i + 1, body - 1, |from, to| {
-            with alloc = alloc {
-                if outcome.is_ok() {
-                    outcome = bind(view, from, top_colon(view, from, to).unwrap_or(to), body, last + 1, shadows);
-                }
+            if outcome.is_ok() {
+                outcome = bind(view, from, top_colon(view, from, to).unwrap_or(to), body, last + 1, shadows, alloc);
             }
         });
     }
@@ -602,7 +601,8 @@ fn mark_run(view: &View<'_, '_>, run: &mut [Parameter]) -> Option<()> {
 
 fn parameters(
     view: &View<'_, '_>, open: usize, close: usize, params: &mut Vec<Parameter>,
-) -> Result<Option<bool>, LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<bool>, LintError> {
     let mut at = open + 1;
     let mut receiver = false;
     let mut run_start = params.len();
@@ -627,7 +627,7 @@ fn parameters(
                 if params.get_mut(run_start..).and_then(|run| mark_run(view, run)).is_none() { return Ok(None); }
                 run_start = params.len();
             }
-            params.try_push(Parameter { name, ambiguous: false })?;
+            params.try_push(Parameter { name, ambiguous: false }, alloc)?;
             previous = Some(ty);
         }
         at = end + 1;
@@ -637,13 +637,13 @@ fn parameters(
 }
 
 /// One entry per argument, including labeled arguments.
-fn arguments(view: &View<'_, '_>, open: usize, args: &mut Vec<Option<Span>>) -> Result<bool, LintError> using alloc: Alloc<'_> {
+fn arguments(view: &View<'_, '_>, open: usize, args: &mut Vec<Option<Span>>, alloc: Alloc<'_>) -> Result<bool, LintError> {
     let Some(close) = view.closing(open) else { return Ok(false) };
     let mut at = open + 1;
     while at < close {
         let Some(end) = argument_end(view, at, close) else { return Ok(false) };
         let labeled = view.path_ident(at).is_some() && view.punct(at + 1, b':') && !view.colons(at + 1);
-        args.try_push((!labeled).then(|| view.span(at, end - 1)))?;
+        args.try_push((!labeled).then(|| view.span(at, end - 1)), alloc)?;
         at = end + 1;
     }
     Ok(true)

@@ -846,15 +846,15 @@ impl AudioTrack {
 
     /// Releases the sample buffer back into `alloc`.
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
-        self.samples.free();
+    pub fn free(self, alloc: Alloc<'_>) {
+        self.samples.free(alloc);
     }
 }
 
 impl<'a> DropWith<Alloc<'a>> for AudioTrack {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        with alloc = alloc { self.free() }
+        self.free(alloc)
     }
 }
 
@@ -863,8 +863,9 @@ impl<'a> DropWith<Alloc<'a>> for AudioTrack {
 pub fn synthesize_klatt(
     plan: &UtterancePlan,
     opts: SynthOpts,
-) -> Result<AudioTrack, TtsError> using alloc: Alloc<'_> {
-    synthesize_frames(plan.frames(), opts)
+    alloc: Alloc<'_>,
+) -> Result<AudioTrack, TtsError> {
+    synthesize_frames(plan.frames(), opts, alloc)
 }
 
 /// Synthesizes an arbitrary slice of `10 ms` [`ProsodyFrame`]s into `24,000 Hz` mono `f32` audio.
@@ -873,7 +874,8 @@ pub fn synthesize_klatt(
 pub fn synthesize_frames(
     frames: &[ProsodyFrame],
     opts: SynthOpts,
-) -> Result<AudioTrack, TtsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<AudioTrack, TtsError> {
     if frames.is_empty() {
         return Err(TtsError::EmptyInput);
     }
@@ -891,7 +893,7 @@ pub fn synthesize_frames(
         });
     }
 
-    let samples = CompactVec::try_with_capacity(total_samples).map_err(TtsError::Allocation)?;
+    let samples = CompactVec::try_with_capacity(total_samples, alloc).map_err(TtsError::Allocation)?;
     let mut samples = LinearGuard::new(samples, |v| v.drop_with(alloc));
 
     let fs = u32_to_f32(SAMPLE_RATE_HZ);
@@ -1003,7 +1005,7 @@ pub fn synthesize_frames(
                 // Dividing by tanh(drive) restores unity gain at |raw| = 1
                 // but permits overshoot above that point.
                 let limited = f32_sanitize(0.98 * tanh_f32(raw * drive) * inv_tanh_drive);
-                samples.try_push(f32_clamp(limited, -0.98, 0.98))
+                samples.try_push(f32_clamp(limited, -0.98, 0.98), alloc)
                     .map_err(|e| TtsError::Allocation(e.why))?;
             }
         }
@@ -1026,7 +1028,8 @@ pub fn synthesize_sustained_phoneme(
     f0_hz: f32,
     duration_frames: u16,
     opts: SynthOpts,
-) -> Result<AudioTrack, TtsError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<AudioTrack, TtsError> {
     let n = usize::from(duration_frames.max(1));
     if n > MAX_SYNTH_SAMPLES / FRAME_HOP_SAMPLES {
         return Err(TtsError::OutputLimitExceeded {
@@ -1034,7 +1037,7 @@ pub fn synthesize_sustained_phoneme(
             limit: MAX_SYNTH_SAMPLES,
         });
     }
-    let frames = CompactVec::try_with_capacity(n).map_err(TtsError::Allocation)?;
+    let frames = CompactVec::try_with_capacity(n, alloc).map_err(TtsError::Allocation)?;
     let mut frames = LinearGuard::new(frames, |v| v.drop_with(alloc));
     let denom = usize_to_f32(n);
     for i in 0..n {
@@ -1048,7 +1051,8 @@ pub fn synthesize_sustained_phoneme(
             energy: 1.0,
             stress: crate::frontend::Stress::Primary,
             tone: crate::frontend::BoundaryTone::Continuation,
-        }).map_err(|e| TtsError::Allocation(e.why))?;
+        },
+        alloc).map_err(|e| TtsError::Allocation(e.why))?;
     }
-    synthesize_frames(frames.as_slice(), opts)
+    synthesize_frames(frames.as_slice(), opts, alloc)
 }

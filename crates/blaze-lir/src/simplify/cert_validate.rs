@@ -461,7 +461,7 @@ impl<'a> LowerCtx<'a, '_> {
     fn bind(&mut self, inst: usize, expr: CicExprId) {
         if let Some(slot) = self.val_env.get_mut(inst) {
             let prev = *slot;
-            with alloc = self.alloc { self.undo.push((inst, prev)); }
+            { let alloc = self.alloc; self.undo.push((inst, prev), alloc); }
             *slot = Some(expr);
         }
     }
@@ -546,12 +546,12 @@ pub fn lower_lir_to_cic<'a>(
     let mut val_env = {
         let scratch_alloc = alloc;
         LinearGuard::new(
-            with alloc = scratch_alloc { Vec::with_capacity(view.len()) },
-            move |v: Vec<Option<CicExprId>>| with alloc = scratch_alloc { v.free() },
+            { let alloc = scratch_alloc; Vec::with_capacity(view.len(), alloc) },
+            move |v: Vec<Option<CicExprId>>| { let alloc = scratch_alloc; v.free(alloc) },
         )
     };
     for _ in 0..view.len() {
-        with alloc = alloc { val_env.push(None) };
+        val_env.push(None, alloc);
     }
     for (inst, name) in entry_params.zip(PARAM_NAMES) {
         let ty = lower_ty(cert_ty(view, inst)?)?;
@@ -566,18 +566,18 @@ pub fn lower_lir_to_cic<'a>(
     let mut tails = {
         let scratch_alloc = alloc;
         LinearGuard::new(
-            with alloc = scratch_alloc { Vec::with_capacity(view.blocks()) },
-            move |v: Vec<Tail<CicExprId>>| with alloc = scratch_alloc { v.free() },
+            { let alloc = scratch_alloc; Vec::with_capacity(view.blocks(), alloc) },
+            move |v: Vec<Tail<CicExprId>>| { let alloc = scratch_alloc; v.free(alloc) },
         )
     };
     for _ in 0..view.blocks() {
-        with alloc = alloc { tails.push(Tail::Fresh) };
+        tails.push(Tail::Fresh, alloc);
     }
     let mut undo = {
         let scratch_alloc = alloc;
         LinearGuard::new(
-            with alloc = scratch_alloc { Vec::new() },
-            move |v: Vec<(usize, Option<CicExprId>)>| with alloc = scratch_alloc { v.free() },
+            { Vec::new() },
+            move |v: Vec<(usize, Option<CicExprId>)>| { let alloc = scratch_alloc; v.free(alloc) },
         )
     };
 
@@ -617,12 +617,12 @@ fn lower_target<'a>(
     let mut arg_exprs = {
         let scratch_alloc = ctx.alloc;
         LinearGuard::new(
-            with alloc = scratch_alloc { Vec::with_capacity(target.args.len()) },
-            move |v: Vec<CicExprId>| with alloc = scratch_alloc { v.free() },
+            { let alloc = scratch_alloc; Vec::with_capacity(target.args.len(), alloc) },
+            move |v: Vec<CicExprId>| { let alloc = scratch_alloc; v.free(alloc) },
         )
     };
     for arg in target.args.iter() {
-        with alloc = ctx.alloc { arg_exprs.push(ctx.lookup(arg.index(), at_inst)?) };
+        { let alloc = ctx.alloc; arg_exprs.push(ctx.lookup(arg.index(), at_inst)?, alloc) };
     }
     let undo_mark = ctx.undo.len();
     for (p_inst, &arg_expr) in params.zip(arg_exprs.iter()) {
@@ -677,8 +677,8 @@ fn lower_block_inner<'a>(
     let mut assumes = {
         let scratch_alloc = ctx.alloc;
         LinearGuard::new(
-            with alloc = scratch_alloc { Vec::new() },
-            move |v: Vec<CicExprId>| with alloc = scratch_alloc { v.free() },
+            { Vec::new() },
+            move |v: Vec<CicExprId>| { let alloc = scratch_alloc; v.free(alloc) },
         )
     };
     for inst in view.block(block) {
@@ -687,7 +687,7 @@ fn lower_block_inner<'a>(
             CertOp::Assume => {
                 let mut ops = view.operands(inst);
                 let cond = ctx.lookup(ops.value().index(), inst)?;
-                with alloc = ctx.alloc { assumes.push(cond) };
+                { let alloc = ctx.alloc; assumes.push(cond, alloc) };
             }
             CertOp::Iconst => {
                 let ty = cert_ty(view, inst)?;
@@ -800,13 +800,13 @@ fn lower_block_inner<'a>(
                 let mut case_list = {
         let scratch_alloc = ctx.alloc;
         LinearGuard::new(
-            with alloc = scratch_alloc { Vec::new() },
-            move |v: Vec<(u64, Target<'_>)>| with alloc = scratch_alloc { v.free() },
+            { Vec::new() },
+            move |v: Vec<(u64, Target<'_>)>| { let alloc = scratch_alloc; v.free(alloc) },
         )
     };
                 for (words, tgt) in cases {
                     let k = u64::try_from(wide_value(words, scrut_width)).unwrap_or(0);
-                    with alloc = ctx.alloc { case_list.push((k, tgt)) };
+                    { let alloc = ctx.alloc; case_list.push((k, tgt), alloc) };
                 }
                 let mut acc = lower_target(view, default_target, ret_ty, inst, ctx)?;
                 for &(k, tgt) in case_list.iter().rev() {
@@ -1183,7 +1183,7 @@ pub(crate) fn certify_lir_equivalence_with_proofs<'a>(
             alloc,
         ) {
             BvTranslationVerdict::Certified(bv_cert) => {
-                let pcc_wire = with alloc = alloc { blaze_cert::pcc::serialize_envelope(&bv_cert.envelope) };
+                let pcc_wire = { blaze_cert::pcc::serialize_envelope(&bv_cert.envelope, alloc) };
                 let digest = bv_cert.verified.envelope_blake3();
                 let [a, b, c, d, e, f, g, h, ..] = digest;
                 let raw_fp = u64::from_le_bytes([a, b, c, d, e, f, g, h]);
@@ -1216,7 +1216,7 @@ pub(crate) fn certify_lir_equivalence_with_proofs<'a>(
         ProveVerdict::Proved(cert) => {
             let fp = cert_fingerprint(pass_name, cert.export_text.as_str(), cert.fingerprint);
             LirCertOutcome::Certified(LirProofCert {
-                pass_name: with alloc = alloc { Guarded::from_str(pass_name) },
+                pass_name: { Guarded::from_str(pass_name, alloc) },
                 fingerprint: fp,
                 ..LirProofCert::from_kernel(cert)
             })
@@ -1409,7 +1409,7 @@ impl<'a, 'b> BvLowerCtx<'a, 'b, '_> {
     fn bind(&mut self, inst: usize, val: BvVal) {
         if let Some(slot) = self.val_env.get_mut(inst) {
             let prev = *slot;
-            with alloc = self.alloc { self.undo.push((inst, prev)); }
+            { let alloc = self.alloc; self.undo.push((inst, prev), alloc); }
             *slot = Some(val);
         }
     }
@@ -1589,12 +1589,12 @@ fn lower_view_into_bv<'a>(
     let mut val_env = {
         let scratch_alloc = alloc;
         LinearGuard::new(
-            with alloc = scratch_alloc { Vec::with_capacity(view.len()) },
-            move |v: Vec<Option<BvVal>>| with alloc = scratch_alloc { v.free() },
+            { let alloc = scratch_alloc; Vec::with_capacity(view.len(), alloc) },
+            move |v: Vec<Option<BvVal>>| { let alloc = scratch_alloc; v.free(alloc) },
         )
     };
     for _ in 0..view.len() {
-        with alloc = alloc { val_env.push(None) };
+        val_env.push(None, alloc);
     }
     for (p_inst, &param_val) in view.params(Block(0)).zip(shared_params.iter()) {
         *val_env.as_mut_slice().get_mut(p_inst).ok_or(CertLowerError::MalformedIr {
@@ -1605,18 +1605,18 @@ fn lower_view_into_bv<'a>(
     let mut tails = {
         let scratch_alloc = alloc;
         LinearGuard::new(
-            with alloc = scratch_alloc { Vec::with_capacity(view.blocks()) },
-            move |v: Vec<Tail<BvOutcome>>| with alloc = scratch_alloc { v.free() },
+            { let alloc = scratch_alloc; Vec::with_capacity(view.blocks(), alloc) },
+            move |v: Vec<Tail<BvOutcome>>| { let alloc = scratch_alloc; v.free(alloc) },
         )
     };
     for _ in 0..view.blocks() {
-        with alloc = alloc { tails.push(Tail::Fresh) };
+        tails.push(Tail::Fresh, alloc);
     }
     let mut undo = {
         let scratch_alloc = alloc;
         LinearGuard::new(
-            with alloc = scratch_alloc { Vec::new() },
-            move |v: Vec<(usize, Option<BvVal>)>| with alloc = scratch_alloc { v.free() },
+            { Vec::new() },
+            move |v: Vec<(usize, Option<BvVal>)>| { let alloc = scratch_alloc; v.free(alloc) },
         )
     };
     let mut ctx = BvLowerCtx {
@@ -1653,12 +1653,12 @@ fn lower_bv_target<'a, 'b>(
     let mut arg_vals = {
         let scratch_alloc = ctx.alloc;
         LinearGuard::new(
-            with alloc = scratch_alloc { Vec::with_capacity(target.args.len()) },
-            move |v: Vec<BvVal>| with alloc = scratch_alloc { v.free() },
+            { let alloc = scratch_alloc; Vec::with_capacity(target.args.len(), alloc) },
+            move |v: Vec<BvVal>| { let alloc = scratch_alloc; v.free(alloc) },
         )
     };
     for arg in target.args.iter() {
-        with alloc = ctx.alloc { arg_vals.push(ctx.lookup(arg.index(), at_inst)?) };
+        { let alloc = ctx.alloc; arg_vals.push(ctx.lookup(arg.index(), at_inst)?, alloc) };
     }
     let undo_mark = ctx.undo.len();
     for (p_inst, &arg_val) in params.zip(arg_vals.iter()) {
@@ -1920,13 +1920,13 @@ fn lower_bv_block_inner<'a, 'b>(
             let mut case_list = {
         let scratch_alloc = ctx.alloc;
         LinearGuard::new(
-            with alloc = scratch_alloc { Vec::new() },
-            move |v: Vec<(u64, Target<'_>)>| with alloc = scratch_alloc { v.free() },
+            { Vec::new() },
+            move |v: Vec<(u64, Target<'_>)>| { let alloc = scratch_alloc; v.free(alloc) },
         )
     };
             for (words, tgt) in cases {
                 let k = u64::try_from(wide_value(words, scrut_width)).unwrap_or(0);
-                with alloc = ctx.alloc { case_list.push((k, tgt)) };
+                { let alloc = ctx.alloc; case_list.push((k, tgt), alloc) };
             }
             let mut acc = lower_bv_target(view, default_target, ret_ty, inst, ctx)?;
             for &(k, tgt) in case_list.iter().rev() {
@@ -2694,9 +2694,10 @@ fn lower_canonical_preheader<'a>(
     shared_params: &[BvVal],
     bv: &mut BvBuilder<'a>,
     init_vals: &mut Vec<BvVal>,
-) -> Result<PreheaderLowered, CertLowerError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<PreheaderLowered, CertLowerError> {
     check_lower_scratch(view)?;
-    let mut val_env = crate::guard_vec(Vec::with_capacity(view.len()), alloc);
+    let mut val_env = crate::guard_vec(Vec::with_capacity(view.len(), alloc), alloc);
     for _ in 0..view.len() {
         val_env.push(None);
     }
@@ -2706,7 +2707,7 @@ fn lower_canonical_preheader<'a>(
             reason: "parameter index out of bounds",
         })? = Some(param_val);
     }
-    let mut tails = crate::guard_vec(Vec::with_capacity(view.blocks()), alloc);
+    let mut tails = crate::guard_vec(Vec::with_capacity(view.blocks(), alloc), alloc);
     for _ in 0..view.blocks() {
         tails.push(Tail::Fresh);
     }
@@ -2728,9 +2729,9 @@ fn lower_canonical_preheader<'a>(
     }
     let mut ops = view.operands(pre_state.term_inst);
     let jump_tgt = ops.target();
-    init_vals.reserve_exact(jump_tgt.args.len());
+    init_vals.reserve_exact(jump_tgt.args.len(), alloc);
     for arg in jump_tgt.args.iter() {
-        init_vals.push(ctx.lookup(arg.index(), pre_state.term_inst)?);
+        init_vals.push(ctx.lookup(arg.index(), pre_state.term_inst)?, alloc);
     }
     Ok(PreheaderLowered { trap: pre_state.trap, ub: pre_state.ub })
 }
@@ -2745,9 +2746,10 @@ fn lower_canonical_step<'a>(
     bv: &mut BvBuilder<'a>,
     init_vals: &mut Vec<BvVal>,
     next_vals: &mut Vec<BvVal>,
-) -> Result<LoopStepLowered, CertLowerError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<LoopStepLowered, CertLowerError> {
     check_lower_scratch(view)?;
-    let mut val_env = crate::guard_vec(Vec::with_capacity(view.len()), alloc);
+    let mut val_env = crate::guard_vec(Vec::with_capacity(view.len(), alloc), alloc);
     for _ in 0..view.len() {
         val_env.push(None);
     }
@@ -2757,7 +2759,7 @@ fn lower_canonical_step<'a>(
             reason: "parameter index out of bounds",
         })? = Some(param_val);
     }
-    let mut tails = crate::guard_vec(Vec::with_capacity(view.blocks()), alloc);
+    let mut tails = crate::guard_vec(Vec::with_capacity(view.blocks(), alloc), alloc);
     for _ in 0..view.blocks() {
         tails.push(Tail::Fresh);
     }
@@ -2781,9 +2783,9 @@ fn lower_canonical_step<'a>(
     }
     let mut pre_ops = view.operands(pre_state.term_inst);
     let jump_tgt = pre_ops.target();
-    init_vals.reserve_exact(jump_tgt.args.len());
+    init_vals.reserve_exact(jump_tgt.args.len(), alloc);
     for arg in jump_tgt.args.iter() {
-        init_vals.push(ctx.lookup(arg.index(), pre_state.term_inst)?);
+        init_vals.push(ctx.lookup(arg.index(), pre_state.term_inst)?, alloc);
     }
 
     // 2. Bind loop-header phis to symbolic state vector and lower one iteration of `header`.
@@ -2818,9 +2820,9 @@ fn lower_canonical_step<'a>(
     } else {
         (ctx.bv.pred_not(raw_cond), else_tgt, then_tgt)
     };
-    next_vals.reserve_exact(back_tgt.args.len());
+    next_vals.reserve_exact(back_tgt.args.len(), alloc);
     for arg in back_tgt.args.iter() {
-        next_vals.push(ctx.lookup(arg.index(), hdr_state.term_inst)?);
+        next_vals.push(ctx.lookup(arg.index(), hdr_state.term_inst)?, alloc);
     }
     let extra_val = match extra_lookup_inst {
         Some(ei) => Some(ctx.lookup(ei, hdr_state.term_inst)?),
@@ -2858,13 +2860,14 @@ fn init_shared_entry_params<'a>(
     proofs: &[super::semproof::ParamProof],
     bv: &mut BvBuilder<'a>,
     shared_params: &mut Vec<BvVal>,
-) -> Result<(), Guarded<'a, String>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(), Guarded<'a, String>> {
     let before_params = before.params(Block(0));
     let after_params = after.params(Block(0));
     if before_params.len() != after_params.len() || before_params.len() > PARAM_NAMES.len() {
         return Err(cert_text(alloc, format_args!("invalid entry parameter counts in pass `{pass_name}`")));
     }
-    shared_params.reserve_exact(before_params.len());
+    shared_params.reserve_exact(before_params.len(), alloc);
     for (idx, ((b_inst, a_inst), pname)) in before_params.zip(after_params).zip(PARAM_NAMES).enumerate() {
         let b_ty = match cert_ty(before, b_inst).and_then(lower_bv_ty) {
             Ok(t) => t,
@@ -2900,7 +2903,7 @@ fn init_shared_entry_params<'a>(
                 return Err(reason);
             }
         };
-        shared_params.push(pval);
+        shared_params.push(pval, alloc);
     }
 
     for proof in proofs {
@@ -2982,8 +2985,8 @@ fn validate_canonical_loop_bv_lrat<'a>(
     let mut phi_tys = {
         let scratch_alloc = alloc;
         LinearGuard::new(
-            with alloc = scratch_alloc { Vec::with_capacity(k) },
-            move |v: Vec<BvScalarTy>| with alloc = scratch_alloc { v.free() },
+            { let alloc = scratch_alloc; Vec::with_capacity(k, alloc) },
+            move |v: Vec<BvScalarTy>| { let alloc = scratch_alloc; v.free(alloc) },
         )
     };
     for (idx, (b_pi, a_pi)) in b_hdr_params.zip(a_hdr_params.take(k)).enumerate() {
@@ -3008,7 +3011,7 @@ fn validate_canonical_loop_bv_lrat<'a>(
             ));
             return BvTranslationVerdict::Refused { reason };
         }
-        with alloc = alloc { phi_tys.push(b_ty) };
+        { phi_tys.push(b_ty, alloc) };
     }
 
     // -------------------------------------------------------------------------
@@ -3016,15 +3019,15 @@ fn validate_canonical_loop_bv_lrat<'a>(
     // -------------------------------------------------------------------------
     let mut base_bv = BvBuilder::new_in(alloc);
     let mut base_params = crate::guard_vec(Vec::new(), alloc);
-    let params = with alloc = alloc {
-        init_shared_entry_params(pass_name, before, after, proofs, &mut base_bv, &mut base_params)
+    let params = {
+        init_shared_entry_params(pass_name, before, after, proofs, &mut base_bv, &mut base_params, alloc)
     };
     if let Err(reason) = params {
         return BvTranslationVerdict::Refused { reason };
     }
     let mut b_base_init = crate::guard_vec(Vec::new(), alloc);
-    let pre = with alloc = alloc {
-        lower_canonical_preheader(before, bl, base_params.as_slice(), &mut base_bv, &mut b_base_init)
+    let pre = {
+        lower_canonical_preheader(before, bl, base_params.as_slice(), &mut base_bv, &mut b_base_init, alloc)
     };
     let b_pre = match pre {
         Ok(p) => p,
@@ -3034,8 +3037,8 @@ fn validate_canonical_loop_bv_lrat<'a>(
         }
     };
     let mut a_base_init = crate::guard_vec(Vec::new(), alloc);
-    let pre = with alloc = alloc {
-        lower_canonical_preheader(after, al, base_params.as_slice(), &mut base_bv, &mut a_base_init)
+    let pre = {
+        lower_canonical_preheader(after, al, base_params.as_slice(), &mut base_bv, &mut a_base_init, alloc)
     };
     let a_pre = match pre {
         Ok(p) => p,
@@ -3048,8 +3051,8 @@ fn validate_canonical_loop_bv_lrat<'a>(
     let mut init_eqs = {
         let scratch_alloc = alloc;
         LinearGuard::new(
-            with alloc = scratch_alloc { Vec::with_capacity(k) },
-            move |v: Vec<PredId>| with alloc = scratch_alloc { v.free() },
+            { let alloc = scratch_alloc; Vec::with_capacity(k, alloc) },
+            move |v: Vec<PredId>| { let alloc = scratch_alloc; v.free(alloc) },
         )
     };
     for j in 0..k {
@@ -3060,7 +3063,7 @@ fn validate_canonical_loop_bv_lrat<'a>(
             ));
             return BvTranslationVerdict::Refused { reason };
         };
-        with alloc = alloc { init_eqs.push(eq) };
+        init_eqs.push(eq, alloc);
     }
     let base_body = pred_and_all(&mut base_bv, init_eqs.as_slice());
     let base_goal = build_trap_ub_guarded_goal(
@@ -3087,8 +3090,8 @@ fn validate_canonical_loop_bv_lrat<'a>(
     // -------------------------------------------------------------------------
     let mut step_bv = BvBuilder::new_in(alloc);
     let mut step_params = crate::guard_vec(Vec::new(), alloc);
-    let params = with alloc = alloc {
-        init_shared_entry_params(pass_name, before, after, proofs, &mut step_bv, &mut step_params)
+    let params = {
+        init_shared_entry_params(pass_name, before, after, proofs, &mut step_bv, &mut step_params, alloc)
     };
     if let Err(reason) = params {
         return BvTranslationVerdict::Refused { reason };
@@ -3097,14 +3100,14 @@ fn validate_canonical_loop_bv_lrat<'a>(
     let mut sym_phis = {
         let scratch_alloc = alloc;
         LinearGuard::new(
-            with alloc = scratch_alloc { Vec::with_capacity(k) },
-            move |v: Vec<BvVal>| with alloc = scratch_alloc { v.free() },
+            { let alloc = scratch_alloc; Vec::with_capacity(k, alloc) },
+            move |v: Vec<BvVal>| { let alloc = scratch_alloc; v.free(alloc) },
         )
     };
     for (j, &ty) in phi_tys.as_slice().iter().enumerate() {
         let Some(phi_name) = phi_label(j) else {
             return BvTranslationVerdict::Refused {
-                reason: with alloc = alloc { Guarded::from_str("canonical loop phi index exceeds max") },
+                reason: { Guarded::from_str("canonical loop phi index exceeds max", alloc) },
             };
         };
         let pval = match ty {
@@ -3120,23 +3123,23 @@ fn validate_canonical_loop_bv_lrat<'a>(
                 return BvTranslationVerdict::Refused { reason };
             }
         };
-        with alloc = alloc { sym_phis.push(pval) };
+        sym_phis.push(pval, alloc);
     }
 
     let mut after_sym_phis = {
         let scratch_alloc = alloc;
         LinearGuard::new(
-            with alloc = scratch_alloc { Vec::with_capacity(k + 1) },
-            move |v: Vec<BvVal>| with alloc = scratch_alloc { v.free() },
+            { let alloc = scratch_alloc; Vec::with_capacity(k + 1, alloc) },
+            move |v: Vec<BvVal>| { let alloc = scratch_alloc; v.free(alloc) },
         )
     };
     for &p in sym_phis.as_slice() {
-        with alloc = alloc { after_sym_phis.push(p) };
+        after_sym_phis.push(p, alloc);
     }
     let aux_sym = if let Some(spec) = osr_spec {
         let id = step_bv.add_bv_var("aux_phi", spec.width);
         let val = BvVal::Bv { id, width: spec.width, known_const: None };
-        with alloc = alloc { after_sym_phis.push(val) };
+        after_sym_phis.push(val, alloc);
         Some(val)
     } else {
         None
@@ -3144,7 +3147,7 @@ fn validate_canonical_loop_bv_lrat<'a>(
 
     let mut b_init = crate::guard_vec(Vec::new(), alloc);
     let mut b_next = crate::guard_vec(Vec::new(), alloc);
-    let step = with alloc = alloc {
+    let step = {
         lower_canonical_step(
             before,
             bl,
@@ -3155,6 +3158,7 @@ fn validate_canonical_loop_bv_lrat<'a>(
             &mut step_bv,
             &mut b_init,
             &mut b_next,
+            alloc,
         )
     };
     let b_step = match step {
@@ -3166,7 +3170,7 @@ fn validate_canonical_loop_bv_lrat<'a>(
     };
     let mut a_init = crate::guard_vec(Vec::new(), alloc);
     let mut a_next = crate::guard_vec(Vec::new(), alloc);
-    let step = with alloc = alloc {
+    let step = {
         lower_canonical_step(
             after,
             al,
@@ -3177,6 +3181,7 @@ fn validate_canonical_loop_bv_lrat<'a>(
             &mut step_bv,
             &mut a_init,
             &mut a_next,
+            alloc,
         )
     };
     let a_step = match step {
@@ -3199,8 +3204,8 @@ fn validate_canonical_loop_bv_lrat<'a>(
     let mut next_eqs = {
         let scratch_alloc = alloc;
         LinearGuard::new(
-            with alloc = scratch_alloc { Vec::with_capacity(k + 1) },
-            move |v: Vec<PredId>| with alloc = scratch_alloc { v.free() },
+            { let alloc = scratch_alloc; Vec::with_capacity(k + 1, alloc) },
+            move |v: Vec<PredId>| { let alloc = scratch_alloc; v.free(alloc) },
         )
     };
     for j in 0..k {
@@ -3211,7 +3216,7 @@ fn validate_canonical_loop_bv_lrat<'a>(
             ));
             return BvTranslationVerdict::Refused { reason };
         };
-        with alloc = alloc { next_eqs.push(eq) };
+        next_eqs.push(eq, alloc);
     }
 
     if let (Some(spec), Some(aux_cur), Some(delta_val)) = (osr_spec, aux_sym, a_step.extra_val) {
@@ -3255,7 +3260,7 @@ fn validate_canonical_loop_bv_lrat<'a>(
             ));
             return BvTranslationVerdict::Refused { reason };
         };
-        with alloc = alloc { next_eqs.push(inv_next) };
+        next_eqs.push(inv_next, alloc);
     }
 
     let cond_eq = step_bv.pred_iff(b_step.back_cond, a_step.back_cond);
@@ -3313,7 +3318,7 @@ fn validate_canonical_loop_bv_lrat<'a>(
             );
             match verify_pcc_envelope(&envelope, &effects, alloc) {
                 Ok(verified) => BvTranslationVerdict::Certified(BvTranslationCert {
-                    pass_name: with alloc = alloc { Guarded::from_str(pass_name) },
+                    pass_name: { Guarded::from_str(pass_name, alloc) },
                     before_blake3,
                     after_blake3,
                     init_lrat_cert: Some(base_cert),
@@ -3420,8 +3425,8 @@ pub(crate) fn validate_pass_bv_lrat_with_proofs<'a>(
 
     let mut bv = BvBuilder::new_in(alloc);
     let mut shared_params = crate::guard_vec(Vec::new(), alloc);
-    let params = with alloc = alloc {
-        init_shared_entry_params(pass_name, before, after, proofs, &mut bv, &mut shared_params)
+    let params = {
+        init_shared_entry_params(pass_name, before, after, proofs, &mut bv, &mut shared_params, alloc)
     };
     if let Err(reason) = params {
         return BvTranslationVerdict::Refused { reason };
@@ -3482,7 +3487,7 @@ pub(crate) fn validate_pass_bv_lrat_with_proofs<'a>(
             );
             match verify_pcc_envelope(&envelope, &effects, alloc) {
                 Ok(verified) => BvTranslationVerdict::Certified(BvTranslationCert {
-                    pass_name: with alloc = alloc { Guarded::from_str(pass_name) },
+                    pass_name: { Guarded::from_str(pass_name, alloc) },
                     before_blake3,
                     after_blake3,
                     init_lrat_cert: None,
@@ -3533,7 +3538,7 @@ mod tests {
         let alloc = allocator.handle();
         let mut sig_params = crate::simplify::scratch_vec(params.len(), alloc);
         for &ty in params {
-            with alloc = alloc { sig_params.push(Param::of(ty)) };
+            sig_params.push(Param::of(ty));
         }
         let sig = b.sig(Conv::C, Variadic::No, &sig_params, &[Param::of(ret)]);
         b.set_signature(sig);
@@ -3541,7 +3546,7 @@ mod tests {
         b.begin(entry);
         let mut pvals = crate::simplify::scratch_vec(params.len(), alloc);
         for &ty in params {
-            with alloc = alloc { pvals.push(b.param(ty)) };
+            pvals.push(b.param(ty));
         }
         body(&mut b, &pvals);
         must_ok_msg(b.finish_checked(), "valid LIR test function")
@@ -3915,7 +3920,7 @@ mod tests {
                     cert.verified.impl_blake3(),
                     "{label}: after_blake3 must bind verified.impl_blake3()"
                 );
-                let wire = with alloc = alloc { blaze_cert::pcc::serialize_envelope(&cert.envelope) };
+                let wire = { blaze_cert::pcc::serialize_envelope(&cert.envelope, alloc) };
                 let effects = EffectManifest::pure_total();
                 let round_tripped = must_ok_msg(
                     blaze_cert::pcc::verify_pcc_wire(wire.as_str(), &effects, alloc),
@@ -4263,7 +4268,7 @@ mod tests {
                 assert!(init_cert.fresh_verified);
                 assert!(cert.lrat_cert.fresh_verified);
                 assert!(cert.verified.checked_steps() >= 2);
-                let wire = with alloc = alloc { blaze_cert::pcc::serialize_envelope(&cert.envelope) };
+                let wire = { blaze_cert::pcc::serialize_envelope(&cert.envelope, alloc) };
                 let rt = must_ok_msg(
                     blaze_cert::pcc::verify_pcc_wire(
                         wire.as_str(),

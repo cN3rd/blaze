@@ -125,17 +125,17 @@ impl<'a> CallBoundsTable<'a> {
         let made = match (head, clauses) {
             (None, _) => Err(CallBoundsRefusal::NoHead),
             (_, None) => Err(CallBoundsRefusal::NoClauses),
-            (Some(h), Some(c)) => with alloc = alloc {
-                make(tc::ItemKey(k), &h.bounds, c, tys, regions, future, extra_outlives)
+            (Some(h), Some(c)) => {
+                make(tc::ItemKey(k), &h.bounds, c, tys, regions, future, extra_outlives, alloc)
             },
         };
-        with alloc = self.reads.get().1 {
-            self.reads.push(call_bounds_read(k, made.as_ref().map_err(|e| *e)));
+        { let alloc = self.reads.get().1;
+            self.reads.push(call_bounds_read(k, made.as_ref().map_err(|e| *e)), alloc);
         }
         if let Ok(buf) = made {
             if self.rows.last().map_or(true, |(last, _)| *last < k) {
-                with alloc = self.rows.get().1 {
-                    self.rows.push((k, buf));
+                { let alloc = self.rows.get().1;
+                    self.rows.push((k, buf), alloc);
                 }
             }
         }
@@ -167,7 +167,8 @@ fn make<'a>(
     regions: &dyn RegionFacts,
     future: Option<blaze_id::ItemKey>,
     extra_outlives: &[(u32, Region)],
-) -> Result<CallBoundsBuf<'a>, CallBoundsRefusal> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<CallBoundsBuf<'a>, CallBoundsRefusal> {
     let future = future.map(super::keys::checker_of);
     let declared = regions.outlives(item).map_err(|u| CallBoundsRefusal::Regions(u.why))?;
     // Every row the region facts give names a `T: 'r` clause of the list with its region.
@@ -185,7 +186,7 @@ fn make<'a>(
         let tc::PClause::TypeOutlives { ty, region } = *c else { continue };
         let clause = u32::try_from(n).map_err(|_| CallBoundsRefusal::Malformed { clause: u32::MAX })?;
         match subject(tys, ty, bounds, future, clause)? {
-            Some(t) => outlives.push((t, region)),
+            Some(t) => outlives.push((t, region), alloc),
             None => unread_below = u32::MAX,
         }
     }
@@ -193,13 +194,13 @@ fn make<'a>(
     // (`R: Relation` where `trait Relation: 'static`, or `L: LoadItems<'a>` where
     // `trait LoadItems<'a>: 'a`).
     for &(p, reg) in extra_outlives {
-        outlives.push((OutlivesType::Param(p), reg));
+        outlives.push((OutlivesType::Param(p), reg), alloc);
     }
     outlives.sort_unstable();
     dedup_sorted(&mut outlives);
     let mut trait_bounded = Covariant::new(Vec::new(), alloc);
     for b in bounds.iter() {
-        trait_bounded.push(b.param);
+        trait_bounded.push(b.param, alloc);
     }
     trait_bounded.sort_unstable();
     dedup_sorted(&mut trait_bounded);
@@ -342,8 +343,8 @@ mod tests {
         let mut tys = tc::PortableTys::new_in(a());
         let t = crate::must_ok(tys.intern(tc::PNode::Param(0)), "intern fixture type");
         let clauses = [tc::PClause::TypeOutlives { ty: t, region: Region::Static }];
-        with alloc = a() {
-            make(tc::ItemKey(G), &[], &clauses, tys.view(), facts, None, &[])
+        { let alloc = a();
+            make(tc::ItemKey(G), &[], &clauses, tys.view(), facts, None, &[], alloc)
         }
     }
 
@@ -381,8 +382,8 @@ mod tests {
         let u = crate::must_ok(tys.intern(tc::PNode::Param(0)), "intern fixture type");
         let r = crate::must_ok(tys.intern(tc::PNode::Ref(tc::Mutbl::Not, u)), "intern fixture type");
         let clauses = [tc::PClause::TypeOutlives { ty: r, region: Region::Static }];
-        let b = crate::must_ok(with alloc = a() {
-            make(tc::ItemKey(G), &[], &clauses, tys.view(), &Facts { outlives: Ok(&[]) }, None, &[])
+        let b = crate::must_ok({ let alloc = a();
+            make(tc::ItemKey(G), &[], &clauses, tys.view(), &Facts { outlives: Ok(&[]) }, None, &[], alloc)
         }, "filed");
         assert_eq!(b.unread_below, u32::MAX);
         assert!(b.outlives.is_empty());

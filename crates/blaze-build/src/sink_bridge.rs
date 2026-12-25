@@ -84,7 +84,7 @@ fn replay_verified_lir<const FIXUPS: bool, A: Allocator + Clone, S: LirSink<A>>(
             fixups.clear();
             let (data, extra) = replay_operands(view, val, op, |offset, _| {
                 if FIXUPS {
-                    with alloc = alloc { fixups.push(offset) };
+                    fixups.push(offset, alloc);
                 }
             })?;
             let attrs = *view.attrs.get(inst).ok_or(SinkBridgeError::OperandWords { inst: val.0 })?;
@@ -359,14 +359,14 @@ impl<'a> LirSink<Alloc<'a>> for ColdAirSink<'a> {
     type Out = ColdSelection<'a, Result<DirectIselOut<'a>, DirectIselError>>;
 
     fn create_block(&mut self, kind: BlockKind) -> Block {
-        with alloc = self.journal.1 { self.journal.0.events.push(Event::Create(kind)) };
+        { let alloc = self.journal.1; self.journal.0.events.push(Event::Create(kind), alloc) };
         let id = self.verifier.create_block(kind);
         let direct = <DirectFastIselSink<'a> as LirSink<Alloc<'a>>>::create_block(&mut self.direct, kind);
         // Symbolic branches can use the direct sink only while its IDs agree.
         self.eligible &= id == direct && !kind.is_landing();
         // IDs increase in creation order, even for out-of-order layout.
         if kind == BlockKind::Cold {
-            with alloc = self.journal.1 { self.journal.0.cold_blocks.push(id.0); }
+            { let alloc = self.journal.1; self.journal.0.cold_blocks.push(id.0, alloc); }
         }
         id
     }
@@ -376,7 +376,7 @@ impl<'a> LirSink<Alloc<'a>> for ColdAirSink<'a> {
     }
 
     fn begin_block_with_tables(&mut self, block: Block, tables: &LirTablesView<'_>) {
-        with alloc = self.journal.1 { self.journal.0.events.push(Event::Begin(block)) };
+        { let alloc = self.journal.1; self.journal.0.events.push(Event::Begin(block), alloc) };
         self.current = block;
         self.verifier.begin_block(block, tables);
         if self.eligible && self.verifier.is_valid() {
@@ -420,16 +420,17 @@ impl<'a> LirSink<Alloc<'a>> for ColdAirSink<'a> {
                 return;
             };
             if self.eligible {
-                with alloc = alloc { journal.edges.push((self.current, Block(target))) };
+                journal.edges.push((self.current, Block(target)), alloc);
             }
         }
-        with alloc = alloc {
+        {
             journal.events.push(Event::Op {
                 op, flags, data, extra: extra.len(), fixups: fixups.len(), attrs, loc,
-            });
-            journal.words.extend_from_slice(extra);
-            journal.words.extend_from_slice(fixups);
-            journal.tys.push(ty.0);
+            },
+            alloc);
+            journal.words.extend_from_slice(extra, alloc);
+            journal.words.extend_from_slice(fixups, alloc);
+            journal.tys.push(ty.0, alloc);
         }
         if !self.eligible {
             return;
@@ -449,7 +450,7 @@ impl<'a> LirSink<Alloc<'a>> for ColdAirSink<'a> {
                     self.error = Some(BuildError::Operand { op, rule: "invalid direct callee" });
                     return;
                 };
-                with alloc = alloc { self.normal_calls.0.push(callee.place) };
+                self.normal_calls.0.push(callee.place, alloc);
             }
             <DirectFastIselSink<'a> as LirSink<Alloc<'a>>>::push_op_with_tables(
                 &mut self.direct, val, op, flags, ty, data, extra, fixups, attrs, loc, tables,
@@ -482,13 +483,13 @@ impl<'a> LirSink<Alloc<'a>> for ColdAirSink<'a> {
         }
         let journal = &self.journal.0;
         let alloc = self.journal.1;
-        let plan = with alloc = alloc {
-            if !admitted || has_cycle(places, &journal.edges) {
+        let plan = {
+            if !admitted || has_cycle(places, &journal.edges, alloc) {
                 return journal.materialize(tables, places).map(ColdSelection::Materialized);
             }
             AirDirectPlan {
                 blocks,
-                slots: guard(CompactVec::from_slice(&tables.slots), alloc),
+                slots: guard(CompactVec::from_slice(&tables.slots, alloc), alloc),
                 normal_calls: self.normal_calls,
                 insts,
             }
@@ -579,7 +580,7 @@ fn direct_op_eligible(
 
 // Only a complete acyclic scan admits direct selection. On malformed edges or
 // unavailable scratch, require materialization and full LIR verification.
-fn has_cycle(places: &[u32], edges: &[(Block, Block)]) -> bool using alloc: Alloc<'_> {
+fn has_cycle(places: &[u32], edges: &[(Block, Block)], alloc: Alloc<'_>) -> bool {
     if edges.iter().all(|&(from, to)| {
         matches!((places.get(from.index()), places.get(to.index())), (Some(a), Some(b)) if a < b)
     }) {
@@ -587,12 +588,12 @@ fn has_cycle(places: &[u32], edges: &[(Block, Block)]) -> bool using alloc: Allo
     }
     // Kahn's algorithm over the sparse successor lists. Layout-backward edges
     // occur in some acyclic AIR, so a backward edge alone cannot reject it.
-    let Ok(heads) = Vec::try_from_elem(NONE, places.len()) else { return true; };
+    let Ok(heads) = Vec::try_from_elem(NONE, places.len(), alloc) else { return true; };
     let mut heads = LinearGuard::new(heads, |v: Vec<u32>| v.drop_with(alloc));
-    let Ok(preds) = Vec::try_from_elem(0u32, places.len()) else { return true; };
+    let Ok(preds) = Vec::try_from_elem(0u32, places.len(), alloc) else { return true; };
     let mut preds = LinearGuard::new(preds, |v: Vec<u32>| v.drop_with(alloc));
     let mut next = LinearGuard::new(Vec::new(), |v: Vec<u32>| v.drop_with(alloc));
-    if next.try_reserve(edges.len()).is_err() {
+    if next.try_reserve(edges.len(), alloc).is_err() {
         return true;
     }
     for (i, &(from, to)) in edges.iter().enumerate() {
@@ -601,12 +602,12 @@ fn has_cycle(places: &[u32], edges: &[(Block, Block)]) -> bool using alloc: Allo
         let Some(head) = heads.as_mut_slice().get_mut(from.index()) else { return true; };
         let Some(pred) = preds.as_mut_slice().get_mut(to.index()) else { return true; };
         let Some(count) = pred.checked_add(1) else { return true; };
-        next.push(core::mem::replace(head, id));
+        next.push(core::mem::replace(head, id), alloc);
         *pred = count;
     }
     let mut ready = LinearGuard::new(Vec::new(), |v: Vec<usize>| v.drop_with(alloc));
     for (i, &n) in preds.iter().enumerate() {
-        if n == 0 && ready.try_push(i).is_err() {
+        if n == 0 && ready.try_push(i, alloc).is_err() {
             return true;
         }
     }
@@ -621,7 +622,7 @@ fn has_cycle(places: &[u32], edges: &[(Block, Block)]) -> bool using alloc: Allo
             let Some(pred) = preds.as_mut_slice().get_mut(to.index()) else { return true; };
             let Some(count) = pred.checked_sub(1) else { return true; };
             *pred = count;
-            if *pred == 0 && ready.try_push(to.index()).is_err() {
+            if *pred == 0 && ready.try_push(to.index(), alloc).is_err() {
                 return true;
             }
             let Some(&successor) = next.get(index) else { return true; };
@@ -859,10 +860,10 @@ mod tests {
     }
 
     fn rich_body(alloc: Alloc<'_>) -> AirBodyBuilder {
-        with alloc = alloc {
+        {
             let mut types = PortableTys::new();
-            let word = types.push(PortableTy::I64);
-            let pointer = types.push(PortableTy::RawConst(word));
+            let word = types.push(PortableTy::I64, alloc);
+            let pointer = types.push(PortableTy::RawConst(word), alloc);
             let mut builder = AirBodyBuilder::new(types);
             for (index, (ty, kind)) in [
                 (word, LocalKind::Return),
@@ -876,16 +877,18 @@ mod tests {
                     mutable: true,
                     drop_context: None,
                     region_alloc: false,
-                });
+                },
+                alloc);
                 builder.places.push(Place {
                     local: Local(fixture_ok(u32::try_from(index), "local index")),
                     ty,
                     parent: None,
                     projection: None,
-                });
+                },
+                alloc);
             }
             for bits in [12, 3] {
-                builder.consts.push(ConstDecl { ty: word, kind: ConstKind::Scalar { bits } });
+                builder.consts.push(ConstDecl { ty: word, kind: ConstKind::Scalar { bits } }, alloc);
             }
             for kind in [
                 StmtKind::Assign {
@@ -910,12 +913,13 @@ mod tests {
                 },
                 StmtKind::Return,
             ] {
-                builder.statements.push(Statement { kind, span: Span::default() });
+                builder.statements.push(Statement { kind, span: Span::default() }, alloc);
             }
             builder.blocks.push(BlockDecl {
                 stmts: Range { start: 0, end: 4 },
                 kind: AirBlockKind::Normal,
-            });
+            },
+            alloc);
             builder
         }
     }
@@ -928,12 +932,12 @@ mod tests {
         let erased = blaze_own::Erased::new(&counting);
         let places = [0, 1, 2];
         let edges = [(Block(0), Block(2)), (Block(2), Block(1)), (Block(1), Block(2))];
-        with alloc = erased.handle() {
-            assert!(!has_cycle(&places, &edges[..1]));
+        { let alloc = erased.handle();
+            assert!(!has_cycle(&places, &edges[..1], alloc));
             assert_eq!(counting.allocations(), 0);
-            assert!(!has_cycle(&places, &edges[..2]));
+            assert!(!has_cycle(&places, &edges[..2], alloc));
             fixture_ok(counting.check(), "acyclic scan released scratch");
-            assert!(has_cycle(&places, &edges));
+            assert!(has_cycle(&places, &edges, alloc));
             fixture_ok(counting.check(), "cyclic scan released scratch");
         }
     }
@@ -1094,23 +1098,22 @@ mod tests {
     fn rich_fixture(alloc: Alloc<'_>) -> VerifiedStageB<Alloc<'_>> {
         let body = LinearGuard::new(rich_body(alloc).finish(), |body: AirBody| body.drop_with(alloc));
         let checked = fixture_ok(body.verify(), "verify rich XOR fixture");
-        with alloc = alloc {
-            fixture_ok(lower_stage_a_to_b(&checked, &mut ScalarFacts::default(), LOWER), "lower rich XOR fixture")
-        }
+        fixture_ok(lower_stage_a_to_b(&checked, &mut ScalarFacts::default(), LOWER, alloc), "lower rich XOR fixture")
     }
 
     #[test]
     fn rejected_loop_materializes_from_one_producer_visit() {
         let alloc = heap().alloc();
-        let air = with alloc = alloc {
+        let air = {
             let mut builder = rich_body(alloc);
             let again = StmtKind::Goto(typed_body::Block(1));
             builder.statements[3].kind = again;
-            builder.statements.push(Statement { kind: again, span: Span::default() });
+            builder.statements.push(Statement { kind: again, span: Span::default() }, alloc);
             builder.blocks.push(BlockDecl {
                 stmts: Range { start: 4, end: 5 },
                 kind: AirBlockKind::Normal,
-            });
+            },
+            alloc);
             builder.finish()
         };
         let air = LinearGuard::new(air, |body: AirBody| body.drop_with(alloc));
@@ -1124,9 +1127,9 @@ mod tests {
         assert_eq!(lir.stats().verified_func_materializations, 1);
         assert!(lir.stats().func_sink_op_block_allocs > 0);
         assert!(blaze_lir::summary::FnSummary::compute(lir.verified().view(), &alloc).has_loops);
-        let control = with alloc = alloc {
+        let control = {
             fixture_ok(
-                lower_stage_a_to_b(&body, &mut ScalarFacts::default(), LOWER),
+                lower_stage_a_to_b(&body, &mut ScalarFacts::default(), LOWER, alloc),
                 "lower loop directly to LIR",
             )
         };
@@ -1144,8 +1147,8 @@ mod tests {
             body.as_lowering(), LoweringHints::default(), &mut facts, LOWER, &FixtureNames, opts, alloc,
         ), "stream rich XOR fixture") else { panic!("expected eligible XOR"); };
         assert_eq!(facts.visits.get(), 1);
-        let materialized = with alloc = alloc {
-            fixture_ok(lower_stage_a_to_b(&body, &mut ScalarFacts::default(), LOWER), "materialize control")
+        let materialized = {
+            fixture_ok(lower_stage_a_to_b(&body, &mut ScalarFacts::default(), LOWER, alloc), "materialize control")
         };
         let replayed = fixture_ok(
             select_stage_b_cold_direct_isel(&materialized.verified(), &FixtureNames, opts, alloc),

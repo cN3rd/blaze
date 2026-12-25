@@ -52,7 +52,7 @@ fn z_world(w: &mut TestWorld) -> [PNode; 3] {
     w.strukt(91, "Z1", &[]);
     w.strukt(92, "Z2", &[]);
     w.strukt(93, "Z3", &[]);
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         w.drops.0.push((Z1, Z1_DROP));
         w.drops.0.push((Z2, Z2_DROP));
         w.drops.0.push((Z3, Z3_DROP));
@@ -73,7 +73,7 @@ fn z_lit(b: &mut BodyBuf, name: &str) -> ExprId {
 fn glue_of(w: &TestWorld, ground: &mut PortableTys<'_>, t: PNode) -> (List, Built<Global>) {
     let mut gb = BodyBuf::new();
     let p = gb.bind("to_drop");
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         gb.params.0.push(p);
     }
     let groot = gb.block(&[], None);
@@ -169,7 +169,7 @@ fn zero_sized_locals_fields_and_elements_drop_in_reverse_order() {
     let z = z_lit(&mut b, "Z3");
     let w_path = b.path("W");
     let Ok(start) = u32::try_from(b.field_inits.0.len()) else { panic!("fixture index") };
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         b.field_inits.0.push(FieldInit { name: Name::of("n"), expr: seven });
         b.field_inits.0.push(FieldInit { name: Name::of("z"), expr: z });
     }

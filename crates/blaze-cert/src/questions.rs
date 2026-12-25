@@ -59,30 +59,29 @@ impl core::fmt::Debug for Questions<'_> {
 impl<'a> Questions<'a> {
     /// The questions of a solve whose response `checked` certifies: the solve's reads minus the
     /// impl headers and ADTs the check read itself.
-    pub fn from_solve(solve_reads: &[Read], checked: &Checked<'_, '_>) -> Result<Questions<'a>, StandError>
-    using alloc: Alloc<'a>
+    pub fn from_solve(solve_reads: &[Read], checked: &Checked<'_, '_>, alloc: Alloc<'a>) -> Result<Questions<'a>, StandError>
     {
         let mut made = guard(CapVec::new(), alloc);
         for r in checked.reads() {
             if matches!(r.question, Question::ImplHeader(_) | Question::Adt(_)) {
-                made.get_mut().push(r.question);
+                made.get_mut().push(r.question, alloc);
             }
         }
         made.get_mut().sort_unstable();
         Self::from_reads(
             solve_reads.iter().copied().filter(|r| made.as_slice().binary_search(&r.question).is_err()),
+            alloc,
         )
     }
 
     /// The list from recorded reads as they are (a fetched certificate's list, a test's).
-    pub fn from_reads(recorded: impl IntoIterator<Item = Read>) -> Result<Questions<'a>, StandError>
-    using alloc: Alloc<'a>
+    pub fn from_reads(recorded: impl IntoIterator<Item = Read>, alloc: Alloc<'a>) -> Result<Questions<'a>, StandError>
     {
         let mut reads = guard(CapVec::new(), alloc);
         // Ignore the iterator's size hint. Compact in batches so duplicates do
         // not count against the limit or force a sort after every push.
         for read in recorded {
-            reads.get_mut().push(read);
+            reads.get_mut().push(read, alloc);
             if reads.len() == idx(MAX_QUESTIONS * 2) {
                 Self::normalize(reads.get_mut())?;
             }

@@ -97,11 +97,12 @@ pub(super) struct LocalSummary {
 
 pub(super) fn summarize<F: EffectFacts>(
     body: AirBodyView<'_>,
-) -> Step<Vec<LocalSummary>, F> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Step<Vec<LocalSummary>, F> {
     let initial = LocalSummary {
         addresses: 0, only_shrinks: true, written: false, escaped: false, borrow: None,
     };
-    let Ok(table) = Vec::try_from_elem(initial, body.locals.len()) else {
+    let Ok(table) = Vec::try_from_elem(initial, body.locals.len(), alloc) else {
         return Err(Exit::LIMIT);
     };
     let mut table = guard(table, alloc);

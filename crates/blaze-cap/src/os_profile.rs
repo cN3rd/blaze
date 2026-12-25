@@ -357,14 +357,15 @@ pub fn synthesize_linux_landlock<'id, A: Allocator>(
     };
     let mut plan = crate::Scoped::new(plan, alloc);
     let erased = Erased::new(alloc.alloc());
-    with alloc = erased.handle() { collect_landlock_rules(policy, &mut plan)?; }
+    { let alloc = erased.handle(); collect_landlock_rules(policy, &mut plan, alloc)?; }
     Ok(plan.into_inner())
 }
 
 fn collect_landlock_rules(
     policy: &CapabilityPolicy<'_>,
     plan: &mut LandlockPlan<'_>,
-) -> Result<(), CapError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), CapError> {
     if !policy.allow_all {
         let paths = policy.fs_allow.as_slice().iter().map(|rule| {
             let access_rights = match rule.access {
@@ -382,7 +383,7 @@ fn collect_landlock_rules(
                 let path = FixedPath::from_canonical(rule.executable.as_str())?;
                 Ok(LandlockPathRule { path, access_rights: LANDLOCK_ACCESS_FS_EXECUTE })
             });
-        collect_rules(&mut plan.path_rules, paths.chain(executables))?;
+        collect_rules(&mut plan.path_rules, paths.chain(executables), alloc)?;
 
         // A companion filter cannot grant a port Landlock already denied.
         // Delegate the entire direction, including any singleton rules.
@@ -403,7 +404,7 @@ fn collect_landlock_rules(
             }
             Some(Ok(LandlockNetPortRule { port: rule.port.start, access_rights }))
         });
-        collect_rules(&mut plan.net_port_rules, ports)?;
+        collect_rules(&mut plan.net_port_rules, ports, alloc)?;
     }
 
     let shadow = if policy.enforce_builtin_denies {
@@ -418,6 +419,7 @@ fn collect_landlock_rules(
     collect_rules(
         &mut plan.strict_deny_paths,
         shadow.into_iter().chain(denies).map(Ok).chain(denied_exec),
+        alloc,
     )
 }
 
@@ -427,12 +429,13 @@ fn collect_landlock_rules(
 fn collect_rules<T: Copy + Ord>(
     out: &mut CompactVec<T>,
     rules: impl Iterator<Item = Result<T, CapError>>,
-) -> Result<(), CapError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), CapError> {
     let mut seen = crate::Scoped::new(BTreeSet::new(), alloc);
     for rule in rules {
         let rule = rule?;
-        if seen.try_insert(rule).map_err(|r| CapError::Alloc(r.why))? {
-            out.try_push(rule).map_err(|r| CapError::Alloc(r.why))?;
+        if seen.try_insert(rule, alloc).map_err(|r| CapError::Alloc(r.why))? {
+            out.try_push(rule, alloc).map_err(|r| CapError::Alloc(r.why))?;
         }
     }
     Ok(())

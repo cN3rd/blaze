@@ -15,7 +15,8 @@
 //! random three-literal cubes).
 
 #![forbid(unsafe_code)]
-#![feature(macro_attr)]
+#![feature(macro_attr, register_tool)]
+#![register_tool(blaze)]
 
 use core::{hint::black_box, time::Duration};
 
@@ -78,8 +79,7 @@ const TARGET_ATOMS: &[&str] = &[
     "target_abi",
 ];
 
-fn guarded<'a, T: DropWith<Alloc<'a>>>(#[blaze::consumes] value: T) -> LinearGuard<T, impl FnOnce(T)>
-using alloc: Alloc<'a>
+fn guarded<'a, T: DropWith<Alloc<'a>>>(#[blaze::consumes] value: T, alloc: Alloc<'a>) -> LinearGuard<T, impl FnOnce(T)>
 {
     LinearGuard::new(value, move |v: T| v.drop_with(alloc))
 }
@@ -88,7 +88,7 @@ struct Writer<'s, 'a>(&'s mut CompactString, Alloc<'a>);
 
 impl core::fmt::Write for Writer<'_, '_> {
     fn write_str(&mut self, text: &str) -> core::fmt::Result {
-        with alloc = self.1 { self.0.push_str(text) };
+        { let alloc = self.1; self.0.push_str(text, alloc) };
         Ok(())
     }
 }
@@ -106,7 +106,7 @@ fn sort_unique<T: Copy + Ord>(values: &mut CompactVec<T>) {
     values.truncate(kept);
 }
 
-fn atoms_of(row: &Row, atoms: &mut CompactVec<Atom<'static>>) using alloc: Alloc<'_> {
+fn atoms_of(row: &Row, atoms: &mut CompactVec<Atom<'static>>, alloc: Alloc<'_>) {
     let (_, flag, family, os, arch, width, env, vendor, atomic64, panic) = *row;
     atoms.clear();
     atoms.extend_from_slice(&[
@@ -122,12 +122,13 @@ fn atoms_of(row: &Row, atoms: &mut CompactVec<Atom<'static>>) using alloc: Alloc
         Atom::pair("target_has_atomic", "16"),
         Atom::pair("target_has_atomic", "32"),
         Atom::pair("target_has_atomic", "ptr"),
-    ]);
+    ],
+    alloc);
     if !flag.is_empty() {
-        atoms.push(Atom::flag(flag));
+        atoms.push(Atom::flag(flag), alloc);
     }
     if atomic64 {
-        atoms.push(Atom::pair("target_has_atomic", "64"));
+        atoms.push(Atom::pair("target_has_atomic", "64"), alloc);
     }
 }
 
@@ -159,7 +160,7 @@ fn matching(text: &[u8], open: usize) -> Option<usize> {
 
 /// Every cfg predicate's text in the file: `#[cfg(..)]`, `#![cfg(..)]`, and `cfg_attr`'s first
 /// argument.
-fn predicates<'t>(text: &'t str, out: &mut CompactVec<(&'t str, bool)>) using alloc: Alloc<'_> {
+fn predicates<'t>(text: &'t str, out: &mut CompactVec<(&'t str, bool)>, alloc: Alloc<'_>) {
     let bytes = text.as_bytes();
     for (needle, attr) in [("#[cfg(", false), ("#![cfg(", false), ("cfg_attr(", true)] {
         let mut from = 0;
@@ -167,7 +168,7 @@ fn predicates<'t>(text: &'t str, out: &mut CompactVec<(&'t str, bool)>) using al
             let open = from + at + needle.len() - 1;
             from = open + 1;
             if let Some(close) = matching(bytes, open) {
-                out.push((&text[open + 1..close], attr));
+                out.push((&text[open + 1..close], attr), alloc);
             }
         }
     }
@@ -207,43 +208,42 @@ fn measure(cx: &Cx, out: &Out, clock: &Clock, src: &Dir<ReadOnly>, path: &str, m
     let mut held = cx.bytes();
     src.read_all(cx, &Path::new(path)?, &mut held)?;
     let text = core::str::from_utf8(held.as_slice())?;
-    with alloc = arena.alloc() { measure_in(cx, out, clock, path, text, arena) }
+    { let alloc = arena.alloc(); measure_in(cx, out, clock, path, text, arena, alloc) }
 }
 
-fn measure_in(cx: &Cx, out: &Out, clock: &Clock, path: &str, text: &str, arena: Arena<'_>) -> Result<(), Error>
-using alloc: Alloc<'_>
+fn measure_in<'a>(cx: &Cx, out: &Out, clock: &Clock, path: &str, text: &'a str, arena: Arena<'a>, alloc: Alloc<'_>) -> Result<(), Error>
 {
     let short = path.rsplit("/src/").nth(1).map_or(path, |p| p.rsplit('/').next().unwrap_or(p));
-    let mut exprs = guarded(CompactVec::<Expr<'_, '_>>::new());
-    let mut preds = guarded(CompactVec::<(&str, bool)>::new());
-    predicates(text, &mut preds);
+    let mut exprs = guarded(CompactVec::<Expr<'_, '_>>::new(), alloc);
+    let mut preds = guarded(CompactVec::<(&str, bool)>::new(), alloc);
+    predicates(text, &mut preds, alloc);
     let mut unparsed = 0usize;
     for &(pred, attr) in preds.iter() {
         let parsed = if attr { cfg::parse_prefix(arena, pred).map(|(e, _)| e) } else { cfg::parse(arena, pred) };
         match parsed {
-            Ok(e) => exprs.push(e),
+            Ok(e) => exprs.push(e, alloc),
             Err(_) => unparsed += 1,
         }
     }
     // The space: the targets, the file's features and its other atoms as switches.
     let mut b = SpaceBuilder::new();
-    let mut atoms = guarded(CompactVec::<Atom<'static>>::with_capacity(14));
+    let mut atoms = guarded(CompactVec::<Atom<'static>>::with_capacity(14, alloc), alloc);
     for row in TARGETS {
-        atoms_of(row, &mut atoms);
+        atoms_of(row, &mut atoms, alloc);
         b.target(arena, row.0, atoms.as_slice())?;
     }
-    let mut features = guarded(CompactVec::<&str>::new());
-    let mut switches = guarded(CompactVec::<(&str, Option<&str>)>::new());
-    let mut target_named = guarded(CompactVec::<(&str, Option<&str>)>::new());
+    let mut features = guarded(CompactVec::<&str>::new(), alloc);
+    let mut switches = guarded(CompactVec::<(&str, Option<&str>)>::new(), alloc);
+    let mut target_named = guarded(CompactVec::<(&str, Option<&str>)>::new(), alloc);
     for e in exprs.iter() {
         for op in e.ops.iter() {
             if let Op::Atom(a) = *op {
                 if a.name == "feature" {
-                    features.push(a.value.unwrap_or(""));
+                    features.push(a.value.unwrap_or(""), alloc);
                 } else if TARGET_ATOMS.contains(&a.name) {
-                    target_named.push((a.name, a.value));
+                    target_named.push((a.name, a.value), alloc);
                 } else {
-                    switches.push((a.name, a.value));
+                    switches.push((a.name, a.value), alloc);
                 }
             }
         }
@@ -264,12 +264,12 @@ using alloc: Alloc<'_>
     let before = bdd.stats();
 
     // Lowering: every entry's condition.
-    let mut absent = guarded(CompactVec::<VarKey>::new());
+    let mut absent = guarded(CompactVec::<VarKey>::new(), alloc);
     let start = clock.now();
-    let mut conds = guarded(CompactVec::<Cond>::with_capacity(exprs.len()));
+    let mut conds = guarded(CompactVec::<Cond>::with_capacity(exprs.len(), alloc), alloc);
     for e in exprs.iter() {
-        let c = cfg::lower(arena, e, &space, "krate", &mut bdd, &mut absent)?;
-        conds.push(c);
+        let c = cfg::lower(arena, e, &space, "krate", &mut bdd, &mut absent, alloc)?;
+        conds.push(c, alloc);
     }
     let lower_ns = ns(clock, start, exprs.len())?;
     let after = bdd.stats();
@@ -280,26 +280,26 @@ using alloc: Alloc<'_>
     let mut distinct = conds;
     sort_unique(&mut distinct);
     // The scope record's read list: the union of its entries' supports.
-    let mut support = guarded(CompactVec::<Var>::new());
-    let mut read = guarded(CompactVec::<u16>::new());
+    let mut support = guarded(CompactVec::<Var>::new(), alloc);
+    let mut read = guarded(CompactVec::<u16>::new(), alloc);
     for &c in distinct.iter() {
-        bdd.support(arena, c, &mut support)?;
-        read.extend_from_iter(support.iter().map(|v| v.index()));
+        bdd.support(arena, c, &mut support, alloc)?;
+        read.extend_from_iter(support.iter().map(|v| v.index()), alloc);
     }
     sort_unique(&mut read);
 
     // Portable form.
-    let mut bytes = guarded(CompactVec::<u8>::new());
+    let mut bytes = guarded(CompactVec::<u8>::new(), alloc);
     let mut total = 0usize;
     let mut most = 0usize;
-    let mut blobs = guarded(CompactVec::<&[u8]>::new());
+    let mut blobs = guarded(CompactVec::<&[u8]>::new(), alloc);
     let start = clock.now();
     for &c in distinct.iter() {
-        export(arena, &mut bdd, &space, c, &mut bytes)?;
+        export(arena, &mut bdd, &space, c, &mut bytes, alloc)?;
         total += bytes.len();
         most = most.max(bytes.len());
         let blob: &[u8] = arena.put_slice(bytes.as_slice());
-        blobs.push(blob);
+        blobs.push(blob, alloc);
     }
     let export_ns = ns(clock, start, distinct.len())?;
     let mut fresh = Bdd::new_in(arena, space.len(), Limits { nodes: 1 << 22, cache_bits: 16 })?;
@@ -330,8 +330,8 @@ using alloc: Alloc<'_>
 
     // The longest condition, printed within valid.
     let mut cover = Cover::new();
-    let mut widest = guarded(CompactString::new());
-    let mut printed = guarded(CompactString::new());
+    let mut widest = guarded(CompactString::new(), alloc);
+    let mut printed = guarded(CompactString::new(), alloc);
     let mut print_ns = 0f64;
     let start = clock.now();
     for &c in distinct.iter() {
@@ -418,16 +418,15 @@ impl Rng {
 fn random(cx: &Cx, out: &Out, clock: &Clock, mem: &Mem) -> Result<(), Error> {
     let room = mem.arena("blaze-cond cost: random", ARENA_BYTES)?;
     let arena = room.as_arena();
-    with alloc = arena.alloc() { random_in(cx, out, clock, arena) }
+    { let alloc = arena.alloc(); random_in(cx, out, clock, arena, alloc) }
 }
 
-fn random_in(cx: &Cx, out: &Out, clock: &Clock, arena: Arena<'_>) -> Result<(), Error>
-using alloc: Alloc<'_>
+fn random_in(cx: &Cx, out: &Out, clock: &Clock, arena: Arena<'_>, alloc: Alloc<'_>) -> Result<(), Error>
 {
     const VARS: u16 = 32;
     let mut bdd = Bdd::new_in(arena, usize::from(VARS), Limits { nodes: 1 << 23, cache_bits: 18 })?;
     let mut rng = Rng(0x5eed);
-    let mut pool = guarded(CompactVec::<Cond>::with_capacity(1000));
+    let mut pool = guarded(CompactVec::<Cond>::with_capacity(1000, alloc), alloc);
     for _ in 0..1000 {
         let mut f = Cond::FALSE;
         for _ in 0..4 {
@@ -439,7 +438,7 @@ using alloc: Alloc<'_>
             }
             f = bdd.or(arena, f, cube)?;
         }
-        pool.push(f);
+        pool.push(f, alloc);
     }
     let nodes = bdd.nodes();
     let before = bdd.stats();

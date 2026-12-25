@@ -192,7 +192,7 @@ impl<'a> BucketIndex<'a> {
             tree
         } else {
             let tree = ImplTree::compile(columns, alloc)?;
-            let owned = with alloc = alloc { blaze_own::cap::Box::try_new(tree) }
+            let owned = { blaze_own::cap::Box::try_new(tree, alloc) }
                 .map_err(|r| crate::error::table_alloc(r.why))?;
             // The tree and its box share this allocator. A noncapturing
             // teardown keeps the lazy index within the ImplsRow size bound.
@@ -767,7 +767,7 @@ fn mutbl(m: Mutbl) -> SMutbl {
 }
 
 /// typeck's shape of the solver's (the world's buckets are typeck's).
-pub fn shape(s: SShape) -> Shape {
+pub(super) fn shape(s: SShape) -> Shape {
     use blaze_solve::term::{FloatTy as SF, IntTy as SI, UintTy as SU};
     let m = |m: SMutbl| match m {
         SMutbl::Not => Mutbl::Not,
@@ -881,7 +881,7 @@ fn sshape(s: Shape) -> Option<SShape> {
 }
 
 /// typeck's lang item of the solver's.
-pub fn lang_item(l: Lang) -> LangItem {
+pub(super) fn lang_item(l: Lang) -> LangItem {
     lang_row(l).0
 }
 
@@ -1519,7 +1519,7 @@ impl<'a> FactCache<'a> {
                     if trait_.0 == d.0 {
                         saw_bucket_trait = true;
                     } else if seen_other.insert(trait_) {
-                        with alloc = self.alloc { other_traits.push(trait_); }
+                        { let alloc = self.alloc; other_traits.push(trait_, alloc); }
                     }
                     self.fp_scratch.push(fingerprint_portable_impl(h.types, h.self_ty, h.trait_args.list()));
                 }
@@ -1669,21 +1669,21 @@ impl<'a> FactCache<'a> {
             return Ok(s);
         }
         self.work.value_mut().clear();
-        with alloc = self.alloc { self.work.value_mut().try_push((root.0, false)).map_err(|r| crate::error::table_alloc(r.why))?; }
+        { let alloc = self.alloc; self.work.value_mut().try_push((root.0, false), alloc).map_err(|r| crate::error::table_alloc(r.why))?; }
         while let Some((n, expanded)) = self.work.value_mut().pop() {
             if self.memo.contains_key(&(c.tab, n)) {
                 continue;
             }
             let node = c.t.node(PTy(n)).map_err(Stop::from)?;
             if !expanded {
-                with alloc = self.alloc { self.work.value_mut().try_push((n, true)).map_err(|r| crate::error::table_alloc(r.why))?; }
+                { let alloc = self.alloc; self.work.value_mut().try_push((n, true), alloc).map_err(|r| crate::error::table_alloc(r.why))?; }
                 self.kids.value_mut().clear();
-                with alloc = self.alloc { crate::portable::node_children(c.t, node, self.kids.value_mut())?; }
+                { let alloc = self.alloc; crate::portable::node_children(c.t, node, self.kids.value_mut(), alloc)?; }
                 for &ch in self.kids.iter() {
                     if ch >= n {
                         return Err(CheckError::Malformed(Malformed::TypeOrder { node: n, child: ch }).into());
                     }
-                    with alloc = self.alloc { self.work.value_mut().try_push((ch, false)).map_err(|r| crate::error::table_alloc(r.why))?; }
+                    { let alloc = self.alloc; self.work.value_mut().try_push((ch, false), alloc).map_err(|r| crate::error::table_alloc(r.why))?; }
                 }
                 continue;
             }
@@ -1701,10 +1701,10 @@ impl<'a> FactCache<'a> {
     fn list(&mut self, c: Conv<'_>, l: crate::ids::List) -> Result<SList, Stop> {
         let items = c.t.list(l)?;
         let mut terms = crate::scratch_vec(self.alloc);
-        with alloc = self.alloc {
-            terms.reserve_exact(items.len().min(INITIAL_ARGS));
+        { let alloc = self.alloc;
+            terms.reserve_exact(items.len().min(INITIAL_ARGS), alloc);
             for &p in items {
-                terms.push(self.ty(c, p)?);
+                terms.push(self.ty(c, p)?, alloc);
             }
         }
         let start = table_index(self.lists.len())?;
@@ -1863,7 +1863,7 @@ impl<'a> FactCache<'a> {
         arity: &dyn Arity,
         scope: &mut RegionScope<'_>,
     ) -> Result<STy, Stop> {
-        let (s, pos) = with alloc = self.alloc { self.ty_regions_iter(c, root, slots, arity, scope) }?;
+        let (s, pos) = { let alloc = self.alloc; self.ty_regions_iter(c, root, slots, arity, scope, alloc) }?;
         if pos != slots.len() {
             let walked = u32::try_from(pos).unwrap_or(u32::MAX);
             let len = u32::try_from(slots.len()).unwrap_or(u32::MAX);
@@ -1882,7 +1882,8 @@ impl<'a> FactCache<'a> {
         slots: &[Region],
         arity: &dyn Arity,
         scope: &mut RegionScope<'_>,
-    ) -> Result<(STy, usize), Stop> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(STy, usize), Stop> {
         let mut pos = 0usize;
         let mut budget = MOST_REGION_STEPS;
         let column = |why: RegionColumnWhy| -> Stop { CheckError::Malformed(Malformed::RegionColumn { root, why }).into() };
@@ -1920,11 +1921,11 @@ impl<'a> FactCache<'a> {
                 }).into());
             }
             for &p in c.t.list(l)?.iter().rev() {
-                with alloc = alloc { work.push(RegWork::Visit { t: p, depth: child_depth }); }
+                work.push(RegWork::Visit { t: p, depth: child_depth }, alloc);
             }
             Ok(())
         };
-        work.push(RegWork::Visit { t: root, depth: 0 });
+        work.push(RegWork::Visit { t: root, depth: 0 }, alloc);
 
         while let Some(step) = work.pop() {
             match step {
@@ -1948,7 +1949,7 @@ impl<'a> FactCache<'a> {
                     // list so they are folded and related as ordinary regions.
                     if matches!(node, PNode::ExTrait(..) | PNode::ExProj { .. }) {
                         for &r in own_slots {
-                            vals.push(self.region_term(r, depth + 1, scope).ok_or_else(unbalanced)?);
+                            vals.push(self.region_term(r, depth + 1, scope).ok_or_else(unbalanced)?, alloc);
                         }
                     }
                     match node {
@@ -1956,67 +1957,67 @@ impl<'a> FactCache<'a> {
                             // `region_arity` counts one slot of a reference's own.
                             let Some(&r) = own_slots.first() else { return Err(unbalanced()) };
                             let r = self.region_term(r, depth, scope).ok_or_else(unbalanced)?;
-                            work.push(RegWork::Build(RegBuild::Ref(r, m)));
-                            work.push(RegWork::Visit { t: p, depth });
+                            work.push(RegWork::Build(RegBuild::Ref(r, m)), alloc);
+                            work.push(RegWork::Visit { t: p, depth }, alloc);
                         }
                         PNode::OutRef(p) => {
                             let Some(&r) = own_slots.first() else { return Err(unbalanced()) };
                             let r = self.region_term(r, depth, scope).ok_or_else(unbalanced)?;
-                            work.push(RegWork::Build(RegBuild::OutRef(r)));
-                            work.push(RegWork::Visit { t: p, depth });
+                            work.push(RegWork::Build(RegBuild::OutRef(r)), alloc);
+                            work.push(RegWork::Visit { t: p, depth }, alloc);
                         }
                         PNode::Dynamic(l) => {
                             let Some(&r) = own_slots.first() else { return Err(unbalanced()) };
                             let r = self.region_term(r, depth, scope).ok_or_else(unbalanced)?;
                             // The object lifetime is outside the existential predicates' binder.
-                            scope.path.enter(depth)?;
-                            work.push(RegWork::Build(RegBuild::Dynamic(r, l.len)));
+                            scope.path.enter(depth, alloc)?;
+                            work.push(RegWork::Build(RegBuild::Dynamic(r, l.len)), alloc);
                             push_list(&mut work, l, depth)?;
                         }
                         PNode::Ptr(m, p) => {
-                            work.push(RegWork::Build(RegBuild::Ptr(m)));
-                            work.push(RegWork::Visit { t: p, depth });
+                            work.push(RegWork::Build(RegBuild::Ptr(m)), alloc);
+                            work.push(RegWork::Visit { t: p, depth }, alloc);
                         }
                         PNode::Slice(e) => {
-                            work.push(RegWork::Build(RegBuild::Slice));
-                            work.push(RegWork::Visit { t: e, depth });
+                            work.push(RegWork::Build(RegBuild::Slice), alloc);
+                            work.push(RegWork::Visit { t: e, depth }, alloc);
                         }
                         PNode::Array(e, n) => {
                             let n = self.ty(c, n)?;
-                            work.push(RegWork::Build(RegBuild::Array(n)));
-                            work.push(RegWork::Visit { t: e, depth });
+                            work.push(RegWork::Build(RegBuild::Array(n)), alloc);
+                            work.push(RegWork::Visit { t: e, depth }, alloc);
                         }
                         PNode::Pat(b, l) => {
                             let l = self.list(c, l)?;
-                            work.push(RegWork::Build(RegBuild::Pat(l)));
-                            work.push(RegWork::Visit { t: b, depth });
+                            work.push(RegWork::Build(RegBuild::Pat(l)), alloc);
+                            work.push(RegWork::Visit { t: b, depth }, alloc);
                         }
                         PNode::Tuple(l) => {
-                            work.push(RegWork::Build(RegBuild::Tuple(l.len)));
+                            work.push(RegWork::Build(RegBuild::Tuple(l.len)), alloc);
                             push_list(&mut work, l, depth)?;
                         }
                         PNode::Record(schema, l) => {
                             if let Some(names) = c.t.record_names(schema) {
                                 self.remember_schema(schema, names);
                             }
-                            work.push(RegWork::Build(RegBuild::Record(schema.0, c.t.record_defaults_tag(t), l.len)));
+                            work.push(RegWork::Build(RegBuild::Record(schema.0, c.t.record_defaults_tag(t), l.len)), alloc);
                             push_list(&mut work, l, depth)?;
                         }
                         PNode::Union(l) => {
-                            work.push(RegWork::Build(RegBuild::Union(l.len)));
+                            work.push(RegWork::Build(RegBuild::Union(l.len)), alloc);
                             push_list(&mut work, l, depth)?;
                         }
                         PNode::Adt(k, l) => {
-                            work.push(RegWork::Build(RegBuild::Adt(SDef(k.0), l.len)));
+                            work.push(RegWork::Build(RegBuild::Adt(SDef(k.0), l.len)), alloc);
                             push_list(&mut work, l, depth)?;
                         }
                         PNode::FnDef(k, l) => {
-                            work.push(RegWork::Build(RegBuild::FnDef(SDef(k.0), l.len)));
+                            work.push(RegWork::Build(RegBuild::FnDef(SDef(k.0), l.len)), alloc);
                             push_list(&mut work, l, depth)?;
                         }
                         PNode::FnPtr(l, h) => {
-                            scope.path.enter(depth)?;
-                            work.push(RegWork::Build(RegBuild::FnPtr(h, l.len)));
+                            scope.path.enter(depth, alloc)?;
+                            work.push(RegWork::Build(RegBuild::FnPtr(h, l.len)), alloc);
                             push_list(&mut work, l, depth + 1)?;
                         }
                         PNode::Alias { trait_, name, args } => {
@@ -2024,16 +2025,16 @@ impl<'a> FactCache<'a> {
                             if self.names.insert(d, (trait_, name)).is_none() && self.reuse_mode && is_inner_def(trait_.0) {
                                 self.round_inner_names.push(d);
                             }
-                            work.push(RegWork::Build(RegBuild::Alias(SDef(d), args.len)));
+                            work.push(RegWork::Build(RegBuild::Alias(SDef(d), args.len)), alloc);
                             push_list(&mut work, args, depth)?;
                         }
                         PNode::Opaque(k, l) => {
-                            work.push(RegWork::Build(RegBuild::Opaque(SDef(k.0), l.len)));
+                            work.push(RegWork::Build(RegBuild::Opaque(SDef(k.0), l.len)), alloc);
                             push_list(&mut work, l, depth)?;
                         }
                         PNode::ExTrait(k, l) => {
                             let len = own.checked_add(l.len).ok_or_else(|| column(RegionColumnWhy::Overflow { node: t }))?;
-                            work.push(RegWork::Build(RegBuild::ExTrait(SDef(k.0), len)));
+                            work.push(RegWork::Build(RegBuild::ExTrait(SDef(k.0), len)), alloc);
                             push_list(&mut work, l, depth + 1)?;
                         }
                         PNode::ExProj { trait_, name, args, term } => {
@@ -2042,8 +2043,8 @@ impl<'a> FactCache<'a> {
                                 self.round_inner_names.push(d);
                             }
                             let len = own.checked_add(args.len).ok_or_else(|| column(RegionColumnWhy::Overflow { node: t }))?;
-                            work.push(RegWork::Build(RegBuild::ExProj(SDef(d), len)));
-                            work.push(RegWork::Visit { t: term, depth: depth + 1 });
+                            work.push(RegWork::Build(RegBuild::ExProj(SDef(d), len)), alloc);
+                            work.push(RegWork::Visit { t: term, depth: depth + 1 }, alloc);
                             push_list(&mut work, args, depth + 1)?;
                         }
                         PNode::Bool
@@ -2059,7 +2060,7 @@ impl<'a> FactCache<'a> {
                         | PNode::Error
                         | PNode::ExAuto(_)
                         | PNode::Foreign(_) => {
-                            vals.push(self.ty(c, t)?);
+                            vals.push(self.ty(c, t)?, alloc);
                         }
                         PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. } | PNode::Infer => {
                             return Err(CheckError::Malformed(Malformed::BodyTypeInRecord(c.q)).into());
@@ -2150,7 +2151,7 @@ impl<'a> FactCache<'a> {
                     };
                     let s = STy(table_index(self.nodes.len())?);
                     self.nodes.push(k);
-                    vals.push(s);
+                    vals.push(s, alloc);
                 }
             }
         }
@@ -2221,11 +2222,11 @@ impl<'a> FactCache<'a> {
             };
             let items = c.t.list(args)?;
             let mut terms = crate::scratch_vec(self.alloc);
-            with alloc = self.alloc {
-                terms.reserve_exact(items.len().min(INITIAL_ARGS));
+            { let alloc = self.alloc;
+                terms.reserve_exact(items.len().min(INITIAL_ARGS), alloc);
                 for (k, &p) in items.iter().enumerate() {
                     let slots = col.child(table_index(k)?).ok_or_else(unbalanced)?;
-                    terms.push(self.ty_with_regions(c, p, slots, arity, &mut scope)?);
+                    terms.push(self.ty_with_regions(c, p, slots, arity, &mut scope)?, alloc);
                 }
             }
             let start = table_index(self.lists.len())?;
@@ -2406,7 +2407,7 @@ impl<'a> FactCache<'a> {
         let mut dyn_reads = crate::scratch_vec(scratch);
         let dyn_verdict = crate::dyn_compat::verdict_recording(reads, k, |tr| {
             if tr != k && !dyn_reads.contains(&tr) {
-                with alloc = scratch { dyn_reads.push(tr); }
+                { let alloc = scratch; dyn_reads.push(tr, alloc); }
             }
         })?;
         // Only lang traits whose builtin proof descends through the
@@ -2774,12 +2775,12 @@ impl<'a> FactCache<'a> {
         let len = table_index(s.inputs.len())?
             .checked_add(1).ok_or(CheckError::Limit(Limit::Table))?;
         let mut terms = crate::scratch_vec(self.alloc);
-        with alloc = self.alloc {
-            terms.reserve_exact(crate::u32_to_usize(len).min(INITIAL_ARGS));
+        { let alloc = self.alloc;
+            terms.reserve_exact(crate::u32_to_usize(len).min(INITIAL_ARGS), alloc);
             for &p in s.inputs {
-                terms.push(self.ty(c, p)?);
+                terms.push(self.ty(c, p)?, alloc);
             }
-            terms.push(self.ty(c, s.output)?);
+            terms.push(self.ty(c, s.output)?, alloc);
         }
         let at = table_index(self.lists.len())?;
         self.lists.extend_from_slice(&terms);
@@ -3000,7 +3001,7 @@ impl<'a> FactCache<'a> {
         reads: &mut Reads<'w, '_, W>,
     ) -> Result<(), Stop> {
         let mut ordered = crate::scratch_vec(self.alloc);
-        with alloc = self.alloc { super::hidden_body_nodes(q, h, reads, &mut ordered)?; }
+        { let alloc = self.alloc; super::hidden_body_nodes(q, h, reads, &mut ordered, alloc)?; }
         for &(q, h) in ordered.iter() {
             let c = self.table(q, h.types);
             let n = h.ty.0;
@@ -3067,10 +3068,10 @@ impl<'a> FactCache<'a> {
         let o = self.ty(c, facts.output)?;
         let i = self.ty(c, facts.interior)?;
         let mut owner_args = crate::scratch_vec(self.alloc);
-        with alloc = self.alloc {
-            owner_args.reserve_exact(crate::u32_to_usize(args.len).min(INITIAL_ARGS));
+        { let alloc = self.alloc;
+            owner_args.reserve_exact(crate::u32_to_usize(args.len).min(INITIAL_ARGS), alloc);
             for &p in hc.t.list(args)? {
-                owner_args.push(self.ty(hc, p)?);
+                owner_args.push(self.ty(hc, p)?, alloc);
             }
         }
         let start = table_index(self.lists.len())?;
@@ -3102,10 +3103,10 @@ impl<'a> FactCache<'a> {
         let len = args.len.checked_add(3).ok_or(CheckError::Limit(Limit::Table))?;
         let arguments = hc.t.list(args)?;
         let mut all = crate::scratch_vec(self.alloc);
-        with alloc = self.alloc {
-            all.reserve_exact(arguments.len().min(INITIAL_ARGS) + 3);
+        { let alloc = self.alloc;
+            all.reserve_exact(arguments.len().min(INITIAL_ARGS) + 3, alloc);
             for &p in arguments {
-                all.push(self.ty(hc, p)?);
+                all.push(self.ty(hc, p)?, alloc);
             }
         }
         // The kind: the solver's `CLOSURE_FN*` value as a `usize` constant.
@@ -3116,7 +3117,7 @@ impl<'a> FactCache<'a> {
         };
         let k = STy(table_index(self.nodes.len())?);
         self.nodes.push(K::ConstValue(blaze_solve::term::ValTy::Uint(uint(UintTy::Usize)), u128::from(kind)));
-        with alloc = self.alloc { all.push(k); }
+        { let alloc = self.alloc; all.push(k, alloc); }
         // The rust-call signature (`rust_call_sig`): `fn((inputs..,)) -> output`.
         let fc = self.table(cq, facts.types);
         let PNode::FnPtr(io, _) = facts.types.node(facts.sig).map_err(Stop::from)? else {
@@ -3126,10 +3127,10 @@ impl<'a> FactCache<'a> {
             return Err(CheckError::Malformed(Malformed::NoRecord(cq)).into());
         };
         let mut ins = crate::scratch_vec(self.alloc);
-        with alloc = self.alloc {
-            ins.reserve_exact(inputs.len().min(INITIAL_ARGS));
+        { let alloc = self.alloc;
+            ins.reserve_exact(inputs.len().min(INITIAL_ARGS), alloc);
             for &p in inputs {
-                ins.push(self.ty(fc, p)?);
+                ins.push(self.ty(fc, p)?, alloc);
             }
         }
         let out = self.ty(fc, output)?;
@@ -3142,7 +3143,7 @@ impl<'a> FactCache<'a> {
         self.lists.push(out);
         let sig = STy(table_index(self.nodes.len())?);
         self.nodes.push(K::FnPtr(SList { start, len: 2 }, blaze_solve::term::FnPtrHeader::RUST));
-        with alloc = self.alloc { all.push(sig); }
+        { let alloc = self.alloc; all.push(sig, alloc); }
         let def = SDef(crate::coroutine_id::closure_of_def(owner, ordinal));
         let env = match upvars {
             Some(p) => self.ty(fc, p)?,
@@ -3152,7 +3153,7 @@ impl<'a> FactCache<'a> {
                 env
             }
         };
-        with alloc = self.alloc { all.push(env); }
+        { let alloc = self.alloc; all.push(env, alloc); }
         let start = table_index(self.lists.len())?;
         self.lists.extend_from_slice(&all);
         let t = STy(table_index(self.nodes.len())?);
@@ -3233,13 +3234,13 @@ impl<'a> FactCache<'a> {
                 for &idx in self.survivor_scratch.iter() {
                     let imp = impls.get(crate::u32_to_usize(idx))
                         .ok_or(CheckError::Malformed(Malformed::NoRecord(Question::ImplsOf(trait_, shape))))?;
-                    with alloc = out_alloc { out.try_push(ItemKey(imp.0)).map_err(|r| crate::error::table_alloc(r.why))?; }
+                    { let alloc = out_alloc; out.try_push(ItemKey(imp.0), alloc).map_err(|r| crate::error::table_alloc(r.why))?; }
                 }
                 return Ok(());
             }
         }
         if !wide {
-            with alloc = out_alloc { out.try_extend_from_slice(bucket).map_err(crate::error::table_alloc)?; }
+            { let alloc = out_alloc; out.try_extend_from_slice(bucket, alloc).map_err(crate::error::table_alloc)?; }
             return Ok(());
         }
         // These columns have no replay log, so even a second recorder over
@@ -3277,7 +3278,7 @@ impl<'a> FactCache<'a> {
                 for &idx in self.survivor_scratch.iter() {
                     let imp = impls.get(crate::u32_to_usize(idx))
                         .ok_or(CheckError::Malformed(Malformed::NoRecord(Question::ImplsOf(trait_, shape))))?;
-                    with alloc = out_alloc { out.try_push(*imp).map_err(|r| crate::error::table_alloc(r.why))?; }
+                    { let alloc = out_alloc; out.try_push(*imp, alloc).map_err(|r| crate::error::table_alloc(r.why))?; }
                 }
                 return Ok(());
             }

@@ -382,12 +382,12 @@ mod tests {
         assert_eq!(map.remove(bytes), Some(1));
 
         let heap = blaze_own::testing::heap();
-        with alloc = heap.alloc() {
+        { let alloc = heap.alloc();
             let mut cap = crate::cap::Map::new();
-            assert_eq!(cap.insert(key.clone(), 2), None);
+            assert_eq!(cap.insert(key.clone(), 2, alloc), None);
             assert_eq!(cap.get(bytes), Some(&2));
             assert_eq!(cap.remove(bytes), Some(2));
-            cap.free();
+            cap.free(alloc);
         }
 
         let mut order: crate::IndexMap<K, u32, Global> = crate::OrderMap::new_in(Global);
@@ -438,13 +438,13 @@ mod tests {
 
         let bytes = *b"123456789";
         let expected = Some(hash_plain(&bytes));
-        with alloc = blaze_own::testing::heap().alloc() {
-            let boxed = cap::Box::new(bytes);
+        { let alloc = blaze_own::testing::heap().alloc();
+            let boxed = cap::Box::new(bytes, alloc);
             assert_eq!(BorrowedHash::borrowed_hash(&boxed), expected);
-            boxed.free();
-            let shared = cap::ThinArcSlice::from_header_and_slice((), &bytes);
+            boxed.free(alloc);
+            let shared = cap::ThinArcSlice::from_header_and_slice((), &bytes, alloc);
             assert_eq!(BorrowedHash::borrowed_hash(&shared), expected);
-            shared.free();
+            shared.free(alloc);
         }
         blaze_own::BrandedAlloc::scope(&Global, |alloc| {
             let boxed = cap::BrandedBox::new(alloc, bytes);

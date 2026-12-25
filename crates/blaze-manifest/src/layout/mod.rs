@@ -515,10 +515,8 @@ impl Drop for Layout<'_> {
     fn drop(&mut self) {
         let alloc = self.alloc;
         replace_linear(&mut self.manifests, CapVec::new()).drop_with(alloc);
-        with alloc = alloc {
-            for entries in self.listings.values_mut() {
-                take_option(entries).drop_with(alloc);
-            }
+        for entries in self.listings.values_mut() {
+            take_option(entries).drop_with(alloc);
         }
     }
 }
@@ -584,8 +582,8 @@ impl<'a> Layout<'a> {
             None => Answer::Missing,
         };
         self.by_path.insert(path.clone_in(self.alloc), id.0);
-        with alloc = self.alloc {
-            self.manifests.push((path, answer));
+        { let alloc = self.alloc;
+            self.manifests.push((path, answer), alloc);
         }
         Ok(())
     }
@@ -598,14 +596,14 @@ impl<'a> Layout<'a> {
             return;
         };
         let alloc = self.alloc;
-        with alloc = alloc {
+        {
             let slot = self.listings.entry(dir).or_insert(None);
             let Some(entries) = entries else {
                 take_option(slot).drop_with(alloc);
                 return;
             };
             let mut out = LinearGuard::new(
-                CapVec::with_capacity(entries.len().min(crate::MAX_INITIAL_CAPACITY)),
+                CapVec::with_capacity(entries.len().min(crate::MAX_INITIAL_CAPACITY), alloc),
                 |rows: CapVec<(Text<'a>, bool)>| rows.drop_with(alloc),
             );
             for entry in entries {
@@ -614,7 +612,7 @@ impl<'a> Layout<'a> {
                     self.invalid_listing = true;
                     break;
                 }
-                out.push((String::from_str_in(entry.name, self.alloc), entry.is_dir));
+                out.push((String::from_str_in(entry.name, self.alloc), entry.is_dir), alloc);
             }
             // glob reads a directory's entries in name order; so do members and binaries here.
             out.as_mut_slice().sort_unstable();

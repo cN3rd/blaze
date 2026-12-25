@@ -23,7 +23,7 @@ use core::time::Duration;
 
 #[cfg(unix)]
 pub use blaze_core::linked::BorrowedFd;
-pub use blaze_core::linked::{Exit, Waited};
+pub(super) use blaze_core::linked::{Exit, Waited};
 #[cfg(unix)]
 use blaze_core::{
     Command, Sandbox,
@@ -47,16 +47,16 @@ mod tests;
 
 /// A program run to its end with its output kept: `Spawner::output`, std's `Command::output`.
 #[cfg(any(unix, windows))]
-pub mod output;
+pub(super) mod output;
 /// A child run under a parent that serves it: streams chosen, a channel on descriptor 3, the
 /// `RunChild` seam a driver loop is written against.
-pub mod run;
+pub(super) mod run;
 /// The simulation's run child: a scripted `RunChild` on a virtual clock.
 #[cfg(unix)]
-pub mod sim_child;
+pub(super) mod sim_child;
 /// The simulation's answer to SIGTERM: a scripted child that heeds or ignores it (D103).
 #[cfg(unix)]
-pub mod sim_term;
+pub(super) mod sim_term;
 
 /// The span a linked child's wait is named by in a [`Stopped::Deadline`].
 #[cfg(unix)]

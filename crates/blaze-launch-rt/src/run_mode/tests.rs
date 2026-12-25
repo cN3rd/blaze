@@ -132,7 +132,7 @@ fn patch_cancels_queued_osr_before_copy_and_blocks_requests_for_retired_layout()
     let (local, _) = mode.declare_pair(WireSymbol(F.0), Slot(7)).unwrap();
     assert!(!mode.request_osr(local, 0, 1, 1).unwrap());
     mode.observe.publish(Slot(local.0), AREA, &mut writes);
-    with alloc = alloc { mode.fast_code_at.get_mut().0.push(super::FastBody::Pinned(AREA)); }
+    mode.fast_code_at.get_mut().0.push(super::FastBody::Pinned(AREA), alloc);
     assert!(mode.request_osr(local, 0, 1, 1).unwrap());
     mode.queue_install_osr(local, 0, source.id, &[], &mut acts);
     mode.observe.publish(Slot(local.0), AREA + 64, &mut writes);
@@ -142,25 +142,25 @@ fn patch_cancels_queued_osr_before_copy_and_blocks_requests_for_retired_layout()
     assert!(memory.log.as_slice().is_empty());
 }
 
-pub(super) fn encoded_record<'a>(sealed: &Sealed<'_>) -> Guarded<'a, cap::Vec<u8>> using alloc: Alloc<'a> {
+pub(super) fn encoded_record<'a>(sealed: &Sealed<'_>, alloc: Alloc<'a>) -> Guarded<'a, cap::Vec<u8>> {
     guard(encoded(sealed, alloc).into_vec(), alloc)
 }
 
 /// `f`: `call g; ret`, with a standard frame, so it has an unwind entry to register.
 fn record(alloc: Alloc<'static>) -> Guarded<'static, cap::Vec<u8>> {
     let mut r = Emitted::new_in(alloc);
-    with alloc = alloc {
+    {
         for inst in [ADRP_X16, LDR_X16, BLR_X16, RET] {
-            r.code.extend_from_slice(&inst.to_le_bytes());
+            r.code.extend_from_slice(&inst.to_le_bytes(), alloc);
         }
         let g = r.target(Target { space: Space::Func, symbol: G });
-        r.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::GotPage21, target: g, addend: 0 });
-        r.relocs.push(Reloc { at: 4, in_relro: false, kind: RelocKind::GotPageOff12, target: g, addend: 0 });
+        r.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::GotPage21, target: g, addend: 0 }, alloc);
+        r.relocs.push(Reloc { at: 4, in_relro: false, kind: RelocKind::GotPageOff12, target: g, addend: 0 }, alloc);
         r.unwind_frame = Some(Frame::PLAIN);
     }
     declare(&mut r, &BasicDeclares).expect("the record declares");
     let sealed = seal(r).expect("the record seals");
-    with alloc = alloc { encoded_record(&sealed) }
+    encoded_record(&sealed, alloc)
 }
 
 /// The store: one record.
@@ -206,11 +206,9 @@ impl Sim {
     fn grow(&mut self, slot: SlotId) {
         if self.stubbed.get().0.len() <= slot.index() {
             let alloc = self.stubbed.get().1;
-            with alloc = alloc {
-                self.stubbed.get_mut().0.resize(slot.index() + 1, false);
-                self.stored.get_mut().0.resize(slot.index() + 1, false);
-                self.registered.get_mut().0.resize(slot.index() + 1, false);
-            }
+            self.stubbed.get_mut().0.resize(slot.index() + 1, false, alloc);
+            self.stored.get_mut().0.resize(slot.index() + 1, false, alloc);
+            self.registered.get_mut().0.resize(slot.index() + 1, false, alloc);
         }
     }
 }
@@ -253,7 +251,7 @@ impl Memory for Sim {
         let slot = placing.slot;
         self.grow(slot);
         let (log, alloc) = self.log.get_mut();
-        with alloc = *alloc { log.push((slot, step)); }
+        { let alloc = *alloc; log.push((slot, step), alloc); }
         match step {
             Step::Copy | Step::Flush => {}
             Step::Register => self.registered.get_mut().0[slot.index()] = true,
@@ -321,7 +319,7 @@ fn carry(
             }
             Act::Wake { thread, slot } => {
                 let (woken, alloc) = woken.get_mut();
-                with alloc = *alloc { woken.push((thread, slot, memory.stored.get().0.get(slot.index()).copied().unwrap_or(false))); }
+                { let alloc = *alloc; woken.push((thread, slot, memory.stored.get().0.get(slot.index()).copied().unwrap_or(false)), alloc); }
             }
             Act::Stop(stop) => panic!("the run stopped: {stop:?}"),
             Act::Native { record } => panic!("this simulation's parent sends no native library: {record:?}"),
@@ -362,7 +360,7 @@ fn scenario(plant: Plant) -> Seen {
     let mut up = mode.outbox();
     while let Some((item, took)) = split(up).expect("a frame") {
         let (_, Up::Need { need, thread }) = Up::decode(item).expect("a run-wire message") else { panic!("the outbox holds a fault report, and nothing crashed") };
-        with alloc = alloc { needs.get_mut().0.push((need, thread)); }
+        needs.get_mut().0.push((need, thread), alloc);
         up = &up[took..];
     }
     assert!(up.is_empty(), "the outbox holds whole frames");
@@ -451,12 +449,12 @@ impl Memory for CaptureMem {
     fn carry(&mut self, step: Step, placing: &Placing<'_>) -> Result<(), RunModeError> {
         if step == Step::Copy {
             let alloc = self.code.get().1;
-            self.code = guard(with alloc = alloc { cap::Vec::from_slice(placing.code) }, alloc);
+            self.code = guard({ cap::Vec::from_slice(placing.code, alloc) }, alloc);
             self.code_at = placing.code_at;
-            self.relro = guard(with alloc = alloc { cap::Vec::from_slice(placing.relro) }, alloc);
+            self.relro = guard({ cap::Vec::from_slice(placing.relro, alloc) }, alloc);
             self.relro_at = placing.relro_at;
             if let Some((_, bytes, _)) = placing.entry {
-                self.eh = guard(with alloc = alloc { cap::Vec::from_slice(bytes) }, alloc);
+                self.eh = guard({ cap::Vec::from_slice(bytes, alloc) }, alloc);
             }
         }
         Ok(())
@@ -484,24 +482,25 @@ fn x86_64_bzcode10_run_mode_relocates_gotpc32_pc32_abs64_and_eh_and_refuses_over
     // relro (8 bytes): Abs64 pointing to G's entry thunk.
     let mut e = Emitted::new_in(alloc);
     e.is_x86_64 = true;
-    with alloc = alloc {
+    {
         e.code.extend_from_slice(&[
             0x55, 0x48, 0x89, 0xE5,
             0xFF, 0x15, 0, 0, 0, 0,
             0x48, 0x8B, 0x05, 0, 0, 0, 0,
             0x48, 0x8D, 0x0D, 0, 0, 0, 0,
             0x5D, 0xC3,
-        ]);
-        e.relro.resize(8, 0);
+        ],
+        alloc);
+        e.relro.resize(8, 0, alloc);
         let g = e.target(Target { space: Space::Func, symbol: G });
-        e.relocs.push(Reloc { at: 6, in_relro: false, kind: RelocKind::GotPc32, target: g, addend: -4 });
-        e.relocs.push(Reloc { at: 13, in_relro: false, kind: RelocKind::GotPc32, target: g, addend: -4 });
-        e.relocs.push(Reloc { at: 20, in_relro: false, kind: RelocKind::Pc32, target: OWN_RELRO, addend: -4 });
-        e.words.push(Word { at: 0, target: g, addend: 0 });
+        e.relocs.push(Reloc { at: 6, in_relro: false, kind: RelocKind::GotPc32, target: g, addend: -4 }, alloc);
+        e.relocs.push(Reloc { at: 13, in_relro: false, kind: RelocKind::GotPc32, target: g, addend: -4 }, alloc);
+        e.relocs.push(Reloc { at: 20, in_relro: false, kind: RelocKind::Pc32, target: OWN_RELRO, addend: -4 }, alloc);
+        e.words.push(Word { at: 0, target: g, addend: 0 }, alloc);
         e.unwind_frame = Some(Frame::PLAIN);
     }
     declare(&mut e, &BasicDeclares).expect("declare x86_64 record");
-    let bytes = with alloc = alloc { encoded_record(&seal(e).expect("seal x86_64 record")) };
+    let bytes = { encoded_record(&seal(e).expect("seal x86_64 record"), alloc) };
     let id = RecordId(blaze_blake3::hash(bytes.as_slice()));
     let source = One {
         id,

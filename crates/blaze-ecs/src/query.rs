@@ -47,21 +47,21 @@ impl QuerySpec {
     }
 
     /// Require entities matching `id` (component, tag, exact pair, wildcard pair, or `Any` pair).
-    pub fn with(#[blaze::consumes] self, id: Id) -> Result<Self, EcsError>
-    using alloc: Alloc<'_> {
-        self.push_term(QueryTerm::With(id))
+    pub fn with(#[blaze::consumes] self, id: Id, alloc: Alloc<'_>) -> Result<Self, EcsError>
+{
+        self.push_term(QueryTerm::With(id), alloc)
     }
 
     /// Exclude entities matching `id`.
-    pub fn without(#[blaze::consumes] self, id: Id) -> Result<Self, EcsError>
-    using alloc: Alloc<'_> {
-        self.push_term(QueryTerm::Without(id))
+    pub fn without(#[blaze::consumes] self, id: Id, alloc: Alloc<'_>) -> Result<Self, EcsError>
+{
+        self.push_term(QueryTerm::Without(id), alloc)
     }
 
-    fn push_term(#[blaze::consumes] mut self, term: QueryTerm) -> Result<Self, EcsError>
-    using alloc: Alloc<'_> {
-        if let Err(r) = self.terms.try_push(term) {
-            self.free();
+    fn push_term(#[blaze::consumes] mut self, term: QueryTerm, alloc: Alloc<'_>) -> Result<Self, EcsError>
+{
+        if let Err(r) = self.terms.try_push(term, alloc) {
+            self.free(alloc);
             return Err(EcsError::Alloc(r.why));
         }
         Ok(self)
@@ -69,30 +69,30 @@ impl QuerySpec {
 
     /// Require data-bearing component `cid`.
     #[inline]
-    pub fn with_component(#[blaze::consumes] self, cid: ComponentId) -> Result<Self, EcsError>
-    using alloc: Alloc<'_> {
-        self.with(Id::Component(cid))
+    pub fn with_component(#[blaze::consumes] self, cid: ComponentId, alloc: Alloc<'_>) -> Result<Self, EcsError>
+{
+        self.with(Id::Component(cid), alloc)
     }
 
     /// Exclude data-bearing component `cid`.
     #[inline]
-    pub fn without_component(#[blaze::consumes] self, cid: ComponentId) -> Result<Self, EcsError>
-    using alloc: Alloc<'_> {
-        self.without(Id::Component(cid))
+    pub fn without_component(#[blaze::consumes] self, cid: ComponentId, alloc: Alloc<'_>) -> Result<Self, EcsError>
+{
+        self.without(Id::Component(cid), alloc)
     }
 
     /// Require tag `tag`.
     #[inline]
-    pub fn with_tag(#[blaze::consumes] self, tag: Entity) -> Result<Self, EcsError>
-    using alloc: Alloc<'_> {
-        self.with(Id::Tag(tag))
+    pub fn with_tag(#[blaze::consumes] self, tag: Entity, alloc: Alloc<'_>) -> Result<Self, EcsError>
+{
+        self.with(Id::Tag(tag), alloc)
     }
 
     /// Exclude tag `tag`.
     #[inline]
-    pub fn without_tag(#[blaze::consumes] self, tag: Entity) -> Result<Self, EcsError>
-    using alloc: Alloc<'_> {
-        self.without(Id::Tag(tag))
+    pub fn without_tag(#[blaze::consumes] self, tag: Entity, alloc: Alloc<'_>) -> Result<Self, EcsError>
+{
+        self.without(Id::Tag(tag), alloc)
     }
 
     /// Require pair `(relation, target)` — either side may be `world.wildcard()` or `world.any()`.
@@ -101,9 +101,10 @@ impl QuerySpec {
         #[blaze::consumes] self,
         relation: Entity,
         target: Entity,
+        alloc: Alloc<'_>,
     ) -> Result<Self, EcsError>
-    using alloc: Alloc<'_> {
-        self.with(Id::Pair(relation, target))
+{
+        self.with(Id::Pair(relation, target), alloc)
     }
 
     /// Exclude pair `(relation, target)`.
@@ -112,9 +113,10 @@ impl QuerySpec {
         #[blaze::consumes] self,
         relation: Entity,
         target: Entity,
+        alloc: Alloc<'_>,
     ) -> Result<Self, EcsError>
-    using alloc: Alloc<'_> {
-        self.without(Id::Pair(relation, target))
+{
+        self.without(Id::Pair(relation, target), alloc)
     }
 
     /// Enable topological parent-before-child cascade traversal over pair relation `relation`
@@ -234,7 +236,7 @@ impl QuerySpec {
     /// Free the backing term buffer via `using alloc: Alloc<'_>`.
     #[inline]
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 }
@@ -289,8 +291,9 @@ impl CachedQuery {
         prefab_tag: Entity,
         wildcard: Entity,
         any: Entity,
+        alloc: Alloc<'_>,
     ) -> Result<usize, EcsError>
-    using alloc: Alloc<'_> {
+{
         if self.last_table_count > tables.len() {
             self.matched_tables.clear();
             self.last_table_count = 0;
@@ -299,7 +302,7 @@ impl CachedQuery {
         let scanned = new_tables.len();
         for table in new_tables {
             if self.spec.matches_table(table, prefab_tag, wildcard, any) {
-                self.matched_tables.try_push(table.id()).map_err(|r| EcsError::Alloc(r.why))?;
+                self.matched_tables.try_push(table.id(), alloc).map_err(|r| EcsError::Alloc(r.why))?;
             }
             // Commit each inspected table so retries cannot append duplicate matches.
             self.last_table_count += 1;
@@ -310,7 +313,7 @@ impl CachedQuery {
     /// Free backing buffers via `using alloc: Alloc<'_>`.
     #[inline]
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 }
@@ -353,7 +356,7 @@ impl GroupedEntities {
     /// Free all backing buffers via `using alloc: Alloc<'_>`.
     #[inline]
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 }

@@ -21,8 +21,9 @@
 //! `ContentId`'s shape, not `ContentId`: blaze-ids depends on this crate, so as a
 //! dev-dependency it would bring a second copy whose `PlainKey` is another trait.
 
-#![feature(min_specialization)]
+#![feature(min_specialization, register_tool)]
 #![expect(clippy::print_stdout, reason = "an example prints its measurements")]
+#![register_tool(blaze)]
 
 use core::hash::BuildHasher;
 use std::{
@@ -115,13 +116,13 @@ fn with_probes<R>(len: usize, alloc: Alloc<'_>, measure: impl FnOnce(&[Digest], 
     let mut ids = Vec::new();
     // Only teardown observes the buffers after an allocation or measurement panics.
     let result = catch_unwind(AssertUnwindSafe(|| {
-        with alloc = alloc {
-            digests.reserve(len);
-            ids.reserve(len);
+        {
+            digests.reserve(len, alloc);
+            ids.reserve(len, alloc);
             let mut at = 0u64;
             for _ in 0..len {
-                digests.push(digest_of(at));
-                ids.push(id_of(at));
+                digests.push(digest_of(at), alloc);
+                ids.push(id_of(at), alloc);
                 at = if at >= n - step { at - (n - step) } else { at + step };
             }
         };

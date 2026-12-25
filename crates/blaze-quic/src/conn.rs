@@ -187,9 +187,10 @@ fn queue_retransmit_range<T>(
     queue: &mut VecDeque<(T, T)>,
     requested: (T, T),
     retained: (T, T),
-) -> Result<(), TransportFailure> using alloc: blaze_own::Alloc<'_> {
+    alloc: blaze_own::Alloc<'_>,
+) -> Result<(), TransportFailure> {
     if queue.len() < MAX_RETRANSMIT_RANGES {
-        match queue.try_push_back(requested) {
+        match queue.try_push_back(requested, alloc) {
             Ok(()) => return Ok(()),
             Err(error) if queue.is_empty() => return Err(error.into()),
             Err(_) => {} // Merge into the first retained slot below.
@@ -263,8 +264,8 @@ impl<'a> CryptoSend<'a> {
         let end = offset.checked_add(len).filter(|&n| n <= self.next_send)
             .ok_or(TransportErrorCode::INTERNAL_ERROR)?;
         if offset < end {
-            with alloc = self.buf.grant() {
-                queue_retransmit_range(&mut self.retransmit, (offset, end), (0, self.next_send))?;
+            { let alloc = self.buf.grant();
+                queue_retransmit_range(&mut self.retransmit, (offset, end), (0, self.next_send), alloc)?;
             }
         }
         Ok(())
@@ -364,7 +365,7 @@ fn insert_disjoint_chunk<'a>(
     let total_end = offset.checked_add(len)
         .ok_or(TransportErrorCode::FRAME_ENCODING_ERROR)?;
     let grant = shared.local();
-    with alloc = grant {
+    { 
         let mut to_add = cap::Vec::<(u64, &[u8])>::new();
         let relative = |pos: u64, base: u64| {
             let delta = pos.checked_sub(base).ok_or(TransportErrorCode::INTERNAL_ERROR)?;
@@ -379,7 +380,7 @@ fn insert_disjoint_chunk<'a>(
             }
             retained = retained.checked_add(bytes.len()).filter(|&n| n <= max_bytes)
                 .ok_or(limit_error)?;
-            with alloc = grant { to_add.try_push((start, bytes)).map_err(TransportFailure::from) }
+            { let alloc = grant; to_add.try_push((start, bytes), alloc).map_err(TransportFailure::from) }
         };
 
         // Only the immediate predecessor can extend into the new interval.
@@ -582,8 +583,8 @@ impl<'a> SendStreamState<'a> {
             let end = offset.checked_add(len).filter(|&n| n <= self.next_send)
                 .ok_or(TransportErrorCode::INTERNAL_ERROR)?;
             if end > start {
-                with alloc = self.buf.grant() {
-                    queue_retransmit_range(&mut self.retransmit, (start, end), (self.buf_base, self.next_send))?;
+                { let alloc = self.buf.grant();
+                    queue_retransmit_range(&mut self.retransmit, (start, end), (self.buf_base, self.next_send), alloc)?;
                 }
             }
         }
@@ -1311,9 +1312,9 @@ impl<'a> Connection<'a> {
         };
         // Establish teardown before either allocation. Keep a terminal event slot
         // and space for a replay check, a reset route and Drained.
-        with alloc = conn.alloc.local() {
-            conn.events.try_reserve(1).map_err(ConnectError::Allocation)?;
-            conn.endpoint_events.try_reserve(3).map_err(ConnectError::Allocation)?;
+        { let alloc = conn.alloc.local();
+            conn.events.try_reserve(1, alloc).map_err(ConnectError::Allocation)?;
+            conn.endpoint_events.try_reserve(3, alloc).map_err(ConnectError::Allocation)?;
         }
         Ok(conn)
     }
@@ -1465,9 +1466,9 @@ impl<'a> Connection<'a> {
             self.close_transport(self.last_activity, TransportErrorCode::INTERNAL_ERROR, b"event queue full");
             return;
         }
-        let queued = with alloc = self.alloc.local() {
-            self.events.try_reserve(2)
-                .and_then(|()| self.events.try_push_back(event).map_err(|error| error.why))
+        let queued = { let alloc = self.alloc.local();
+            self.events.try_reserve(2, alloc)
+                .and_then(|()| self.events.try_push_back(event, alloc).map_err(|error| error.why))
         };
         if let Err(error) = queued {
             self.close_transport(self.last_activity, error, b"event queue allocation");
@@ -1476,7 +1477,7 @@ impl<'a> Connection<'a> {
 
     fn queue_endpoint_event(&mut self, event: EndpointEvent) {
         // Each event has a dedicated slot reserved at construction.
-        with alloc = self.alloc.local() { self.endpoint_events.push_back(event) }
+        { let alloc = self.alloc.local(); self.endpoint_events.push_back(event, alloc) }
     }
 
     fn queue_control(&mut self, control: RetransmitControl) {
@@ -1484,7 +1485,7 @@ impl<'a> Connection<'a> {
             self.close_transport(self.last_activity, TransportErrorCode::INTERNAL_ERROR, b"control queue full");
             return;
         }
-        let queued = with alloc = self.alloc.local() { self.pending_controls.try_push_back(control) };
+        let queued = { let alloc = self.alloc.local(); self.pending_controls.try_push_back(control, alloc) };
         if let Err(error) = queued {
             self.close_transport(self.last_activity, error, b"control queue allocation");
         }
@@ -1493,7 +1494,7 @@ impl<'a> Connection<'a> {
     fn emit_lost(&mut self, reason: ConnectionError) {
         if !self.lost_emitted {
             self.lost_emitted = true;
-            with alloc = self.alloc.local() { self.events.push_back(Event::ConnectionLost { reason }) }
+            { let alloc = self.alloc.local(); self.events.push_back(Event::ConnectionLost { reason }, alloc) }
         }
     }
 
@@ -1665,8 +1666,8 @@ impl<'a> Connection<'a> {
         // 2. Time-based loss detection per space.
         for space_idx in 0..self.spaces.len() {
             if self.spaces.get(space_idx).and_then(|sp| sp.loss_time).is_some_and(|t| now >= t) {
-                with alloc = self.alloc.local() {
-                    self.detect_losses(space_idx, now);
+                { let alloc = self.alloc.local();
+                    self.detect_losses(space_idx, now, alloc);
                 }
             }
         }
@@ -2343,7 +2344,7 @@ impl<'a> Connection<'a> {
                     return consumed_nonce;
                 }
                 Frame::Ack(ack) => {
-                    let result = with alloc = self.alloc.local() { self.on_ack(space.index(), now, &ack) };
+                    let result = { let alloc = self.alloc.local(); self.on_ack(space.index(), now, &ack, alloc) };
                     if let Err(code) = result {
                         self.close_transport(now, code, b"invalid ACK frame");
                         return consumed_nonce;
@@ -2434,7 +2435,7 @@ impl<'a> Connection<'a> {
                 }
                 Frame::PathChallenge(token) => {
                     if self.pending_path_responses.len() < 16 {
-                        let queued = with alloc = self.alloc.local() { self.pending_path_responses.try_push_back(token) };
+                        let queued = { let alloc = self.alloc.local(); self.pending_path_responses.try_push_back(token, alloc) };
                         if let Err(error) = queued {
                             self.close_transport(now, error, b"path response allocation failed");
                             return consumed_nonce;
@@ -2472,8 +2473,8 @@ impl<'a> Connection<'a> {
                     if let Some(total) = total.filter(|&n| n <= limit) {
                         let mut bytes = Buffer::new(self.alloc);
                         let queued = bytes.try_extend_from_slice(data).and_then(|()| {
-                            with alloc = self.alloc.local() {
-                                self.recv_datagrams.try_push_back(bytes).map_err(|e| e.why)
+                            { let alloc = self.alloc.local();
+                                self.recv_datagrams.try_push_back(bytes, alloc).map_err(|e| e.why)
                             }
                         });
                         if let Err(error) = queued {
@@ -2825,7 +2826,8 @@ impl<'a> Connection<'a> {
         space_idx: usize,
         now: Duration,
         ack: &AckFrame<'_>,
-    ) -> Result<(), TransportFailure> using alloc: blaze_own::Alloc<'_> {
+        alloc: blaze_own::Alloc<'_>,
+    ) -> Result<(), TransportFailure> {
         // RFC 9000 §13.1: ACK for a packet number never sent is a PROTOCOL_VIOLATION.
         let space = self.spaces.get_mut(space_idx).ok_or(TransportErrorCode::INTERNAL_ERROR)?;
         if ack.largest >= space.next_pn {
@@ -2843,7 +2845,7 @@ impl<'a> Connection<'a> {
             }
             upper_bound = start;
             for (&pn, _) in space.sent.range(start..=end) {
-                newly_acked_pns.try_push(pn)?;
+                newly_acked_pns.try_push(pn, alloc)?;
             }
         }
         let prev_largest = space.largest_acked;
@@ -2852,7 +2854,7 @@ impl<'a> Connection<'a> {
         if newly_acked_pns.is_empty() {
             // An untracked ACK-only packet can still advance the loss threshold.
             if prev_largest != Some(new_largest) {
-                self.detect_losses(space_idx, now);
+                self.detect_losses(space_idx, now, alloc);
             }
             return Ok(());
         }
@@ -2886,7 +2888,7 @@ impl<'a> Connection<'a> {
                     let (emit_fin, became_writable) = st.on_acked(off, len, fin)?;
                     if emit_fin {
                         self.queue_event(Event::Stream(StreamEvent::Finished { id: sid }));
-                        fin_acked_streams.try_push(sid)?;
+                        fin_acked_streams.try_push(sid, alloc)?;
                     }
                     if became_writable {
                         self.queue_event(Event::Stream(StreamEvent::Writable { id: sid }));
@@ -2939,7 +2941,7 @@ impl<'a> Connection<'a> {
 
         // Losses in this ACK enter recovery before any congestion window growth.
         let recovery_start = self.congestion_recovery_start;
-        self.detect_losses(space_idx, now);
+        self.detect_losses(space_idx, now, alloc);
         if acked_for_cc > 0 && self.congestion_recovery_start == recovery_start {
             let increment = if self.cwnd < self.ssthresh {
                 acked_for_cc
@@ -2952,7 +2954,7 @@ impl<'a> Connection<'a> {
         Ok(())
     }
 
-    fn detect_losses(&mut self, space_idx: usize, now: Duration) using alloc: blaze_own::Alloc<'_> {
+    fn detect_losses(&mut self, space_idx: usize, now: Duration, alloc: blaze_own::Alloc<'_>) {
         let Some(space) = self.spaces.get_mut(space_idx) else {
             self.close_transport(now, TransportErrorCode::INTERNAL_ERROR, b"invalid loss space");
             return;
@@ -2975,7 +2977,7 @@ impl<'a> Connection<'a> {
             if now.saturating_sub(pkt.time_sent) >= loss_delay
                 || largest_acked.saturating_sub(pn) >= PACKET_THRESHOLD
             {
-                return with alloc = grant { lost_pns.try_push(pn) };
+                return { let alloc = grant; lost_pns.try_push(pn, alloc) };
             }
             if let Some(due) = pkt.time_sent.checked_add(loss_delay) {
                 next_loss_time = Some(next_loss_time.map_or(due, |prev| prev.min(due)));
@@ -3809,7 +3811,7 @@ impl<'a> Connection<'a> {
             let mut conn_credit = self.peer_max_data.saturating_sub(self.total_sent_data);
             // Keep connection-blocked streams pending. Stream-blocked ones
             // are reactivated by MAX_STREAM_DATA, and completed ones leave the set.
-            with alloc = self.alloc.local() {
+            { let alloc = self.alloc.local();
                 let mut inactive = cap::Vec::<StreamId>::new();
                 let mut stream_error: Option<(TransportFailure, &[u8])> = None;
                 for &id in self.pending_streams.iter() {
@@ -3840,7 +3842,7 @@ impl<'a> Connection<'a> {
                             continue;
                         }
                     }
-                    let staged = inactive.try_push(id);
+                    let staged = inactive.try_push(id, alloc);
                     if let Err(error) = staged {
                         stream_error = Some((error.into(), b"inactive stream list"));
                         break;
@@ -4220,8 +4222,8 @@ impl<'a> Datagrams<'_, 'a> {
         if self.conn.send_datagrams.len() >= MAX_SEND_DATAGRAMS {
             self.conn.send_datagrams.pop_front();
         }
-        with alloc = self.conn.alloc.local() {
-            self.conn.send_datagrams.try_push_back(payload).map_err(|e| SendDatagramError::Allocation(e.why))
+        { let alloc = self.conn.alloc.local();
+            self.conn.send_datagrams.try_push_back(payload, alloc).map_err(|e| SendDatagramError::Allocation(e.why))
         }
     }
 

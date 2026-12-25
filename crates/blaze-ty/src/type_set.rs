@@ -162,12 +162,10 @@ impl<'a> TypeSet<'a> {
     ) -> Result<Self, TypeSetError> {
         let mut set = Self::empty(alloc);
         set.tail = tail;
-        with alloc = alloc {
-            set.members.reserve_exact(raw_members.len());
-            for &ty in raw_members {
-                let key = erase_regions(cx, ty, alloc);
-                set.members.push(TypeSetMember { key, ty });
-            }
+        set.members.reserve_exact(raw_members.len(), alloc);
+        for &ty in raw_members {
+            let key = erase_regions(cx, ty, alloc);
+            set.members.push(TypeSetMember { key, ty }, alloc);
         }
         set.members.sort_unstable_by_key(|m| m.key);
         for w in set.members.windows(2) {
@@ -177,11 +175,9 @@ impl<'a> TypeSet<'a> {
         }
 
         if tail.is_some() {
-            with alloc = alloc {
-                set.lacks.reserve_exact(lacks_raw.len());
-                for &ty in lacks_raw {
-                    set.lacks.push(erase_regions(cx, ty, alloc));
-                }
+            set.lacks.reserve_exact(lacks_raw.len(), alloc);
+            for &ty in lacks_raw {
+                set.lacks.push(erase_regions(cx, ty, alloc), alloc);
             }
             set.lacks.sort_unstable();
             set.lacks.dedup();
@@ -273,13 +269,11 @@ impl<'a> TypeSet<'a> {
                 }
                 let mut set = Self::empty(alloc);
                 set.tail = self.tail;
-                with alloc = alloc {
-                    set.members.reserve_exact(self.members.len() + 1);
-                    set.members.extend_from_slice(&self.members[..pos]);
-                    set.members.push(TypeSetMember { key, ty });
-                    set.members.extend_from_slice(&self.members[pos..]);
-                    set.lacks.extend_from_slice(&self.lacks);
-                }
+                set.members.reserve_exact(self.members.len() + 1, alloc);
+                set.members.extend_from_slice(&self.members[..pos], alloc);
+                set.members.push(TypeSetMember { key, ty }, alloc);
+                set.members.extend_from_slice(&self.members[pos..], alloc);
+                set.lacks.extend_from_slice(&self.lacks, alloc);
                 Ok(set)
             }
         }
@@ -291,7 +285,7 @@ impl<'a> TypeSet<'a> {
             return Err(TypeSetError::BothOpen { lhs, rhs });
         }
         let mut set = Self::empty(alloc);
-        with alloc = alloc { set.members.reserve_exact(self.members.len() + other.members.len()); }
+        set.members.reserve_exact(self.members.len() + other.members.len(), alloc);
         let (mut i, mut j) = (0, 0);
         while i < self.members.len() && j < other.members.len() {
             let a = self.members[i];
@@ -299,16 +293,16 @@ impl<'a> TypeSet<'a> {
             if a.key == b.key {
                 return Err(TypeSetError::DuplicateMember { key: a.key });
             } else if a.key < b.key {
-                with alloc = alloc { set.members.push(a); }
+                set.members.push(a, alloc);
                 i += 1;
             } else {
-                with alloc = alloc { set.members.push(b); }
+                set.members.push(b, alloc);
                 j += 1;
             }
         }
-        with alloc = alloc {
-            set.members.extend_from_slice(&self.members[i..]);
-            set.members.extend_from_slice(&other.members[j..]);
+        {
+            set.members.extend_from_slice(&self.members[i..], alloc);
+            set.members.extend_from_slice(&other.members[j..], alloc);
         }
 
         set.tail = self.tail.or(other.tail);
@@ -331,7 +325,7 @@ impl<'a> TypeSet<'a> {
             }
         }
 
-        with alloc = alloc { set.lacks.extend_from_slice(bounds); }
+        { set.lacks.extend_from_slice(bounds, alloc); }
         Ok(set)
     }
 
@@ -361,7 +355,7 @@ impl<'a> TypeSet<'a> {
 
         let mut set = Self::empty(alloc);
         let residual = &mut set.members;
-        with alloc = alloc { residual.reserve_exact(concrete.members.len().saturating_sub(self.members.len())); }
+        residual.reserve_exact(concrete.members.len().saturating_sub(self.members.len()), alloc);
         let (mut i, mut j) = (0, 0);
         while i < self.members.len() && j < concrete.members.len() {
             let p = self.members[i];
@@ -380,7 +374,7 @@ impl<'a> TypeSet<'a> {
                 if self.tail.is_none() {
                     return Err(TypeSetError::UnexpectedMember { key: c.key });
                 }
-                with alloc = alloc { residual.push(c); }
+                { residual.push(c, alloc); }
                 j += 1;
             }
         }
@@ -392,7 +386,7 @@ impl<'a> TypeSet<'a> {
             if self.tail.is_none() {
                 return Err(TypeSetError::UnexpectedMember { key: c.key });
             }
-            with alloc = alloc { residual.push(c); }
+            { residual.push(c, alloc); }
             j += 1;
         }
 

@@ -306,28 +306,28 @@ impl<A: Allocator + Clone, P: Planted<TarPlant>> PlantedReader<A, P> {
             return Err(self.truncation());
         }
         let erased = Erased::new(&self.alloc);
-        with alloc = erased.handle() { self.inner.step(input) }
+        { let alloc = erased.handle(); self.inner.step(input, alloc) }
     }
 }
 
 impl<A: Allocator, P> Drop for PlantedReader<A, P> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.alloc);
-        with alloc = erased.handle() {
-            self.inner.meta.clear_and_free();
-            self.inner.raw.clear_and_free();
-            self.inner.path.clear_and_free();
-            self.inner.target.clear_and_free();
-            self.inner.resolved.clear_and_free();
-            self.inner.paths.release();
+        { let alloc = erased.handle();
+            self.inner.meta.clear_and_free(alloc);
+            self.inner.raw.clear_and_free(alloc);
+            self.inner.path.clear_and_free(alloc);
+            self.inner.target.clear_and_free(alloc);
+            self.inner.resolved.clear_and_free(alloc);
+            self.inner.paths.release(alloc);
         }
     }
 }
 
 impl<P: Planted<TarPlant>> ReaderState<P> {
-    fn step<'a>(&'a mut self, input: &'a [u8]) -> Result<Step<'a>, Error> using alloc: Alloc<'_> {
+    fn step<'a>(&'a mut self, input: &'a [u8], alloc: Alloc<'_>) -> Result<Step<'a>, Error> {
         let mut at = 0;
-        let out = self.advance(input, &mut at);
+        let out = self.advance(input, &mut at, alloc);
         let out = match self.offset.checked_add(at.widen_to::<u64>()) {
             Some(end) => {
                 self.offset = end;
@@ -366,7 +366,7 @@ impl<P: Planted<TarPlant>> ReaderState<P> {
         }
     }
 
-    fn advance(&mut self, input: &[u8], at: &mut usize) -> Result<Out, Why> using alloc: Alloc<'_> {
+    fn advance(&mut self, input: &[u8], at: &mut usize, alloc: Alloc<'_>) -> Result<Out, Why> {
         loop {
             let rest = input.get(*at..).ok_or(Why::Truncated)?;
             match self.state {
@@ -388,18 +388,18 @@ impl<P: Planted<TarPlant>> ReaderState<P> {
                     self.entry_at = self.offset.checked_add((*at).widen_to::<u64>())
                         .and_then(|end| end.checked_sub(block))
                         .ok_or(Why::Number(Field::Size))?;
-                    if let Some(out) = self.header()? {
+                    if let Some(out) = self.header(alloc)? {
                         return Ok(out);
                     }
                 }
                 State::Meta { kind, left, pad } => {
                     let n = usize::try_from(left).unwrap_or(usize::MAX).min(rest.len());
-                    self.meta.try_extend_from_slice(rest.get(..n).ok_or(Why::Truncated)?).map_err(Why::Alloc)?;
+                    self.meta.try_extend_from_slice(rest.get(..n).ok_or(Why::Truncated)?, alloc).map_err(Why::Alloc)?;
                     *at += n;
                     let consumed = n.widen_to::<u64>();
                     if consumed == left {
                         self.state = State::Skip { left: pad };
-                        self.extension(kind)?;
+                        self.extension(kind, alloc)?;
                     } else {
                         self.state = State::Meta { kind, left: left - consumed, pad };
                         return Ok(Out::Need);
@@ -436,7 +436,7 @@ impl<P: Planted<TarPlant>> ReaderState<P> {
     }
 
     /// A whole header block: an end block, a metadata header, or an entry (`Some`).
-    fn header(&mut self) -> Result<Option<Out>, Why> using alloc: Alloc<'_> {
+    fn header(&mut self, alloc: Alloc<'_>) -> Result<Option<Out>, Why> {
         let bytes = self.header;
         let h = &bytes;
         let second = self.state == State::SecondZero;
@@ -480,11 +480,11 @@ impl<P: Planted<TarPlant>> ReaderState<P> {
                 self.state = State::Meta { kind, left: size, pad };
                 Ok(None)
             }
-            None => self.entry_header(header),
+            None => self.entry_header(header, alloc),
         }
     }
 
-    fn entry_header(&mut self, header: VerifiedHeader<'_>) -> Result<Option<Out>, Why> using alloc: Alloc<'_> {
+    fn entry_header(&mut self, header: VerifiedHeader<'_>, alloc: Alloc<'_>) -> Result<Option<Out>, Why> {
         let VerifiedHeader { block, kind, size: header_size } = header;
         let h = block.0;
         let mode = number(h.get(100..108).ok_or(Why::Truncated)?, Field::Mode)?;
@@ -505,10 +505,10 @@ impl<P: Planted<TarPlant>> ReaderState<P> {
                 if name.first() == Some(&b'/') {
                     return Err(Why::Path(PathWhy::Absolute));
                 }
-                self.raw.try_extend_from_slice(prefix).map_err(Why::Alloc)?;
-                self.raw.try_extend_from_slice(b"/").map_err(Why::Alloc)?;
+                self.raw.try_extend_from_slice(prefix, alloc).map_err(Why::Alloc)?;
+                self.raw.try_extend_from_slice(b"/", alloc).map_err(Why::Alloc)?;
             }
-            self.raw.try_extend_from_slice(name).map_err(Why::Alloc)?;
+            self.raw.try_extend_from_slice(name, alloc).map_err(Why::Alloc)?;
         }
         // A pax `size` stands for the header's (which holds at most 8 GiB in octal).
         let size = overrides.size.unwrap_or(header_size);
@@ -529,7 +529,7 @@ impl<P: Planted<TarPlant>> ReaderState<P> {
         }
         // The name first, so a refusal from here on names the entry.
         self.diagnostic = Name::of(&self.raw);
-        let path = normalize(&self.raw, self.limits.most_path, &mut self.path, self.plant, Why::Path, Why::Alloc)?;
+        let path = normalize(&self.raw, self.limits.most_path, &mut self.path, self.plant, Why::Path, Why::Alloc, alloc)?;
         self.diagnostic = Name::of(path.bytes());
         let file = tag == Tag::File;
         if file {
@@ -560,7 +560,7 @@ impl<P: Planted<TarPlant>> ReaderState<P> {
             let link = cstring(h.get(157..257).ok_or(Why::Truncated)?).map_err(Why::Target)?;
             if !overrides.link {
                 self.target.clear();
-                self.target.try_extend_from_slice(link).map_err(Why::Alloc)?;
+                self.target.try_extend_from_slice(link, alloc).map_err(Why::Alloc)?;
             }
         }
         if path.bytes().is_empty() {
@@ -568,7 +568,7 @@ impl<P: Planted<TarPlant>> ReaderState<P> {
             self.state = State::Header;
             return Ok(None);
         }
-        let indexed = self.paths.record(path, tag, &self.target, &mut self.resolved, self.limits.most_path, self.plant)?;
+        let indexed = self.paths.record(path, tag, &self.target, &mut self.resolved, self.limits.most_path, self.plant, alloc)?;
         self.state = match size {
             0 => State::Header,
             _ => State::Body { left: size, pad },
@@ -577,7 +577,7 @@ impl<P: Planted<TarPlant>> ReaderState<P> {
     }
 
     /// A metadata header's bytes taken into the next entry's extensions.
-    fn extension(&mut self, kind: Extension) -> Result<(), Why> using alloc: Alloc<'_> {
+    fn extension(&mut self, kind: Extension, alloc: Alloc<'_>) -> Result<(), Why> {
         let mut data = self.meta.as_slice();
         let global = kind == Extension::Global;
         if data.is_empty() || (global && self.pending.is_some()) {
@@ -607,7 +607,7 @@ impl<P: Planted<TarPlant>> ReaderState<P> {
                         return Err(why(PathWhy::Nul));
                     }
                     name.clear();
-                    name.try_extend_from_slice(val).map_err(Why::Alloc)?;
+                    name.try_extend_from_slice(val, alloc).map_err(Why::Alloc)?;
                     *slot = true;
                 }
                 b"size" => {

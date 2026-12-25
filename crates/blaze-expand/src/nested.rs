@@ -20,8 +20,8 @@ pub fn find_calls<'a>(
     stream: &TokenStream<'_>,
     alloc: Alloc<'a>,
 ) -> Result<GuardedVec<'a, NestedCall>, StreamError> {
-    with alloc = alloc {
-        let mut found = GuardedVec::empty();
+    {
+        let mut found = GuardedVec::empty(alloc);
         visit_calls(stream, |call| {
             found.try_reserve(1, crate::Table::Tokens)?;
             found.push(call);

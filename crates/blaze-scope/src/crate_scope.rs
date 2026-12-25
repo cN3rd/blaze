@@ -353,7 +353,7 @@ pub fn read_record<'a>(bytes: &'a [u8], alloc: Alloc<'a>) -> Result<DepScope<'a>
     let mut chains = HashMap::new_in(alloc);
     for module in record.modules() {
         if let Some(scope) = record.scope(module) {
-            let builder = with alloc = alloc { guard(ScopeBuilder::from(&scope.view()), alloc) };
+            let builder = { guard(ScopeBuilder::from(&scope.view(), alloc), alloc) };
             scopes.insert(module, builder);
         }
         if let Some(chain) = record.chain(module) {
@@ -567,7 +567,8 @@ fn public_targets<'a, 'b>(
     names: &CrateNames<'a>,
     built: &Built<'_, 'a>,
     scratch: &mut blaze_surface::ThroughScratch<'_>,
-) -> (HashSet<ItemKey, Alloc<'b>>, GuardedVec<'b, ItemKey>) using alloc: Alloc<'b> {
+    alloc: Alloc<'b>,
+) -> (HashSet<ItemKey, Alloc<'b>>, GuardedVec<'b, ItemKey>) {
     let mut public = HashSet::new_in(alloc);
     let mut traits = GuardedVec::new_in(alloc);
     let mut modules = guard(Vec::new(), alloc);
@@ -576,9 +577,9 @@ fn public_targets<'a, 'b>(
     // module instead of clearing the largest glob walk's entire table per leaf.
     let mut seen = HashMap::new_in(alloc);
     public.insert(names.root);
-    modules.0.push(names.root);
+    modules.0.push(names.root, alloc);
     while let Some(module) = modules.0.pop() {
-        sources.0.push(module);
+        sources.0.push(module, alloc);
         while let Some(source) = sources.0.pop() {
             if seen.insert(source, module) == Some(module) {
                 continue;
@@ -586,7 +587,7 @@ fn public_targets<'a, 'b>(
             let Some(done) = names.done.get(&source) else { continue };
             for edge in done.scope.0.globs.iter() {
                 if edge.vis == Visibility::Public && edge.source.kind == DefKind::Module {
-                    sources.0.push(edge.source.key);
+                    sources.0.push(edge.source.key, alloc);
                 }
             }
             for t in done.scope.0.traits.iter() {
@@ -613,7 +614,7 @@ fn public_targets<'a, 'b>(
                 }
                 public.insert(def.key);
                 match def.kind {
-                    DefKind::Module => modules.0.push(def.key),
+                    DefKind::Module => modules.0.push(def.key, alloc),
                     DefKind::Trait => traits.push(def.key),
                     DefKind::Macro(_) | DefKind::Enum | DefKind::Other => {}
                 }
@@ -645,9 +646,7 @@ fn write_records_opt<'a: 'b, 'b, P: Par>(
     opts: &ResolveOpts<'a>,
     alloc: Alloc<'b>,
 ) -> Result<Records<'b>, BuildError> {
-    with alloc = alloc {
-        write_records_in(names, built, leak_private, par, opts)
-    }
+    write_records_in(names, built, leak_private, par, opts, alloc)
 }
 
 fn write_records_in<'a: 'b, 'b, P: Par>(
@@ -656,7 +655,8 @@ fn write_records_in<'a: 'b, 'b, P: Par>(
     leak_private: bool,
     par: &P,
     opts: &ResolveOpts<'a>,
-) -> Result<Records<'b>, BuildError> using alloc: Alloc<'b> {
+    alloc: Alloc<'b>,
+) -> Result<Records<'b>, BuildError> {
     let write_inner = opts.write_inner;
     let own = names.key.prefix();
     let mut outside = Outside { def_site: HashSet::new_in(alloc), waiting: HashMap::new_in(alloc) };
@@ -665,10 +665,10 @@ fn write_records_in<'a: 'b, 'b, P: Par>(
     let mut scratch = blaze_surface::ThroughScratch::new_in(alloc);
     let mut split = guard(Map::new(), alloc);
     let mut named = HashSet::new_in(alloc);
-    let (public, traits) = public_targets(names, built, &mut scratch);
+    let (public, traits) = public_targets(names, built, &mut scratch, alloc);
     let mut targets = guard(Vec::new(), alloc);
     let mut work = guard(Vec::new(), alloc);
-    work.0.push(names.root);
+    work.0.push(names.root, alloc);
     loop {
         let Some(m) = work.0.pop() else {
             if sites.0.is_empty() {
@@ -678,11 +678,11 @@ fn write_records_in<'a: 'b, 'b, P: Par>(
             // its ancestors, including any further macros visible at that site.
             for &site in sites.0.iter() {
                 if outside.def_site.insert(site) {
-                    work.0.push(site);
+                    work.0.push(site, alloc);
                     if let Some(pending) = outside.waiting.remove(&site) {
                         for &module in pending.iter() {
                             if split.0.remove(&module).is_some() {
-                                work.0.push(module);
+                                work.0.push(module, alloc);
                             }
                         }
                     }
@@ -704,10 +704,10 @@ fn write_records_in<'a: 'b, 'b, P: Par>(
         // visible dependencies for each private binding, including every negative answer.
         for &g in src.globs.iter() {
             if outside.sees(m, names.root, g.vis) {
-                targets.0.push(g.source);
-                exports.globs.push(g);
+                targets.0.push(g.source, alloc);
+                exports.globs.push(g, alloc);
             } else if let Some(inner) = inner.as_mut() {
-                inner.0.globs.push(g);
+                inner.0.globs.push(g, alloc);
             }
         }
         for &entry in src.bindings.iter() {
@@ -716,20 +716,20 @@ fn write_records_in<'a: 'b, 'b, P: Par>(
                 entry.binding.vis = Visibility::Public;
             }
             if outside.sees(m, names.root, entry.binding.vis) {
-                targets.0.push(entry.binding.def);
-                exports.bindings.push(entry);
+                targets.0.push(entry.binding.def, alloc);
+                exports.bindings.push(entry, alloc);
             } else if may_shadow(names, built, &exports.globs, &mut variants, &mut scratch, entry.ns, entry.name) {
-                exports.bindings.push(entry);
+                exports.bindings.push(entry, alloc);
             } else if let Some(inner) = inner.as_mut() {
-                inner.0.bindings.push(entry);
+                inner.0.bindings.push(entry, alloc);
             }
         }
         for &t in src.traits.iter() {
             if outside.sees(m, names.root, t.vis) {
-                targets.0.push(t.def);
-                exports.traits.push(t);
+                targets.0.push(t.def, alloc);
+                exports.traits.push(t, alloc);
             } else if let Some(inner) = inner.as_mut() {
-                inner.0.traits.push(t);
+                inner.0.traits.push(t, alloc);
             }
         }
         // A private import inserted earlier in this file must not renumber
@@ -739,14 +739,14 @@ fn write_records_in<'a: 'b, 'b, P: Par>(
             t.site.expansion = None;
             t.site.index = u32::try_from(index).map_err(|_| BuildError::TooLarge { table: "exported traits" })?;
         }
-        exports.macro_exports.extend_from_slice(&src.macro_exports);
+        exports.macro_exports.extend_from_slice(&src.macro_exports, alloc);
         if let Some(inner) = inner.as_mut() {
             let inner = &mut inner.0;
-            inner.textual.extend_from_slice(&src.textual);
-            inner.marks.extend_from_slice(&src.marks);
-            inner.errors.reserve(src.errors.len());
+            inner.textual.extend_from_slice(&src.textual, alloc);
+            inner.marks.extend_from_slice(&src.marks, alloc);
+            inner.errors.reserve(src.errors.len(), alloc);
             for err in src.errors.iter() {
-                inner.errors.push(clone_scope_error_in(err));
+                inner.errors.push(clone_scope_error_in(err, alloc), alloc);
             }
         }
         // A private shadow stops lookup. It does not make its target module,
@@ -762,41 +762,41 @@ fn write_records_in<'a: 'b, 'b, P: Par>(
             if named.insert(key) && matches!(def.kind, DefKind::Macro(_)) {
                 if let Some(mac) = names.tables.macros.get(&key) {
                     if matches!(mac.body, MacroBody::Macro2 { .. }) && !outside.def_site.contains(&mac.module) {
-                        sites.0.push(mac.module);
+                        sites.0.push(mac.module, alloc);
                         if let Some(chain) = names.chains.get(&mac.module) {
-                            sites.0.extend_from_slice(chain);
+                            sites.0.extend_from_slice(chain, alloc);
                         }
                     }
                 }
             }
             if def.kind == DefKind::Module && !split.0.contains_key(&key) {
-                work.0.push(key);
+                work.0.push(key, alloc);
             }
         }
-        split.0.insert(m, (public_scope, inner));
+        split.0.insert(m, (public_scope, inner), alloc);
     }
     let mut exported = PartTables::new(alloc);
     let mut private = PartTables::new(alloc);
-    let declarations = crate::public_api::project(names, built, &public, &traits, |key| exported.reach.add(key, own, built))?;
+    let declarations = crate::public_api::project(names, built, &public, &traits, |key| exported.reach.add(key, own, built), alloc)?;
     let mut modules = if write_inner {
         GuardedVec::from_iter_in(names.done.keys().copied(), alloc)
     } else {
         GuardedVec::from_iter_in(split.0.keys().copied(), alloc)
     };
     modules.sort_unstable();
-    let mut inputs = guard(Vec::with_capacity(modules.len()), alloc);
+    let mut inputs = guard(Vec::with_capacity(modules.len(), alloc), alloc);
     for &m in modules.iter() {
         if let Some((exports, inner)) = split.0.get(&m) {
             exported.reach.add_scope(&exports.0, own, built);
             if let Some(scope) = inner {
                 private.reach.add_scope(&scope.0, own, built);
             }
-            inputs.0.push((m, Some(&exports.0), inner.as_ref().map(|scope| &scope.0)));
+            inputs.0.push((m, Some(&exports.0), inner.as_ref().map(|scope| &scope.0)), alloc);
         } else {
             // Only the full walk includes unvisited modules, wholly in the inner record.
             let scope = &names.done.get(&m).ok_or(BuildError::Unknown { table: "inner modules", key: m.0 })?.scope.0;
             private.reach.add_scope(scope, own, built);
-            inputs.0.push((m, None, Some(scope)));
+            inputs.0.push((m, None, Some(scope)), alloc);
         }
     }
     for (&key, &mac) in names.tables.macros.iter() {
@@ -826,7 +826,7 @@ fn write_records_in<'a: 'b, 'b, P: Par>(
         let mut keys = GuardedVec::from_iter_in(tables.macros.iter().map(|&(key, _)| key), alloc);
         let effects = crate::macro_effect::effects_for(names, Some(built), &mut keys, alloc);
         let scopes = encoded.iter().map(|(outer, inner)| if rows.is_some() { outer.as_ref() } else { inner.as_ref() });
-        write_part(names, &modules, scopes, tables, &effects, rows)
+        write_part(names, &modules, scopes, tables, &effects, rows, alloc)
     };
     let exports = write(&exported, Some(&declarations))?;
     let inner = if write_inner { write(&private, None)? } else { RecordBytes::new_in(alloc) };
@@ -869,19 +869,20 @@ impl<'b> ReachList<'b> {
     }
 }
 
-fn clone_path_in<'alloc, N: Copy>(p: &blaze_surface::Path<'_, N>) -> blaze_surface::Path<'alloc, N> using alloc: Alloc<'alloc> {
-    blaze_surface::Path::from_segments(p.kind, p.segments.iter().copied())
+fn clone_path_in<'alloc, N: Copy>(p: &blaze_surface::Path<'_, N>, alloc: Alloc<'alloc>) -> blaze_surface::Path<'alloc, N> {
+    blaze_surface::Path::from_segments(p.kind, p.segments.iter().copied(), alloc)
 }
 
 fn clone_scope_error_in<'alloc, N: Copy>(
     err: &blaze_surface::ScopeError<N, blaze_surface::Path<'_, N>>,
-) -> blaze_surface::ScopeError<N, blaze_surface::Path<'alloc, N>> using alloc: Alloc<'alloc> {
+    alloc: Alloc<'alloc>,
+) -> blaze_surface::ScopeError<N, blaze_surface::Path<'alloc, N>> {
     use blaze_surface::ScopeError;
     match *err {
-        ScopeError::Import { site, ref path, segment, why } => ScopeError::Import { site, path: clone_path_in(path), segment, why },
-        ScopeError::Macro { call, ref path, segment, why } => ScopeError::Macro { call, path: clone_path_in(path), segment, why },
+        ScopeError::Import { site, ref path, segment, why } => ScopeError::Import { site, path: clone_path_in(path, alloc), segment, why },
+        ScopeError::Macro { call, ref path, segment, why } => ScopeError::Macro { call, path: clone_path_in(path, alloc), segment, why },
         ScopeError::ExternCrate { name } => ScopeError::ExternCrate { name },
-        ScopeError::RestrictedNotAncestor { ref path } => ScopeError::RestrictedNotAncestor { path: clone_path_in(path) },
+        ScopeError::RestrictedNotAncestor { ref path } => ScopeError::RestrictedNotAncestor { path: clone_path_in(path, alloc) },
         ScopeError::Duplicate { ns, name, first, second } => ScopeError::Duplicate { ns, name, first, second },
         ScopeError::WiderReexport { site, ns, name, def } => ScopeError::WiderReexport { site, ns, name, def },
         ScopeError::Ambiguous { site, ns, name, kind, first, second } => ScopeError::Ambiguous { site, ns, name, kind, first, second },
@@ -911,13 +912,14 @@ fn write_part<'b, 's, 'e: 's>(
     tables: &PartTables<'_, '_>,
     macro_effects: &[(ItemKey, blaze_zir::nested::MacroEffect)],
     declarations: Option<&[u8]>,
-) -> Result<RecordBytes<'b>, BuildError> using alloc: Alloc<'b> {
-    let mut rows = guard(Vec::with_capacity(modules.len()), alloc);
-    let mut blooms = guard(Vec::with_capacity(modules.len()), alloc);
+    alloc: Alloc<'b>,
+) -> Result<RecordBytes<'b>, BuildError> {
+    let mut rows = guard(Vec::with_capacity(modules.len(), alloc), alloc);
+    let mut blooms = guard(Vec::with_capacity(modules.len(), alloc), alloc);
     for (m, scope) in modules.iter().zip(scopes) {
         let Some(encoded) = scope else { continue };
-        blooms.0.push(encoded.bloom);
-        rows.0.push(Module { key: *m, scope: &encoded.bytes, chain: names.chains.get(m).map(|c| c.as_slice()) });
+        blooms.0.push(encoded.bloom, alloc);
+        rows.0.push(Module { key: *m, scope: &encoded.bytes, chain: names.chains.get(m).map(|c| c.as_slice()) }, alloc);
     }
     let parts = Parts {
         key: names.key,
@@ -1892,7 +1894,7 @@ pub fn block_scopes_bodies_side<'a, 'o: 'a, S: SourceTexts<'a>, P: Par>(
                     if u32::try_from(held.src.text.len()).is_err() {
                         return Err(CrateScopeError::Write { krate: input.name, error: BuildError::TooLarge { table: "body text" } });
                     }
-                    let nested = with alloc = alloc { blaze_zir::nested::scan(held.src.text) };
+                    let nested = { blaze_zir::nested::scan(held.src.text, alloc) };
                     refused_blocks.extend(crate::blocks::block_modules(c.key, held.src.key, &nested, alloc).iter().flatten().copied());
                     if !nested.head_calls.is_empty() {
                         refused_blocks.push(crate::blocks::head_call_module(c.key, held.src.key));

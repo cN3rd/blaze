@@ -41,25 +41,25 @@ use crate::ty::{TyView, TypeCtx};
 use crate::world::{AdtKind, World};
 
 /// Maximum nested branch depth allowed in one definite-init flow check (Rule 18).
-pub const MAX_FLOW_DEPTH: usize = 64;
+pub(crate) const MAX_FLOW_DEPTH: usize = 64;
 
 /// Maximum total flow steps evaluated in one definite-init check (Rule 18).
-pub const MAX_FLOW_STEPS: usize = 16_384;
+pub(crate) const MAX_FLOW_STEPS: usize = 16_384;
 
 /// Maximum number of `&out` parameters checked in a single function signature (Rule 18).
-pub const MAX_OUT_PARAMS: usize = 256;
+pub(crate) const MAX_OUT_PARAMS: usize = 256;
 
 /// Numeric identifier for one `&out` parameter in a function body.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub struct OutParamId(pub u32);
+pub(crate) struct OutParamId(pub u32);
 
 /// Index into `blocks: &[OutFlowBlock<'_>]`.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub struct OutBlockId(pub u32);
+pub(crate) struct OutBlockId(pub u32);
 
 /// Descriptor of one `&out T` or `&out [T]` parameter tracked by [`check_out_ref_flow`].
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct OutParam {
+pub(crate) struct OutParam {
     /// Stable parameter handle referenced by [`OutFlowOp`]s.
     pub id: OutParamId,
     /// Parameter name for diagnostics.
@@ -70,7 +70,7 @@ pub struct OutParam {
 
 /// One control-flow or state-transition operation over `&out` parameters.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum OutFlowOp {
+pub(crate) enum OutFlowOp {
     /// Writes a full value to `&out T` or fills all of `&out [T]` (`Uninit`/`MovedOut` -> `Init`).
     WriteFull { expr: ExprId, param: OutParamId },
     /// Surface-language `*dst = val` assignment: raw init-write when `Uninit`/`MovedOut`, or
@@ -126,13 +126,13 @@ pub enum OutFlowOp {
 
 /// One basic block of sequential [`OutFlowOp`]s.
 #[derive(Clone, Copy, Debug)]
-pub struct OutFlowBlock<'b> {
+pub(crate) struct OutFlowBlock<'b> {
     pub ops: &'b [OutFlowOp],
 }
 
 /// Complete flow-checking input for one function body.
 #[derive(Clone, Copy, Debug)]
-pub struct OutFlowBody<'b> {
+pub(crate) struct OutFlowBody<'b> {
     /// `&out` parameters declared by the function.
     pub params: &'b [OutParam],
     /// Pool of structured blocks referenced by [`OutBlockId`].
@@ -145,7 +145,7 @@ pub struct OutFlowBody<'b> {
 
 /// One recorded unwind cleanup obligation for a specific `(expr, param)` site.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct UnwindSitePlan {
+pub(crate) struct UnwindSitePlan {
     /// Expression where unwinding may occur.
     pub expr: ExprId,
     /// Affected `&out` parameter.
@@ -159,7 +159,7 @@ pub struct UnwindSitePlan {
 /// [`PlacementProof`] witnesses and all unwind cleanup plans.
 #[derive(Debug)]
 #[blaze::linear]
-pub struct InitProof {
+pub(crate) struct InitProof {
     checked_params: u32,
     normal_exits_verified: u32,
     placements: Vec<(OutParamId, PlacementProof)>,
@@ -177,58 +177,58 @@ impl DropWith<Alloc<'_>> for InitProof {
 impl InitProof {
     /// Number of `&out` parameters verified by this proof.
     #[inline]
-    pub fn checked_params(&self) -> u32 {
+    pub(crate) fn checked_params(&self) -> u32 {
         self.checked_params
     }
 
     /// Number of reachable normal exits (early `return`s plus fallthrough) verified.
     #[inline]
-    pub fn normal_exits_verified(&self) -> u32 {
+    pub(crate) fn normal_exits_verified(&self) -> u32 {
         self.normal_exits_verified
     }
 
     /// Rule-74 zero-copy [`PlacementProof`] witnesses minted for each verified `&out` parameter.
     #[inline]
-    pub fn placements(&self) -> &[(OutParamId, PlacementProof)] {
+    pub(crate) fn placements(&self) -> &[(OutParamId, PlacementProof)] {
         self.placements.as_slice()
     }
 
     /// Looks up the sealed [`PlacementProof`] for `param`.
     #[inline]
-    pub fn placement_for(&self, param: OutParamId) -> Option<PlacementProof> {
+    pub(crate) fn placement_for(&self, param: OutParamId) -> Option<PlacementProof> {
         self.placements.iter().find_map(|&(id, proof)| (id == param).then_some(proof))
     }
 
     /// All unwind cleanup plans emitted for [`OutFlowOp::UnwindEdge`] and
     /// [`OutFlowOp::DivergeUnwind`] sites in flow order.
     #[inline]
-    pub fn unwind_plans(&self) -> &[UnwindSitePlan] {
+    pub(crate) fn unwind_plans(&self) -> &[UnwindSitePlan] {
         self.unwind_plans.as_slice()
     }
 }
 
 /// Branch nesting limit exceeded during flow checking (Rule 18).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct FlowDepthLimit {
+pub(crate) struct FlowDepthLimit {
     pub max_depth: usize,
 }
 
 /// Step budget exceeded during flow checking (Rule 18).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct FlowStepLimit {
+pub(crate) struct FlowStepLimit {
     pub max_steps: usize,
 }
 
 /// Parameter count limit exceeded during flow checking (Rule 18).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct ParamCountLimit {
+pub(crate) struct ParamCountLimit {
     pub count: usize,
     pub max_params: usize,
 }
 
 /// Typed diagnostic emitted when [`check_out_ref_flow`] rejects a body.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum OutInitDiagnostic {
+pub(crate) enum OutInitDiagnostic {
     Allocation(AllocFailure),
     /// Definite-initialization violation at `expr` for `param`.
     Violation {
@@ -427,7 +427,7 @@ fn record_unwind_plans(
             });
         }
         let plan = UnwindDropPlan::for_state(param.ty, state);
-        with alloc = alloc { out.try_push(UnwindSitePlan { expr, param: param.id, plan }) }.map_err(|r| OutInitDiagnostic::Allocation(r.why))?;
+        ({ out.try_push(UnwindSitePlan { expr, param: param.id, plan }, alloc) }).map_err(|r| OutInitDiagnostic::Allocation(r.why))?;
     }
     Ok(())
 }
@@ -438,7 +438,7 @@ fn record_unwind_plans(
 /// escapes, nested `if`/`else` joins, early returns, and unwind edges without recursion,
 /// returning [`InitProof`] on success or a typed [`OutInitDiagnostic`] naming the offending
 /// expression and parameter. Release successful proofs with `drop_with(alloc)`.
-pub fn check_out_ref_flow<'a>(
+pub(crate) fn check_out_ref_flow<'a>(
     body: &OutFlowBody<'_>,
     alloc: Alloc<'a>,
 ) -> Result<InitProof, OutInitDiagnostic> {
@@ -459,15 +459,15 @@ pub fn check_out_ref_flow<'a>(
     let mut states = crate::scratch_vec::<InitState>(alloc);
     let mut fields = crate::scratch_vec::<FieldShape>(alloc);
     for p in body.params {
-        with alloc = alloc { states.try_push(p.ty.entry_state()) }.map_err(|r| OutInitDiagnostic::Allocation(r.why))?;
-        with alloc = alloc { fields.try_push(FieldShape::default()) }.map_err(|r| OutInitDiagnostic::Allocation(r.why))?;
+        ({ states.try_push(p.ty.entry_state(), alloc) }).map_err(|r| OutInitDiagnostic::Allocation(r.why))?;
+        ({ fields.try_push(FieldShape::default(), alloc) }).map_err(|r| OutInitDiagnostic::Allocation(r.why))?;
     }
     let mut saved_states = crate::scratch_vec::<InitState>(alloc);
     let mut break_states = crate::scratch_vec::<InitState>(alloc);
     let mut scope_stack = crate::scratch_vec::<ScopeFrame>(alloc);
     let mut unwind_plans = crate::scratch_vec::<UnwindSitePlan>(alloc);
     let mut frames = crate::scratch_vec::<FlowFrame>(alloc);
-    with alloc = alloc { frames.try_push(FlowFrame::RunBlock { block: body.entry, pc: 0 }) }.map_err(|r| OutInitDiagnostic::Allocation(r.why))?;
+    ({ frames.try_push(FlowFrame::RunBlock { block: body.entry, pc: 0 }, alloc) }).map_err(|r| OutInitDiagnostic::Allocation(r.why))?;
 
     let mut live = true;
     let mut branch_depth: usize = 0;
@@ -481,7 +481,7 @@ pub fn check_out_ref_flow<'a>(
         }
 
         let mut schedule = |next| {
-            with alloc = alloc { frames.try_push(next) }.map_err(|r| OutInitDiagnostic::Allocation(r.why))
+            ({ frames.try_push(next, alloc) }).map_err(|r| OutInitDiagnostic::Allocation(r.why))
         };
         match frame {
             FlowFrame::RunBlock { block, pc } => {
@@ -694,7 +694,7 @@ pub fn check_out_ref_flow<'a>(
                         let _ = validate_block(body.blocks, then_block)?;
                         let _ = validate_block(body.blocks, else_block)?;
                         let entry_states_start = saved_states.len();
-                        with alloc = alloc { saved_states.try_extend_from_slice(states.as_slice()) }.map_err(OutInitDiagnostic::Allocation)?;
+                        ({ saved_states.try_extend_from_slice(states.as_slice(), alloc) }).map_err(OutInitDiagnostic::Allocation)?;
                         branch_depth += 1;
                         schedule(FlowFrame::RunBlock { block, pc: pc + 1 })?;
                         schedule(FlowFrame::AfterThen {
@@ -710,14 +710,15 @@ pub fn check_out_ref_flow<'a>(
                         }
                         let _ = validate_block(body.blocks, loop_blk)?;
                         let entry_states_start = saved_states.len();
-                        with alloc = alloc { saved_states.try_extend_from_slice(states.as_slice()) }.map_err(OutInitDiagnostic::Allocation)?;
+                        ({ saved_states.try_extend_from_slice(states.as_slice(), alloc) }).map_err(OutInitDiagnostic::Allocation)?;
                         let break_pool_mark = break_states.len();
-                        with alloc = alloc { scope_stack.try_push(ScopeFrame {
+                        ({ scope_stack.try_push(ScopeFrame {
                             entry_states_start,
                             break_pool_mark,
                             break_states_start: None,
                             is_loop: true,
-                        }) }.map_err(|r| OutInitDiagnostic::Allocation(r.why))?;
+                        },
+                        alloc) }).map_err(|r| OutInitDiagnostic::Allocation(r.why))?;
                         branch_depth += 1;
                         schedule(FlowFrame::RunBlock { block, pc: pc + 1 })?;
                         schedule(FlowFrame::AfterScope { expr, is_loop: true })?;
@@ -730,12 +731,13 @@ pub fn check_out_ref_flow<'a>(
                         let _ = validate_block(body.blocks, blk_id)?;
                         let entry_states_start = saved_states.len();
                         let break_pool_mark = break_states.len();
-                        with alloc = alloc { scope_stack.try_push(ScopeFrame {
+                        ({ scope_stack.try_push(ScopeFrame {
                             entry_states_start,
                             break_pool_mark,
                             break_states_start: None,
                             is_loop: false,
-                        }) }.map_err(|r| OutInitDiagnostic::Allocation(r.why))?;
+                        },
+                        alloc) }).map_err(|r| OutInitDiagnostic::Allocation(r.why))?;
                         branch_depth += 1;
                         schedule(FlowFrame::RunBlock { block, pc: pc + 1 })?;
                         schedule(FlowFrame::AfterScope { expr, is_loop: false })?;
@@ -767,7 +769,7 @@ pub fn check_out_ref_flow<'a>(
                                 }
                             } else {
                                 let start = break_states.len();
-                                with alloc = alloc { break_states.try_extend_from_slice(states.as_slice()) }.map_err(OutInitDiagnostic::Allocation)?;
+                                ({ break_states.try_extend_from_slice(states.as_slice(), alloc) }).map_err(OutInitDiagnostic::Allocation)?;
                                 sf.break_states_start = Some(start);
                             }
                         } else {
@@ -977,7 +979,7 @@ pub fn check_out_ref_flow<'a>(
             name: param.name,
             error,
         })?;
-        with alloc = alloc { placements.try_push((param.id, proof)) }.map_err(|r| OutInitDiagnostic::Allocation(r.why))?;
+        ({ placements.try_push((param.id, proof), alloc) }).map_err(|r| OutInitDiagnostic::Allocation(r.why))?;
     }
 
     Ok(InitProof {
@@ -1099,7 +1101,7 @@ fn collect_out_params_in_subtree(
     alloc: Alloc<'_>,
 ) -> Result<(), CheckError> {
     let mut stack = crate::scratch_vec::<ExprId>(alloc);
-    with alloc = alloc { stack.try_push(root) }.map_err(|r| table_alloc(r.why))?;
+    ({ stack.try_push(root, alloc) }).map_err(|r| table_alloc(r.why))?;
     let mut captured: blaze_hash::HashSet<OutParamId, Alloc<'_>> = blaze_hash::HashSet::new_in(alloc);
     let mut steps = 0usize;
     while let Some(e) = stack.pop() {
@@ -1110,7 +1112,7 @@ fn collect_out_params_in_subtree(
         let node = body.expr(e)?;
         if let Expr::Local(pat) = node {
             if let Some(param) = lookup_out_param(pat_map, pat).filter(|p| captured.insert(*p)) {
-                with alloc = alloc { out.try_push(param) }.map_err(|r| table_alloc(r.why))?;
+                ({ out.try_push(param, alloc) }).map_err(|r| table_alloc(r.why))?;
             }
         } else {
             body.children(node, &mut stack, alloc)?;
@@ -1171,9 +1173,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 return Ok(());
             }
             let id = OutParamId(crate::table_index(params.len())?);
-            with alloc = self.alloc { params.try_push(OutParam { id, name, ty: out_ty }) }.map_err(|r| table_alloc(r.why))?;
+            ({ let alloc = self.alloc; params.try_push(OutParam { id, name, ty: out_ty }, alloc) }).map_err(|r| table_alloc(r.why))?;
             pat_map.entry(pat).or_insert(id);
-            with alloc = self.alloc { param_field_counts.try_push(field_count) }.map_err(|r| table_alloc(r.why))?;
+            ({ let alloc = self.alloc; param_field_counts.try_push(field_count, alloc) }).map_err(|r| table_alloc(r.why))?;
         }
 
         if params.is_empty() {
@@ -1203,7 +1205,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let mut levels = blaze_hash::HashMap::new_in(self.alloc);
 
         let mut tasks = crate::scratch_vec::<LowerTask>(self.alloc);
-        with alloc = self.alloc { tasks.try_push(LowerTask::Expr { block: entry, expr: self.body.root }) }.map_err(|r| table_alloc(r.why))?;
+        ({ let alloc = self.alloc; tasks.try_push(LowerTask::Expr { block: entry, expr: self.body.root }, alloc) }).map_err(|r| table_alloc(r.why))?;
 
         let mut evaluate = crate::scratch_vec::<ExprId>(self.alloc);
         let mut steps = 0usize;
@@ -1221,7 +1223,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 return Ok(());
             }
             let mut schedule = |next| {
-                with alloc = alloc { tasks.try_push(next) }.map_err(|r| table_alloc(r.why))
+                ({ tasks.try_push(next, alloc) }).map_err(|r| table_alloc(r.why))
             };
             match task {
                 LowerTask::PopScope => {
@@ -1237,7 +1239,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     let ops = block_ops.get_mut(idx(block.0)).ok_or(CheckError::Malformed(
                         Malformed::List { column: "out blocks", start: block.0, len: 1 },
                     ))?;
-                    with alloc = self.alloc { ops.try_push(op) }.map_err(|r| table_alloc(r.why))?;
+                    ({ let alloc = self.alloc; ops.try_push(op, alloc) }).map_err(|r| table_alloc(r.why))?;
                 }
                 LowerTask::Expr { block, expr } => {
                     let node = self.body.expr(expr)?;
@@ -1282,7 +1284,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                                     op: OutFlowOp::LabeledBlock { expr, body: sub },
                                 })?;
                                 let previous = levels.insert(expr, active_scopes.len());
-                                with alloc = self.alloc { active_scopes.try_push((expr, previous)) }.map_err(|r| table_alloc(r.why))?;
+                                ({ let alloc = self.alloc; active_scopes.try_push((expr, previous), alloc) }).map_err(|r| table_alloc(r.why))?;
                                 schedule(LowerTask::PopScope)?;
                                 sub
                             } else {
@@ -1545,7 +1547,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                                         schedule(LowerTask::Op { block, op })?;
                                     }
                                 } else {
-                                    with alloc = self.alloc { evaluate.try_push(a) }.map_err(|r| table_alloc(r.why))?;
+                                    ({ let alloc = self.alloc; evaluate.try_push(a, alloc) }).map_err(|r| table_alloc(r.why))?;
                                 }
                             }
                             let op = if is_never {
@@ -1617,7 +1619,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                                 op: OutFlowOp::Loop { expr, body: loop_blk },
                             })?;
                             let previous = levels.insert(expr, active_scopes.len());
-                            with alloc = self.alloc { active_scopes.try_push((expr, previous)) }.map_err(|r| table_alloc(r.why))?;
+                            ({ let alloc = self.alloc; active_scopes.try_push((expr, previous), alloc) }).map_err(|r| table_alloc(r.why))?;
                             schedule(LowerTask::PopScope)?;
                             schedule(LowerTask::Expr { block: loop_blk, expr: loop_body })?;
                         }
@@ -1708,11 +1710,11 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                                             schedule(LowerTask::Op { block: fallthrough, op })?;
                                         }
                                     } else {
-                                        with alloc = self.alloc { evaluate.try_push(place) }.map_err(|r| table_alloc(r.why))?;
+                                        ({ let alloc = self.alloc; evaluate.try_push(place, alloc) }).map_err(|r| table_alloc(r.why))?;
                                     }
                                 }
                                 if operand.kind.is_input() {
-                                    with alloc = self.alloc { evaluate.try_push(operand.expr) }.map_err(|r| table_alloc(r.why))?;
+                                    ({ let alloc = self.alloc; evaluate.try_push(operand.expr, alloc) }).map_err(|r| table_alloc(r.why))?;
                                 }
                             }
                             for &input in evaluate.iter() {
@@ -1732,7 +1734,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
         let mut blocks_slice = crate::scratch_vec::<OutFlowBlock<'_>>(self.alloc);
         for ops in block_ops.iter() {
-            with alloc = self.alloc { blocks_slice.try_push(OutFlowBlock { ops: ops.as_slice() }) }.map_err(|r| table_alloc(r.why))?;
+            ({ let alloc = self.alloc; blocks_slice.try_push(OutFlowBlock { ops: ops.as_slice() }, alloc) }).map_err(|r| table_alloc(r.why))?;
         }
         let flow_body = OutFlowBody {
             params: params.as_slice(),

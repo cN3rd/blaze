@@ -18,7 +18,7 @@
 
 #![no_std]
 #![forbid(unsafe_code)]
-#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 // Shipped code names no `std::`/`alloc::` path; tests take Rust's std below.
 #![deny(blaze::std_use)]
@@ -87,8 +87,9 @@ fn count64(count: usize) -> u64 {
 // Register cleanup immediately so errors release every completed column.
 fn guarded<'a, T: DropWith<Alloc<'a>>>(
     #[blaze::consumes] value: T,
+    alloc: Alloc<'a>,
 ) -> LinearGuard<T, impl FnOnce(T) + 'a>
-using alloc: Alloc<'a> {
+{
     LinearGuard::new(value, move |value| value.drop_with(alloc))
 }
 
@@ -105,7 +106,7 @@ impl<T, A: Allocator> Drop for ScratchVec<T, A> {
     fn drop(&mut self) {
         // Detach and free the buffer before Rust drops the allocator field.
         let erased = Erased::new(&self.alloc);
-        with alloc = erased.handle() { self.values.clear_and_free(); }
+        { let alloc = erased.handle(); self.values.clear_and_free(alloc); }
     }
 }
 
@@ -117,7 +118,7 @@ impl<T, A: Allocator> ScratchVec<T, A> {
     pub fn with_capacity_in(capacity: usize, alloc: A) -> Self {
         let mut out = Self::new_in(alloc);
         let erased = Erased::new(&out.alloc);
-        with alloc = erased.handle() { out.values.reserve_exact(capacity); }
+        { let alloc = erased.handle(); out.values.reserve_exact(capacity, alloc); }
         out
     }
 
@@ -153,34 +154,34 @@ impl<T, A: Allocator> ScratchVec<T, A> {
 
     pub fn push(&mut self, value: T) {
         let erased = Erased::new(&self.alloc);
-        with alloc = erased.handle() { self.values.push(value); }
+        { let alloc = erased.handle(); self.values.push(value, alloc); }
     }
 
     pub fn insert_shift(&mut self, index: usize, value: T) {
         let erased = Erased::new(&self.alloc);
-        with alloc = erased.handle() { self.values.insert_shift(index, value); }
+        { let alloc = erased.handle(); self.values.insert_shift(index, value, alloc); }
     }
 
     pub fn reserve(&mut self, additional: usize) {
         let erased = Erased::new(&self.alloc);
-        with alloc = erased.handle() { self.values.reserve(additional); }
+        { let alloc = erased.handle(); self.values.reserve(additional, alloc); }
     }
 
     pub fn resize(&mut self, len: usize, value: T) where T: Clone {
         let erased = Erased::new(&self.alloc);
-        with alloc = erased.handle() { self.values.resize(len, value); }
+        { let alloc = erased.handle(); self.values.resize(len, value, alloc); }
     }
 
     pub fn extend_from_slice(&mut self, slice: &[T]) where T: Clone {
         let erased = Erased::new(&self.alloc);
-        with alloc = erased.handle() { self.values.extend_from_slice(slice); }
+        { let alloc = erased.handle(); self.values.extend_from_slice(slice, alloc); }
     }
 }
 
 impl<T, A: Allocator> Extend<T> for ScratchVec<T, A> {
     fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) {
         let erased = Erased::new(&self.alloc);
-        with alloc = erased.handle() { self.values.extend_from_iter(iter); }
+        { let alloc = erased.handle(); self.values.extend_from_iter(iter, alloc); }
     }
 }
 

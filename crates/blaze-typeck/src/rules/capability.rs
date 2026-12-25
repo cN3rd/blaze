@@ -45,7 +45,7 @@ const MAX_SUPERTRAIT_STEPS: usize = 128;
 /// What kind of capability violation was reached from a field of a `#![blaze::sans_io]` or
 /// `#[blaze::handle]` ADT.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum CapabilityFindingKind {
+pub(crate) enum CapabilityFindingKind {
     /// A concrete `#[blaze::capability]` ADT (`Alloc`, `BrandedAlloc`, `Fs`, `Net`, `Clock`,
     /// `Mutex`, `GpuDevice`, etc.).
     ConcreteCapability(ItemKey),
@@ -59,7 +59,7 @@ pub enum CapabilityFindingKind {
 /// ADTs and uninstantiated generic type parameters bounded by `Allocator` / `Capability`).
 #[derive(Debug, PartialEq, Eq)]
 #[blaze::linear]
-pub struct StrictCapabilityFinding {
+pub(crate) struct StrictCapabilityFinding {
     /// The `#![blaze::sans_io]` or `#[blaze::handle]` ADT whose definition violates the firewall.
     pub adt: ItemKey,
     /// Whether the violation is a concrete `#[blaze::capability]` ADT or a capability-bounded
@@ -195,7 +195,7 @@ fn complete_capability_check<T, W: World>(
 /// (e.g. `A: Allocator` or `A: Capability`), whether stored directly (`alloc: A`) or transitively
 /// through generic containers (`records: Vec<u8, A>` -> `RawBuf<u8, A>` -> `alloc: A`).
 /// Release the returned rows and paths with `drop_with_alloc_elems(alloc)`.
-pub fn check_adt_capabilities_strict<'a, W: World>(
+pub(crate) fn check_adt_capabilities_strict<'a, W: World>(
     world: &W,
     adt: ItemKey,
     capability_param_mask: u64,
@@ -210,7 +210,7 @@ pub fn check_adt_capabilities_strict<'a, W: World>(
 /// Computes the bitmask of `adt`'s generic type parameters (`0..64`) bounded in `world`'s
 /// predicates by any trait in `capability_traits`, any trait marked `#[blaze::capability]`, or
 /// any subtrait thereof (e.g. `trait BumpAlloc: Allocator`).
-pub fn capability_param_mask<'a, W: World>(
+pub(crate) fn capability_param_mask<'a, W: World>(
     world: &W,
     adt: ItemKey,
     capability_traits: &[ItemKey],
@@ -278,7 +278,7 @@ fn is_capability_trait_in<'a, W: World>(
 ) -> Result<bool, Stop> {
     let mut visited = blaze_hash::HashSet::new_in(alloc);
     let mut work = crate::scratch_vec::<ItemKey>(alloc);
-    with alloc = alloc { work.try_push(root_trait) }.map_err(|r| table_alloc(r.why))?;
+    ({ work.try_push(root_trait, alloc) }).map_err(|r| table_alloc(r.why))?;
     let mut steps: usize = 0;
 
     while let Some(tr) = work.pop() {
@@ -301,7 +301,7 @@ fn is_capability_trait_in<'a, W: World>(
                             if work.len() >= MAX_SUPERTRAIT_STEPS - steps {
                                 return Err(CheckError::Limit(Limit::Supertraits).into());
                             }
-                            with alloc = alloc { work.try_push(super_tr) }.map_err(|r| table_alloc(r.why))?;
+                            ({ work.try_push(super_tr, alloc) }).map_err(|r| table_alloc(r.why))?;
                         }
                     }
                     PClause::Projection { .. }
@@ -322,7 +322,7 @@ fn is_capability_trait_in<'a, W: World>(
 /// parameters bounded by capability traits (`capability_param_mask` unioned with any bounds
 /// discovered from `world.predicates(adt)` against `capability_traits` or `TypeAttrs::CAPABILITY`).
 /// Release the returned rows and paths with `drop_with_alloc_elems(alloc)`.
-pub fn check_adt_generic_capability_params<'a, W: World>(
+pub(crate) fn check_adt_generic_capability_params<'a, W: World>(
     world: &W,
     adt: ItemKey,
     capability_param_mask: u64,
@@ -397,7 +397,7 @@ pub(crate) fn check_adt_capabilities_strict_in<'a, W: World>(
 /// `cap_classes` satisfies `classifier`, and rejects every disallowed concrete or generic
 /// capability reached directly or transitively.
 /// Release the returned rows and paths with `drop_with_alloc_elems(alloc)`.
-pub fn check_adt_capabilities_classified<'a, W: World>(
+pub(crate) fn check_adt_capabilities_classified<'a, W: World>(
     world: &W,
     adt: ItemKey,
     capability_param_mask: u64,
@@ -420,7 +420,7 @@ pub fn check_adt_capabilities_classified<'a, W: World>(
 
 /// Shared sans-IO core for [`check_adt_capabilities_classified`] over a sealed [`Reads`] recorder.
 /// Release the returned rows and paths with `drop_with_alloc_elems(alloc)`.
-pub fn check_adt_capabilities_classified_in<'a, W: World>(
+pub(crate) fn check_adt_capabilities_classified_in<'a, W: World>(
     reads: &mut Reads<'_, 'a, W>,
     adt: ItemKey,
     capability_param_mask: u64,
@@ -445,7 +445,7 @@ pub fn check_adt_capabilities_classified_in<'a, W: World>(
 /// `LocalRegion`, `ThreadLocal`, `NonPortable`, and unclassified `Root` captures (directly or
 /// transitively through generic containers).
 /// Release the returned rows and paths with `drop_with_alloc_elems(alloc)`.
-pub fn check_actor_spawn_closure<'a, W: World>(
+pub(crate) fn check_actor_spawn_closure<'a, W: World>(
     world: &W,
     closure_adt: ItemKey,
     capability_param_mask: u64,
@@ -466,7 +466,7 @@ pub fn check_actor_spawn_closure<'a, W: World>(
 
 /// Shared sans-IO core for [`check_actor_spawn_closure`] over a sealed [`Reads`] recorder.
 /// Release the returned rows and paths with `drop_with_alloc_elems(alloc)`.
-pub fn check_actor_spawn_closure_in<'a, W: World>(
+pub(crate) fn check_actor_spawn_closure_in<'a, W: World>(
     reads: &mut Reads<'_, 'a, W>,
     closure_adt: ItemKey,
     capability_param_mask: u64,
@@ -510,7 +510,7 @@ pub fn check_actor_spawn_closure_in<'a, W: World>(
 /// `closure_adt` itself (closures created in `main` or driver code are still checked), and also
 /// rejects a callable ADT that is itself marked `#[blaze::capability]`.
 /// Release the returned rows and paths with `drop_with_alloc_elems(alloc)`.
-pub fn check_fork_safe_closure<'a, W: World>(
+pub(crate) fn check_fork_safe_closure<'a, W: World>(
     world: &W,
     closure_adt: ItemKey,
     capability_param_mask: u64,
@@ -524,7 +524,7 @@ pub fn check_fork_safe_closure<'a, W: World>(
 
 /// Shared sans-IO core for [`check_fork_safe_closure`] over a sealed [`Reads`] recorder.
 /// Release the returned rows and paths with `drop_with_alloc_elems(alloc)`.
-pub fn check_fork_safe_closure_in<'a, W: World>(
+pub(crate) fn check_fork_safe_closure_in<'a, W: World>(
     reads: &mut Reads<'_, 'a, W>,
     closure_adt: ItemKey,
     capability_param_mask: u64,
@@ -592,7 +592,7 @@ fn walk_adt_fields_capabilities_in<'a, W: World>(
             visited.clear();
             visited.insert(adt);
             path_buf.clear();
-            with alloc = alloc { path_buf.try_push(field.name) }.map_err(|r| table_alloc(r.why))?;
+            ({ path_buf.try_push(field.name, alloc) }).map_err(|r| table_alloc(r.why))?;
             let mut hit: Option<Hit> = None;
             walk_pty(
                 reads,
@@ -615,7 +615,7 @@ fn walk_adt_fields_capabilities_in<'a, W: World>(
                     WalkHitKind::GenericParam(ix) => CapabilityFindingKind::GenericCapabilityParam(ix),
                 };
                 let mut saved_path = crate::scratch_vec::<Name>(alloc);
-                with alloc = alloc { saved_path.try_extend_from_slice(path_buf.as_slice()) }.map_err(table_alloc)?;
+                ({ saved_path.try_extend_from_slice(path_buf.as_slice(), alloc) }).map_err(table_alloc)?;
                 crate::push_linear(&mut out, StrictCapabilityFinding {
                     adt,
                     kind,
@@ -706,7 +706,7 @@ pub(crate) fn check_item_query_params_in<'a, W: World>(
         )?;
         if let Some(Hit { kind: WalkHitKind::Adt(coarse_adt), via_adt, borrowed }) = hit {
             let mut saved_path = crate::scratch_vec::<Name>(alloc);
-            with alloc = alloc { saved_path.try_extend_from_slice(path_buf.as_slice()) }.map_err(table_alloc)?;
+            ({ saved_path.try_extend_from_slice(path_buf.as_slice(), alloc) }).map_err(table_alloc)?;
             crate::push_linear(&mut out, CoarseKeyFinding {
                 func,
                 param_index,
@@ -791,18 +791,19 @@ fn walk_pty<'a, 't, W: World>(
     // Charge visits when scheduled. Every queued visit has at most two field
     // markers and one ADT exit marker, so even a wide list has bounded storage.
     let mut remaining = MAX_WALK_STEPS - 1;
-    with alloc = alloc { work.try_push(WalkStep::Visit {
+    ({ work.try_push(WalkStep::Visit {
         types: root_types,
         ty: root_ty,
         subst: None,
         depth: 0,
         borrowed: false,
         via_adt: None,
-    }) }.map_err(|r| table_alloc(r.why))?;
+    },
+    alloc) }).map_err(|r| table_alloc(r.why))?;
 
     while let Some(step) = work.pop() {
         match step {
-            WalkStep::PushField(name) => with alloc = alloc { path_buf.try_push(name) }.map_err(|r| table_alloc(r.why))?,
+            WalkStep::PushField(name) => { path_buf.try_push(name, alloc) }.map_err(|r| table_alloc(r.why))?,
             WalkStep::PopField => {
                 let _ = path_buf.pop();
             }
@@ -833,14 +834,15 @@ fn walk_pty<'a, 't, W: World>(
                                 }).into());
                             };
                             remaining = remaining.checked_sub(1).ok_or(CheckError::Limit(Limit::Steps))?;
-                            with alloc = alloc { work.try_push(WalkStep::Visit {
+                            ({ work.try_push(WalkStep::Visit {
                                 types: s.caller_types,
                                 ty: arg_ty,
                                 subst: s.parent,
                                 depth: depth + 1,
                                 borrowed,
                                 via_adt,
-                            }) }.map_err(|r| table_alloc(r.why))?;
+                            },
+                            alloc) }).map_err(|r| table_alloc(r.why))?;
                         } else if let WalkTarget::Capability { param_mask, classifier, .. } = target {
                             if !param_in_mask(param_mask, ix) || classifier.admits(CapClassId::Root) {
                                 continue;
@@ -855,38 +857,41 @@ fn walk_pty<'a, 't, W: World>(
                     }
                     PNode::Ref(_, inner) | PNode::OutRef(inner) | PNode::Ptr(_, inner) => {
                         remaining = remaining.checked_sub(1).ok_or(CheckError::Limit(Limit::Steps))?;
-                        with alloc = alloc { work.try_push(WalkStep::Visit {
+                        ({ work.try_push(WalkStep::Visit {
                             types,
                             ty: inner,
                             subst,
                             depth: depth + 1,
                             borrowed: true,
                             via_adt,
-                        }) }.map_err(|r| table_alloc(r.why))?;
+                        },
+                        alloc) }).map_err(|r| table_alloc(r.why))?;
                     }
                     PNode::Array(elem, _) | PNode::Slice(elem) | PNode::Pat(elem, _) => {
                         remaining = remaining.checked_sub(1).ok_or(CheckError::Limit(Limit::Steps))?;
-                        with alloc = alloc { work.try_push(WalkStep::Visit {
+                        ({ work.try_push(WalkStep::Visit {
                             types,
                             ty: elem,
                             subst,
                             depth: depth + 1,
                             borrowed,
                             via_adt,
-                        }) }.map_err(|r| table_alloc(r.why))?;
+                        },
+                        alloc) }).map_err(|r| table_alloc(r.why))?;
                     }
                     PNode::Tuple(list) | PNode::Record(_, list) | PNode::Union(list) => {
                         let elems = types.list(list)?;
                         remaining = remaining.checked_sub(elems.len()).ok_or(CheckError::Limit(Limit::Steps))?;
                         for &elem in elems.iter().rev() {
-                            with alloc = alloc { work.try_push(WalkStep::Visit {
+                            ({ work.try_push(WalkStep::Visit {
                                 types,
                                 ty: elem,
                                 subst,
                                 depth: depth + 1,
                                 borrowed,
                                 via_adt,
-                            }) }.map_err(|r| table_alloc(r.why))?;
+                            },
+                            alloc) }).map_err(|r| table_alloc(r.why))?;
                         }
                     }
                     PNode::Adt(inner_adt, args_list) => {
@@ -923,14 +928,15 @@ fn walk_pty<'a, 't, W: World>(
                         //    in `world` or hold `PhantomData<T>` (`Option<T>`, `Result<T, E>`,
                         //    `Box<T>`, `Vec<T>`).
                         for &arg_ty in arg_slice.iter().rev() {
-                            with alloc = alloc { work.try_push(WalkStep::Visit {
+                            ({ work.try_push(WalkStep::Visit {
                                 types,
                                 ty: arg_ty,
                                 subst,
                                 depth: depth + 1,
                                 borrowed,
                                 via_adt: next_via,
-                            }) }.map_err(|r| table_alloc(r.why))?;
+                            },
+                            alloc) }).map_err(|r| table_alloc(r.why))?;
                         }
                         // 1. Queued last (runs first): inspect inner ADT's fields with generic
                         //    arguments substituted so `Wrap<T>` reports full nested field paths.
@@ -944,26 +950,28 @@ fn walk_pty<'a, 't, W: World>(
                             };
                             visited.insert(inner_adt);
                             let next_subst = substs.len();
-                            with alloc = alloc { substs.try_push(SubstNode { caller_types: types, args: arg_slice, parent: subst }) }.map_err(|r| table_alloc(r.why))?;
-                            with alloc = alloc { work.try_push(WalkStep::PopVisited {
+                            ({ substs.try_push(SubstNode { caller_types: types, args: arg_slice, parent: subst }, alloc) }).map_err(|r| table_alloc(r.why))?;
+                            ({ work.try_push(WalkStep::PopVisited {
                                 adt: inner_adt,
                                 monomorphic,
                                 skipped_at_entry: skipped,
-                            }) }.map_err(|r| table_alloc(r.why))?;
+                            },
+                            alloc) }).map_err(|r| table_alloc(r.why))?;
                             for variant in inner_def.variants.iter().rev() {
                                 let fields = variant_fields(inner_def.fields, variant.fields)?;
                                 remaining = remaining.checked_sub(fields.len()).ok_or(CheckError::Limit(Limit::Steps))?;
                                 for field in fields.iter().rev() {
-                                    with alloc = alloc { work.try_push(WalkStep::PopField) }.map_err(|r| table_alloc(r.why))?;
-                                    with alloc = alloc { work.try_push(WalkStep::Visit {
+                                    ({ work.try_push(WalkStep::PopField, alloc) }).map_err(|r| table_alloc(r.why))?;
+                                    ({ work.try_push(WalkStep::Visit {
                                         types: inner_def.types,
                                         ty: field.ty,
                                         subst: Some(next_subst),
                                         depth: depth + 1,
                                         borrowed,
                                         via_adt: next_via,
-                                    }) }.map_err(|r| table_alloc(r.why))?;
-                                    with alloc = alloc { work.try_push(WalkStep::PushField(field.name)) }.map_err(|r| table_alloc(r.why))?;
+                                    },
+                                    alloc) }).map_err(|r| table_alloc(r.why))?;
+                                    ({ work.try_push(WalkStep::PushField(field.name), alloc) }).map_err(|r| table_alloc(r.why))?;
                                 }
                             }
                         }
@@ -1016,7 +1024,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             ExprArchetype::Struct,
             ExprArchetype::Record,
             |e| -> Result<(), Stop> {
-                with alloc = alloc { targets.try_push(e) }.map_err(|r| table_alloc(r.why))?;
+                ({ targets.try_push(e, alloc) }).map_err(|r| table_alloc(r.why))?;
                 Ok(())
             },
         )?;
@@ -1189,7 +1197,7 @@ pub(crate) fn check_sans_io_body_in<'a, W: World>(
 /// One type-level async-signal-safety violation on a `pre_exec` or signal-handler body
 /// (`blaze_ty::syscall_ty::check_async_signal_safe`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PreExecBodyFinding {
+pub(crate) struct PreExecBodyFinding {
     /// The body's owner item.
     pub owner: ItemKey,
     /// The effect or syscall violation reported by [`check_async_signal_safe`].
@@ -1203,7 +1211,7 @@ pub struct PreExecBodyFinding {
 /// stays within [`SyscallSet::ASYNC_SIGNAL_SAFE`]. All other intrinsic effects, including
 /// [`EffectSet::STATE`], [`EffectSet::BLOCK`], and [`EffectSet::SUSPEND`], are rejected.
 #[inline]
-pub const fn check_pre_exec_body(
+pub(crate) const fn check_pre_exec_body(
     owner: ItemKey,
     effects: EffectSet,
     syscalls: SyscallSet,
@@ -1217,7 +1225,7 @@ pub const fn check_pre_exec_body(
 /// Projects a body's inferred `(effects, syscalls)` into a Capless [`RcapSet`] and validates it
 /// against `classifier` (e.g. [`CapClassifier::SANS_IO_PURE`] or
 /// [`CapClassifier::ACTOR_SPAWN_SAFE`]).
-pub fn check_body_rcap_classifier(
+pub(crate) fn check_body_rcap_classifier(
     effects: EffectSet,
     syscalls: SyscallSet,
     classifier: &CapClassifier,
@@ -1246,7 +1254,7 @@ mod tests {
     use core::fmt::Write;
     use super::{
         AsyncSignalSafetyError, CapClassId, CapClassifier, CapClassifierError, CapabilityFindingKind,
-        CheckError, EffectSet, ItemKey, Limit, MAX_WALK_DEPTH, MAX_WALK_STEPS, Name, PClause,
+        CheckError, EffectSet, ItemKey, Limit, MAX_SUPERTRAIT_STEPS, MAX_WALK_DEPTH, MAX_WALK_STEPS, Name, PClause,
         PNode, PTy, PTys, PreExecBodyFinding, ReachCap, Reads, SansIoBodyFinding, Stop,
         SyscallPolicyError, SyscallSet, TypeAttrs, World, capability_param_mask,
         check_actor_spawn_closure, check_adt_capabilities, check_adt_capabilities_classified,
@@ -2467,10 +2475,8 @@ mod tests {
         fx.set_attrs(cap, TypeAttrs(TypeAttrs::CAPABILITY));
         let alloc = blaze_own::testing::heap().alloc();
         let mut fields = crate::scratch_vec(alloc);
-        with alloc = alloc {
-            fields.resize(MAX_WALK_STEPS - 1, fx.u8());
-            fields.push(Fx::adt(&mut fx, cap, &[]));
-        }
+        fields.resize(MAX_WALK_STEPS - 1, fx.u8(), alloc);
+        fields.push(Fx::adt(&mut fx, cap, &[]), alloc);
         let tuple = fx.tuple(&fields);
         let root = fx.strukt("State", 0, &[("data", tuple)]);
         fx.set_attrs(root, TypeAttrs(TypeAttrs::SANS_IO));

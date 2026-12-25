@@ -74,20 +74,20 @@ impl SystemDesc {
     }
 
     /// Declare that this system reads `id`.
-    pub fn read(#[blaze::consumes] mut self, id: Id) -> Result<Self, EcsError>
-    using alloc: Alloc<'_> {
-        if let Err(r) = self.reads.try_push(id) {
-            self.free();
+    pub fn read(#[blaze::consumes] mut self, id: Id, alloc: Alloc<'_>) -> Result<Self, EcsError>
+{
+        if let Err(r) = self.reads.try_push(id, alloc) {
+            self.free(alloc);
             return Err(EcsError::Alloc(r.why));
         }
         Ok(self)
     }
 
     /// Declare that this system writes `id`.
-    pub fn write(#[blaze::consumes] mut self, id: Id) -> Result<Self, EcsError>
-    using alloc: Alloc<'_> {
-        if let Err(r) = self.writes.try_push(id) {
-            self.free();
+    pub fn write(#[blaze::consumes] mut self, id: Id, alloc: Alloc<'_>) -> Result<Self, EcsError>
+{
+        if let Err(r) = self.writes.try_push(id, alloc) {
+            self.free(alloc);
             return Err(EcsError::Alloc(r.why));
         }
         Ok(self)
@@ -119,7 +119,7 @@ impl SystemDesc {
     /// Free all backing buffers via `using alloc: Alloc<'_>`.
     #[inline]
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 }
@@ -196,7 +196,7 @@ impl Batches {
     /// Free all backing buffers via the active `using alloc: Alloc<'_>` capability.
     #[inline]
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 
@@ -255,12 +255,12 @@ impl Pipeline {
     }
 
     /// Validate and register a system in the pipeline, returning its index.
-    pub fn add_system(&mut self, #[blaze::consumes] desc: SystemDesc) -> Result<usize, EcsError>
-    using alloc: Alloc<'_> {
+    pub fn add_system(&mut self, #[blaze::consumes] desc: SystemDesc, alloc: Alloc<'_>) -> Result<usize, EcsError>
+{
         let desc = guard(desc, alloc);
         desc.0.validate()?;
         let idx = self.systems.len();
-        push_linear(&mut self.systems, dismiss(desc))?;
+        push_linear(&mut self.systems, dismiss(desc), alloc)?;
         Ok(idx)
     }
 
@@ -272,25 +272,26 @@ impl Pipeline {
         phase: Phase,
         name: &'static str,
         step: SystemFn,
+        alloc: Alloc<'a>,
     ) -> Result<usize, EcsError>
-    using alloc: Alloc<'a> {
+{
         let mut desc = guard(SystemDesc::new(name, phase, step), alloc);
         {
             let d = &mut desc.0;
-            Q::register_access(world, &mut d.reads, &mut d.writes)?;
+            Q::register_access(world, &mut d.reads, &mut d.writes, alloc)?;
         }
-        self.add_system(dismiss(desc))
+        self.add_system(dismiss(desc), alloc)
     }
 
     /// Partition every [`Phase`] into deterministic, order-preserving, pairwise conflict-free
     /// parallel batches via `using alloc: Alloc<'_>`.
-    pub fn batches(&self) -> Result<Batches, EcsError> using alloc: Alloc<'_> {
+    pub fn batches(&self, alloc: Alloc<'_>) -> Result<Batches, EcsError> {
         let mut phases = guard(cap::Vec::<PhaseSchedule>::new(), alloc);
         let mut batches = guard(cap::Vec::<Batch>::new(), alloc);
         let mut systems = guard(cap::Vec::<usize>::new(), alloc);
         let mut assigned = guard(cap::Vec::<(usize, usize)>::new(), alloc);
 
-        self.build_batches_into(&mut phases.0, &mut batches.0, &mut systems.0, &mut assigned.0)?;
+        self.build_batches_into(&mut phases.0, &mut batches.0, &mut systems.0, &mut assigned.0, alloc)?;
         Ok(Batches {
             phases: dismiss(phases),
             batches: dismiss(batches),
@@ -304,8 +305,9 @@ impl Pipeline {
         batches: &mut cap::Vec<Batch>,
         systems: &mut cap::Vec<usize>,
         assigned: &mut cap::Vec<(usize, usize)>,
+        alloc: Alloc<'_>,
     ) -> Result<(), EcsError>
-    using alloc: Alloc<'_> {
+{
         for phase in Phase::ALL {
             assigned.clear();
             // Each ID tracks the first batch after its latest writer and
@@ -332,13 +334,13 @@ impl Pipeline {
                     if let Some((_, after_access)) = barriers.0.get_mut(&id) {
                         *after_access = (*after_access).max(next);
                     } else {
-                        barriers.0.try_insert(id, (0, next)).map_err(|r| EcsError::Alloc(r.why))?;
+                        barriers.0.try_insert(id, (0, next), alloc).map_err(|r| EcsError::Alloc(r.why))?;
                     }
                 }
                 for &id in sys.writes.as_slice() {
-                    barriers.0.try_insert(id, (next, next)).map_err(|r| EcsError::Alloc(r.why))?;
+                    barriers.0.try_insert(id, (next, next), alloc).map_err(|r| EcsError::Alloc(r.why))?;
                 }
-                assigned.try_push((batch, sys_idx)).map_err(|r| EcsError::Alloc(r.why))?;
+                assigned.try_push((batch, sys_idx), alloc).map_err(|r| EcsError::Alloc(r.why))?;
             }
             if !assigned.is_empty() {
                 assigned.as_mut_slice().sort_unstable();
@@ -347,17 +349,17 @@ impl Pipeline {
                 let mut start = systems.len();
                 for &(batch, sys_idx) in assigned.as_slice() {
                     if batch != current {
-                        batches.try_push(Batch { start, end: systems.len() })
+                        batches.try_push(Batch { start, end: systems.len() }, alloc)
                             .map_err(|r| EcsError::Alloc(r.why))?;
                         current = batch;
                         start = systems.len();
                     }
-                    systems.try_push(sys_idx).map_err(|r| EcsError::Alloc(r.why))?;
+                    systems.try_push(sys_idx, alloc).map_err(|r| EcsError::Alloc(r.why))?;
                 }
-                batches.try_push(Batch { start, end: systems.len() })
+                batches.try_push(Batch { start, end: systems.len() }, alloc)
                     .map_err(|r| EcsError::Alloc(r.why))?;
                 phases
-                    .try_push(PhaseSchedule { phase, batch_start, batch_end: batches.len() })
+                    .try_push(PhaseSchedule { phase, batch_start, batch_end: batches.len() }, alloc)
                     .map_err(|r| EcsError::Alloc(r.why))?;
             }
         }
@@ -365,9 +367,9 @@ impl Pipeline {
     }
 
     /// Execute one full tick across all canonical phases and batches in deterministic order.
-    pub fn run_tick<'a>(&self, world: &mut World<'a>) -> Result<(), EcsError>
-    using alloc: Alloc<'a> {
-        let schedule = guard(self.batches()?, alloc);
+    pub fn run_tick<'a>(&self, world: &mut World<'a>, alloc: Alloc<'a>) -> Result<(), EcsError>
+{
+        let schedule = guard(self.batches(alloc)?, alloc);
         for phase_sched in schedule.0.phases.as_slice() {
             for batch in schedule.0.phase_batches(phase_sched) {
                 for &sys_idx in schedule.0.batch_systems(batch) {
@@ -383,7 +385,7 @@ impl Pipeline {
     /// Free all registered system descriptors via `using alloc: Alloc<'_>`.
     #[inline]
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         self.drop_with(alloc);
     }
 }

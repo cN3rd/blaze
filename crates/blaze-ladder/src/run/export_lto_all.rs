@@ -268,7 +268,8 @@ pub fn extract_direct_calls(
     arch: Arch,
     node_by_sym: &Map<[u8; 32], usize, FixedState, SharedAlloc<'static>>,
     out: &mut CapVec<u32>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     out.clear();
     let Ok(view) = read_bzcode10(code_record_bytes) else {
         return;
@@ -304,7 +305,7 @@ pub fn extract_direct_calls(
         }
         if let Some(&node_idx) = node_by_sym.get(&target.symbol.0) {
             if let Ok(node_u32) = u32::try_from(node_idx) {
-                out.push(node_u32);
+                out.push(node_u32, alloc);
             }
         }
     }
@@ -584,12 +585,12 @@ impl IndexedForeignStatics {
         let shared = *rows.allocator();
         let release_index: fn(ForeignIndex) = release;
         let local = shared.local();
-        let mut index = with alloc = local {
-            LinearGuard::new((CapMap::with_capacity(rows.len()), shared), release_index)
+        let mut index = { let alloc = local;
+            LinearGuard::new((CapMap::with_capacity(rows.len(), alloc), shared), release_index)
         };
-        with alloc = local {
+        { let alloc = local;
             for (at, row) in rows.iter().enumerate() {
-                index.0.entry(row.item).or_insert(at);
+                index.0.entry(row.item, alloc).or_insert(at);
             }
         }
         Self { rows, index }
@@ -1043,14 +1044,15 @@ impl<'a> DropWith<Alloc<'a>> for NodeTable {
 }
 
 impl NodeTable {
-    fn with_capacity<'a>(n: usize) -> Covariant<'a, Self> using alloc: Alloc<'a> {
-        Covariant::new(Self { slab: blaze_own::cap::Soa::with_capacity(n) }, alloc)
+    fn with_capacity<'a>(n: usize, alloc: Alloc<'a>) -> Covariant<'a, Self> {
+        Covariant::new(Self { slab: blaze_own::cap::Soa::with_capacity(n, alloc) }, alloc)
     }
 
-    fn push(&mut self, row: NodeRow) using alloc: Alloc<'_> {
+    fn push(&mut self, row: NodeRow, alloc: Alloc<'_>) {
         self.slab.push((
             row.symbol, row.lir_key, row.clobbers, row.escape_mask, row.scc, row.remaining_callers, row.flags,
-        ));
+        ),
+        alloc);
     }
 
     fn symbols(&self) -> &[Symbol] { self.slab.column::<0>() }
@@ -1094,9 +1096,9 @@ impl<'w, 'wa, 'a> ExtraWalkSink<'w, 'wa, 'a> {
             tls_getter,
             tls_desc,
             shared,
-            seen_inst: with alloc = alloc { Covariant::new(CapSet::with_capacity(64), alloc) },
-            seen_static: with alloc = alloc { Covariant::new(CapSet::with_capacity(32), alloc) },
-            seen_tls: with alloc = alloc { Covariant::new(CapSet::with_capacity(16), alloc) },
+            seen_inst: { Covariant::new(CapSet::with_capacity(64, alloc), alloc) },
+            seen_static: { Covariant::new(CapSet::with_capacity(32, alloc), alloc) },
+            seen_tls: { Covariant::new(CapSet::with_capacity(16, alloc), alloc) },
             instances: Vec::new_in(shared),
             statics: Vec::new_in(shared),
             tls: Vec::new_in(shared),
@@ -1127,7 +1129,7 @@ impl<'w, 'wa, 'a> ExtraWalkSink<'w, 'wa, 'a> {
         tabled: ItemKey,
         name_slice: &[u8],
     ) {
-        if (with alloc = self.seen_inst.get().1 { self.seen_inst.insert(sym) }) {
+        if { let alloc = self.seen_inst.get().1; self.seen_inst.insert(sym, alloc) } {
             let mut copied = Vec::with_capacity_in(name_slice.len(), self.shared);
             copied.extend_from_slice(name_slice);
             self.instances.push((declarer_row, tabled, copied));
@@ -1146,7 +1148,7 @@ impl<'w, 'wa, 'a> ExtraWalkSink<'w, 'wa, 'a> {
     }
 
     fn record_static_with_sym(&mut self, sym: Symbol, item: ItemKey) {
-        if (with alloc = self.seen_static.get().1 { self.seen_static.insert(sym) }) {
+        if { let alloc = self.seen_static.get().1; self.seen_static.insert(sym, alloc) } {
             self.statics.push(item);
         }
     }
@@ -1163,7 +1165,7 @@ impl<'w, 'wa, 'a> ExtraWalkSink<'w, 'wa, 'a> {
     }
 
     fn record_tls_with_sym(&mut self, sym: Symbol, item: ItemKey) {
-        if (with alloc = self.seen_tls.get().1 { self.seen_tls.insert(sym) }) {
+        if { let alloc = self.seen_tls.get().1; self.seen_tls.insert(sym, alloc) } {
             self.tls.push(item);
         }
     }
@@ -1193,26 +1195,24 @@ struct PgoLog<'a> {
 
 impl<'a> PgoLog<'a> {
     fn with_capacity_in(cap: usize, alloc: Alloc<'a>) -> Self {
-        with alloc = alloc {
-            Self {
-                body_heats: Covariant::new(CapVec::with_capacity(cap), alloc),
-                pgo_weight_rows: Covariant::new(CapVec::with_capacity(cap), alloc),
-                hot_call_edges: Covariant::new(CapVec::new(), alloc),
-            }
+        Self {
+            body_heats: Covariant::new(CapVec::with_capacity(cap, alloc), alloc),
+            pgo_weight_rows: Covariant::new(CapVec::with_capacity(cap, alloc), alloc),
+            hot_call_edges: Covariant::new(CapVec::new(), alloc),
         }
     }
 
     fn record_body(&mut self, heat: BodyHeat, pgo_body_weight: u64) {
         let sym = heat.symbol;
-        with alloc = self.body_heats.get().1 {
-            self.body_heats.push(heat);
-            self.pgo_weight_rows.push((sym, pgo_body_weight));
+        { let alloc = self.body_heats.get().1;
+            self.body_heats.push(heat, alloc);
+            self.pgo_weight_rows.push((sym, pgo_body_weight), alloc);
         }
     }
 
     fn record_hot_edge(&mut self, caller: Symbol, callee: Symbol) {
-        with alloc = self.hot_call_edges.get().1 {
-            self.hot_call_edges.push((caller, callee));
+        { let alloc = self.hot_call_edges.get().1;
+            self.hot_call_edges.push((caller, callee), alloc);
         }
     }
 }
@@ -1318,8 +1318,8 @@ fn compute_scc_lto_keys<'a>(
     let node_lir_keys = nodes.lir_keys();
     let node_sccs = nodes.sccs();
     let node_flags = nodes.flags();
-    let mut lto_keys = with alloc = alloc {
-        guard(CapVec::from_elem(None, num_nodes), alloc)
+    let mut lto_keys = {
+        guard(CapVec::from_elem(None, num_nodes, alloc), alloc)
     };
     let Some(producer) = producer else {
         return lto_keys;
@@ -1346,9 +1346,7 @@ fn compute_scc_lto_keys<'a>(
             };
             let sym = node_symbols.get(u).copied().unwrap_or(Symbol([0u8; 32]));
             let member_flags = lto_member_flags(node_flags.get(u).copied(), ExportLtoMode::Full);
-            with alloc = alloc {
-                members.0.push((sym, lk, member_flags, u));
-            }
+            members.0.push((sym, lk, member_flags, u), alloc);
 
             for &callee_u32 in csr_row(adj_offsets, adj, u) {
                 let Ok(v) = usize::try_from(callee_u32) else {
@@ -1361,9 +1359,7 @@ fn compute_scc_lto_keys<'a>(
                     continue 'scc;
                 };
                 let csym = node_symbols.get(v).copied().unwrap_or(Symbol([0u8; 32]));
-                with alloc = alloc {
-                    ext_callees.0.push((csym, ck));
-                }
+                ext_callees.0.push((csym, ck), alloc);
             }
         }
 
@@ -1490,11 +1486,11 @@ fn classify_batch_emit_profiles<'a, R: LtoRunner>(
     runner: &R,
 ) -> Result<(Guarded<'a, CapVec<EmitProfile>>, Guarded<'a, CapVec<Option<LoopHeat>>>), ExportLtoError> {
     let bn = mod_bodies.len().min(batch_origins.len());
-    let mut batch_profiles = with alloc = alloc {
-        guard(CapVec::<EmitProfile>::with_capacity(bn), alloc)
+    let mut batch_profiles = {
+        guard(CapVec::<EmitProfile>::with_capacity(bn, alloc), alloc)
     };
-    let mut pre_loop_heats = with alloc = alloc {
-        guard(CapVec::<Option<LoopHeat>>::with_capacity(bn), alloc)
+    let mut pre_loop_heats = {
+        guard(CapVec::<Option<LoopHeat>>::with_capacity(bn, alloc), alloc)
     };
     if bn == 0 {
         return Ok((batch_profiles, pre_loop_heats));
@@ -1533,18 +1529,14 @@ fn classify_batch_emit_profiles<'a, R: LtoRunner>(
                 {
                     return (EmitProfile::Fast, None);
                 }
-                let lh = with alloc = scratch { compute_loop_heat(view) };
+                let lh = { let alloc = scratch; compute_loop_heat(view, alloc) };
                 let profile = classify_body_emit_profile(view, effective_policy, pgo_w, lh, effective_hot_threshold);
                 (profile, Some(lh))
             })
             .map_err(ExportLtoError::Optimize)?;
         for (profile, lh) in per_body {
-            with alloc = alloc {
-                batch_profiles.0.push(profile);
-            }
-            with alloc = alloc {
-                pre_loop_heats.0.push(lh);
-            }
+            batch_profiles.0.push(profile, alloc);
+            pre_loop_heats.0.push(lh, alloc);
         }
     } else {
         for b_idx in 0..bn {
@@ -1555,12 +1547,8 @@ fn classify_batch_emit_profiles<'a, R: LtoRunner>(
                 }
                 (None, None) | (None, Some(_)) | (Some(_), None) => EmitProfile::Fast,
             };
-            with alloc = alloc {
-                batch_profiles.0.push(profile);
-            }
-            with alloc = alloc {
-                pre_loop_heats.0.push(None);
-            }
+            batch_profiles.0.push(profile, alloc);
+            pre_loop_heats.0.push(None, alloc);
         }
     }
 
@@ -2049,13 +2037,14 @@ fn cache_get_slice_or_copy<C: ExportLtoCache>(
 fn put_owned_batch<C: ExportLtoCache, B: AsRef<[u8]>>(
     cache: &C,
     entries: &[(bool, [u8; 32], B)],
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     if entries.is_empty() {
         return;
     }
-    let mut refs = guard(CapVec::with_capacity(entries.len()), alloc);
+    let mut refs = guard(CapVec::with_capacity(entries.len(), alloc), alloc);
     for (is_tc, key, bytes) in entries {
-        refs.0.push((*is_tc, *key, bytes.as_ref()));
+        refs.0.push((*is_tc, *key, bytes.as_ref()), alloc);
     }
     cache.put_batch(refs.0.as_slice());
 }
@@ -2093,18 +2082,16 @@ fn ensure_frontier_inline_bodies<C: ExportLtoCache, R: LtoRunner>(
     shared: SharedAlloc<'static>,
     alloc: Alloc<'_>,
 ) -> Result<(), ExportLtoError> {
-    let mut wave = with alloc = alloc {
-        guard(CapVec::with_capacity(seed_syms.len()), alloc)
+    let mut wave = {
+        guard(CapVec::with_capacity(seed_syms.len(), alloc), alloc)
     };
     let mut next_wave = guard(CapVec::new(), alloc);
-    let mut seen = with alloc = alloc {
-        guard(CapSet::with_capacity(seed_syms.len().saturating_mul(2)), alloc)
+    let mut seen = {
+        guard(CapSet::with_capacity(seed_syms.len().saturating_mul(2), alloc), alloc)
     };
     for &sym in seed_syms {
-        if (with alloc = alloc { seen.0.insert(sym.0) }) {
-            with alloc = alloc {
-                wave.0.push(sym);
-            }
+        if seen.0.insert(sym.0, alloc) {
+            wave.0.push(sym, alloc);
         }
     }
     let sync_reader = cache.sync_reader();
@@ -2113,8 +2100,8 @@ fn ensure_frontier_inline_bodies<C: ExportLtoCache, R: LtoRunner>(
         if wave.0.is_empty() {
             break;
         }
-        let mut present_syms = with alloc = alloc {
-            guard(CapVec::with_capacity(wave.0.len()), alloc)
+        let mut present_syms = {
+            guard(CapVec::with_capacity(wave.0.len(), alloc), alloc)
         };
         let mut missing_specs = guard(CapVec::new(), alloc);
 
@@ -2127,9 +2114,7 @@ fn ensure_frontier_inline_bodies<C: ExportLtoCache, R: LtoRunner>(
                 continue;
             }
             if frontier.contains_key(&sym.0) {
-                with alloc = alloc {
-                    present_syms.0.push(sym);
-                }
+                present_syms.0.push(sym, alloc);
                 continue;
             }
             let Some(Some(base_lto_key)) = node_lto_keys.get(node_idx).copied() else {
@@ -2141,20 +2126,16 @@ fn ensure_frontier_inline_bodies<C: ExportLtoCache, R: LtoRunner>(
                 base_lto_key
             };
             let is_tc = flags.has(NodeFlags::TOOLCHAIN);
-            with alloc = alloc {
-                missing_specs.0.push((sym, is_tc, lookup_key));
-            }
+            missing_specs.0.push((sym, is_tc, lookup_key), alloc);
         }
 
         if !missing_specs.0.is_empty() {
             let mut register = |sym: Symbol, ib: InlineBody| {
                 *frontier_bytes = frontier_bytes.saturating_add(ib.approx_bytes);
-                with alloc = Alloc::from(shared) {
-                    frontier.insert(sym.0, ib);
+                { let alloc = Alloc::from(shared);
+                    frontier.insert(sym.0, ib, alloc);
                 }
-                with alloc = alloc {
-                    present_syms.0.push(sym);
-                }
+                present_syms.0.push(sym, alloc);
             };
             let mut coord_fallback = guard(CapVec::new(), alloc);
             if let Some(reader) = sync_reader {
@@ -2184,9 +2165,7 @@ fn ensure_frontier_inline_bodies<C: ExportLtoCache, R: LtoRunner>(
                             register(sym, ib);
                         }
                         ParIbOutcome::Miss(sym, is_tc, key) => {
-                            with alloc = alloc {
-                                coord_fallback.0.push((sym, is_tc, key));
-                            }
+                            coord_fallback.0.push((sym, is_tc, key), alloc);
                         }
                         ParIbOutcome::Corrupt(key) => {
                             return Err(ExportLtoError::CorruptCache {
@@ -2197,9 +2176,7 @@ fn ensure_frontier_inline_bodies<C: ExportLtoCache, R: LtoRunner>(
                     }
                 }
             } else {
-                with alloc = alloc {
-                    coord_fallback.0.extend_from_slice(missing_specs.0.as_slice());
-                }
+                coord_fallback.0.extend_from_slice(missing_specs.0.as_slice(), alloc);
             }
 
             if !coord_fallback.0.is_empty() {
@@ -2257,11 +2234,9 @@ fn ensure_frontier_inline_bodies<C: ExportLtoCache, R: LtoRunner>(
                     if let Ok(callee_idx) = usize::try_from(callee_u32) {
                         if node_sccs.get(callee_idx).copied() != my_scc {
                             if let Some(&next_sym) = node_symbols.get(callee_idx) {
-                                let inserted = with alloc = alloc { seen.0.insert(next_sym.0) };
+                                let inserted = { seen.0.insert(next_sym.0, alloc) };
                                 if inserted {
-                                    with alloc = alloc {
-                                        next_wave.0.push(next_sym);
-                                    }
+                                    next_wave.0.push(next_sym, alloc);
                                 }
                             }
                         }
@@ -2514,7 +2489,8 @@ fn absorb_vtable(
     bytes: &[u8],
     exact: &mut CapVec<(Symbol, VtableSlotOffset, Symbol)>,
     dynamic: &mut CapVec<(VtableMethodOffset, Symbol)>,
-) -> Result<(), ExportLtoError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ExportLtoError> {
     let datum = DatumView::read(bytes).map_err(|error| ExportLtoError::Record {
         symbol: vsym.0, error: CodeRecordError::VtableDatum(error),
     })?;
@@ -2527,9 +2503,9 @@ fn absorb_vtable(
         let target = datum.target(u32_idx(word.target));
         if target.space == Space::Func {
             if let Some(slot) = VtableSlotOffset::from_u64_ptr_bits(ptr_bits, u64::from(word.at)) {
-                exact.push((vsym, slot, target.symbol));
+                exact.push((vsym, slot, target.symbol), alloc);
                 if let Some(method) = slot.as_method() {
-                    dynamic.push((method, target.symbol));
+                    dynamic.push((method, target.symbol), alloc);
                 }
             }
         }
@@ -2561,7 +2537,8 @@ fn devirt_batch_cha_and_vtable<F: FrontierView + ?Sized>(
     batch_profiles: &[EmitProfile],
     frontier: &F,
     shared: SharedAlloc<'static>,
-) -> Result<(), ExportLtoError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), ExportLtoError> {
     let bn = mod_bodies.len().min(batch_origins.len());
     if bn == 0 {
         return Ok(());
@@ -2578,28 +2555,28 @@ fn devirt_batch_cha_and_vtable<F: FrontierView + ?Sized>(
 
     // Precompute per-body signature fingerprints and SCC ids in the batch for exact CHA matching
     // (avoiding borrowing `batch_origins` inside `lookup_sig_fp` across in-place ref mutations).
-    let mut batch_sig_fps = guard(CapVec::with_capacity(bn), alloc);
-    let mut batch_sccs = guard(CapVec::with_capacity(bn), alloc);
+    let mut batch_sig_fps = guard(CapVec::with_capacity(bn, alloc), alloc);
+    let mut batch_sccs = guard(CapVec::with_capacity(bn, alloc), alloc);
     for b_idx in 0..bn {
         let fp = mod_bodies
             .get(b_idx)
             .and_then(|mb| sig_fingerprint(mb.func.view(), SigId(mb.func.view().head.sig)));
-        batch_sig_fps.0.push(fp);
+        batch_sig_fps.0.push(fp, alloc);
         let scc_id = batch_origins
             .get(b_idx)
             .and_then(|o| node_scc.get(o.node_idx).copied());
-        batch_sccs.0.push(scc_id);
+        batch_sccs.0.push(scc_id, alloc);
     }
 
     // Pre-index batch members by SCC in `O(bn)` so each indirect-call site looks up its SCC
     // peers in `O(|SCC|)` instead of scanning all `bn` batch origins (`O(bn^2)`).
-    let mut scc_member_map = guard(CapMap::with_capacity(bn), alloc);
+    let mut scc_member_map = guard(CapMap::with_capacity(bn, alloc), alloc);
     for (m, o) in batch_origins.iter().take(bn).enumerate() {
         if let Some(&scc_id) = node_scc.get(o.node_idx) {
             scc_member_map.0
-                .entry(scc_id)
+                .entry(scc_id, alloc)
                 .or_insert_with(|| Covariant::new(CapVec::new(), alloc))
-                .push(m);
+                .push(m, alloc);
         }
     }
 
@@ -2639,7 +2616,7 @@ fn devirt_batch_cha_and_vtable<F: FrontierView + ?Sized>(
                 if let Ok(callee_idx) = usize::try_from(callee_u32) {
                     if node_scc.get(callee_idx).copied() != Some(my_scc) {
                         if let Some(&csym) = node_symbols.get(callee_idx) {
-                            adj_callee_syms.0.push(csym);
+                            adj_callee_syms.0.push(csym, alloc);
                         }
                     }
                 }
@@ -2669,7 +2646,7 @@ fn devirt_batch_cha_and_vtable<F: FrontierView + ?Sized>(
         for &csym in adj_callee_syms.0.iter() {
             if let Some(ib) = frontier.get_inline_body(&csym.0) {
                 for (vsym, bytes) in ib.vtable_data.iter() {
-                    absorb_vtable(ptr_bits, *vsym, bytes.as_slice(), &mut exact_vt_slots.0, &mut dyn_vt_slots.0)?;
+                    absorb_vtable(ptr_bits, *vsym, bytes.as_slice(), &mut exact_vt_slots.0, &mut dyn_vt_slots.0, alloc)?;
                 }
             }
         }
@@ -2678,7 +2655,7 @@ fn devirt_batch_cha_and_vtable<F: FrontierView + ?Sized>(
                 continue;
             };
             for (vsym, bytes) in m_orig.vtable_data.iter() {
-                absorb_vtable(ptr_bits, *vsym, bytes.as_slice(), &mut exact_vt_slots.0, &mut dyn_vt_slots.0)?;
+                absorb_vtable(ptr_bits, *vsym, bytes.as_slice(), &mut exact_vt_slots.0, &mut dyn_vt_slots.0, alloc)?;
             }
             if let Some(m_mb) = mod_bodies.get(m) {
                 let mv = m_mb.func.view();
@@ -2689,7 +2666,7 @@ fn devirt_batch_cha_and_vtable<F: FrontierView + ?Sized>(
                     }
                     let Some(Callee::Symbol(fsym)) = m_orig.callee_at(rec.place) else { return };
                     if let Some(fp) = lookup_sig_fp(fsym) {
-                        addr_taken_by_sig.0.push((fp, fsym));
+                        addr_taken_by_sig.0.push((fp, fsym), alloc);
                     }
                 };
                 for inst in 0..mv.len() {
@@ -2725,7 +2702,7 @@ fn devirt_batch_cha_and_vtable<F: FrontierView + ?Sized>(
                 }
                 let Ok(inst_u32) = u32::try_from(inst) else { continue };
                 if let Some((callee_ref, sig_id)) = find_direct_func_addr_site(view, inst) {
-                    direct_ready.0.push(DirectTarget::new(inst_u32, callee_ref, sig_id));
+                    direct_ready.0.push(DirectTarget::new(inst_u32, callee_ref, sig_id), alloc);
                     continue;
                 }
                 let Some((Some(vt_ref), slot, sig_id)) = find_vtable_load_slot(view, inst) else { continue };
@@ -2737,7 +2714,7 @@ fn devirt_batch_cha_and_vtable<F: FrontierView + ?Sized>(
                 let start = exact_vt_slots.0.partition_point(|e| (e.0.0, e.1) < (vsym.0, slot));
                 if let Some(&(ev_sym, ev_slot, callee_sym)) = exact_vt_slots.0.get(start) {
                     if ev_sym == vsym && ev_slot == slot {
-                        direct_syms.0.push((inst_u32, sig_id, callee_sym));
+                        direct_syms.0.push((inst_u32, sig_id, callee_sym), alloc);
                     }
                 }
             }
@@ -2750,7 +2727,7 @@ fn devirt_batch_cha_and_vtable<F: FrontierView + ?Sized>(
         let mut resolved_direct = guard(CapVec::new(), alloc);
         for &(inst_u32, sig_id, callee_sym) in direct_syms.0.iter() {
             if let Some((_, tabled, name_copy)) = copy_decl(batch_origins, callee_sym) {
-                resolved_direct.0.push((inst_u32, sig_id, callee_sym, tabled, name_copy));
+                resolved_direct.0.push((inst_u32, sig_id, callee_sym, tabled, name_copy), alloc);
             }
         }
         if let (Some(mb), Some(orig)) = (mod_bodies.get_mut(b_idx), batch_origins.get_mut(b_idx)) {
@@ -2762,7 +2739,7 @@ fn devirt_batch_cha_and_vtable<F: FrontierView + ?Sized>(
                     &(*tabled, name_copy.as_slice()),
                     shared,
                 ) {
-                    direct_ready.0.push(DirectTarget::new(*inst_u32, callee_ref, *sig_id));
+                    direct_ready.0.push(DirectTarget::new(*inst_u32, callee_ref, *sig_id), alloc);
                 }
             }
             if !direct_ready.0.is_empty() {
@@ -2788,7 +2765,7 @@ fn devirt_batch_cha_and_vtable<F: FrontierView + ?Sized>(
                 )
                 .map_err(ExportLtoError::Optimize)?;
                 if def_stats.sites_defunctionalized > 0 || def_stats.sites_devirt_direct > 0 {
-                    renumbered.insert(mb.id);
+                    renumbered.insert(mb.id, alloc);
                     mb.func = def_func.view().to_func_in(shared);
                 }
             }
@@ -2819,7 +2796,7 @@ fn devirt_batch_cha_and_vtable<F: FrontierView + ?Sized>(
                         }
                     }
                     if let [Some(c1), second, None] = matched {
-                        guarded_syms.0.push((inst_u32, sig_id, c1, second));
+                        guarded_syms.0.push((inst_u32, sig_id, c1, second), alloc);
                         continue;
                     }
                 }
@@ -2827,9 +2804,9 @@ fn devirt_batch_cha_and_vtable<F: FrontierView + ?Sized>(
                 // Fallback: signature-matched SCC address-taken candidates (1 or 2 targets).
                 let candidates = symbols_for_key(addr_taken_by_sig.0.as_slice(), call_sig_fp);
                 if let &[(_, c1)] = candidates {
-                    guarded_syms.0.push((inst_u32, sig_id, c1, None));
+                    guarded_syms.0.push((inst_u32, sig_id, c1, None), alloc);
                 } else if let &[(_, c1), (_, c2)] = candidates {
-                    guarded_syms.0.push((inst_u32, sig_id, c1, Some(c2)));
+                    guarded_syms.0.push((inst_u32, sig_id, c1, Some(c2)), alloc);
                 }
             }
         }
@@ -2838,10 +2815,10 @@ fn devirt_batch_cha_and_vtable<F: FrontierView + ?Sized>(
             for &(inst_u32, sig_id, c1, c2_opt) in guarded_syms.0.iter() {
                 let Some((_, t1, copy1)) = copy_decl(batch_origins, c1) else { continue };
                 let second = c2_opt.and_then(|c2| copy_decl(batch_origins, c2));
-                resolved_guarded.0.push((inst_u32, sig_id, c1, t1, copy1, second));
+                resolved_guarded.0.push((inst_u32, sig_id, c1, t1, copy1, second), alloc);
             }
             if let (Some(mb), Some(orig)) = (mod_bodies.get_mut(b_idx), batch_origins.get_mut(b_idx)) {
-                let mut targets = guard(CapVec::with_capacity(resolved_guarded.0.len()), alloc);
+                let mut targets = guard(CapVec::with_capacity(resolved_guarded.0.len(), alloc), alloc);
                 for (inst_u32, sig_id, c1, t1, n1, second) in resolved_guarded.0.iter() {
                     let Some(r1) = ensure_batch_callee_ref(mb, orig, *c1, &(*t1, n1.as_slice()), shared) else {
                         continue;
@@ -2849,16 +2826,16 @@ fn devirt_batch_cha_and_vtable<F: FrontierView + ?Sized>(
                     if let Some(r2) = second.as_ref().and_then(|(c2, t2, n2)| {
                         ensure_batch_callee_ref(mb, orig, *c2, &(*t2, n2.as_slice()), shared)
                     }) {
-                        targets.0.push(IndirectTarget::bimorphic(*inst_u32, r1, 50, r2, 50, *sig_id));
+                        targets.0.push(IndirectTarget::bimorphic(*inst_u32, r1, 50, r2, 50, *sig_id), alloc);
                     } else {
-                        targets.0.push(IndirectTarget::monomorphic(*inst_u32, r1, *sig_id, 100));
+                        targets.0.push(IndirectTarget::monomorphic(*inst_u32, r1, *sig_id, 100), alloc);
                     }
                 }
                 if !targets.0.is_empty() {
                     let dev = speculative_devirt(mb.func.view(), targets.0.as_slice(), 80, alloc)
                         .map_err(ExportLtoError::Optimize)?;
                     if dev.stats.sites_devirtualized > 0 {
-                        renumbered.insert(mb.id);
+                        renumbered.insert(mb.id, alloc);
                         mb.func = dev.func.view().to_func_in(shared);
                     }
                 }
@@ -2890,34 +2867,34 @@ fn devirt_batch_cha_and_vtable<F: FrontierView + ?Sized>(
                                 overflowed = true;
                                 break;
                             }
-                            defunc_cand_syms.0.push(csym);
+                            defunc_cand_syms.0.push(csym, alloc);
                         }
                     }
                 } else {
                     let candidates = symbols_for_key(addr_taken_by_sig.0.as_slice(), call_sig_fp);
                     if (2..=MAX_BATCH_DEFUNC_TARGETS).contains(&candidates.len()) {
                         for &(_, csym) in candidates {
-                            defunc_cand_syms.0.push(csym);
+                            defunc_cand_syms.0.push(csym, alloc);
                         }
                     }
                 }
                 let cand_len = defunc_cand_syms.0.len().saturating_sub(cand_start);
                 if !overflowed && (2..=MAX_BATCH_DEFUNC_TARGETS).contains(&cand_len) {
-                    defunc_sites_meta.0.push((inst_u32, sig_id, cand_start, cand_len));
+                    defunc_sites_meta.0.push((inst_u32, sig_id, cand_start, cand_len), alloc);
                 } else {
                     defunc_cand_syms.0.truncate(cand_start);
                 }
             }
         }
         if !defunc_sites_meta.0.is_empty() {
-            let mut resolved_cands = guard(CapVec::with_capacity(defunc_cand_syms.0.len()), alloc);
-            let mut resolved_meta = guard(CapVec::with_capacity(defunc_sites_meta.0.len()), alloc);
+            let mut resolved_cands = guard(CapVec::with_capacity(defunc_cand_syms.0.len(), alloc), alloc);
+            let mut resolved_meta = guard(CapVec::with_capacity(defunc_sites_meta.0.len(), alloc), alloc);
             for &(inst_u32, sig_id, start, len) in defunc_sites_meta.0.iter() {
                 let r_start = resolved_cands.0.len();
                 let mut all_ok = true;
                 for &csym in defunc_cand_syms.0.get(start..start + len).unwrap_or(&[]) {
                     if let Some(decl) = copy_decl(batch_origins, csym) {
-                        resolved_cands.0.push(decl);
+                        resolved_cands.0.push(decl, alloc);
                     } else {
                         all_ok = false;
                         break;
@@ -2925,15 +2902,15 @@ fn devirt_batch_cha_and_vtable<F: FrontierView + ?Sized>(
                 }
                 let r_len = resolved_cands.0.len().saturating_sub(r_start);
                 if all_ok && r_len >= 2 {
-                    resolved_meta.0.push((inst_u32, sig_id, r_start, r_len));
+                    resolved_meta.0.push((inst_u32, sig_id, r_start, r_len), alloc);
                 } else {
                     resolved_cands.0.truncate(r_start);
                 }
             }
             if !resolved_meta.0.is_empty() {
                 if let (Some(mb), Some(orig)) = (mod_bodies.get_mut(b_idx), batch_origins.get_mut(b_idx)) {
-                    let mut ref_pool = guard(CapVec::with_capacity(resolved_cands.0.len()), alloc);
-                    let mut ref_ranges = guard(CapVec::with_capacity(resolved_meta.0.len()), alloc);
+                    let mut ref_pool = guard(CapVec::with_capacity(resolved_cands.0.len(), alloc), alloc);
+                    let mut ref_ranges = guard(CapVec::with_capacity(resolved_meta.0.len(), alloc), alloc);
                     for &(inst_u32, sig_id, start, len) in resolved_meta.0.iter() {
                         let p_start = ref_pool.0.len();
                         let mut all_ok = true;
@@ -2946,7 +2923,7 @@ fn devirt_batch_cha_and_vtable<F: FrontierView + ?Sized>(
                                 shared,
                             ) {
                                 if !ref_pool.0.iter().skip(p_start).any(|&id| id == r) {
-                                    ref_pool.0.push(r);
+                                    ref_pool.0.push(r, alloc);
                                 }
                             } else {
                                 all_ok = false;
@@ -2955,13 +2932,13 @@ fn devirt_batch_cha_and_vtable<F: FrontierView + ?Sized>(
                         }
                         let p_len = ref_pool.0.len().saturating_sub(p_start);
                         if all_ok && p_len >= 2 {
-                            ref_ranges.0.push((inst_u32, sig_id, p_start, p_len));
+                            ref_ranges.0.push((inst_u32, sig_id, p_start, p_len), alloc);
                         } else {
                             ref_pool.0.truncate(p_start);
                         }
                     }
                     if !ref_ranges.0.is_empty() {
-                        let mut sites = guard(CapVec::with_capacity(ref_ranges.0.len()), alloc);
+                        let mut sites = guard(CapVec::with_capacity(ref_ranges.0.len(), alloc), alloc);
                         for &(inst_u32, sig_id, p_start, p_len) in ref_ranges.0.iter() {
                             sites.0.push(
                                 DefuncSite::from_callee_set(
@@ -2974,12 +2951,13 @@ fn devirt_batch_cha_and_vtable<F: FrontierView + ?Sized>(
                                     })?,
                                 )
                                 .with_default_policy(ClosedDefault::ColdIndirectFallback),
+                                alloc,
                             );
                         }
                         let (def_func, def_stats) = defunctionalize(mb.func.view(), sites.0.as_slice(), alloc)
                             .map_err(ExportLtoError::Optimize)?;
                         if def_stats.sites_defunctionalized > 0 || def_stats.sites_devirt_direct > 0 {
-                            renumbered.insert(mb.id);
+                            renumbered.insert(mb.id, alloc);
                             mb.func = def_func.view().to_func_in(shared);
                         }
                     }
@@ -3178,19 +3156,18 @@ fn plan_batch_zero_abi<'a, F: FrontierView + ?Sized>(
     alloc: Alloc<'a>,
 ) -> Guarded<'a, CapVec<BatchFnAbiDecision>> {
     let bn = lto_slice.len().min(origins_slice.len());
-    let mut decisions = with alloc = alloc {
-        guard(CapVec::<BatchFnAbiDecision>::with_capacity(bn), alloc)
+    let mut decisions = {
+        guard(CapVec::<BatchFnAbiDecision>::with_capacity(bn, alloc), alloc)
     };
     let any_hot = batch_profiles.iter().take(bn).any(|&p| p != EmitProfile::Fast);
     if bn == 0 || !any_hot || machine.arch != Arch::Arm64 {
         for _ in 0..bn {
-            with alloc = alloc {
-                decisions.0.push(BatchFnAbiDecision {
-                    scratch_order: None,
-                    preserve_all_cold: false,
-                    internal_fast: false,
-                });
-            }
+            decisions.0.push(BatchFnAbiDecision {
+                scratch_order: None,
+                preserve_all_cold: false,
+                internal_fast: false,
+            },
+            alloc);
         }
         return decisions;
     }
@@ -3225,28 +3202,24 @@ fn plan_batch_zero_abi<'a, F: FrontierView + ?Sized>(
     // 1. Build intra-SCC call edges, intra-SCC caller lists, and address-taken flags
     //    (strictly isolated per Tarjan SCC so unrelated SCCs sharing a Kahn batch never affect
     //    each other's ABI decisions, Rule 21).
-    let mut direct_callees = with alloc = alloc {
-        guard(CapVec::<Covariant<'a, CapVec<usize>>>::with_capacity(bn), alloc)
+    let mut direct_callees = {
+        guard(CapVec::<Covariant<'a, CapVec<usize>>>::with_capacity(bn, alloc), alloc)
     };
-    let mut intra_callers = with alloc = alloc {
-        guard(CapVec::<Covariant<'a, CapVec<usize>>>::with_capacity(bn), alloc)
+    let mut intra_callers = {
+        guard(CapVec::<Covariant<'a, CapVec<usize>>>::with_capacity(bn, alloc), alloc)
     };
-    let mut address_taken = with alloc = alloc {
-        guard(CapVec::<bool>::with_capacity(bn), alloc)
+    let mut address_taken = {
+        guard(CapVec::<bool>::with_capacity(bn, alloc), alloc)
     };
-    let mut eligibility = with alloc = alloc {
-        guard(CapVec::<[Option<bool>; 2]>::with_capacity(bn), alloc)
+    let mut eligibility = {
+        guard(CapVec::<[Option<bool>; 2]>::with_capacity(bn, alloc), alloc)
     };
     for _ in 0..bn {
-        with alloc = alloc {
-            direct_callees.0.push(Covariant::new(CapVec::new(), alloc));
-        }
-        with alloc = alloc {
-            intra_callers.0.push(Covariant::new(CapVec::new(), alloc));
-        }
-        with alloc = alloc {
-            address_taken.0.push(false);
-            eligibility.0.push([None; 2]);
+        direct_callees.0.push(Covariant::new(CapVec::new(), alloc), alloc);
+        intra_callers.0.push(Covariant::new(CapVec::new(), alloc), alloc);
+        {
+            address_taken.0.push(false, alloc);
+            eligibility.0.push([None; 2], alloc);
         }
     }
 
@@ -3278,14 +3251,10 @@ fn plan_batch_zero_abi<'a, F: FrontierView + ?Sized>(
                 if let Some(id) = session::call_ref(&view, inst) {
                     if let Some(c_bidx) = resolve_batch_callee(b_idx, id) {
                         if let Some(row) = direct_callees.0.get_mut(b_idx) {
-                            with alloc = alloc {
-                                row.push(c_bidx);
-                            }
+                            row.push(c_bidx, alloc);
                         }
                         if let Some(callers) = intra_callers.0.get_mut(c_bidx) {
-                            with alloc = alloc {
-                                callers.push(b_idx);
-                            }
+                            callers.push(b_idx, alloc);
                         }
                     }
                 }
@@ -3317,8 +3286,8 @@ fn plan_batch_zero_abi<'a, F: FrontierView + ?Sized>(
     }
 
     // 2. Assemble `AbiFnInput`s and run `blaze_emit::plan_module_abi`.
-    let mut abi_inputs = with alloc = alloc {
-        guard(CapVec::<AbiFnInput<'_>>::with_capacity(bn), alloc)
+    let mut abi_inputs = {
+        guard(CapVec::<AbiFnInput<'_>>::with_capacity(bn, alloc), alloc)
     };
     for b_idx in 0..bn {
         let Some(opt) = lto_slice.get(b_idx) else { break };
@@ -3336,17 +3305,16 @@ fn plan_batch_zero_abi<'a, F: FrontierView + ?Sized>(
         } else {
             (RegSet::EMPTY, RegSet::EMPTY)
         };
-        with alloc = alloc {
-            abi_inputs.0.push(AbiFnInput {
-                view,
-                is_exported,
-                address_taken: is_addr_taken,
-                is_cold,
-                direct_callees: callees,
-                caller_live_pressure_gprs: gpr_pressure,
-                caller_live_pressure_fps: fp_pressure,
-            });
-        }
+        abi_inputs.0.push(AbiFnInput {
+            view,
+            is_exported,
+            address_taken: is_addr_taken,
+            is_cold,
+            direct_callees: callees,
+            caller_live_pressure_gprs: gpr_pressure,
+            caller_live_pressure_fps: fp_pressure,
+        },
+        alloc);
     }
     let abi_plan = plan_module_abi(abi_inputs.0.as_slice(), ZeroAbiOpts::arm64_export(), alloc);
 
@@ -3367,11 +3335,9 @@ fn plan_batch_zero_abi<'a, F: FrontierView + ?Sized>(
             return result;
         }
         if first_check {
-            with alloc = alloc {
-                for (at, rec) in view.refs.iter().enumerate() {
-                    if let Some(kind) = RefKind::from_word(rec.kind) {
-                        by_place.0.entry((b_idx, kind, rec.place)).or_insert(at);
-                    }
+            for (at, rec) in view.refs.iter().enumerate() {
+                if let Some(kind) = RefKind::from_word(rec.kind) {
+                    by_place.0.entry((b_idx, kind, rec.place), alloc).or_insert(at);
                 }
             }
         }
@@ -3390,43 +3356,41 @@ fn plan_batch_zero_abi<'a, F: FrontierView + ?Sized>(
     for b_idx in 0..bn {
         let is_hot_opt = batch_profiles.get(b_idx).copied().unwrap_or(EmitProfile::Fast) != EmitProfile::Fast;
         if !is_hot_opt {
-            with alloc = alloc {
+            {
                 decisions.0.push(BatchFnAbiDecision {
                     scratch_order: None,
                     preserve_all_cold: false,
                     internal_fast: false,
-                });
+                },
+                alloc);
             }
             continue;
         }
         let Some(plan) = abi_plan.plans.get(b_idx) else {
-            with alloc = alloc {
-                decisions.0.push(BatchFnAbiDecision {
-                    scratch_order: None,
-                    preserve_all_cold: false,
-                    internal_fast: false,
-                });
-            }
+            decisions.0.push(BatchFnAbiDecision {
+                scratch_order: None,
+                preserve_all_cold: false,
+                internal_fast: false,
+            },
+            alloc);
             continue;
         };
         let Some(orig) = origins_slice.get(b_idx) else {
-            with alloc = alloc {
-                decisions.0.push(BatchFnAbiDecision {
-                    scratch_order: None,
-                    preserve_all_cold: false,
-                    internal_fast: false,
-                });
-            }
+            decisions.0.push(BatchFnAbiDecision {
+                scratch_order: None,
+                preserve_all_cold: false,
+                internal_fast: false,
+            },
+            alloc);
             continue;
         };
         let Some(opt) = lto_slice.get(b_idx) else {
-            with alloc = alloc {
-                decisions.0.push(BatchFnAbiDecision {
-                    scratch_order: None,
-                    preserve_all_cold: false,
-                    internal_fast: false,
-                });
-            }
+            decisions.0.push(BatchFnAbiDecision {
+                scratch_order: None,
+                preserve_all_cold: false,
+                internal_fast: false,
+            },
+            alloc);
             continue;
         };
         let scratch_order = Some(ScratchOrder {
@@ -3465,12 +3429,13 @@ fn plan_batch_zero_abi<'a, F: FrontierView + ?Sized>(
             }
         }
 
-        with alloc = alloc {
+        {
             decisions.0.push(BatchFnAbiDecision {
                 scratch_order,
                 preserve_all_cold,
                 internal_fast,
-            });
+            },
+            alloc);
         }
     }
 
@@ -3485,11 +3450,11 @@ fn rank_hot_symbols_from_heats<'a, 's>(
     alloc: Alloc<'a>,
     scratch: Alloc<'s>,
 ) -> Covariant<'a, CapVec<Symbol>> {
-    let ranked = with alloc = scratch {
+    let ranked = { let alloc = scratch;
         let n = body_heats.len();
-        let mut sym_index = guard(CapMap::with_capacity(n), alloc);
+        let mut sym_index = guard(CapMap::with_capacity(n, alloc), alloc);
         for (idx, info) in body_heats.iter().enumerate() {
-            sym_index.0.insert(info.symbol.0, idx);
+            sym_index.0.insert(info.symbol.0, idx, alloc);
         }
 
         let mut hot_edges = guard(CapVec::new(), alloc);
@@ -3506,15 +3471,15 @@ fn rank_hot_symbols_from_heats<'a, 's>(
             let caller_ok = body_heats.get(caller_idx).is_some_and(|b| b.can_receive_caller_bonus);
             let callee_hot = body_heats.get(callee_idx).is_some_and(|b| b.is_hot_leaf);
             if caller_ok && callee_hot {
-                hot_edges.0.push((caller_idx, callee_idx));
+                hot_edges.0.push((caller_idx, callee_idx), alloc);
             }
         }
         hot_edges.0.sort_unstable();
 
-        let mut caller_bonus = guard(CapVec::with_capacity(n), alloc);
-        caller_bonus.0.resize(n, 0);
-        let mut caller_max_callee = guard(CapVec::with_capacity(n), alloc);
-        caller_max_callee.0.resize(n, 0);
+        let mut caller_bonus = guard(CapVec::with_capacity(n, alloc), alloc);
+        caller_bonus.0.resize(n, 0, alloc);
+        let mut caller_max_callee = guard(CapVec::with_capacity(n, alloc), alloc);
+        caller_max_callee.0.resize(n, 0, alloc);
 
         let mut prev_edge: Option<(usize, usize)> = None;
         for &(caller_idx, callee_idx) in hot_edges.0.iter() {
@@ -3539,7 +3504,7 @@ fn rank_hot_symbols_from_heats<'a, 's>(
             }
         }
 
-        let mut ranked = guard(CapVec::with_capacity(n), alloc);
+        let mut ranked = guard(CapVec::with_capacity(n, alloc), alloc);
         for (idx, &info) in body_heats.iter().enumerate() {
             if !info.eligible {
                 continue;
@@ -3559,7 +3524,7 @@ fn rank_hot_symbols_from_heats<'a, 's>(
                 HotTier::Other
             };
             let score = info.own_score.saturating_add(bonus);
-            ranked.0.push(HotCandidate { symbol: info.symbol, tier, score, is_seed: info.is_seed });
+            ranked.0.push(HotCandidate { symbol: info.symbol, tier, score, is_seed: info.is_seed }, alloc);
         }
 
         ranked.0.sort_unstable_by(|a, b| {
@@ -3571,10 +3536,10 @@ fn rank_hot_symbols_from_heats<'a, 's>(
         });
         ranked
     };
-    with alloc = alloc {
-        let mut hot_symbols = Covariant::new(CapVec::with_capacity(ranked.0.len()), alloc);
+    {
+        let mut hot_symbols = Covariant::new(CapVec::with_capacity(ranked.0.len(), alloc), alloc);
         for item in ranked.0.iter() {
-            hot_symbols.push(item.symbol);
+            hot_symbols.push(item.symbol, alloc);
         }
         hot_symbols
     }
@@ -3651,8 +3616,8 @@ fn compute_scc_lpt_critical_path_priorities<'a>(
     alloc: Alloc<'a>,
 ) -> Guarded<'a, CapVec<u64>> {
     let num_sccs = sccs.len();
-    let mut weights = with alloc = alloc {
-        guard(CapVec::<u64>::from_elem(0, num_sccs), alloc)
+    let mut weights = {
+        guard(CapVec::<u64>::from_elem(0, num_sccs, alloc), alloc)
     };
     for scc_idx in (0..num_sccs).rev() {
         let comp = sccs.component(scc_idx);
@@ -3693,13 +3658,11 @@ fn lpt_emit_order<'a, T: HasLirView>(
     alloc: Alloc<'a>,
 ) -> Guarded<'a, CapVec<usize>> {
     let bn = lto_bodies.len().min(origins.len());
-    let mut order = with alloc = alloc {
-        guard(CapVec::<usize>::with_capacity(bn), alloc)
+    let mut order = {
+        guard(CapVec::<usize>::with_capacity(bn, alloc), alloc)
     };
     for b_idx in 0..bn {
-        with alloc = alloc {
-            order.0.push(b_idx);
-        }
+        order.0.push(b_idx, alloc);
     }
     order.0.sort_unstable_by(|&a, &b| {
         let va = lto_bodies
@@ -3964,7 +3927,7 @@ struct EmitTargets<'a> {
 // Batch and frontier tables stay alive and immutable throughout one emit. Their
 // addresses are local membership keys only, never part of output order or cache keys.
 fn first_source<T>(seen: &mut Guarded<'_, CapSet<[usize; 2]>>, source: &[T]) -> bool {
-    !source.is_empty() && (with alloc = seen.1 { seen.0.insert([source.as_ptr().addr(), source.len()]) })
+    !source.is_empty() && ({ let alloc = seen.1; seen.0.insert([source.as_ptr().addr(), source.len()], alloc) })
 }
 
 /// First declaration wins. Only append imported symbol text when its row wins too.
@@ -3982,7 +3945,7 @@ impl<'a> ForeignStaticData<'a> {
         scratch: Alloc<'a>,
     ) -> Result<Self, ParLtoErr> {
         let mut rows = Vec::with_capacity_in(source.len(), shared);
-        let mut seen = with alloc = scratch { guard(CapSet::with_capacity(source.len()), alloc) };
+        let mut seen = { let alloc = scratch; guard(CapSet::with_capacity(source.len(), alloc), alloc) };
         for (index, &row) in source.iter().enumerate() {
             // Validate even shadowed rows against the original caller text.
             session::c_str(text, row.start, row.len).ok_or(ParLtoErr::BadRef {
@@ -3990,7 +3953,7 @@ impl<'a> ForeignStaticData<'a> {
                 what: "caller foreign static name",
                 ref_id: index.saturate::<u32>(),
             })?;
-            if (with alloc = scratch { seen.0.insert(row.item) }) {
+            if { let alloc = scratch; seen.0.insert(row.item, alloc) } {
                 rows.push(row);
             }
         }
@@ -4003,7 +3966,7 @@ impl<'a> ForeignStaticData<'a> {
         weak: bool,
         append: impl FnOnce() -> Result<(u32, u32), ParLtoErr>,
     ) -> Result<(), ParLtoErr> {
-        if (with alloc = self.seen.1 { self.seen.0.insert(item) }) {
+        if { let alloc = self.seen.1; self.seen.0.insert(item, alloc) } {
             let (start, len) = append()?;
             self.rows.push(BuiltForeignStatic { item, start, len, weak });
         }
@@ -4024,7 +3987,7 @@ impl<'a> VtableData<'a> {
     fn copy(source: &[VtableDatum], shared: SharedAlloc<'static>, scratch: Alloc<'a>) -> Self {
         let mut data = Self {
             rows: Vec::with_capacity_in(source.len(), shared),
-            symbols: with alloc = scratch { guard(CapSet::with_capacity(source.len()), alloc) },
+            symbols: { let alloc = scratch; guard(CapSet::with_capacity(source.len(), alloc), alloc) },
             sources: guard(CapSet::new(), scratch),
         };
         data.append(source);
@@ -4034,7 +3997,7 @@ impl<'a> VtableData<'a> {
     fn append(&mut self, source: &[VtableDatum]) {
         let shared = *self.rows.allocator();
         for (symbol, bytes) in source {
-            if (with alloc = self.symbols.1 { self.symbols.0.insert(*symbol) }) {
+            if { let alloc = self.symbols.1; self.symbols.0.insert(*symbol, alloc) } {
                 self.rows.push((*symbol, Vec::from_slice_in(bytes.as_slice(), shared)));
             }
         }
@@ -4165,10 +4128,10 @@ fn add_declarations<'d, B: AsRef<[u8]>>(
     rows: &'d [(ItemKey, B)],
     scratch: Alloc<'_>,
 ) {
-    with alloc = scratch {
+    { let alloc = scratch;
         for (item, name) in rows {
             let bytes = name.as_ref();
-            map.entry(crate::symbols::fn_symbol_of_name(bytes)).or_insert((*item, bytes));
+            map.entry(crate::symbols::fn_symbol_of_name(bytes), alloc).or_insert((*item, bytes));
         }
     }
 }
@@ -4179,8 +4142,9 @@ impl CompileSession {
         view: blaze_lir::View<'v>,
         bound: Option<BoundRef<'d>>,
         funcs: &mut CapVec<Callee<'_>>,
-    ) -> Result<(crate::front2::builtins_shim::Routines<'d>, blaze_lir::Verified<'v>), ParLtoErr> using alloc: Alloc<'_> {
-        let routines = Self::bind_finished(&view, bound, funcs)
+        alloc: Alloc<'_>,
+    ) -> Result<(crate::front2::builtins_shim::Routines<'d>, blaze_lir::Verified<'v>), ParLtoErr> {
+        let routines = Self::bind_finished(&view, bound, funcs, alloc)
             .map_err(|error| ParLtoErr::Record { symbol: symbol.0, error })?;
         let verified = verify(view)
             .map_err(|error| ParLtoErr::Verify { symbol: symbol.0, error })?;
@@ -4243,16 +4207,16 @@ impl CompileSession {
             if live_index.is_some() { Some(&mut record_live) } else { None },
         );
         let mut target_func_decls: SharedVec<(ItemKey, SharedVec<u8>)> = SharedVec::new_in(shared);
-        let mut seen_tf = with alloc = fn_alloc {
-            guard(CapSet::with_capacity(16), alloc)
+        let mut seen_tf = { let alloc = fn_alloc;
+            guard(CapSet::with_capacity(16, alloc), alloc)
         };
         let mut target_statics: SharedVec<ItemKey> = SharedVec::new_in(shared);
-        let mut seen_ts = with alloc = fn_alloc {
-            guard(CapSet::with_capacity(8), alloc)
+        let mut seen_ts = { let alloc = fn_alloc;
+            guard(CapSet::with_capacity(8, alloc), alloc)
         };
         let mut target_tls: SharedVec<ItemKey> = SharedVec::new_in(shared);
-        let mut seen_tt = with alloc = fn_alloc {
-            guard(CapSet::with_capacity(4), alloc)
+        let mut seen_tt = { let alloc = fn_alloc;
+            guard(CapSet::with_capacity(4, alloc), alloc)
         };
         let mut extra_walk_funcs: SharedVec<(Symbol, ItemKey, SharedVec<u8>)> =
             SharedVec::new_in(shared);
@@ -4263,7 +4227,7 @@ impl CompileSession {
         let mut check_target = |t: CodeTarget| match t.space {
             Space::Func => {
                 record_live(t.symbol);
-                if t.symbol == tls_getter || soft_float_set.0.contains(&t.symbol) || !(with alloc = fn_alloc { seen_tf.0.insert(t.symbol) }) {
+                if t.symbol == tls_getter || soft_float_set.0.contains(&t.symbol) || !({ let alloc = fn_alloc; seen_tf.0.insert(t.symbol, alloc) }) {
                     return;
                 }
                 let walk_row = walk_sym_index_ref.get(&t.symbol.0);
@@ -4287,7 +4251,7 @@ impl CompileSession {
                 } else {
                     (&mut seen_tt.0, &tls_by_sym.0, &mut target_tls, &mut extra_walk_tls)
                 };
-                if !(with alloc = fn_alloc { seen.insert(t.symbol) }) {
+                if !({ let alloc = fn_alloc; seen.insert(t.symbol, alloc) }) {
                     return;
                 }
                 let in_walk = walk_sym_index_ref.contains_key(&t.symbol.0);
@@ -4360,19 +4324,19 @@ fn emit_surviving_deferred_par<R: LtoRunner>(
             let mut resolved = LtoNames::reconstruct(
                 plan.symbol, &ib.c_text, &ib.funcs, &ib.c_statics.rows, &ib.statics, &ib.vtables, &ib.tls, fn_alloc,
             )?;
-            let (routines, verified) = with alloc = fn_alloc {
-                CompileSession::bind_lto(plan.symbol, ib.func.view(), bound_routines, &mut resolved.funcs)
+            let (routines, verified) = { let alloc = fn_alloc;
+                CompileSession::bind_lto(plan.symbol, ib.func.view(), bound_routines, &mut resolved.funcs, alloc)
             }?;
             let view = verified.view();
-            let mut decl_map = with alloc = fn_alloc {
-                guard(CapMap::<Symbol, (ItemKey, &[u8])>::with_capacity(ib.declared.len().max(8)), alloc)
+            let mut decl_map = { let alloc = fn_alloc;
+                guard(CapMap::<Symbol, (ItemKey, &[u8])>::with_capacity(ib.declared.len().max(8), alloc), alloc)
             };
             add_declarations(&mut decl_map.0, ib.declared.as_slice(), fn_alloc);
             let abi_opts = OptRecordAbiOpts {
                 is_hot: plan.emit_profile != EmitProfile::Fast,
                 ..OptRecordAbiOpts::for_machine(machine)
             };
-            let loop_heat = with alloc = fn_alloc { compute_loop_heat(view) };
+            let loop_heat = { let alloc = fn_alloc; compute_loop_heat(view, alloc) };
             let heat = plan.heat(view, Some(loop_heat));
             let (mut item, targets) = CompileSession::emit_lto(
                 plan, heat, SharedVec::new_in(shared), VtableData::copy(&ib.vtable_data, shared, fn_alloc).rows,
@@ -4455,8 +4419,8 @@ fn emit_single_body_item<F: FrontierView + ?Sized, K: ClobbersLookup + ?Sized>(
     let mut data = VtableData::copy(&orig.vtable_data, shared, fn_alloc);
     let mut tls = SharedVec::from_slice_in(&orig.tls, shared);
 
-    let mut decl_map = with alloc = fn_alloc {
-        guard(CapMap::<Symbol, (ItemKey, &[u8])>::with_capacity(orig.declared.len().saturating_mul(2).max(8)), alloc)
+    let mut decl_map = { let alloc = fn_alloc;
+        guard(CapMap::<Symbol, (ItemKey, &[u8])>::with_capacity(orig.declared.len().saturating_mul(2).max(8), alloc), alloc)
     };
     add_declarations(&mut decl_map.0, orig.declared.as_slice(), fn_alloc);
     let mut declaration_sources = guard(CapSet::new(), fn_alloc);
@@ -4654,8 +4618,8 @@ fn emit_single_body_item<F: FrontierView + ?Sized, K: ClobbersLookup + ?Sized>(
     };
     let final_view = rewritten.as_ref().map_or(input, |func| func.view());
 
-    let (routines, verified) = with alloc = fn_alloc {
-        CompileSession::bind_lto(orig.symbol, final_view, bound_routines, &mut resolved.funcs)
+    let (routines, verified) = { let alloc = fn_alloc;
+        CompileSession::bind_lto(orig.symbol, final_view, bound_routines, &mut resolved.funcs, alloc)
     }?;
     let view = verified.view();
     let escape_mask = if orig.force_emitted {
@@ -4688,7 +4652,7 @@ fn emit_single_body_item<F: FrontierView + ?Sized, K: ClobbersLookup + ?Sized>(
     } else if let Some(Some(cached_lh)) = pre_loop_heats_slice.get(b_idx).copied().filter(|_| !is_hot) {
         Some(cached_lh)
     } else {
-        Some(with alloc = fn_alloc { compute_loop_heat(view) })
+        Some({ let alloc = fn_alloc; compute_loop_heat(view, alloc) })
     };
     let pgo_w = if let Some(pgo) = batch_pgo_ref {
         pgo.body_weight(BodyId(orig.symbol.0))
@@ -4729,12 +4693,12 @@ fn emit_single_body_item<F: FrontierView + ?Sized, K: ClobbersLookup + ?Sized>(
         && !my_flags.has(NodeFlags::ROOT | NodeFlags::ADDR_TAKEN)
         && traps.is_empty();
     if can_defer_emit {
-        let mut seen_ib = with alloc = fn_alloc {
-            guard(CapSet::with_capacity(16), alloc)
+        let mut seen_ib = { let alloc = fn_alloc;
+            guard(CapSet::with_capacity(16, alloc), alloc)
         };
         let mut ib_decls: SharedVec<(ItemKey, SharedVec<u8>)> = SharedVec::new_in(shared);
         let mut push_ib_decl = |fsym: Symbol| {
-            if fsym == tls_getter || !(with alloc = fn_alloc { seen_ib.0.insert(fsym) }) {
+            if fsym == tls_getter || !({ let alloc = fn_alloc; seen_ib.0.insert(fsym, alloc) }) {
                 return;
             }
             if let Some(&(t, ns)) = decl_map.0.get(&fsym).or_else(|| {
@@ -4843,7 +4807,7 @@ fn emit_single_body_item<F: FrontierView + ?Sized, K: ClobbersLookup + ?Sized>(
                     && is_adj_reachable(adj_offsets_slice, adj_slice, orig.node_idx, c_node, max_adj_hops)
                 {
                     if let Some(clob) = clobbers_lookup.clobbers_of(c_node) {
-                        with alloc = fn_alloc { callee_clobbers_buf.0.push((place, clob)); }
+                        { let alloc = fn_alloc; callee_clobbers_buf.0.push((place, clob), alloc); }
                     }
                 }
             }
@@ -4851,7 +4815,7 @@ fn emit_single_body_item<F: FrontierView + ?Sized, K: ClobbersLookup + ?Sized>(
                 if origins_slice.get(c_bidx).and_then(|o| node_scc_slice.get(o.node_idx).copied()) == Some(my_scc)
                     && batch_abi_slice.get(c_bidx).is_some_and(|d| d.internal_fast)
                 {
-                    with alloc = fn_alloc { internal_fast_callees_buf.0.push(place); }
+                    { let alloc = fn_alloc; internal_fast_callees_buf.0.push(place, alloc); }
                 }
             }
         }
@@ -4883,7 +4847,7 @@ fn emit_single_body_item<F: FrontierView + ?Sized, K: ClobbersLookup + ?Sized>(
         }
         for f in funcs_owned.iter() {
             if let BuiltCallee::Symbol(fsym) = *f {
-                let inserted = with alloc = fn_alloc { targets.seen_tf.0.insert(fsym) };
+                let inserted = { let alloc = fn_alloc; targets.seen_tf.0.insert(fsym, alloc) };
                 if inserted {
                     if let Some(&(t, ns)) = decl_map.0.get(&fsym) {
                         ib_decls.push_in((t, SharedVec::from_slice_in(ns, shared)));
@@ -5149,10 +5113,10 @@ where
     C: ExportLtoCache,
 {
     let t_lir = cache.now_ns();
-    let (mut sources, mut body_bytes_est) = with alloc = alloc {
+    let (mut sources, mut body_bytes_est) = {
         (
-            Covariant::new(CapVec::from_elem(MissedLirSource::None, num_nodes), alloc),
-            Covariant::new(CapVec::from_elem(0, num_nodes), alloc),
+            Covariant::new(CapVec::from_elem(MissedLirSource::None, num_nodes, alloc), alloc),
+            Covariant::new(CapVec::from_elem(0, num_nodes, alloc), alloc),
         )
     };
     let mut fallback_slab = InMemoryLirSlab::with_rows_in(0, shared);
@@ -5203,7 +5167,7 @@ where
                     flags.has(NodeFlags::GENERIC) && !flags.has(NodeFlags::ROOT | NodeFlags::ADDR_TAKEN)
                 }) =>
                 {
-                    with alloc = alloc { fallback_nodes.0.push((u, true)); }
+                    fallback_nodes.0.push((u, true), alloc);
                 }
                 MissedLirSource::OptsInMemorySlab
                 | MissedLirSource::SyncInMemory
@@ -5216,9 +5180,7 @@ where
                     }
                 }
                 MissedLirSource::FallbackSlab => {
-                    with alloc = alloc {
-                        fallback_nodes.0.push((u, false));
-                    }
+                    fallback_nodes.0.push((u, false), alloc);
                 }
                 MissedLirSource::None => {
                     return Err(ExportLtoError::MissingBuiltLir {
@@ -5240,9 +5202,7 @@ where
                     *slot = u64::try_from(sz).unwrap_or(u64::MAX);
                 }
             } else {
-                with alloc = alloc {
-                    fallback_nodes.0.push((u, false));
-                }
+                fallback_nodes.0.push((u, false), alloc);
             }
         }
     }
@@ -5309,10 +5269,8 @@ where
             if let Some((key, buf)) = copied_raw {
                 raw_to_decode.push_in((u, row, key, buf));
             } else {
-                with alloc = alloc {
-                    missing_nodes.0.push(u);
-                    missing_rows.0.push(row);
-                }
+                missing_nodes.0.push(u, alloc);
+                missing_rows.0.push(row, alloc);
             }
         }
 
@@ -5374,8 +5332,8 @@ where
                 }
                 install(u, row, InMemoryBuiltLir { built, declared });
             }
-            with alloc = alloc {
-                put_owned_batch(cache, &lir_puts_owned);
+            {
+                put_owned_batch(cache, &lir_puts_owned, alloc);
             }
         }
     }
@@ -5401,10 +5359,8 @@ fn propagate_live_deps(
         if let Some(slot) = flags.get_mut(target) {
             if slot.has(NodeFlags::DEFERRED | NodeFlags::DEFERRED_CACHED) {
                 slot.set(NodeFlags::LIVE_AFTER_INLINE);
-                with alloc = alloc {
-                    if seen.insert(target) {
-                        worklist.push(target);
-                    }
+                if seen.insert(target, alloc) {
+                    worklist.push(target, alloc);
                 }
             }
         }
@@ -5451,22 +5407,20 @@ where
 {
     let t_defer = cache.now_ns();
     let mut live_worklist = guard(CapVec::new(), alloc);
-    let mut seen_live_prop = with alloc = alloc {
-        guard(CapSet::with_capacity(64), alloc)
+    let mut seen_live_prop = {
+        guard(CapSet::with_capacity(64, alloc), alloc)
     };
     for u in 0..num_nodes {
         let f = nodes.flags().get(u).copied().unwrap_or(NodeFlags::EMPTY);
         if f.has(NodeFlags::DEFERRED | NodeFlags::DEFERRED_CACHED)
             && f.has(NodeFlags::LIVE_AFTER_INLINE)
-            && (with alloc = alloc { seen_live_prop.0.insert(u) })
+            && ({ seen_live_prop.0.insert(u, alloc) })
         {
-            with alloc = alloc {
-                live_worklist.0.push(u);
-            }
+            live_worklist.0.push(u, alloc);
         }
     }
-    let mut loaded_ibs = with alloc = Alloc::from(shared) {
-        guard(CapMap::<usize, InlineBody>::with_capacity(64), alloc)
+    let mut loaded_ibs = { let alloc = Alloc::from(shared);
+        guard(CapMap::<usize, InlineBody>::with_capacity(64, alloc), alloc)
     };
     let load_deferred_ib = |u: usize,
                                 sym: Symbol,
@@ -5537,9 +5491,7 @@ where
                         let mut record_target = |_: ItemKey, n: &[u8]| {
                             let fsym = crate::symbols::fn_symbol_of_name(n);
                             if let Some(tu) = find_body_idx(node_by_sym, fsym.0) {
-                                with alloc = alloc {
-                                    newly_live.0.push(tu);
-                                }
+                                newly_live.0.push(tu, alloc);
                             }
                         };
                         hdr.each_target_func_decl(&mut record_target);
@@ -5571,8 +5523,8 @@ where
                 propagate_live_deps(
                     deps.as_slice(), nodes, dedup_rep_of, &mut seen_live_prop.0, &mut live_worklist.0, alloc,
                 );
-                with alloc = Alloc::from(shared) {
-                    loaded_ibs.0.insert(u, ib);
+                { let alloc = Alloc::from(shared);
+                    loaded_ibs.0.insert(u, ib, alloc);
                 }
             }
         }
@@ -5670,8 +5622,8 @@ where
                 extra_walk, out_rows, rep_emit_records, rep_needs_record, times, &mut surv_puts, shared,
             )?;
         }
-        with alloc = alloc {
-            put_owned_batch(cache, &surv_puts);
+        {
+            put_owned_batch(cache, &surv_puts, alloc);
         }
     }
     times.emit_ns = times.emit_ns.saturating_add(cache.now_ns().saturating_sub(t_defer));
@@ -5709,8 +5661,8 @@ where
     C: ExportLtoCache,
 {
     let num_sccs = sccs.len();
-    let mut scc_cached = with alloc = alloc {
-        guard(CapVec::<bool>::from_elem(false, num_sccs), alloc)
+    let mut scc_cached = {
+        guard(CapVec::<bool>::from_elem(false, num_sccs, alloc), alloc)
     };
     if num_sccs == 0 {
         return Ok(scc_cached);
@@ -5799,9 +5751,7 @@ where
                 if singleton {
                     touch(flags.has(NodeFlags::TOOLCHAIN), chosen_key);
                 } else {
-                    with alloc = alloc {
-                        cycle_hits.0.push((u, row, sym, flags, chosen_key));
-                    }
+                    cycle_hits.0.push((u, row, sym, flags, chosen_key), alloc);
                 }
             }
             for &(u, row, sym, flags, key) in cycle_hits.0.iter() {
@@ -6006,8 +5956,8 @@ fn compute_scc_depths<'a>(
     scc_callers: &[u32],
     alloc: Alloc<'a>,
 ) -> Guarded<'a, CapVec<u32>> {
-    let mut depths = with alloc = alloc {
-        guard(CapVec::<u32>::from_elem(0, num_sccs), alloc)
+    let mut depths = {
+        guard(CapVec::<u32>::from_elem(0, num_sccs, alloc), alloc)
     };
     for scc_idx in 0..num_sccs {
         let next_depth = depths.0.get(scc_idx).copied().unwrap_or(0).saturating_add(1);
@@ -6163,26 +6113,26 @@ fn pre_emit_dedup_missed_singletons<'a, R: LtoRunner>(
     shared: SharedAlloc<'static>,
     alloc: Alloc<'a>,
 ) -> Result<PreEmitDedupPlan<'a>, ExportLtoError> {
-    let mut rep_of = with alloc = alloc {
-        guard(CapVec::<Option<usize>>::from_elem(None, num_nodes), alloc)
+    let mut rep_of = {
+        guard(CapVec::<Option<usize>>::from_elem(None, num_nodes, alloc), alloc)
     };
-    let mut aliases_diff_sym = with alloc = alloc {
-        guard(CapVec::<bool>::from_elem(false, num_nodes), alloc)
+    let mut aliases_diff_sym = {
+        guard(CapVec::<bool>::from_elem(false, num_nodes, alloc), alloc)
     };
-    let mut rep_has_dups = with alloc = alloc {
-        guard(CapVec::<bool>::from_elem(false, num_nodes), alloc)
+    let mut rep_has_dups = {
+        guard(CapVec::<bool>::from_elem(false, num_nodes, alloc), alloc)
     };
-    let mut has_live_dup = with alloc = alloc {
-        guard(CapVec::<bool>::from_elem(false, num_nodes), alloc)
+    let mut has_live_dup = {
+        guard(CapVec::<bool>::from_elem(false, num_nodes, alloc), alloc)
     };
-    let mut scc_rep = with alloc = alloc {
-        guard(CapVec::<Option<usize>>::from_elem(None, num_sccs), alloc)
+    let mut scc_rep = {
+        guard(CapVec::<Option<usize>>::from_elem(None, num_sccs, alloc), alloc)
     };
 
     let abi = CompileSession::target_abi(machine.arch, machine.os);
     let mut shapes = ShapeStats::default();
-    let mut eligible = with alloc = alloc {
-        guard(CapVec::with_capacity(missed_nodes.len()), alloc)
+    let mut eligible = {
+        guard(CapVec::with_capacity(missed_nodes.len(), alloc), alloc)
     };
     for &u in missed_nodes {
         let (Some(&flags), Some(&scc), Some(&symbol), Some(&source), Some(&row)) = (
@@ -6223,9 +6173,7 @@ fn pre_emit_dedup_missed_singletons<'a, R: LtoRunner>(
             continue;
         }
         let instance = generic.then(|| (walk.tabled(row), walk.name(row)));
-        with alloc = alloc {
-            eligible.0.push((u, instance));
-        }
+        eligible.0.push((u, instance), alloc);
     }
 
     let mut folded_count = 0usize;
@@ -6250,9 +6198,7 @@ fn pre_emit_dedup_missed_singletons<'a, R: LtoRunner>(
             for &(u, instance) in eligible.0.iter() {
                 // A post-lower quotient always retains exact callee identities.
                 if instance.is_none() && matches!(rep_of.0.get(u), Some(None)) && depth(u).copied().unwrap_or(0) > 0 {
-                    with alloc = alloc {
-                        remaining.0.push((u, instance));
-                    }
+                    remaining.0.push((u, instance), alloc);
                 }
             }
             if remaining.0.len() < 2 {
@@ -6280,13 +6226,13 @@ fn pre_emit_dedup_missed_singletons<'a, R: LtoRunner>(
                     // General ICF deliberately drops self edges from its adjacency hash.
                     return None;
                 }
-                let mut adj_syms = with alloc = scratch {
-                    guard(CapVec::with_capacity(edges.len()), alloc)
+                let mut adj_syms = { let alloc = scratch;
+                    guard(CapVec::with_capacity(edges.len(), alloc), alloc)
                 };
                 for &callee_u32 in edges {
                     let &csym = node_symbols.get(u32_idx(callee_u32))?;
-                    with alloc = scratch {
-                        adj_syms.0.push(csym);
+                    { let alloc = scratch;
+                        adj_syms.0.push(csym, alloc);
                     }
                 }
                 let src = sources.get(u).copied().unwrap_or(MissedLirSource::None);
@@ -6341,8 +6287,8 @@ fn pre_emit_dedup_missed_singletons<'a, R: LtoRunner>(
             .map_err(ExportLtoError::Optimize)?;
 
         // The lowest-symbol representative can itself have rewritten a callee.
-        let mut best_by_digest = with alloc = alloc {
-            guard(CapMap::<[u8; 32], (usize, Symbol, bool)>::with_capacity(candidates.len()), alloc)
+        let mut best_by_digest = {
+            guard(CapMap::<[u8; 32], (usize, Symbol, bool)>::with_capacity(candidates.len(), alloc), alloc)
         };
         for (&(u, instance), h_opt) in candidates.iter().zip(hashes.iter()) {
             let Some(h) = h_opt else { continue };
@@ -6350,8 +6296,8 @@ fn pre_emit_dedup_missed_singletons<'a, R: LtoRunner>(
                 shapes.ineligible -= 1;
             }
             let Some(&sym) = node_symbols.get(u) else { continue };
-            with alloc = alloc {
-                let best = best_by_digest.0.entry(h.digest).or_insert((u, sym, h.used_alias));
+            {
+                let best = best_by_digest.0.entry(h.digest, alloc).or_insert((u, sym, h.used_alias));
                 if sym.0 < best.1.0 {
                     *best = (u, sym, h.used_alias);
                 }
@@ -6596,8 +6542,8 @@ fn materialize_dedup_duplicates<'a, C: ExportLtoCache>(
         }
     }
 
-    with alloc = alloc {
-        put_owned_batch(cache, &dedup_puts);
+    {
+        put_owned_batch(cache, &dedup_puts, alloc);
     }
     Ok(())
 }
@@ -6958,12 +6904,12 @@ fn execute_missed_scc<F: FrontierView + ClobbersLookup + ?Sized>(
         }
     };
     let lto_bodies: SharedVec<BatchLtoBody> = if hot_count == 0 {
-        let mut cold_indices = with alloc = scratch {
-            guard(CapVec::<usize>::with_capacity(bn), alloc)
+        let mut cold_indices = { let alloc = scratch;
+            guard(CapVec::<usize>::with_capacity(bn, alloc), alloc)
         };
         for b_idx in 0..bn {
-            with alloc = scratch {
-                cold_indices.0.push(b_idx);
+            { let alloc = scratch;
+                cold_indices.0.push(b_idx, alloc);
             }
         }
         let optimized_cold = optimize_cold(
@@ -6978,7 +6924,7 @@ fn execute_missed_scc<F: FrontierView + ClobbersLookup + ?Sized>(
     } else {
         let mut renumbered = guard(CapSet::<BodyId>::new(), scratch);
         if !is_thin {
-            with alloc = scratch {
+            { let alloc = scratch;
                 devirt_batch_cha_and_vtable(
                     mod_bodies.as_mut_slice(),
                     &mut renumbered.0,
@@ -6991,6 +6937,7 @@ fn execute_missed_scc<F: FrontierView + ClobbersLookup + ?Sized>(
                     scc_profiles.0.as_slice(),
                     dag_frontier,
                     shared,
+                    alloc,
                 )
                 .map_err(into_dag_scc_err)?;
             }
@@ -7037,12 +6984,12 @@ fn execute_missed_scc<F: FrontierView + ClobbersLookup + ?Sized>(
             Ok::<_, DagSccErr>(lto)
         };
         if hot_count == bn {
-            let mut hot_rows = with alloc = scratch {
-                guard(CapVec::<usize>::with_capacity(bn), alloc)
+            let mut hot_rows = { let alloc = scratch;
+                guard(CapVec::<usize>::with_capacity(bn, alloc), alloc)
             };
             for orig in scc_origins.iter() {
-                with alloc = scratch {
-                    hot_rows.0.push(orig.row);
+                { let alloc = scratch;
+                    hot_rows.0.push(orig.row, alloc);
                 }
             }
             let lto = optimize_hot(
@@ -7056,26 +7003,26 @@ fn execute_missed_scc<F: FrontierView + ClobbersLookup + ?Sized>(
             out
         } else {
             let mut hot_mod_bodies = OwnedVec::with_capacity_in(hot_count, scratch);
-            let mut hot_rows = with alloc = scratch {
-                guard(CapVec::<usize>::with_capacity(hot_count), alloc)
+            let mut hot_rows = { let alloc = scratch;
+                guard(CapVec::<usize>::with_capacity(hot_count, alloc), alloc)
             };
             let mut cold_batch_funcs: SharedVec<Option<blaze_lir::Func<SharedAlloc<'static>>>> =
                 SharedVec::with_capacity_in(bn, shared);
-            let mut cold_indices = with alloc = scratch {
-                guard(CapVec::<usize>::with_capacity(bn.saturating_sub(hot_count)), alloc)
+            let mut cold_indices = { let alloc = scratch;
+                guard(CapVec::<usize>::with_capacity(bn.saturating_sub(hot_count), alloc), alloc)
             };
             for (b_idx, ((mb, &profile), origin)) in mod_bodies.into_iter()
                 .zip(scc_profiles.0.iter()).zip(scc_origins.iter()).enumerate()
             {
                 if profile != EmitProfile::Fast {
                     hot_mod_bodies.push_in(mb);
-                    with alloc = scratch {
-                        hot_rows.0.push(origin.row);
+                    { let alloc = scratch;
+                        hot_rows.0.push(origin.row, alloc);
                     }
                     cold_batch_funcs.push_in(None);
                 } else {
-                    with alloc = scratch {
-                        cold_indices.0.push(b_idx);
+                    { let alloc = scratch;
+                        cold_indices.0.push(b_idx, alloc);
                     }
                     cold_batch_funcs.push_in(Some(mb.func));
                 }
@@ -7113,7 +7060,7 @@ fn execute_missed_scc<F: FrontierView + ClobbersLookup + ?Sized>(
     };
 
     let scc_abi_decisions = if is_thin {
-        with alloc = scratch {
+        { let alloc = scratch;
             guard(
                 CapVec::from_elem(
                     BatchFnAbiDecision {
@@ -7122,6 +7069,7 @@ fn execute_missed_scc<F: FrontierView + ClobbersLookup + ?Sized>(
                         internal_fast: false,
                     },
                     bn,
+                    alloc,
                 ),
                 alloc,
             )
@@ -7331,7 +7279,7 @@ fn absorb_emitted<'w, 'wa, 'a>(
 
     let out_row_idx = out_rows.len();
     if rep_needs_record.get(u).copied().unwrap_or(false) {
-        with alloc = Alloc::from(shared) {
+        { let alloc = Alloc::from(shared);
             rep_emit_records.insert(
                 u,
                 RepEmitRecord {
@@ -7342,6 +7290,7 @@ fn absorb_emitted<'w, 'wa, 'a>(
                     hot_callees: item.hot_callees,
                     force_emitted: item.force_emitted,
                 },
+                alloc,
             );
         }
     }
@@ -7460,13 +7409,13 @@ fn absorb_dag_scc_outputs<'w, 'wa, 'a, C: ExportLtoCache>(
                             <= MAX_FRONTIER_INLINE_BYTES
                         {
                             *frontier_bytes = frontier_bytes.saturating_add(ib.approx_bytes);
-                            with alloc = Alloc::from(shared) {
-                                frontier.insert(plan.symbol.0, ib);
+                            { let alloc = Alloc::from(shared);
+                                frontier.insert(plan.symbol.0, ib, alloc);
                             }
                         }
                         None
                     };
-                    with alloc = Alloc::from(shared) {
+                    { let alloc = Alloc::from(shared);
                         deferred_meta.insert(
                             u,
                             DeferredMeta {
@@ -7476,6 +7425,7 @@ fn absorb_dag_scc_outputs<'w, 'wa, 'a, C: ExportLtoCache>(
                                 post_lto_deps: d.post_lto_deps,
                                 unkeyed_ib,
                             },
+                            alloc,
                         );
                     }
                 }
@@ -7489,8 +7439,8 @@ fn absorb_dag_scc_outputs<'w, 'wa, 'a, C: ExportLtoCache>(
         }
     }
 
-    with alloc = alloc {
-        put_owned_batch(cache, &batch_puts_owned);
+    {
+        put_owned_batch(cache, &batch_puts_owned, alloc);
     }
     Ok((inline_ns, emit_ns))
 }
@@ -7571,16 +7521,14 @@ fn thin_summary_key(base_digest: [u8; 32], sym: Symbol, lir_key: [u8; 32]) -> [u
 
 fn build_singleton_sccs(num_nodes: usize, alloc: Alloc<'_>) -> Guarded<'_, SccOrder> {
     let mut order = guard(SccOrder { nodes: CapVec::new(), offsets: CapVec::new() }, alloc);
-    with alloc = alloc {
-        order.0.nodes.reserve(num_nodes);
-        order.0.offsets.reserve(num_nodes.saturating_add(1));
-        for u in 0..num_nodes {
-            let u_u32 = u.saturate::<u32>();
-            order.0.nodes.push(u_u32);
-            order.0.offsets.push(u_u32);
-        }
-        order.0.offsets.push(num_nodes.saturate::<u32>());
+    order.0.nodes.reserve(num_nodes, alloc);
+    order.0.offsets.reserve(num_nodes.saturating_add(1), alloc);
+    for u in 0..num_nodes {
+        let u_u32 = u.saturate::<u32>();
+        order.0.nodes.push(u_u32, alloc);
+        order.0.offsets.push(u_u32, alloc);
     }
+    order.0.offsets.push(num_nodes.saturate::<u32>(), alloc);
     order
 }
 
@@ -7605,8 +7553,8 @@ fn compute_thin_lto_keys<'a>(
     let node_symbols = nodes.symbols();
     let node_lir_keys = nodes.lir_keys();
     let node_flags = nodes.flags();
-    let mut lto_keys = with alloc = alloc {
-        guard(CapVec::from_elem(None, num_nodes), alloc)
+    let mut lto_keys = {
+        guard(CapVec::from_elem(None, num_nodes, alloc), alloc)
     };
     let Some(producer) = producer else {
         return lto_keys;
@@ -7641,9 +7589,7 @@ fn compute_thin_lto_keys<'a>(
             } else {
                 None
             };
-            with alloc = alloc {
-                direct_callees.0.push((csym, token));
-            }
+            direct_callees.0.push((csym, token), alloc);
         }
 
         let mut h = blaze_ids::Hasher::new(EXPORT_LTO_THIN_KEY_DOMAIN);
@@ -7685,14 +7631,14 @@ fn build_pre_inline_body(
     scratch: Alloc<'_>,
 ) -> InlineBody {
     let built = &im.built;
-    let mut seen = with alloc = scratch {
-        guard(CapSet::<Symbol>::with_capacity(im.declared.len().max(8)), alloc)
+    let mut seen = { let alloc = scratch;
+        guard(CapSet::<Symbol>::with_capacity(im.declared.len().max(8), alloc), alloc)
     };
     let mut declared: SharedVec<(ItemKey, SharedVec<u8>)> =
         SharedVec::with_capacity_in(im.declared.len(), shared);
     for (t, n) in im.declared.iter() {
         let fsym = crate::symbols::fn_symbol_of_name(n.as_slice());
-        if fsym != tls_getter && (with alloc = scratch { seen.0.insert(fsym) }) {
+        if fsym != tls_getter && ({ let alloc = scratch; seen.0.insert(fsym, alloc) }) {
             declared.push_in((*t, SharedVec::from_slice_in(n.as_slice(), shared)));
         }
     }
@@ -7781,9 +7727,7 @@ where
         };
         let src = prepared.sources.as_slice().get(u).copied().unwrap_or(MissedLirSource::None);
         if src == MissedLirSource::SyncMmap {
-            with alloc = alloc {
-                mmap_nodes.0.push((u, row));
-            }
+            mmap_nodes.0.push((u, row), alloc);
         } else {
             let sym = node_symbols.get(u).map_or([0; 32], |s| s.0);
             let im = reader.take(src, row, sym, node_lir_keys.get(u).copied().flatten())?;
@@ -7825,29 +7769,25 @@ struct SccCallers<'a> {
 impl<'a> SccCallers<'a> {
     fn from_edges(degrees: &[u32], edges: &[(u32, u32)], alloc: Alloc<'a>) -> Self {
         let num_sccs = degrees.len();
-        let mut scc_callers_offsets = with alloc = alloc {
-            guard(CapVec::<usize>::with_capacity(num_sccs.saturating_add(1)), alloc)
+        let mut scc_callers_offsets = {
+            guard(CapVec::<usize>::with_capacity(num_sccs.saturating_add(1), alloc), alloc)
         };
         let mut acc = 0usize;
         for &deg in degrees.iter() {
-            with alloc = alloc {
-                scc_callers_offsets.0.push(acc);
-            }
+            scc_callers_offsets.0.push(acc, alloc);
             acc = acc.saturating_add(u32_idx(deg));
         }
-        with alloc = alloc {
-            scc_callers_offsets.0.push(acc);
+        {
+            scc_callers_offsets.0.push(acc, alloc);
         }
-        let mut caller_cursor = with alloc = alloc {
-            guard(CapVec::<usize>::with_capacity(num_sccs), alloc)
+        let mut caller_cursor = {
+            guard(CapVec::<usize>::with_capacity(num_sccs, alloc), alloc)
         };
         if let Some(prefix) = scc_callers_offsets.0.get(..num_sccs) {
-            with alloc = alloc {
-                caller_cursor.0.extend_from_slice(prefix);
-            }
+            caller_cursor.0.extend_from_slice(prefix, alloc);
         }
-        let mut scc_callers = with alloc = alloc {
-            guard(CapVec::<u32>::from_elem(0, acc), alloc)
+        let mut scc_callers = {
+            guard(CapVec::<u32>::from_elem(0, acc, alloc), alloc)
         };
         for &(callee_scc, caller_scc) in edges.iter() {
             let cs = u32_idx(callee_scc);
@@ -7876,8 +7816,8 @@ fn mark_address_uses<'a>(
     // without a direct call edge in `adj`) so `compute_scc_lto_keys` folds all boundary flags
     // (Rule 21) and non-root, non-address-taken inlineable helpers can be deferred and
     // dead-stripped before machine-code emission.
-    let mut row_to_node = with alloc = alloc {
-        guard(CapVec::<u32>::from_elem(u32::MAX, walk.len()), alloc)
+    let mut row_to_node = {
+        guard(CapVec::<u32>::from_elem(u32::MAX, walk.len(), alloc), alloc)
     };
     {
         let (_, _, _, _, node_sccs, _, node_flags) = nodes.slab.columns_mut();
@@ -7933,12 +7873,12 @@ fn full_scc_callers<'a>(
     // Build the SCC dependency DAG (reverse CSR `scc_callers`, and cross-SCC caller refcounts)
     // in `O(V + E)` so continuous Kahn forward-wake execution dispatches SCCs with zero batch
     // barriers and upfront LPT critical-path priority.
-    let mut scc_caller_deg = with alloc = alloc {
-        guard(CapVec::<u32>::from_elem(0, num_sccs), alloc)
+    let mut scc_caller_deg = {
+        guard(CapVec::<u32>::from_elem(0, num_sccs, alloc), alloc)
     };
     let mut scc_rev_edges = guard(CapVec::<(u32, u32)>::new(), alloc);
-    let mut seen_callee_scc = with alloc = alloc {
-        guard(CapVec::<u32>::from_elem(u32::MAX, num_sccs), alloc)
+    let mut seen_callee_scc = {
+        guard(CapVec::<u32>::from_elem(u32::MAX, num_sccs, alloc), alloc)
     };
     {
         let (_, _, _, _, node_sccs, remaining_callers, _) = nodes.slab.columns_mut();
@@ -7960,9 +7900,7 @@ fn full_scc_callers<'a>(
                                     *d = d.saturating_add(1);
                                 }
                                 let cs_u32 = cs.saturate::<u32>();
-                                with alloc = alloc {
-                                    scc_rev_edges.0.push((cs_u32, scc_u32));
-                                }
+                                scc_rev_edges.0.push((cs_u32, scc_u32), alloc);
                             }
                         }
                     }
@@ -8008,8 +7946,8 @@ fn prepare_thin_schedule<'a, B: ExportLirBuilder, R: LtoRunner, C: ExportLtoCach
 ) -> Result<LtoSchedule<'a>, ExportLtoError> {
     let num_nodes = eligible_rows.len();
     let summary_base = producer_digest.map(|prod| thin_summary_base_digest(prod, opts));
-    let mut summary_keys = with alloc = alloc {
-        guard(CapVec::<Option<[u8; 32]>>::from_elem(None, num_nodes), alloc)
+    let mut summary_keys = {
+        guard(CapVec::<Option<[u8; 32]>>::from_elem(None, num_nodes, alloc), alloc)
     };
     if let Some(base) = summary_base {
         let syms = nodes.symbols();
@@ -8023,8 +7961,8 @@ fn prepare_thin_schedule<'a, B: ExportLirBuilder, R: LtoRunner, C: ExportLtoCach
         }
     }
 
-    let mut summaries = with alloc = alloc {
-        guard(CapVec::<Option<ThinNodeSummary>>::from_elem(None, num_nodes), alloc)
+    let mut summaries = {
+        guard(CapVec::<Option<ThinNodeSummary>>::from_elem(None, num_nodes, alloc), alloc)
     };
     let mut summary_missed_nodes = guard(CapVec::<usize>::new(), alloc);
 
@@ -8041,8 +7979,8 @@ fn prepare_thin_schedule<'a, B: ExportLirBuilder, R: LtoRunner, C: ExportLtoCach
                         *slot = Some(sum);
                     }
                 }
-                Ok(None) => with alloc = alloc {
-                    summary_missed_nodes.0.push(u);
+                Ok(None) => {
+                    summary_missed_nodes.0.push(u, alloc);
                 },
                 Err(key) => return Err(ExportLtoError::CorruptCache { what: "BLZTNS01", key }),
             }
@@ -8114,8 +8052,8 @@ fn prepare_thin_schedule<'a, B: ExportLirBuilder, R: LtoRunner, C: ExportLtoCach
                 }
             }
         }
-        with alloc = alloc {
-            put_owned_batch(cache, &encoded_summaries);
+        {
+            put_owned_batch(cache, &encoded_summaries, alloc);
         }
     }
     Ok(LtoSchedule::Thin { summaries, slab })
@@ -8184,7 +8122,7 @@ where
     // 1. Index eligible rows into ONE single-slab `NodeTable` SoA, extract zero-copy direct-call
     //    graph in parallel, run Tarjan SCCs, and partition SCCs into reverse-topological wavefront
     //    levels.
-    let mut nodes = with alloc = alloc { NodeTable::with_capacity(num_nodes) };
+    let mut nodes = { NodeTable::with_capacity(num_nodes, alloc) };
     let mut node_by_sym: SymIndexMap =
         Map::new(MapOpts { hasher: FixedState, alloc: shared, capacity: Some(num_nodes) });
 
@@ -8218,7 +8156,7 @@ where
                 }
             }
         }
-        with alloc = alloc {
+        {
             nodes.push(NodeRow {
                 symbol: sym,
                 lir_key: cache.lir_key(row, opts.machine),
@@ -8227,7 +8165,8 @@ where
                 scc: 0,
                 remaining_callers: 0,
                 flags,
-            });
+            },
+            alloc);
         }
     }
 
@@ -8246,27 +8185,21 @@ where
         .map_err(ExportLtoError::Optimize)?;
 
     let total_edges: usize = per_node_edges.iter().map(|edges| edges.len()).sum();
-    let mut adj_offsets = with alloc = alloc {
-        guard(CapVec::<u32>::with_capacity(num_nodes.saturating_add(1)), alloc)
+    let mut adj_offsets = {
+        guard(CapVec::<u32>::with_capacity(num_nodes.saturating_add(1), alloc), alloc)
     };
-    let mut adj = with alloc = alloc {
-        guard(CapVec::<u32>::with_capacity(total_edges), alloc)
+    let mut adj = {
+        guard(CapVec::<u32>::with_capacity(total_edges, alloc), alloc)
     };
-    with alloc = alloc {
-        adj_offsets.0.push(0);
-    }
+    adj_offsets.0.push(0, alloc);
     for edges in per_node_edges.iter() {
-        with alloc = alloc {
-            adj.0.extend_from_slice(edges.as_slice());
-        }
+        adj.0.extend_from_slice(edges.as_slice(), alloc);
         let off = u32::try_from(adj.0.len()).map_err(|_| ExportLtoError::BadRef {
             symbol: [0u8; 32],
             what: "all-crate call graph CSR offset",
             ref_id: 0,
         })?;
-        with alloc = alloc {
-            adj_offsets.0.push(off);
-        }
+        adj_offsets.0.push(off, alloc);
     }
     drop(per_node_edges);
 
@@ -8348,27 +8281,27 @@ where
     // LTO emit workers verify every emitted `bzcode10` / `DatumView` target and backfill
     // binary-independent `target_func_decls` BEFORE encoding `BLZOLT01` (zero serial target
     // verification or `BLZOLT01` re-encoding on the coordinator thread, Rule 16).
-    let mut walk_sym_index = with alloc = Alloc::from(shared) {
-        guard(CapMap::<[u8; 32], usize>::with_capacity(walk.len()), alloc)
+    let mut walk_sym_index = { let alloc = Alloc::from(shared);
+        guard(CapMap::<[u8; 32], usize>::with_capacity(walk.len(), alloc), alloc)
     };
     let mut walk_func_decls: SharedVec<(ItemKey, &[u8])> =
         SharedVec::with_capacity_in(walk.len(), shared);
     for r in 0..walk.len() {
-        with alloc = Alloc::from(shared) {
-            walk_sym_index.0.insert(walk.symbol(r).0, r);
+        { let alloc = Alloc::from(shared);
+            walk_sym_index.0.insert(walk.symbol(r).0, r, alloc);
         }
         walk_func_decls.push_in((walk.tabled(r), walk.name(r)));
     }
     let walk_sym_index_ref = &walk_sym_index.0;
     let walk_func_decls_slice = walk_func_decls.as_slice();
 
-    let mut frontier = with alloc = Alloc::from(shared) {
-        guard(CapMap::<[u8; 32], InlineBody>::with_capacity(if is_thin { 0 } else { 1024 }), alloc)
+    let mut frontier = { let alloc = Alloc::from(shared);
+        guard(CapMap::<[u8; 32], InlineBody>::with_capacity(if is_thin { 0 } else { 1024 }, alloc), alloc)
     };
     let mut frontier_bytes = 0usize;
 
-    let mut deferred_meta = with alloc = Alloc::from(shared) {
-        guard(CapMap::<usize, DeferredMeta>::with_capacity(if is_thin { 0 } else { 256 }), alloc)
+    let mut deferred_meta = { let alloc = Alloc::from(shared);
+        guard(CapMap::<usize, DeferredMeta>::with_capacity(if is_thin { 0 } else { 256 }, alloc), alloc)
     };
     let mut deferred_cached_nodes: SharedVec<usize> = SharedVec::new_in(shared);
 
@@ -8419,8 +8352,8 @@ where
     )?;
 
     let mut dedup_plan: Option<PreEmitDedupPlan<'a>> = None;
-    let mut rep_emit_records = with alloc = Alloc::from(shared) {
-        guard(CapMap::<usize, RepEmitRecord>::with_capacity(if is_thin { 0 } else { 64 }), alloc)
+    let mut rep_emit_records = { let alloc = Alloc::from(shared);
+        guard(CapMap::<usize, RepEmitRecord>::with_capacity(if is_thin { 0 } else { 64 }, alloc), alloc)
     };
 
     if is_thin {
@@ -8432,9 +8365,7 @@ where
         for scc_idx in 0..num_sccs {
             if !scc_cached.0.get(scc_idx).copied().unwrap_or(false) {
                 for &node_u32 in sccs.component(scc_idx) {
-                    with alloc = alloc {
-                        missed_nodes.0.push(u32_idx(node_u32));
-                    }
+                    missed_nodes.0.push(u32_idx(node_u32), alloc);
                 }
             }
         }
@@ -8455,8 +8386,8 @@ where
             LtoSchedule::Thin { summaries, slab } => {
                 let adj_offsets = adj_offsets.0.as_slice();
                 let adj = adj.0.as_slice();
-                let mut needed_callee_mark = with alloc = alloc {
-                    guard(CapVec::<bool>::from_elem(false, num_nodes), alloc)
+                let mut needed_callee_mark = {
+                    guard(CapVec::<bool>::from_elem(false, num_nodes, alloc), alloc)
                 };
                 let mut needed_callees = guard(CapVec::<usize>::new(), alloc);
                 for &u in missed_nodes.0.iter() {
@@ -8466,9 +8397,7 @@ where
                             if let Some(mark) = needed_callee_mark.0.get_mut(v) {
                                 if !*mark {
                                     *mark = true;
-                                    with alloc = alloc {
-                                        needed_callees.0.push(v);
-                                    }
+                                    needed_callees.0.push(v, alloc);
                                 }
                             }
                         }
@@ -8479,8 +8408,8 @@ where
                 drop(summaries);
                 let mut thin_lir_slab = slab.unwrap_or_else(|| InMemoryLirSlab::with_rows_in(walk.len(), shared));
                 let mut extra_to_load = guard(CapVec::<usize>::new(), alloc);
-                let mut seen_load = with alloc = alloc {
-                    guard(CapVec::<bool>::from_elem(false, num_nodes), alloc)
+                let mut seen_load = {
+                    guard(CapVec::<bool>::from_elem(false, num_nodes, alloc), alloc)
                 };
                 for &u in missed_nodes.0.iter().chain(needed_callees.0.iter()) {
                     let Some(&row) = eligible_rows.get(u) else {
@@ -8490,9 +8419,7 @@ where
                         if let Some(slot) = seen_load.0.get_mut(u) {
                             if !*slot {
                                 *slot = true;
-                                with alloc = alloc {
-                                    extra_to_load.0.push(u);
-                                }
+                                extra_to_load.0.push(u, alloc);
                             }
                         }
                     }
@@ -8522,8 +8449,8 @@ where
 
                 // Build immutable pre-inline `InlineBody` frontier for direct inlineable callees of missed
                 // functions BEFORE missed workers `take` their own `BuiltLir` from `thin_lir_slab`.
-                let mut thin_frontier_map = with alloc = Alloc::from(shared) {
-                    guard(CapMap::<[u8; 32], InlineBody>::with_capacity(needed_callees.0.len().max(16)), alloc)
+                let mut thin_frontier_map = { let alloc = Alloc::from(shared);
+                    guard(CapMap::<[u8; 32], InlineBody>::with_capacity(needed_callees.0.len().max(16), alloc), alloc)
                 };
                 if !needed_callees.0.is_empty() {
                     let callees_slice = needed_callees.0.as_slice();
@@ -8541,8 +8468,8 @@ where
                         })
                         .map_err(ExportLtoError::Optimize)?;
                     for item in built_ibs.into_iter().flatten() {
-                        with alloc = Alloc::from(shared) {
-                            thin_frontier_map.0.insert(item.0, item.1);
+                        { let alloc = Alloc::from(shared);
+                            thin_frontier_map.0.insert(item.0, item.1, alloc);
                         }
                     }
                 }
@@ -8552,8 +8479,8 @@ where
                 // queue is reduced; materialization restores every output row.
                 // Thin keys ignore boundary flags, so warm hits need no scan.
                 mark_address_uses(walk, eligible_rows, &mut nodes, adj_offsets, adj, alloc);
-                let lir_sources = with alloc = alloc {
-                    guard(CapVec::<MissedLirSource>::from_elem(MissedLirSource::FallbackSlab, num_nodes), alloc)
+                let lir_sources = {
+                    guard(CapVec::<MissedLirSource>::from_elem(MissedLirSource::FallbackSlab, num_nodes, alloc), alloc)
                 };
                 let plan = pre_emit_dedup_missed_singletons(
                     walk, machine, missed_nodes.0.as_slice(), num_nodes, num_sccs, eligible_rows,
@@ -8562,8 +8489,8 @@ where
                 )?;
                 // Sort missed nodes heaviest-first (LPT) for optimal parallel load balance, then remap
                 // outputs back to exact ascending node index order for bit-deterministic persistence.
-                let mut lpt_missed = with alloc = alloc {
-                    guard(CapVec::<(usize, usize)>::with_capacity(missed_nodes.0.len()), alloc)
+                let mut lpt_missed = {
+                    guard(CapVec::<(usize, usize)>::with_capacity(missed_nodes.0.len(), alloc), alloc)
                 };
                 for (pos, &u) in missed_nodes.0.iter().enumerate() {
                     if plan.rep_of.0.get(u).ok_or(ExportLtoError::DecodeRecord {
@@ -8576,9 +8503,7 @@ where
                         .get(u)
                         .and_then(|&row| thin_lir_slab.size_hint(row))
                         .unwrap_or(1);
-                    with alloc = alloc {
-                        lpt_missed.0.push((pos, est));
-                    }
+                    lpt_missed.0.push((pos, est), alloc);
                 }
                 lpt_missed.0.sort_unstable_by(|&(pa, ea), &(pb, eb)| eb.cmp(&ea).then_with(|| pa.cmp(&pb)));
 
@@ -8693,8 +8618,8 @@ where
                     if plan.folded_count == 0 {
                         reverse
                     } else {
-                        let mut rev_pairs = with alloc = alloc {
-                            guard(CapVec::<(u32, u32)>::with_capacity(reverse.callers.0.len()), alloc)
+                        let mut rev_pairs = {
+                            guard(CapVec::<(u32, u32)>::with_capacity(reverse.callers.0.len(), alloc), alloc)
                         };
                         for cs in 0..num_sccs {
                             let eff_cs = plan.scc_rep.0.get(cs).copied().flatten().unwrap_or(cs);
@@ -8707,16 +8632,14 @@ where
                                     continue;
                                 }
                                 if eff_cs != caller {
-                                    with alloc = alloc {
-                                        rev_pairs.0.push((eff_cs.saturate::<u32>(), caller_u32));
-                                    }
+                                    rev_pairs.0.push((eff_cs.saturate::<u32>(), caller_u32), alloc);
                                 }
                             }
                         }
                         rev_pairs.0.sort_unstable();
                         dedup_sorted(&mut rev_pairs.0);
-                        let mut deg = with alloc = alloc {
-                            guard(CapVec::<u32>::from_elem(0, num_sccs), alloc)
+                        let mut deg = {
+                            guard(CapVec::<u32>::from_elem(0, num_sccs, alloc), alloc)
                         };
                         for &(callee_u32, _) in rev_pairs.0.iter() {
                             if let Some(d) = deg.0.get_mut(u32_idx(callee_u32)) {
@@ -8734,8 +8657,8 @@ where
                     !scc_cached.0.get(scc_idx).copied().unwrap_or(false)
                         && plan.scc_rep.0.get(scc_idx).copied().flatten().is_none()
                 };
-                let mut has_missed_descendant = with alloc = alloc {
-                    guard(CapVec::<bool>::from_elem(false, num_sccs), alloc)
+                let mut has_missed_descendant = {
+                    guard(CapVec::<bool>::from_elem(false, num_sccs, alloc), alloc)
                 };
                 for cs in 0..num_sccs {
                     if is_active_miss(cs) || has_missed_descendant.0.get(cs).copied().unwrap_or(false) {
@@ -8748,8 +8671,8 @@ where
                         }
                     }
                 }
-                let mut has_missed_ancestor = with alloc = alloc {
-                    guard(CapVec::<bool>::from_elem(false, num_sccs), alloc)
+                let mut has_missed_ancestor = {
+                    guard(CapVec::<bool>::from_elem(false, num_sccs, alloc), alloc)
                 };
                 for cs in (0..num_sccs).rev() {
                     let start = eff_callers_offsets.get(cs).copied().unwrap_or(0);
@@ -8771,11 +8694,11 @@ where
                     }
                 }
 
-                let mut active_to_scc = with alloc = alloc {
-                    guard(CapVec::<usize>::with_capacity(rebuilt_sccs), alloc)
+                let mut active_to_scc = {
+                    guard(CapVec::<usize>::with_capacity(rebuilt_sccs, alloc), alloc)
                 };
-                let mut scc_to_active = with alloc = alloc {
-                    guard(CapVec::<u32>::from_elem(u32::MAX, num_sccs), alloc)
+                let mut scc_to_active = {
+                    guard(CapVec::<u32>::from_elem(u32::MAX, num_sccs, alloc), alloc)
                 };
                 let mut cached_callee_seeds = guard(CapVec::<Symbol>::new(), alloc);
                 for scc_idx in 0..num_sccs {
@@ -8786,9 +8709,7 @@ where
                         && has_missed_ancestor.0.get(scc_idx).copied().unwrap_or(false);
                     if active_miss || is_relay {
                         let active_id = active_to_scc.0.len().saturate::<u32>();
-                        with alloc = alloc {
-                            active_to_scc.0.push(scc_idx);
-                        }
+                        active_to_scc.0.push(scc_idx, alloc);
                         if let Some(slot) = scc_to_active.0.get_mut(scc_idx) {
                             *slot = active_id;
                         }
@@ -8804,9 +8725,7 @@ where
                                     && nodes.flags().get(callee_idx).is_some_and(|f| f.has(NodeFlags::HAS_INLINE_BODY))
                                 {
                                     if let Some(&csym) = nodes.symbols().get(callee_idx) {
-                                        with alloc = alloc {
-                                            cached_callee_seeds.0.push(csym);
-                                        }
+                                        cached_callee_seeds.0.push(csym, alloc);
                                     }
                                 }
                             }
@@ -8861,36 +8780,30 @@ where
                 );
 
                 let active_count = active_to_scc.0.len();
-                let mut dag_deps_count = with alloc = alloc {
-                    guard(CapVec::<u32>::from_elem(0, active_count), alloc)
+                let mut dag_deps_count = {
+                    guard(CapVec::<u32>::from_elem(0, active_count, alloc), alloc)
                 };
-                let mut dag_dependents_offsets = with alloc = alloc {
-                    guard(CapVec::<u32>::with_capacity(active_count.saturating_add(1)), alloc)
+                let mut dag_dependents_offsets = {
+                    guard(CapVec::<u32>::with_capacity(active_count.saturating_add(1), alloc), alloc)
                 };
                 let mut dag_dependents = guard(CapVec::<u32>::new(), alloc);
-                let mut dag_priorities = with alloc = alloc {
-                    guard(CapVec::<u64>::with_capacity(active_count), alloc)
+                let mut dag_priorities = {
+                    guard(CapVec::<u64>::with_capacity(active_count, alloc), alloc)
                 };
                 for &scc_idx in active_to_scc.0.iter() {
-                    with alloc = alloc {
-                        dag_priorities.0.push(scc_priorities.0.get(scc_idx).copied().unwrap_or(1));
-                    }
+                    dag_priorities.0.push(scc_priorities.0.get(scc_idx).copied().unwrap_or(1), alloc);
                     let off = u32::try_from(dag_dependents.0.len()).map_err(|_| ExportLtoError::BadRef {
                         symbol: [0u8; 32],
                         what: "LTO Kahn DAG dependents CSR offset",
                         ref_id: 0,
                     })?;
-                    with alloc = alloc {
-                        dag_dependents_offsets.0.push(off);
-                    }
+                    dag_dependents_offsets.0.push(off, alloc);
                     let c_start = eff_callers_offsets.get(scc_idx).copied().unwrap_or(0);
                     let c_end = eff_callers_offsets.get(scc_idx.saturating_add(1)).copied().unwrap_or(c_start);
                     for &caller_u32 in eff_callers.get(c_start..c_end).unwrap_or(&[]) {
                         let caller_active = scc_to_active.0.get(u32_idx(caller_u32)).copied().unwrap_or(u32::MAX);
                         if caller_active != u32::MAX {
-                            with alloc = alloc {
-                                dag_dependents.0.push(caller_active);
-                            }
+                            dag_dependents.0.push(caller_active, alloc);
                             if let Some(dep_slot) = dag_deps_count.0.get_mut(u32_idx(caller_active)) {
                                 *dep_slot = dep_slot.saturating_add(1);
                             }
@@ -8902,9 +8815,7 @@ where
                     what: "LTO Kahn DAG dependents CSR end offset",
                     ref_id: 0,
                 })?;
-                with alloc = alloc {
-                    dag_dependents_offsets.0.push(final_off);
-                }
+                dag_dependents_offsets.0.push(final_off, alloc);
 
                 // Stage C: Execute ALL active missed SCCs in ONE continuous Kahn forward-wake `runner.par_dag`
                 // pass — ZERO batch barriers! As soon as any SCC finishes, dependents wake immediately
@@ -9206,9 +9117,9 @@ where
         is_workspace,
         is_toolchain,
         |_| false,
-        |row, node_by_sym, out, scratch| with alloc = scratch {
+        |row, node_by_sym, out, scratch| { let alloc = scratch;
             if let Some(rec_bytes) = code_record_of(row) {
-                extract_direct_calls(rec_bytes, arch, node_by_sym, out);
+                extract_direct_calls(rec_bytes, arch, node_by_sym, out, alloc);
             }
         },
         lir_builder,
@@ -9342,21 +9253,17 @@ mod tests {
         let drop_glue = Symbol([2; 32]);
         let method = Symbol([3; 32]);
         let mut datum = Datum::new_in(Place::ReadOnly, 3, alloc);
-        with alloc = alloc {
-            datum.bytes.extend_from_slice(&[0; 32]);
-            // Even a function relocation in a size or alignment word is not callable.
-            for (at, symbol) in [(0, drop_glue), (8, method), (16, method), (24, method)] {
-                let target = datum.target(CodeTarget { space: Space::Func, symbol });
-                datum.words.push(Word { at, target, addend: 0 });
-            }
+        datum.bytes.extend_from_slice(&[0; 32], alloc);
+        // Even a function relocation in a size or alignment word is not callable.
+        for (at, symbol) in [(0, drop_glue), (8, method), (16, method), (24, method)] {
+            let target = datum.target(CodeTarget { space: Space::Func, symbol });
+            datum.words.push(Word { at, target, addend: 0 }, alloc);
         }
         let mut bytes = guard(CapVec::new(), alloc);
         crate::must_ok(datum.seal(), "seal vtable datum").encode(&mut (&mut bytes.0, alloc));
         let mut exact = guard(CapVec::new(), alloc);
         let mut dynamic = guard(CapVec::new(), alloc);
-        with alloc = alloc {
-            crate::must_ok(absorb_vtable(64, table, bytes.0.as_slice(), &mut exact.0, &mut dynamic.0), "absorb vtable");
-        }
+        crate::must_ok(absorb_vtable(64, table, bytes.0.as_slice(), &mut exact.0, &mut dynamic.0, alloc), "absorb vtable");
         let first = crate::must_some(VtableMethodOffset::from_slot_index(64, 0), "valid vtable slot");
         assert_eq!(exact.0.as_slice(), &[
             (table, VtableSlotOffset::DropInPlace, drop_glue),
@@ -9656,20 +9563,20 @@ mod tests {
         let t_tail = rec.target(CodeTarget { space: Space::Func, symbol: walk.symbol(r_tail) });
         let t_addr = rec.target(CodeTarget { space: Space::Func, symbol: walk.symbol(r_addr) });
         // 0: direct call (adrp x16; ldr x16, [x16]; blr x16)
-        rec.code.extend_from_slice(&0x9000_0010u32.to_le_bytes());
-        rec.code.extend_from_slice(&0xF940_0210u32.to_le_bytes());
-        rec.code.extend_from_slice(&0xD63F_0200u32.to_le_bytes());
+        rec.code.extend_from_slice(&0x9000_0010u32.to_le_bytes(), alloc);
+        rec.code.extend_from_slice(&0xF940_0210u32.to_le_bytes(), alloc);
+        rec.code.extend_from_slice(&0xD63F_0200u32.to_le_bytes(), alloc);
         // 12: tail call (adrp x16; ldr x16, [x16]; br x16)
-        rec.code.extend_from_slice(&0x9000_0010u32.to_le_bytes());
-        rec.code.extend_from_slice(&0xF940_0210u32.to_le_bytes());
-        rec.code.extend_from_slice(&0xD61F_0200u32.to_le_bytes());
+        rec.code.extend_from_slice(&0x9000_0010u32.to_le_bytes(), alloc);
+        rec.code.extend_from_slice(&0xF940_0210u32.to_le_bytes(), alloc);
+        rec.code.extend_from_slice(&0xD61F_0200u32.to_le_bytes(), alloc);
         // 24: FuncAddr load into x0 followed by ret (NOT a direct call!)
-        rec.code.extend_from_slice(&0x9000_0000u32.to_le_bytes());
-        rec.code.extend_from_slice(&0xF940_0000u32.to_le_bytes());
-        rec.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes());
+        rec.code.extend_from_slice(&0x9000_0000u32.to_le_bytes(), alloc);
+        rec.code.extend_from_slice(&0xF940_0000u32.to_le_bytes(), alloc);
+        rec.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc);
         for (at, target) in [(0u32, t_call), (12, t_tail), (24, t_addr)] {
-            rec.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 });
-            rec.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 });
+            rec.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 }, alloc);
+            rec.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 }, alloc);
         }
         crate::must_ok(declare(&mut rec, &BasicDeclares), "declare");
         let sealed = crate::must_ok(seal(rec), "seal");
@@ -9684,7 +9591,7 @@ mod tests {
         node_by_sym.insert(walk.symbol(r_tail).0, 1);
         node_by_sym.insert(walk.symbol(r_addr).0, 2);
         let mut out = guard(CapVec::new(), alloc);
-        with alloc = alloc { extract_direct_calls(bytes.as_slice(), Arch::Arm64, &node_by_sym, &mut out.0); }
+        extract_direct_calls(bytes.as_slice(), Arch::Arm64, &node_by_sym, &mut out.0, alloc);
         assert_eq!(out.0.as_slice(), &[0, 1], "must capture Call and br x16 TailCall, excluding FuncAddr");
     }
 
@@ -9708,7 +9615,7 @@ mod tests {
             }
         }
         let make_nodes = |lirs: [Option<[u8; 32]>; 3], ext: [bool; 3]| {
-            let mut tbl = with alloc = alloc { NodeTable::with_capacity(3) };
+            let mut tbl = { NodeTable::with_capacity(3, alloc) };
             for i in 0..3 {
                 let mut flags = NodeFlags::EMPTY;
                 if is_ws[i] {
@@ -9720,7 +9627,7 @@ mod tests {
                 if ext[i] {
                     flags.set(NodeFlags::EXTERNAL_REF);
                 }
-                with alloc = alloc {
+                {
                     tbl.push(NodeRow {
                         symbol: syms[i],
                         lir_key: lirs[i],
@@ -9729,7 +9636,8 @@ mod tests {
                         scc: node_scc[i],
                         remaining_callers: 0,
                         flags,
-                    });
+                    },
+                    alloc);
                 }
             }
             tbl
@@ -9883,8 +9791,8 @@ mod tests {
         ) -> Result<Vec<(BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow, SharedAlloc<'static>>), SharedAlloc<'static>>, ExportLtoError> {
             let mut out = Vec::with_capacity_in(rows.len(), shared);
             for &r in rows {
-                with alloc = self.built_rows.1 {
-                    self.built_rows.0.push(r);
+                { let alloc = self.built_rows.1;
+                    self.built_rows.0.push(r, alloc);
                 }
                 let pair = match r {
                     0 => self.caller(self.outer, self.main_bump),
@@ -9961,13 +9869,13 @@ mod tests {
             let mut rec = Emitted::new_in(alloc);
             if let Some(c) = callee {
                 let t = rec.target(CodeTarget { space: Space::Func, symbol: c });
-                rec.code.extend_from_slice(&0x9000_0010u32.to_le_bytes());
-                rec.code.extend_from_slice(&0xF940_0210u32.to_le_bytes());
-                rec.code.extend_from_slice(&0xD63F_0200u32.to_le_bytes());
-                rec.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::GotPage21, target: t, addend: 0 });
-                rec.relocs.push(Reloc { at: 4, in_relro: false, kind: RelocKind::GotPageOff12, target: t, addend: 0 });
+                rec.code.extend_from_slice(&0x9000_0010u32.to_le_bytes(), alloc);
+                rec.code.extend_from_slice(&0xF940_0210u32.to_le_bytes(), alloc);
+                rec.code.extend_from_slice(&0xD63F_0200u32.to_le_bytes(), alloc);
+                rec.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::GotPage21, target: t, addend: 0 }, alloc);
+                rec.relocs.push(Reloc { at: 4, in_relro: false, kind: RelocKind::GotPageOff12, target: t, addend: 0 }, alloc);
             }
-            rec.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes());
+            rec.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc);
             crate::must_ok(declare(&mut rec, &BasicDeclares), "declare");
             let sealed = crate::must_ok(seal(rec), "seal");
             let mut tmp = crate::code_records::EncodedRecord::new_in(alloc);
@@ -10230,11 +10138,11 @@ mod tests {
         opts.machine = arm64_machine();
         let mut builder = TwoBuilder { build_ws: &build_ws_lir, build_cold: &build_cold_lir };
 
-        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, scratch: Alloc<'_>| with alloc = scratch {
+        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, scratch: Alloc<'_>| { let alloc = scratch;
             if row == r_ws {
                 if let Some(&idx) = node_by_sym.get(&sym_cold.0) {
                     if let Ok(u) = u32::try_from(idx) {
-                        out.push(u);
+                        out.push(u, alloc);
                     }
                 }
             }
@@ -10389,9 +10297,7 @@ mod tests {
             }), "intern type");
             let args = crate::must_ok(tys.intern_list(&[ptr]), "intern arguments");
             let mut name = guard(CapVec::new(), alloc);
-            with alloc = alloc {
-                crate::must_ok(crate::symbols::encode_instance_into(owner, args, tys.view(), &mut name.0), "encode instance");
-            }
+            crate::must_ok(crate::symbols::encode_instance_into(owner, args, tys.view(), &mut name.0, alloc), "encode instance");
             crate::must_some(quotient_arguments(&name.0, owner, alloc), "read quotient arguments")
         };
         let owner = ItemKey(21);
@@ -10417,9 +10323,7 @@ mod tests {
             let ptr = crate::must_ok(tys.intern(PNode::Ptr(Mutbl::Not, inner)), "intern type");
             let args = crate::must_ok(tys.intern_list(&[ptr]), "intern arguments");
             let mut name = guard(CapVec::new(), alloc);
-            with alloc = alloc {
-                crate::must_ok(crate::symbols::encode_instance_into(owner, args, tys.view(), &mut name.0), "encode instance");
-            }
+            crate::must_ok(crate::symbols::encode_instance_into(owner, args, tys.view(), &mut name.0, alloc), "encode instance");
             crate::must_ok(walk.root_from::<()>(root, (owner, &name.0), 8), "register LTO row")
         });
         let identity = |_| {
@@ -10490,13 +10394,11 @@ mod tests {
         let adj_offsets = [0u32, 2, 3, 4, 5, 5, 5];
         let adj = [4u32, 5, 4, 3, 2];
         let sccs = super::Covariant::new(tarjan_sccs(6, &adj_offsets, &adj, alloc), alloc);
-        let mut scc_ids = with alloc = alloc {
-            guard(CapVec::<usize>::with_capacity(sccs.len()), alloc)
+        let mut scc_ids = {
+            guard(CapVec::<usize>::with_capacity(sccs.len(), alloc), alloc)
         };
         for s in 0..sccs.len() {
-            with alloc = alloc {
-                scc_ids.0.push(s);
-            }
+            scc_ids.0.push(s, alloc);
         }
         lpt_sort_missed_sccs(scc_ids.0.as_mut_slice(), &sccs, &adj_offsets);
         // Verify monotonically non-increasing `(out_degree, comp_len)` and ascending `scc_idx` on ties.
@@ -10662,22 +10564,21 @@ mod tests {
                 node_scc[blaze_own::blaze_int::idx(n)] = crate::must_ok(u32::try_from(scc_idx), "small test graph");
             }
         }
-        let mut nodes = with alloc = alloc { NodeTable::with_capacity(2) };
+        let mut nodes = { NodeTable::with_capacity(2, alloc) };
         for i in 0..2 {
             let mut flags = NodeFlags::EMPTY;
             flags.set(NodeFlags::WORKSPACE);
             flags.set(NodeFlags::EXTERNAL_REF);
-            with alloc = alloc {
-                nodes.push(NodeRow {
-                    symbol: syms[i],
-                    lir_key: Some([0xA0 + crate::must_ok(u8::try_from(i), "two symbols"); 32]),
-                    clobbers: CallClobbers::C_ABI_ARM64,
-                    escape_mask: u64::MAX,
-                    scc: node_scc[i],
-                    remaining_callers: 0,
-                    flags,
-                });
-            }
+            nodes.push(NodeRow {
+                symbol: syms[i],
+                lir_key: Some([0xA0 + crate::must_ok(u8::try_from(i), "two symbols"); 32]),
+                clobbers: CallClobbers::C_ABI_ARM64,
+                escape_mask: u64::MAX,
+                scc: node_scc[i],
+                remaining_callers: 0,
+                flags,
+            },
+            alloc);
         }
         let prod = Some(LtoProducerId::for_tests(b"tier-policy-keys"));
         let mut opts_pgo_gated =
@@ -11020,7 +10921,7 @@ mod tests {
             }
         }
 
-        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, scratch: Alloc<'_>| with alloc = scratch {
+        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, scratch: Alloc<'_>| { let alloc = scratch;
             let target = if row == r_cold_tiny {
                 Some(sym_small)
             } else if row == r_hot || row == r_cold_med || row == r_loop {
@@ -11031,7 +10932,7 @@ mod tests {
             if let Some(sym) = target {
                 if let Some(&idx) = node_by_sym.get(&sym.0) {
                     if let Ok(u) = u32::try_from(idx) {
-                        out.push(u);
+                        out.push(u, alloc);
                     }
                 }
             }
@@ -11449,69 +11350,69 @@ mod tests {
         // 1. x86-64 `bzcode10`: `call rel32` (Pc32), `jmp rel32` (Pc32), `call [rip+disp32]` (GotPc32),
         //    and `mov rax, [rip+disp32]` (GotPc32 FuncAddr, must be ignored).
         let mut x64_e = Emitted::new_in(alloc);
-        x64_e.targets.push(CodeTarget { space: Space::Func, symbol: s_direct });
-        x64_e.targets.push(CodeTarget { space: Space::Func, symbol: s_tail });
-        x64_e.targets.push(CodeTarget { space: Space::Func, symbol: s_got_call });
-        x64_e.targets.push(CodeTarget { space: Space::Func, symbol: s_func_addr });
+        x64_e.targets.push(CodeTarget { space: Space::Func, symbol: s_direct }, alloc);
+        x64_e.targets.push(CodeTarget { space: Space::Func, symbol: s_tail }, alloc);
+        x64_e.targets.push(CodeTarget { space: Space::Func, symbol: s_got_call }, alloc);
+        x64_e.targets.push(CodeTarget { space: Space::Func, symbol: s_func_addr }, alloc);
 
-        x64_e.code.push(0xe8);
+        x64_e.code.push(0xe8, alloc);
         let at_call = crate::must_ok(u32::try_from(x64_e.code.len()), "fixture value fits u32");
-        x64_e.code.extend_from_slice(&0i32.to_le_bytes());
-        x64_e.relocs.push(Reloc { at: at_call, in_relro: false, kind: RelocKind::Pc32, target: 0, addend: -4 });
+        x64_e.code.extend_from_slice(&0i32.to_le_bytes(), alloc);
+        x64_e.relocs.push(Reloc { at: at_call, in_relro: false, kind: RelocKind::Pc32, target: 0, addend: -4 }, alloc);
 
-        x64_e.code.extend_from_slice(&[0xff, 0x15]);
+        x64_e.code.extend_from_slice(&[0xff, 0x15], alloc);
         let at_got = crate::must_ok(u32::try_from(x64_e.code.len()), "fixture value fits u32");
-        x64_e.code.extend_from_slice(&0i32.to_le_bytes());
-        x64_e.relocs.push(Reloc { at: at_got, in_relro: false, kind: RelocKind::GotPc32, target: 2, addend: -4 });
+        x64_e.code.extend_from_slice(&0i32.to_le_bytes(), alloc);
+        x64_e.relocs.push(Reloc { at: at_got, in_relro: false, kind: RelocKind::GotPc32, target: 2, addend: -4 }, alloc);
 
-        x64_e.code.extend_from_slice(&[0x48, 0x8b, 0x05]);
+        x64_e.code.extend_from_slice(&[0x48, 0x8b, 0x05], alloc);
         let at_addr = crate::must_ok(u32::try_from(x64_e.code.len()), "fixture value fits u32");
-        x64_e.code.extend_from_slice(&0i32.to_le_bytes());
-        x64_e.relocs.push(Reloc { at: at_addr, in_relro: false, kind: RelocKind::GotPc32, target: 3, addend: -4 });
+        x64_e.code.extend_from_slice(&0i32.to_le_bytes(), alloc);
+        x64_e.relocs.push(Reloc { at: at_addr, in_relro: false, kind: RelocKind::GotPc32, target: 3, addend: -4 }, alloc);
 
-        x64_e.code.push(0xe9);
+        x64_e.code.push(0xe9, alloc);
         let at_jmp = crate::must_ok(u32::try_from(x64_e.code.len()), "fixture value fits u32");
-        x64_e.code.extend_from_slice(&0i32.to_le_bytes());
-        x64_e.relocs.push(Reloc { at: at_jmp, in_relro: false, kind: RelocKind::Pc32, target: 1, addend: -4 });
+        x64_e.code.extend_from_slice(&0i32.to_le_bytes(), alloc);
+        x64_e.relocs.push(Reloc { at: at_jmp, in_relro: false, kind: RelocKind::Pc32, target: 1, addend: -4 }, alloc);
 
         crate::must_ok(declare_bzcode10(&mut x64_e, &AllInstanceDeclares), "declare x64");
         let mut x64_bytes = crate::code_records::EncodedRecord::new_in(alloc);
         encode_bzcode10(&crate::must_ok(seal_x86_64(x64_e), "seal x64"), &mut x64_bytes);
 
         let mut out = guard(CapVec::new(), alloc);
-        with alloc = alloc { extract_direct_calls(x64_bytes.as_slice(), Arch::X86_64, &node_by_sym, &mut out.0); }
+        extract_direct_calls(x64_bytes.as_slice(), Arch::X86_64, &node_by_sym, &mut out.0, alloc);
         assert_eq!(out.0.as_slice(), &[1, 2, 3], "x86-64 direct calls & tail jmps found; FuncAddr excluded");
 
         // 2. ARM64 `bzcode10`: `Branch26` (`bl`) + `GotPage21`/`GotPageOff12` + `br x16` (tail) +
         //    `GotPage21`/`GotPageOff12` + `nop` (`FuncAddr`, must be ignored).
         let mut a64_e = Emitted::new_in(alloc);
-        a64_e.targets.push(CodeTarget { space: Space::Func, symbol: s_direct });
-        a64_e.targets.push(CodeTarget { space: Space::Func, symbol: s_tail });
-        a64_e.targets.push(CodeTarget { space: Space::Func, symbol: s_func_addr });
+        a64_e.targets.push(CodeTarget { space: Space::Func, symbol: s_direct }, alloc);
+        a64_e.targets.push(CodeTarget { space: Space::Func, symbol: s_tail }, alloc);
+        a64_e.targets.push(CodeTarget { space: Space::Func, symbol: s_func_addr }, alloc);
 
         // `bl #0` (Branch26)
-        a64_e.code.extend_from_slice(&0x9400_0000u32.to_le_bytes());
-        a64_e.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::Branch26, target: 0, addend: 0 });
+        a64_e.code.extend_from_slice(&0x9400_0000u32.to_le_bytes(), alloc);
+        a64_e.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::Branch26, target: 0, addend: 0 }, alloc);
         // `adrp x16; ldr x16; nop` (FuncAddr - ignored)
         let addr_at = crate::must_ok(u32::try_from(a64_e.code.len()), "fixture value fits u32");
-        a64_e.code.extend_from_slice(&0x9000_0010u32.to_le_bytes());
-        a64_e.code.extend_from_slice(&0xF940_0210u32.to_le_bytes());
-        a64_e.code.extend_from_slice(&0xD503_201Fu32.to_le_bytes());
-        a64_e.relocs.push(Reloc { at: addr_at, in_relro: false, kind: RelocKind::GotPage21, target: 2, addend: 0 });
-        a64_e.relocs.push(Reloc { at: addr_at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: 2, addend: 0 });
+        a64_e.code.extend_from_slice(&0x9000_0010u32.to_le_bytes(), alloc);
+        a64_e.code.extend_from_slice(&0xF940_0210u32.to_le_bytes(), alloc);
+        a64_e.code.extend_from_slice(&0xD503_201Fu32.to_le_bytes(), alloc);
+        a64_e.relocs.push(Reloc { at: addr_at, in_relro: false, kind: RelocKind::GotPage21, target: 2, addend: 0 }, alloc);
+        a64_e.relocs.push(Reloc { at: addr_at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: 2, addend: 0 }, alloc);
         // `adrp x16; ldr x16; br x16` (tail call)
         let tail_at = crate::must_ok(u32::try_from(a64_e.code.len()), "fixture value fits u32");
-        a64_e.code.extend_from_slice(&0x9000_0010u32.to_le_bytes());
-        a64_e.code.extend_from_slice(&0xF940_0210u32.to_le_bytes());
-        a64_e.code.extend_from_slice(&blaze_code::a64::BR_X16.to_le_bytes());
-        a64_e.relocs.push(Reloc { at: tail_at, in_relro: false, kind: RelocKind::GotPage21, target: 1, addend: 0 });
-        a64_e.relocs.push(Reloc { at: tail_at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: 1, addend: 0 });
+        a64_e.code.extend_from_slice(&0x9000_0010u32.to_le_bytes(), alloc);
+        a64_e.code.extend_from_slice(&0xF940_0210u32.to_le_bytes(), alloc);
+        a64_e.code.extend_from_slice(&blaze_code::a64::BR_X16.to_le_bytes(), alloc);
+        a64_e.relocs.push(Reloc { at: tail_at, in_relro: false, kind: RelocKind::GotPage21, target: 1, addend: 0 }, alloc);
+        a64_e.relocs.push(Reloc { at: tail_at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: 1, addend: 0 }, alloc);
 
         crate::must_ok(declare_bzcode10(&mut a64_e, &AllInstanceDeclares), "declare a64");
         let mut a64_bytes = crate::code_records::EncodedRecord::new_in(alloc);
         encode_bzcode10(&crate::must_ok(seal(a64_e), "seal a64"), &mut a64_bytes);
 
-        with alloc = alloc { extract_direct_calls(a64_bytes.as_slice(), Arch::Arm64, &node_by_sym, &mut out.0); }
+        extract_direct_calls(a64_bytes.as_slice(), Arch::Arm64, &node_by_sym, &mut out.0, alloc);
         assert_eq!(out.0.as_slice(), &[1, 2], "ARM64 Branch26 & br x16 tail found; FuncAddr excluded");
     }
 
@@ -11855,13 +11756,13 @@ mod tests {
             |_| true,
             |_| false,
             |_| true,
-            |row, node_by_sym, calls, scratch| with alloc = scratch {
+            |row, node_by_sym, calls, scratch| { let alloc = scratch;
                 calls.clear();
                 // Only `extra_caller -> leaf_v2` is a direct `adj` call; `caller` uses FuncAddr.
                 if row == r_extra2 {
                     if let Some(&leaf_node) = node_by_sym.get(&sym_leaf.0) {
                         if let Ok(u) = u32::try_from(leaf_node) {
-                            calls.push(u);
+                            calls.push(u, alloc);
                         }
                     }
                 }
@@ -11893,21 +11794,20 @@ mod tests {
         // 2. Key completeness: `compute_scc_lto_keys` must move when `persisted_pgo` indirect
         //    call-site entries change.
         {
-            let mut nodes = with alloc = alloc { NodeTable::with_capacity(1) };
+            let mut nodes = { NodeTable::with_capacity(1, alloc) };
             let sym_c = walk1.symbol(r_caller1);
             let mut f = NodeFlags::EMPTY;
             f.set(NodeFlags::WORKSPACE | NodeFlags::ROOT | NodeFlags::EXTERNAL_REF);
-            with alloc = alloc {
-                nodes.push(NodeRow {
-                    symbol: sym_c,
-                    lir_key: Some([0x10; 32]),
-                    clobbers: CallClobbers::C_ABI_ARM64,
-                    escape_mask: u64::MAX,
-                    scc: 0,
-                    remaining_callers: 0,
-                    flags: f,
-                });
-            }
+            nodes.push(NodeRow {
+                symbol: sym_c,
+                lir_key: Some([0x10; 32]),
+                clobbers: CallClobbers::C_ABI_ARM64,
+                escape_mask: u64::MAX,
+                scc: 0,
+                remaining_callers: 0,
+                flags: f,
+            },
+            alloc);
             let sccs = super::Covariant::new(tarjan_sccs(1, &[0, 0], &[], alloc), alloc);
             let pgo_empty = PgoSiteTable::new_in(&[], &[], 1, shared);
             let ind = IndirectSiteEntry::monomorphic(BodyId(sym_c.0), 1, BodyId(sym_leaf.0), 100, 100);
@@ -12099,13 +11999,13 @@ mod tests {
         opts.machine = arm64_machine();
         opts.tier_policy = AotTierPolicy::OptAll;
 
-        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, scratch: Alloc<'_>| with alloc = scratch {
+        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, scratch: Alloc<'_>| { let alloc = scratch;
             out.clear();
             if row == r_main {
                 for sym in [sym_helper, sym_live] {
                     if let Some(&u) = node_by_sym.get(&sym.0) {
                         if let Ok(u32_id) = u32::try_from(u) {
-                            out.push(u32_id);
+                            out.push(u32_id, alloc);
                         }
                     }
                 }
@@ -12435,7 +12335,7 @@ mod tests {
         opts.machine = arm64_machine();
         opts.tier_policy = AotTierPolicy::OptAll;
 
-        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, scratch: Alloc<'_>| with alloc = scratch {
+        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, scratch: Alloc<'_>| { let alloc = scratch;
             out.clear();
             let target = if row == r_good {
                 Some(sym_mid)
@@ -12449,7 +12349,7 @@ mod tests {
             if let Some(sym) = target {
                 if let Some(&u) = node_by_sym.get(&sym.0) {
                     if let Ok(u32_id) = u32::try_from(u) {
-                        out.push(u32_id);
+                        out.push(u32_id, alloc);
                     }
                 }
             }
@@ -12554,7 +12454,7 @@ mod tests {
         const TOTAL: usize = 51;
         const HEAVY_ROW_IDX: usize = 37;
         let mut walk = Walk::new_in(alloc);
-        let mut rows = with alloc = alloc { guard(CapVec::with_capacity(TOTAL), alloc) };
+        let mut rows = { guard(CapVec::with_capacity(TOTAL, alloc), alloc) };
         let mut slab = InMemoryLirSlab::with_rows_in(TOTAL, shared);
         for i in 0..TOTAL {
             let name = [
@@ -12567,7 +12467,7 @@ mod tests {
                 b'0' + crate::must_ok(u8::try_from(i % 10), "fixture value fits u8"),
             ];
             let r = crate::must_ok(walk.root::<()>((ItemKey(10_000 + crate::must_ok(u128::try_from(i), "fixture value fits u128")), &name), TOTAL), "register LTO row");
-            with alloc = alloc { rows.0.push(r); }
+            rows.0.push(r, alloc);
             let adds = if i == HEAVY_ROW_IDX { 48 } else { 1 };
             slab.insert(r, build_body(adds, i), Vec::new_in(shared));
         }
@@ -12924,11 +12824,11 @@ mod tests {
             |_| true,
             |_| false,
             |_| true,
-            |row, node_by_sym, calls, scratch| with alloc = scratch {
+            |row, node_by_sym, calls, scratch| { let alloc = scratch;
                 calls.clear();
                 if row == r_caller_a {
                     if let Some(&u) = node_by_sym.get(&sym_leaf_a.0) {
-                        calls.push(crate::must_ok(u32::try_from(u), "fixture value fits u32"));
+                        calls.push(crate::must_ok(u32::try_from(u), "fixture value fits u32"), alloc);
                     }
                 }
             },
@@ -13150,7 +13050,7 @@ mod tests {
             v
         };
 
-        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, calls: &mut CapVec<u32>, scratch: Alloc<'_>| with alloc = scratch {
+        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, calls: &mut CapVec<u32>, scratch: Alloc<'_>| { let alloc = scratch;
             calls.clear();
             let targets: &[Symbol] = if row == r_root {
                 &[sym_mid, sym_helper]
@@ -13165,7 +13065,7 @@ mod tests {
             };
             for sym in targets {
                 if let Some(&u) = node_by_sym.get(&sym.0) {
-                    calls.push(crate::must_ok(u32::try_from(u), "fixture value fits u32"));
+                    calls.push(crate::must_ok(u32::try_from(u), "fixture value fits u32"), alloc);
                 }
             }
         };
@@ -13478,10 +13378,10 @@ mod tests {
             (row, item)
         });
         let leaf_sym = walk.symbol(hinted_leaf);
-        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, scratch: Alloc<'_>| with alloc = scratch {
+        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, scratch: Alloc<'_>| { let alloc = scratch;
             if row == cold_caller {
                 if let Some(&node) = node_by_sym.get(&leaf_sym.0) {
-                    out.push(crate::must_ok(u32::try_from(node), "fixture value fits u32"));
+                    out.push(crate::must_ok(u32::try_from(node), "fixture value fits u32"), alloc);
                 }
             }
         };
@@ -13798,7 +13698,7 @@ mod tests {
             |_| true,
             |_| false,
             |_| true,
-            |row, node_by_sym, out, scratch| with alloc = scratch {
+            |row, node_by_sym, out, scratch| { let alloc = scratch;
                 out.clear();
                 let target = if row == r_ca {
                     Some(sym_la)
@@ -13813,7 +13713,7 @@ mod tests {
                 };
                 if let Some(s) = target {
                     if let Some(&u) = node_by_sym.get(&s.0) {
-                        out.push(u.saturate::<u32>());
+                        out.push(u.saturate::<u32>(), alloc);
                     }
                 }
             },
@@ -13867,10 +13767,10 @@ mod tests {
         let targets = edges.map(|(caller, leaf)| (caller, walk.symbol(leaf)));
         let keyed = crate::must_ok(optimize_export_all_par_with_calls(
             &walk, &rows[..4], |_| true, |_| false, |_| true,
-            |row, node_by_sym, out, scratch| with alloc = scratch {
+            |row, node_by_sym, out, scratch| { let alloc = scratch;
                 for (caller, leaf) in targets {
                     if row == caller {
-                        out.push(crate::must_some(node_by_sym.get(&leaf.0).copied(), "leaf node").saturate::<u32>());
+                        out.push(crate::must_some(node_by_sym.get(&leaf.0).copied(), "leaf node").saturate::<u32>(), alloc);
                     }
                 }
             },
@@ -13918,7 +13818,7 @@ mod tests {
             |_| true,
             |_| false,
             |_| true,
-            |row, node_by_sym, out, scratch| with alloc = scratch {
+            |row, node_by_sym, out, scratch| { let alloc = scratch;
                 out.clear();
                 let target = if row == d_call1 {
                     Some(sym_base)
@@ -13929,7 +13829,7 @@ mod tests {
                 };
                 if let Some(s) = target {
                     if let Some(&u) = node_by_sym.get(&s.0) {
-                        out.push(u.saturate::<u32>());
+                        out.push(u.saturate::<u32>(), alloc);
                     }
                 }
             },
@@ -14167,20 +14067,19 @@ mod tests {
 
         // 2. Post-LTO `BLZOLT01` SCC keys are strictly disjoint even for the exact same LIR key.
         {
-            let mut same_lir_nodes = with alloc = alloc { NodeTable::with_capacity(1) };
+            let mut same_lir_nodes = { NodeTable::with_capacity(1, alloc) };
             let mut f = NodeFlags::EMPTY;
             f.set(NodeFlags::WORKSPACE | NodeFlags::ROOT | NodeFlags::EXTERNAL_REF);
-            with alloc = alloc {
-                same_lir_nodes.push(NodeRow {
-                    symbol: sym,
-                    lir_key: Some(lir_v1),
-                    clobbers: CallClobbers::C_ABI_ARM64,
-                    escape_mask: u64::MAX,
-                    scc: 0,
-                    remaining_callers: 0,
-                    flags: f,
-                });
-            }
+            same_lir_nodes.push(NodeRow {
+                symbol: sym,
+                lir_key: Some(lir_v1),
+                clobbers: CallClobbers::C_ABI_ARM64,
+                escape_mask: u64::MAX,
+                scc: 0,
+                remaining_callers: 0,
+                flags: f,
+            },
+            alloc);
             let sccs = super::Covariant::new(tarjan_sccs(1, &[0, 0], &[], alloc), alloc);
             let mut opts = ExportLtoOpts::for_export(blaze_emit::Isa {
                 arch: blaze_emit::Arch::Arm64,
@@ -14285,7 +14184,7 @@ mod tests {
             }
         }
 
-        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, scratch: Alloc<'_>| with alloc = scratch {
+        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, scratch: Alloc<'_>| { let alloc = scratch;
             out.clear();
             let target = match row {
                 0 => Some(sym_outer),
@@ -14295,7 +14194,7 @@ mod tests {
             if let Some(sym) = target {
                 if let Some(&idx) = node_by_sym.get(&sym.0) {
                     if let Ok(u) = u32::try_from(idx) {
-                        out.push(u);
+                        out.push(u, alloc);
                     }
                 }
             }

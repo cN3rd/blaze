@@ -1227,7 +1227,6 @@ name = "blaze-enc-x64"
 version = "0.0.0"
 dependencies = [
  "blaze-code",
- "blaze-own",
 ]
 
 [[package]]

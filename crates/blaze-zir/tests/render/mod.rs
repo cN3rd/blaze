@@ -14,7 +14,7 @@ use blaze_zir::file_items::{TokenColumns, TokensRefused};
 use parser::{JOINT, Joiner, LexedStr};
 
 /// The parser's edition of an outline's.
-pub fn parser_edition(edition: Edition) -> parser::Edition {
+pub(crate) fn parser_edition(edition: Edition) -> parser::Edition {
     match edition {
         Edition::E2015 => parser::Edition::Edition2015,
         Edition::E2018 => parser::Edition::Edition2018,
@@ -28,7 +28,7 @@ pub fn parser_edition(edition: Edition) -> parser::Edition {
 /// mark, its start and its end, for [`lexes_back`]. The words given to `columns` are the
 /// lexer's as they are, a float's own joint mark included: `TokenColumns::push` reads only
 /// what a word says of its token alone.
-pub fn rerender(
+pub(crate) fn rerender(
     text: &str,
     edition: Edition,
     out: &mut String,
@@ -68,7 +68,7 @@ pub fn rerender(
 
 /// Whether the lexer makes of `text` exactly the tokens `written` ([`rerender`]'s): the same
 /// words, joint marks aside, at the same bytes.
-pub fn lexes_back(text: &str, edition: Edition, written: &[(u32, u32, u32)]) -> bool {
+pub(crate) fn lexes_back(text: &str, edition: Edition, written: &[(u32, u32, u32)]) -> bool {
     let edition = parser_edition(edition);
     let lexed = LexedStr::new(edition, text);
     let (mut at, mut same) = (0, true);

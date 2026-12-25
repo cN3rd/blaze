@@ -47,18 +47,18 @@ pub fn shape(id: TypeId) -> Shape {
     if is_tuple_like(id) {
         return Shape::Parts;
     }
-    match id.info().kind {
+    match id.info() {
         TypeKind::Bool
         | TypeKind::Char
         | TypeKind::Int
         | TypeKind::Float
-        | TypeKind::Str(_)
+        | TypeKind::Str
         | TypeKind::FnPtr => Shape::Leaf,
         TypeKind::Tuple | TypeKind::Struct | TypeKind::Enum => Shape::Parts,
         TypeKind::Array | TypeKind::Slice => Shape::Elements,
         TypeKind::Reference => Shape::Borrow,
         TypeKind::Pointer => Shape::Pointer,
-        TypeKind::DynTrait(_) => Shape::Dyn,
+        TypeKind::DynTrait => Shape::Dyn,
         // A union, a closure, a foreign type, `!`, and whatever reflection adds later.
         _ => Shape::Unseen,
     }

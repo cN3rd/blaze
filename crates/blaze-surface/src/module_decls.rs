@@ -597,15 +597,15 @@ impl<N: AsRef<str>> DeclsBuilder<'_, N> {
 }
 
 impl<'a> WrittenVis<PathView<'a>> {
-    fn into_owned_path<'alloc>(self) -> WrittenVis<Path<'alloc, &'a str>> using alloc: Alloc<'alloc> {
+    fn into_owned_path<'alloc>(self, alloc: Alloc<'alloc>) -> WrittenVis<Path<'alloc, &'a str>> {
         match self {
             WrittenVis::Private => WrittenVis::Private,
             WrittenVis::Pub => WrittenVis::Pub,
             WrittenVis::Crate => WrittenVis::Crate,
             WrittenVis::Super => WrittenVis::Super,
             WrittenVis::SelfOnly => WrittenVis::SelfOnly,
-            WrittenVis::In(path) => WrittenVis::In(path.to_path()),
-            WrittenVis::WithoutIn(path) => WrittenVis::WithoutIn(path.to_path()),
+            WrittenVis::In(path) => WrittenVis::In(path.to_path(alloc)),
+            WrittenVis::WithoutIn(path) => WrittenVis::WithoutIn(path.to_path(alloc)),
         }
     }
 }
@@ -613,60 +613,65 @@ impl<'a> WrittenVis<PathView<'a>> {
 impl<'alloc, 'a> DeclsBuilder<'alloc, &'a str> {
     /// The working form of a [`ModuleDecls`] record, its names borrowed from the record, in
     /// `alloc`: equal to the builder that wrote it.
-    pub fn from(view: &ModuleDeclsView<'a>) -> Self using alloc: Alloc<'alloc> {
+    pub fn from(view: &ModuleDeclsView<'a>, alloc: Alloc<'alloc>) -> Self {
         let mut out = LinearGuard::new(DeclsBuilder::new(), |builder| builder.drop_with(alloc));
         let items = view.items();
-        out.items.reserve(items.len());
+        out.items.reserve(items.len(), alloc);
         for it in items {
             out.items.push(DeclaredItem {
-                name: it.name, ns: it.ns, def: it.def, vis: it.vis.into_owned_path(),
-            });
+                name: it.name, ns: it.ns, def: it.def, vis: it.vis.into_owned_path(alloc),
+            },
+            alloc);
         }
         let mods = view.mods();
-        out.mods.reserve(mods.len());
+        out.mods.reserve(mods.len(), alloc);
         for m in mods {
             out.mods.push(ChildModDecl {
                 name: m.name,
                 module: m.module,
-                vis: m.vis.into_owned_path(),
+                vis: m.vis.into_owned_path(alloc),
                 macro_use: m.macro_use,
                 pos: m.pos,
-            });
+            },
+            alloc);
         }
         let uses = view.uses();
-        out.uses.reserve(uses.len());
+        out.uses.reserve(uses.len(), alloc);
         for u in uses {
             out.uses.push(UseDecl {
-                path: u.path.to_path(), leaf: u.leaf, vis: u.vis.into_owned_path(), pos: u.pos,
-            });
+                path: u.path.to_path(alloc), leaf: u.leaf, vis: u.vis.into_owned_path(alloc), pos: u.pos,
+            },
+            alloc);
         }
         let externs = view.extern_crates();
-        out.extern_crates.reserve(externs.len());
+        out.extern_crates.reserve(externs.len(), alloc);
         for ec in externs {
             out.extern_crates.push(ExternCrateDecl {
                 target: ec.target,
                 rename: ec.rename,
-                vis: ec.vis.into_owned_path(),
+                vis: ec.vis.into_owned_path(alloc),
                 macro_use: match ec.macro_use {
                     MacroUse::None => MacroUse::None,
                     MacroUse::All => MacroUse::All,
                     MacroUse::Only(list) => MacroUse::Only(NameList::from_iter_in(list.iter(), alloc)),
                 },
                 pos: ec.pos,
-            });
+            },
+            alloc);
         }
-        out.macro_rules.extend_from_iter(view.macro_rules());
+        out.macro_rules.extend_from_iter(view.macro_rules(), alloc);
         let calls = view.calls();
-        out.calls.reserve(calls.len());
+        out.calls.reserve(calls.len(), alloc);
         for c in calls {
             out.calls.push(MacroCallDecl {
                 call: c.call,
-                path: c.path.to_path(),
+                path: c.path.to_path(alloc),
                 kind: c.kind,
                 pos: c.pos,
                 item: c.item,
                 role: c.role,
-            });
+            },
+            alloc);
         }
         LinearGuard::dismiss(out)
     }

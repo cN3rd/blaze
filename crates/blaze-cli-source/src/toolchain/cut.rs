@@ -83,6 +83,7 @@ impl fmt::Display for CutError {
 
 impl core::error::Error for CutError {}
 
+#[derive(Clone, Copy)]
 enum CutIgnore {
     Utf8PackFile,
     TomlPackageScan,
@@ -733,9 +734,9 @@ fn resolve_graph<'f>(
     let lock = side.lock;
     // Populate the unit graph's own buffers directly, without staging copies.
     let mut ask = Ask {
-        roots: with alloc = alloc { blaze_unit_graph::Scratch::from_iter([]) },
-        features: with alloc = alloc {
-            blaze_unit_graph::Scratch::from_iter(features.iter().map(|f| blaze_unit_graph::Text::from_str_in(f, alloc)))
+        roots: { blaze_unit_graph::Scratch::from_iter([], alloc) },
+        features: {
+            blaze_unit_graph::Scratch::from_iter(features.iter().map(|f| blaze_unit_graph::Text::from_str_in(f, alloc)), alloc)
         },
         all_features: false,
         no_default_features: false,

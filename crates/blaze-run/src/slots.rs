@@ -379,16 +379,14 @@ impl<'id> Slots<'id> {
         }
         let body = Body(next);
         let raw = *alloc.alloc();
-        with alloc = raw {
-            self.bodies.try_push(Placed { slot, tier, code, life: Life::Bound, on_stack: false })
-                .map_err(|refused| Error::Config {
-                    what: match refused.why {
-                        AllocFailure::CapacityOverflow { .. } => "body table exceeds address space",
-                        AllocFailure::Refused { .. } => "allocator refused body table growth",
-                    },
-                    value: u64::from(next),
-                })?;
-        }
+        self.bodies.try_push(Placed { slot, tier, code, life: Life::Bound, on_stack: false }, raw)
+            .map_err(|refused| Error::Config {
+                what: match refused.why {
+                    AllocFailure::CapacityOverflow { .. } => "body table exceeds address space",
+                    AllocFailure::Refused { .. } => "allocator refused body table growth",
+                },
+                value: u64::from(next),
+            })?;
         let word = Word::of(body, tier);
         *body_word = word;
         #[cfg(test)]
@@ -419,23 +417,21 @@ impl<'id> Slots<'id> {
             // At most one retirement per publication, bounded by most_bodies (u32).
             let epoch = self.epoch + 1;
             self.epoch = epoch;
-            with alloc = raw {
-                self.retire(epoch, old);
-            }
+            self.retire(epoch, old, raw);
             out.push(Write::Epoch { epoch });
         }
         Ok(body)
     }
 
-    fn retire(&mut self, stamp: u64, body: Body) using alloc: Alloc<'_> {
+    fn retire(&mut self, stamp: u64, body: Body, alloc: Alloc<'_>) {
         // Reserve before taking ownership of the linear wait list.
-        self.batches.reserve(1);
+        self.batches.reserve(1, alloc);
         // A clone preserves capacity. Avoid copying a past thread peak into every batch.
         if self.threads.capacity() / 2 > self.threads.len() {
-            self.threads.shrink_to_fit();
+            self.threads.shrink_to_fit(alloc);
         }
-        let waiting = self.threads.clone_in();
-        self.batches.push(Batch { stamp, body, waiting });
+        let waiting = self.threads.clone_in(alloc);
+        self.batches.push(Batch { stamp, body, waiting }, alloc);
     }
 
     /// Turns `watch` on for `slot`: its slot word becomes the stub for the slot's whole watch.
@@ -487,14 +483,12 @@ impl<'id> Slots<'id> {
             return Err(Error::BehindFree { thread, epoch, freed: self.freed_through });
         }
         let raw = *alloc.alloc();
-        with alloc = raw {
-            self.threads.insert(thread);
-            for batch in self.batches.iter_mut().rev() {
-                if batch.stamp <= epoch {
-                    break;
-                }
-                batch.waiting.insert(thread);
+        self.threads.insert(thread, raw);
+        for batch in self.batches.iter_mut().rev() {
+            if batch.stamp <= epoch {
+                break;
             }
+            batch.waiting.insert(thread, raw);
         }
         Ok(())
     }
@@ -575,7 +569,7 @@ impl<'id> Slots<'id> {
                 placed.life = Life::Freed;
                 out.push(Write::Free { body });
             } else {
-                with alloc = *alloc.alloc() {
+                { 
                     if let Some([dst, .., src]) = self.batches.get_mut(kept..=at) {
                         blaze_own::swap_linear(dst, src);
                     }

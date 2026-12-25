@@ -8,6 +8,8 @@
 //! Seatbelt SBPL profile to each spawned proc-macro worker child!
 
 #![cfg(any(target_os = "macos", target_os = "linux"))]
+#![feature(register_tool)]
+#![register_tool(blaze)]
 
 use std::{
     fs,
@@ -583,12 +585,13 @@ fn make_module_record(base: &Path, key: &str, dylib_src: &Path, safety_marker: O
 
 fn make_package(escape_path: &Path) -> Arc<Package> {
     let alloc = blaze_own::testing::heap().alloc();
-    let req_hex = with alloc = alloc {
+    let req_hex = {
         let mut framed = LinearGuard::new(cap::Vec::new(), |bytes| bytes.drop_with(alloc));
         write_call(
             &ComptimeCall::Look { path: b"/package/hello.txt", want: ComptimeWant::Read },
             &mut framed,
             WireLimits::SHIPPED,
+            alloc,
         )
         .unwrap_or_else(|e| panic!("encode comptime Look(Read): {e:?}"));
         blaze_hex::Hex(framed.as_slice()).to_string()

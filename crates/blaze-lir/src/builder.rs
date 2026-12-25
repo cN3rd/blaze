@@ -187,21 +187,21 @@ impl<A: Allocator> BlockScratch<A> {
 
     fn push_tag(&mut self, tag: u8) {
         let owner = Erased::new(&self.alloc);
-        with alloc = owner.handle() { self.tags.push(tag) }
+        { let alloc = owner.handle(); self.tags.push(tag, alloc) }
     }
 
     fn push_index(&mut self, index: u32) {
         let owner = Erased::new(&self.alloc);
-        with alloc = owner.handle() { self.indices.push(index) }
+        { let alloc = owner.handle(); self.indices.push(index, alloc) }
     }
 }
 
 impl<A: Allocator> Drop for BlockScratch<A> {
     fn drop(&mut self) {
         let owner = Erased::new(&self.alloc);
-        with alloc = owner.handle() {
-            self.tags.clear_and_free();
-            self.indices.clear_and_free();
+        { let alloc = owner.handle();
+            self.tags.clear_and_free(alloc);
+            self.indices.clear_and_free(alloc);
         }
     }
 }
@@ -1517,7 +1517,8 @@ impl<A: Allocator + Clone, S: Sink<A>> Builder<A, S> {
         } else if !self.params_open {
             self.fail(BuildError::LateParam { block: Block(self.current) });
         }
-        let owner = Erased::new(self.tables.allocator());
+        // A cloned handle (same allocator) keeps `self` free for `self.fail` below.
+        let owner = Erased::new(self.tables.allocator().clone());
         let mut words = Words::new_in(owner.handle());
         write(&mut words);
         if let Some(error) = words.error {

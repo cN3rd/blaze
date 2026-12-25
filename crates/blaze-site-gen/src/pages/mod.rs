@@ -9,7 +9,7 @@ use blaze_own::cap::Vec;
 use blaze_own::text::format_into;
 use blaze_own::{Alloc, DropWith, LinearGuard};
 use blaze_sha256::Sha256;
-use std::safety::truncate_utf8;
+use bstd::safety::truncate_utf8;
 
 use crate::css;
 use crate::html::{HtmlDoc, write_xml_escaped};
@@ -24,7 +24,7 @@ pub(crate) fn sha256_hex_prefix<'a>(bytes: &[u8], hex_len: usize, alloc: Alloc<'
     let mut out = RenderBuffer::new_in(len, alloc);
     for &b in digest.iter().take(len / 2 + len % 2) {
         for digit in [b >> 4, b & 0x0f] {
-            if out.text.len() == len {
+            if out.len() == len {
                 break;
             }
             out.push(char::from(if digit < 10 { b'0' + digit } else { b'a' + (digit - 10) }));
@@ -41,7 +41,7 @@ fn push_text_file<'a>(
     alloc: Alloc<'a>,
 ) -> Result<(), SiteGenError> {
     let file = GeneratedFile { rel_path, bytes: content.into_bytes()?, is_gen_meta };
-    let pushed = with alloc = alloc { files.try_push(file) };
+    let pushed = { files.try_push(file, alloc) };
     if let Err(refused) = pushed {
         refused.value.drop_with(alloc);
         return Err(SiteGenError::Alloc(refused.why));
@@ -79,7 +79,7 @@ pub fn render_all<'a>(
     served.base = crate::html::mount_path(served.base)
         .ok_or(SiteGenError::InvalidData { what: "site base" })?;
 
-    let storage = with alloc = alloc { Vec::try_with_capacity(24) }?;
+    let storage = { Vec::try_with_capacity(24, alloc) }?;
     let mut files = LinearGuard::new(storage, move |v: Vec<GeneratedFile>| {
         v.drop_with_alloc_elems(alloc)
     });
@@ -222,7 +222,7 @@ fn strip_html_snippet<'a>(html: &str, max_bytes: usize, out: &mut RenderBuffer<'
     let mut in_tag = false;
     let mut prev_space = true;
     for ch in html.chars() {
-        if out.text.len() >= max_bytes {
+        if out.len() >= max_bytes {
             break;
         }
         match ch {

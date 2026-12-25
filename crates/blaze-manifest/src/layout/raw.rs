@@ -61,10 +61,8 @@ impl Drop for RawWorkspace<'_> {
     fn drop(&mut self) {
         let alloc = *self.globs.allocator();
         take_option(&mut self.members).drop_with(alloc);
-        with alloc = alloc {
-            for patterns in self.globs.values_mut() {
-                replace_linear(patterns, CapVec::new()).drop_with(alloc);
-            }
+        for patterns in self.globs.values_mut() {
+            replace_linear(patterns, CapVec::new()).drop_with(alloc);
         }
         replace_linear(&mut self.dependencies, CapVec::new()).drop_with(alloc);
     }
@@ -541,7 +539,7 @@ impl<'s, 'a> Reader<'s, 'a> {
                         return Err(self.expected(entry, field, "a nonempty path"));
                     }
                     if seen.insert(path, ()).is_none() {
-                        with alloc = self.alloc { out.push((String::from_str_in(path, self.alloc), self.line(entry))); }
+                        { let alloc = self.alloc; out.push((String::from_str_in(path, self.alloc), self.line(entry)), alloc); }
                     }
                 }
             }
@@ -580,8 +578,8 @@ impl<'s, 'a> Reader<'s, 'a> {
                     exclusion_pattern(pattern, at)?;
                     let mut subtree = String::from_str_in(pattern, self.alloc);
                     subtree.push_str("/**");
-                    with alloc = self.alloc {
-                        workspace.globs.entry(base).or_insert_with(CapVec::new).push((subtree, at));
+                    { let alloc = self.alloc;
+                        workspace.globs.entry(base).or_insert_with(CapVec::new).push((subtree, at), alloc);
                     }
                 } else {
                     workspace.prefixes.insert(path, false);
@@ -728,7 +726,7 @@ impl<'s, 'a> Reader<'s, 'a> {
             }
             for bin in list.children() {
                 let target = self.target(bin, "bin")?;
-                with alloc = self.alloc { bins.push(target); }
+                { let alloc = self.alloc; bins.push(target, alloc); }
             }
         }
         let autotests = self.opt_bool(package, "autotests")?;
@@ -743,7 +741,7 @@ impl<'s, 'a> Reader<'s, 'a> {
                 }
                 for table in list.children() {
                     let extra = self.extra(table, key, kind)?;
-                    with alloc = self.alloc { extras.push(extra); }
+                    { let alloc = self.alloc; extras.push(extra, alloc); }
                 }
             }
         }
@@ -794,7 +792,7 @@ impl<'s, 'a> Reader<'s, 'a> {
                     enables,
                     span: self.line(feature),
                 };
-                with alloc = self.alloc { features.push(row); }
+                { let alloc = self.alloc; features.push(row, alloc); }
             }
         }
         let build = match package.get("build") {
@@ -952,7 +950,7 @@ impl<'s, 'a> Reader<'s, 'a> {
         self.table(deps, key)?;
         for dep in deps.children() {
             let row = self.dep(dep, key, kind, target)?;
-            with alloc = self.alloc { out.push(row); }
+            { let alloc = self.alloc; out.push(row, alloc); }
         }
         Ok(())
     }

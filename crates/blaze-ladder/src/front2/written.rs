@@ -32,7 +32,7 @@ use blaze_id::ItemKey as LibKey;
 use blaze_zir::body::{ZirBodyView, form as lf, head};
 use blaze_own::{Alloc, cap::Vec as CapVec};
 use blaze_surface::Range;
-use blaze_typeck::{List, Name, PNode, PTy, PortableTys};
+use blaze_typeck::{Name, PNode, PTy, PortableTys};
 
 use crate::guarded::guard;
 
@@ -57,17 +57,17 @@ enum Subject {
 
 /// The trait bounds written on `subject` in `v`'s header, as the types that name them, in
 /// writing order; `?Trait` and `!Trait` declare nothing of the subject and are left out.
-fn written_bounds(v: &ZirBodyView<'_>, subject: Subject, out: &mut CapVec<lf::TypeId>) -> Result<(), Why>
-using alloc: Alloc<'_> {
+fn written_bounds(v: &ZirBodyView<'_>, subject: Subject, out: &mut CapVec<lf::TypeId>, alloc: Alloc<'_>) -> Result<(), Why>
+{
     let mut lists = guard(CapVec::new(), alloc);
     let lists = &mut lists.0;
     match subject {
-        Subject::TraitSelf => lists.push(v.list(head::BOUNDS)),
+        Subject::TraitSelf => lists.push(v.list(head::BOUNDS), alloc),
         Subject::Param(want) => {
             for &row in v.rows(v.list(head::GENERICS))? {
                 if let lf::GenericParam::Type { name, bounds, .. } = lf::GenericParam::decode(row)? {
                     if Name(v.name(name)?) == want {
-                        lists.push(bounds);
+                        lists.push(bounds, alloc);
                     }
                 }
             }
@@ -83,7 +83,7 @@ using alloc: Alloc<'_> {
             Subject::Param(want) => Name::of(t) == want,
         };
         if on {
-            lists.push(bounds);
+            lists.push(bounds, alloc);
         }
     }
     for &l in lists.iter() {
@@ -92,7 +92,7 @@ using alloc: Alloc<'_> {
             if mods.maybe || mods.negative {
                 continue;
             }
-            out.push(ty);
+            out.push(ty, alloc);
         }
     }
     Ok(())
@@ -101,10 +101,10 @@ using alloc: Alloc<'_> {
 impl<'b, 'n, H: Heads, S: super::source::NamesSource<'n>> Builder<'b, H, S> {
     /// Whether `tr` or one of its supertraits (through theirs, a work list) declares an
     /// associated type `name`: by name only, from the heads; no argument is read.
-    fn declares(&self, tr: LibKey, name: Name, r: Range) -> Result<bool, Why> using alloc: Alloc<'_> {
+    fn declares(&self, tr: LibKey, name: Name, r: Range, alloc: Alloc<'_>) -> Result<bool, Why> {
         let mut todo = guard(CapVec::new(), alloc);
         let todo = &mut todo.0;
-        todo.push(tr);
+        todo.push(tr, alloc);
         let mut seen = guard(CapVec::new(), alloc);
         let seen = &mut seen.0;
         for _ in 0..MOST_SUPERS {
@@ -112,12 +112,12 @@ impl<'b, 'n, H: Heads, S: super::source::NamesSource<'n>> Builder<'b, H, S> {
             if seen.contains(&t) {
                 continue;
             }
-            seen.push(t);
+            seen.push(t, alloc);
             if self.heads.trait_has_assoc(t, name).ok_or(Why::Need(t))? {
                 return Ok(true);
             }
             for &(st, _) in self.heads.trait_supers(t).ok_or(Why::Need(t))? {
-                todo.push(st);
+                todo.push(st, alloc);
             }
         }
         if todo.is_empty() {
@@ -158,8 +158,8 @@ impl<'b, 'n, H: Heads, S: super::source::NamesSource<'n>> Builder<'b, H, S> {
     fn written_assoc(&self, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'_>, subject: Subject, me: PTy, name: Name, own: &[PTy], r: Range, shown: &str) -> Result<Option<PTy>, Why> {
         let scratch = tys.alloc();
         let mut bounds = guard(CapVec::new(), scratch);
-        with alloc = scratch {
-            written_bounds(v, subject, &mut bounds.0)?;
+        { let alloc = scratch;
+            written_bounds(v, subject, &mut bounds.0, alloc)?;
         }
         let mut found = guard(CapVec::new(), scratch);
         let found = &mut found.0;
@@ -173,7 +173,7 @@ impl<'b, 'n, H: Heads, S: super::source::NamesSource<'n>> Builder<'b, H, S> {
                 Bounded::Alias(alias) => {
                     let head = self.heads.trait_alias(alias).ok_or(Why::Need(alias))?;
                     for &(t, _) in &head.traits {
-                        let declares = with alloc = scratch { self.declares(t, name, r)? };
+                        let declares = { let alloc = scratch; self.declares(t, name, r, alloc)? };
                         if declares {
                             return Err(Why::Unsupported("a type-relative path (`T::X`, `Self::X`) declared through a trait alias bound, read while that header's bounds are lowered", r));
                         }
@@ -181,7 +181,7 @@ impl<'b, 'n, H: Heads, S: super::source::NamesSource<'n>> Builder<'b, H, S> {
                     continue;
                 }
             };
-            let declares = with alloc = scratch { self.declares(key, name, r)? };
+            let declares = { let alloc = scratch; self.declares(key, name, r, alloc)? };
             if !declares {
                 continue;
             }
@@ -202,8 +202,8 @@ impl<'b, 'n, H: Heads, S: super::source::NamesSource<'n>> Builder<'b, H, S> {
             let (key, args) = self.trait_args(tys, key, pr, me, &given?)?;
             if let Some(owner) = self.assoc_owner(tys, key, args, name, r, shown)? {
                 if !found.contains(&owner) {
-                    with alloc = scratch {
-                        found.push(owner);
+                    { let alloc = scratch;
+                        found.push(owner, alloc);
                     }
                 }
             }

@@ -69,7 +69,7 @@ pub struct L1TileArena {
 
 impl Default for L1TileArena {
     fn default() -> Self {
-        let heap = Erased::new(Global);
+        let _heap = Erased::new(Global);
         Self {
             header: Header::of::<Self>(),
             // Default cannot return AllocError. A zero-sized slab owns no memory
@@ -79,7 +79,7 @@ impl Default for L1TileArena {
                 layout: Layout::new::<()>(),
                 used: Cell::new(0),
             }),
-            overflow: with alloc = heap.handle() { RefCell::new(Vec::new()) },
+            overflow: { RefCell::new(Vec::new()) },
         }
     }
 }
@@ -102,8 +102,8 @@ impl L1TileArena {
         let block = slab.take(layout).ok_or(AllocError)?;
         // Metadata must live outside the arena it describes, even across resets.
         let heap = Erased::new(Global);
-        with alloc = heap.handle() {
-            slabs.try_push(slab).map_err(|_| AllocError)?;
+        { let alloc = heap.handle();
+            slabs.try_push(slab, alloc).map_err(|_| AllocError)?;
         }
         Ok(block)
     }
@@ -111,8 +111,8 @@ impl L1TileArena {
     #[inline]
     pub fn reset(&mut self) {
         self.primary.used.set(0);
-        let heap = Erased::new(Global);
-        with alloc = heap.handle() {
+        let _heap = Erased::new(Global);
+        { 
             self.overflow.get_mut().clear();
         }
     }
@@ -121,8 +121,8 @@ impl L1TileArena {
 impl Drop for L1TileArena {
     fn drop(&mut self) {
         let heap = Erased::new(Global);
-        with alloc = heap.handle() {
-            self.overflow.get_mut().clear_and_free();
+        { let alloc = heap.handle();
+            self.overflow.get_mut().clear_and_free(alloc);
         }
     }
 }

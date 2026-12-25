@@ -8,7 +8,7 @@
 //! `blaze-own`).
 
 #![no_std]
-#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![deny(blaze::sans_io_core)]
 #![deny(blaze::std_use)]
@@ -45,7 +45,7 @@ fn scratch<'a, T>(alloc: Alloc<'a>) -> LinearGuard<cap::Vec<T>, impl FnOnce(cap:
 }
 
 fn push_scratch<T>(storage: Alloc<'_>, items: &mut cap::Vec<T>, item: T) -> Result<(), StateError> {
-    with alloc = storage { items.try_push(item) }.map_err(|refused| StateError::Alloc(refused.why))
+    ({ let alloc = storage; items.try_push(item, alloc) }).map_err(|refused| StateError::Alloc(refused.why))
 }
 
 pub use diff::{

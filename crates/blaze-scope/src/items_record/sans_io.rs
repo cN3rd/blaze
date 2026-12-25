@@ -57,11 +57,12 @@ fn set_coverage(
     open: &mut Option<usize>,
     target: usize,
     covered: bool,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     match (*open, covered) {
         (None, true) => *open = Some(target - 1),
         (Some(start), false) => {
-            intervals.push((start, target - 1));
+            intervals.push((start, target - 1), alloc);
             *open = None;
         }
         (None, false) | (Some(_), true) => {}
@@ -76,11 +77,11 @@ struct AttrBrackets<'a> {
 }
 
 impl AttrBrackets<'_> {
-    fn end(&mut self, bytes: &[u8], open: usize) -> Option<usize> using alloc: Alloc<'_> {
+    fn end(&mut self, bytes: &[u8], open: usize, alloc: Alloc<'_>) -> Option<usize> {
         if let Some(&known) = self.ends.0.get(&open) {
             return known;
         }
-        self.opens.0.push(open);
+        self.opens.0.push(open, alloc);
         let mut i = open + 1;
         while i < bytes.len() {
             if let Some(next) = skip_attr_token_or_comment(bytes, i) {
@@ -96,11 +97,11 @@ impl AttrBrackets<'_> {
                         i = end + 1;
                         continue;
                     }
-                    self.opens.0.push(i);
+                    self.opens.0.push(i, alloc);
                 }
                 b']' => {
                     let start = self.opens.0.pop()?;
-                    self.ends.0.insert(start, Some(i));
+                    self.ends.0.insert(start, Some(i), alloc);
                     if self.opens.0.is_empty() {
                         return Some(i);
                     }
@@ -110,7 +111,7 @@ impl AttrBrackets<'_> {
             i += 1;
         }
         while let Some(start) = self.opens.0.pop() {
-            self.ends.0.insert(start, None);
+            self.ends.0.insert(start, None, alloc);
         }
         None
     }
@@ -123,7 +124,8 @@ fn scan_file(
     text: &str,
     marker_end: usize,
     intervals: &mut Vec<(usize, usize)>,
-) -> bool using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> bool {
     let mut brackets = AttrBrackets {
         ends: guard(super::Map::new(), alloc),
         opens: guard(Vec::new(), alloc),
@@ -132,7 +134,7 @@ fn scan_file(
     let mut leading_at = |start: usize| {
         has_leading_inner_sans_io(&text[start..], |after_open| {
             let body = text.len() - after_open.len();
-            let end = brackets.end(bytes, body - 1)?;
+            let end = brackets.end(bytes, body - 1, alloc)?;
             Some((&text[body..end], &text[end + 1..]))
         })
     };
@@ -175,9 +177,9 @@ fn scan_file(
                         }
                         j += 1;
                     }
-                    set_coverage(intervals, &mut open, target, active.is_some());
+                    set_coverage(intervals, &mut open, target, active.is_some(), alloc);
                 }
-                set_coverage(intervals, &mut open, next, covering.is_some());
+                set_coverage(intervals, &mut open, next, covering.is_some(), alloc);
             }
             i = next;
             continue;
@@ -186,7 +188,7 @@ fn scan_file(
             b'{' => {
                 if covering.is_none() && depth < DEPTH_LIMIT && leading_at(i + 1) {
                     covering = Some(depth);
-                    set_coverage(intervals, &mut open, i + 1, true);
+                    set_coverage(intervals, &mut open, i + 1, true, alloc);
                 }
                 depth += 1;
             }
@@ -194,7 +196,7 @@ fn scan_file(
                 depth -= 1;
                 if covering == Some(depth) {
                     covering = None;
-                    set_coverage(intervals, &mut open, i + 1, false);
+                    set_coverage(intervals, &mut open, i + 1, false, alloc);
                 }
             }
             _ => {}
@@ -202,7 +204,7 @@ fn scan_file(
         i += 1;
     }
     if let Some(start) = open {
-        intervals.push((start, bytes.len()));
+        intervals.push((start, bytes.len()), alloc);
     }
     leading
 }
@@ -210,19 +212,20 @@ fn scan_file(
 pub(super) fn file_indexes<'a>(
     names: &CrateNames<'_>,
     intervals: &mut Vec<(usize, usize)>,
-) -> Guarded<'a, Vec<SansIoFileIndex>> using alloc: Alloc<'a> {
-    let mut files = guard(Vec::with_capacity(names.files.len()), alloc);
+    alloc: Alloc<'a>,
+) -> Guarded<'a, Vec<SansIoFileIndex>> {
+    let mut files = guard(Vec::with_capacity(names.files.len(), alloc), alloc);
     for file in names.files.iter() {
-        files.0.push(SansIoFileIndex::new(file.text, intervals));
+        files.0.push(SansIoFileIndex::new(file.text, intervals, alloc), alloc);
     }
     files
 }
 
 impl SansIoFileIndex {
-    pub(super) fn new(text: &str, intervals: &mut Vec<(usize, usize)>) -> Self using alloc: Alloc<'_> {
+    pub(super) fn new(text: &str, intervals: &mut Vec<(usize, usize)>, alloc: Alloc<'_>) -> Self {
         let start = intervals.len();
         let marker = first_marker_end(text);
-        let leading = marker.map_or(false, |end| scan_file(text, end, intervals));
+        let leading = marker.map_or(false, |end| scan_file(text, end, intervals, alloc));
         Self {
             marker_end: marker.unwrap_or(0),
             text_len: text.len(),
@@ -243,7 +246,8 @@ impl<'a> ModuleSansIoCache<'a> {
         modules: &[ItemKey],
         files: &[SansIoFileIndex],
         intervals: &[(usize, usize)],
-    ) -> Self using alloc: Alloc<'a> {
+        alloc: Alloc<'a>,
+    ) -> Self {
         const UNKNOWN: u8 = u8::MAX;
         const VISITING: u8 = UNKNOWN - 1;
         let root = files.first().map_or(false, |file| file.leading);
@@ -251,7 +255,7 @@ impl<'a> ModuleSansIoCache<'a> {
         if root || !files.iter().any(SansIoFileIndex::mentions_sans_io) {
             return Self { root, distances };
         }
-        distances.0.reserve(modules.len());
+        distances.0.reserve(modules.len(), alloc);
         for &module in modules {
             let local = module_sans_io_here(
                 names,
@@ -260,7 +264,7 @@ impl<'a> ModuleSansIoCache<'a> {
                 |file, _| files[file].leading,
                 |file, _, offset| files[file].contains(intervals, offset),
             );
-            distances.0.push(if local { 0 } else { UNKNOWN });
+            distances.0.push(if local { 0 } else { UNKNOWN }, alloc);
         }
 
         // Memoize the distance to the first qualifying ancestor. A boolean alone would
@@ -274,7 +278,7 @@ impl<'a> ModuleSansIoCache<'a> {
                     VISITING => break OUTSIDE,
                     UNKNOWN => {
                         distances.0[node] = VISITING;
-                        path.0.push(node);
+                        path.0.push(node, alloc);
                         let Some(parent) = module_parent(names, modules[node])
                             .and_then(|key| modules.binary_search(&key).ok()) else { break OUTSIDE };
                         node = parent;

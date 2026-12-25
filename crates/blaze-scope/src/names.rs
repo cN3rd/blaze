@@ -401,7 +401,7 @@ pub fn macro_path<N: Name, W: World<N>>(world: &W, module: ItemKey, written: Wri
 /// imports, the traits its globs reach (each source once per layer), and the standard prelude's;
 /// sorted, without repeats.
 pub fn traits_in_scope<'a, N: Name, W: World<N>>(world: &W, module: ItemKey, alloc: Alloc<'a>) -> Result<GuardedVec<'a, ItemKey>, PathError> {
-    with alloc = alloc { traits_from(world, module, module, true) }
+    traits_from(world, module, module, true, alloc)
 }
 
 /// Traits visible to `caller` through `use target::*;`, including anonymous imports
@@ -412,7 +412,7 @@ pub fn traits_exported_for<'a, N: Name, W: World<N>>(
     caller: ItemKey,
     alloc: Alloc<'a>,
 ) -> Result<GuardedVec<'a, ItemKey>, PathError> {
-    with alloc = alloc { traits_from(world, target, caller, false) }
+    traits_from(world, target, caller, false, alloc)
 }
 
 fn require_scope<'w, N: Name, W: World<N>>(world: &'w W, origin: ItemKey, target: ItemKey, layer: Unheld) -> Result<W::Scope<'w>, PathError> {
@@ -441,7 +441,8 @@ fn traits_from<'a, 'w, N: Name, W: World<N>>(
     target: ItemKey,
     caller: ItemKey,
     include_prelude: bool,
-) -> Result<GuardedVec<'a, ItemKey>, PathError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<GuardedVec<'a, ItemKey>, PathError> {
     let missing = PathError { module: caller, at: 0, why: Why::NotRead { module: caller, layer: Unheld::Step } };
     let chain = world.chain(caller).ok_or(missing)?;
     let head = world.root_of(caller).ok_or(missing)?.head();
@@ -451,7 +452,7 @@ fn traits_from<'a, 'w, N: Name, W: World<N>>(
     // caller ancestor shared by every importer. A hop can only increase it.
     let mut positions = guard(Map::new(), alloc);
     for (i, &key) in chain.iter().enumerate() {
-        positions.0.insert(key, i);
+        positions.0.insert(key, i, alloc);
     }
     let admits = |cut: usize, vis: Visibility| match vis {
         Visibility::Public => true,
@@ -503,7 +504,7 @@ fn traits_from<'a, 'w, N: Name, W: World<N>>(
                 while let Some(i) = buckets[cut] {
                     let (m, next) = pending[i];
                     buckets[cut] = next;
-                    if seen.0.insert(m, spelling) == Some(spelling) {
+                    if seen.0.insert(m, spelling, alloc) == Some(spelling) {
                         continue;
                     }
                     if seen.0.len() > blaze_surface::MAX_REACHED {
@@ -545,11 +546,11 @@ fn traits_from<'a, 'w, N: Name, W: World<N>>(
                                     if let Some(owner) = blockers.0.get_mut(&name) {
                                         *owner = None;
                                     } else {
-                                        blockers.0.insert(name, Some(m));
+                                        blockers.0.insert(name, Some(m), alloc);
                                     }
                                 }
                                 if imports || value.is_some() {
-                                    bindings.0.insert((m, name), value);
+                                    bindings.0.insert((m, name), value, alloc);
                                 }
                             });
                             let floor = if !imports || m == caller || cut == chain.len() {
@@ -566,7 +567,7 @@ fn traits_from<'a, 'w, N: Name, W: World<N>>(
                                 }
                             }
                             let route = (floor, begin, edges.len());
-                            routes.0.insert(m, route);
+                            routes.0.insert(m, route, alloc);
                             route
                         }
                     };

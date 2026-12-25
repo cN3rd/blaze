@@ -266,13 +266,13 @@ fn put(strings: &mut RecordBytes<'_>, s: &str) -> Result<(u32, u32), BuildError>
 
 /// Computes the canonical 128-bit export Bloom mask for `module`'s encoded `ModuleScope` bytes,
 /// copying into `scratch` if `scope` is not 16-byte aligned.
-fn scope_export_bloom(module: ItemKey, scope: &[u8], scratch: &mut Vec<u128>) -> u128 using alloc: Alloc<'_> {
+fn scope_export_bloom(module: ItemKey, scope: &[u8], scratch: &mut Vec<u128>, alloc: Alloc<'_>) -> u128 {
     let view = if scope.as_ptr().align_offset(ALIGN) == 0 {
         ScopeView::read(scope)
     } else {
         let words = scope.chunks(16).len();
         scratch.clear();
-        scratch.resize(words, 0u128);
+        scratch.resize(words, 0u128, alloc);
         let buf = blaze_own::pod::as_bytes_slice_mut(scratch.as_mut_slice());
         buf[..scope.len()].copy_from_slice(scope);
         ScopeView::read(&buf[..scope.len()])
@@ -284,7 +284,7 @@ fn scope_export_bloom(module: ItemKey, scope: &[u8], scratch: &mut Vec<u128>) ->
 }
 
 /// The indices `0..n` in increasing order of `key`; two equal keys are [`BuildError::Twice`].
-fn order<'b>(n: usize, key: impl Fn(usize) -> ItemKey, table: &'static str) -> Result<GuardedVec<'b, usize>, BuildError> using alloc: Alloc<'b> {
+fn order<'b>(n: usize, key: impl Fn(usize) -> ItemKey, table: &'static str, alloc: Alloc<'b>) -> Result<GuardedVec<'b, usize>, BuildError> {
     let mut order = GuardedVec::from_iter_in(0..n, alloc);
     order.sort_unstable_by_key(|&i| key(i));
     if let Some(w) = order.windows(2).find(|w| key(w[0]) == key(w[1])) {
@@ -296,12 +296,11 @@ fn order<'b>(n: usize, key: impl Fn(usize) -> ItemKey, table: &'static str) -> R
 /// The record of `parts`, its working buffers and its bytes in `alloc`.
 pub(crate) fn write<'b>(parts: &Parts<'_>, alloc: Alloc<'b>) -> Result<RecordBytes<'b>, BuildError> {
     let mut scratch = guard(Vec::new(), alloc);
-    with alloc = alloc {
-        assemble(parts, |i| {
-            let m = &parts.modules[i];
-            scope_export_bloom(m.key, m.scope, &mut scratch.0)
-        }, Some(&[]))
-    }
+    assemble(parts, |i| {
+        let m = &parts.modules[i];
+        scope_export_bloom(m.key, m.scope, &mut scratch.0, alloc)
+    }, Some(&[]),
+    alloc)
 }
 
 /// Each mask belongs to the module at the same input index, before any reordering.
@@ -310,13 +309,13 @@ pub(crate) fn write_with_blooms<'b>(parts: &Parts<'_>, blooms: &[u128], declarat
     if parts.modules.len() != blooms.len() {
         return Err(BuildError::Disagrees { table: "CrateScope modules", what: "export bloom count" });
     }
-    with alloc = alloc { assemble(parts, |i| blooms[i], declarations) }
+    assemble(parts, |i| blooms[i], declarations, alloc)
 }
 
-fn assemble<'b>(parts: &Parts<'_>, mut bloom: impl FnMut(usize) -> u128, declarations: Option<&[u8]>) -> Result<RecordBytes<'b>, BuildError> using alloc: Alloc<'b> {
+fn assemble<'b>(parts: &Parts<'_>, mut bloom: impl FnMut(usize) -> u128, declarations: Option<&[u8]>, alloc: Alloc<'b>) -> Result<RecordBytes<'b>, BuildError> {
     let inner = declarations.is_none();
     let declarations = declarations.unwrap_or(&[]);
-    let mut reaches = guard(Vec::from_slice(parts.reaches), alloc);
+    let mut reaches = guard(Vec::from_slice(parts.reaches, alloc), alloc);
     reaches.0.sort_unstable();
     dedup_sorted(&mut reaches.0);
     let reaches = reaches.0.as_slice();
@@ -324,11 +323,11 @@ fn assemble<'b>(parts: &Parts<'_>, mut bloom: impl FnMut(usize) -> u128, declara
     let permutation = if modules.windows(2).all(|w| w[0].key < w[1].key) {
         None
     } else {
-        Some(order(modules.len(), |i| modules[i].key, "CrateScope modules")?)
+        Some(order(modules.len(), |i| modules[i].key, "CrateScope modules", alloc)?)
     };
     let module_at = |i: usize| permutation.as_ref().map_or(i, |p| p[i]);
-    let enums = order(parts.enums.len(), |i| parts.enums[i].0, "CrateScope enums")?;
-    let macros = order(parts.macros.len(), |i| parts.macros[i].0, "CrateScope macros")?;
+    let enums = order(parts.enums.len(), |i| parts.enums[i].0, "CrateScope enums", alloc)?;
+    let macros = order(parts.macros.len(), |i| parts.macros[i].0, "CrateScope macros", alloc)?;
 
     let mut strings = RecordBytes::new_in(alloc);
     let name = put(&mut strings, parts.name)?;
@@ -1473,23 +1472,19 @@ mod bzcs_v12_export_bloom_tests {
         let check = |scope: Builder<'_>, expected: u128| {
             let record = encoded(root, scope, scope.write(alloc).expect("encode scope"));
             let mut scratch = guard(Vec::new(), alloc);
-            let actual = with alloc = alloc { scope_export_bloom(root, &record.bytes, &mut scratch.0) };
+            let actual = { scope_export_bloom(root, &record.bytes, &mut scratch.0, alloc) };
             assert_eq!(record.bloom, actual);
             assert_eq!(record.bloom, expected);
         };
-        with alloc = alloc {
-            scope.globs.push(GlobEdge { source: Def::module(key("sub")), vis: Visibility::Restricted(root), expansion: 0 });
-            scope.macro_exports.push(TextualDef { name: "made", def: key("made"), expansion: 1, shapes: crate::MacroShapes::FN_LIKE });
-        }
+        scope.globs.push(GlobEdge { source: Def::module(key("sub")), vis: Visibility::Restricted(root), expansion: 0 }, alloc);
+        scope.macro_exports.push(TextualDef { name: "made", def: key("made"), expansion: 1, shapes: crate::MacroShapes::FN_LIKE }, alloc);
         check(scope, name_bloom_bits(Namespace::Macros, "made"));
         scope.globs[0].vis = Visibility::Restricted(key("ancestor"));
         check(scope, u128::MAX);
         scope.globs.clear();
         for why in [blaze_surface::RefusedWhy::BuildScriptOutputs, blaze_surface::RefusedWhy::UnknownEnv, blaze_surface::RefusedWhy::Expansion] {
             scope.errors.clear();
-            with alloc = alloc {
-                scope.errors.push(ScopeError::Refused { call: key("call"), name: "made", why });
-            }
+            scope.errors.push(ScopeError::Refused { call: key("call"), name: "made", why }, alloc);
             check(scope, u128::MAX);
         }
     }
@@ -1519,13 +1514,12 @@ mod bzcs_v12_export_bloom_tests {
                 let vis = if is_pub { Visibility::Public } else { Visibility::Restricted(root) };
                 let def = Def { key: key(NAMES[(i + 1) % NAMES.len()]), kind: DefKind::Other };
                 if !sb_root.bindings.iter().any(|e| e.ns == ns && e.name == name) {
-                    with alloc = alloc {
-                        sb_root.bindings.push(ScopeEntry {
-                            ns,
-                            name,
-                            binding: Binding { def, vis, origin: Origin::Declared, expansion: 0, state: BindingState::Determined },
-                        });
-                    }
+                    sb_root.bindings.push(ScopeEntry {
+                        ns,
+                        name,
+                        binding: Binding { def, vis, origin: Origin::Declared, expansion: 0, state: BindingState::Determined },
+                    },
+                    alloc);
                     if is_pub {
                         exported.push((ns, name));
                     }
@@ -1534,9 +1528,7 @@ mod bzcs_v12_export_bloom_tests {
             sb_root.bindings.sort_unstable_by(|a, b| (a.ns, a.name).cmp(&(b.ns, b.name)));
             let has_glob = tape.bool("glob");
             if has_glob {
-                with alloc = alloc {
-                    sb_root.globs.push(GlobEdge { source: Def::module(sub), vis: Visibility::Public, expansion: 0 });
-                }
+                sb_root.globs.push(GlobEdge { source: Def::module(sub), vis: Visibility::Public, expansion: 0 }, alloc);
             }
             let root_scope = sb_root.write(alloc).map_err(|e| Broke::Oracle(std::format!("write scope: {e:?}")))?;
             let root_scope = encoded(root, sb_root, root_scope);
@@ -1597,19 +1589,18 @@ mod bzcs_v12_export_bloom_tests {
         let krate = CrateItemKey(ContentId([0x55; 32]));
         let root = key("corrupt_root");
         let mut sb = guard(ScopeBuilder::new(root), alloc);
-        with alloc = alloc {
-            sb.0.bindings.push(ScopeEntry {
-                ns: Namespace::Values,
-                name: "pub_fn",
-                binding: Binding {
-                    def: Def { key: key("d"), kind: DefKind::Other },
-                    vis: Visibility::Public,
-                    origin: Origin::Declared,
-                    expansion: 0,
-                    state: BindingState::Determined,
-                },
-            });
-        }
+        sb.0.bindings.push(ScopeEntry {
+            ns: Namespace::Values,
+            name: "pub_fn",
+            binding: Binding {
+                def: Def { key: key("d"), kind: DefKind::Other },
+                vis: Visibility::Public,
+                origin: Origin::Declared,
+                expansion: 0,
+                state: BindingState::Determined,
+            },
+        },
+        alloc);
         let scope = sb.0.write(alloc).expect("write scope");
         let mods = [Module { key: root, scope: &scope, chain: None }];
         let parts = Parts {

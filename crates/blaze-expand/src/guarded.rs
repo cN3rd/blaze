@@ -45,7 +45,7 @@ pub struct GuardedVec<'a, T>(Guarded<'a, Vec<T>>);
 
 impl<'a, T> GuardedVec<'a, T> {
     /// Start a column whose storage lasts until this guard is dropped.
-    pub fn empty() -> Self using alloc: Alloc<'a> {
+    pub fn empty(alloc: Alloc<'a>) -> Self {
         Self::new(guard(Vec::new(), alloc))
     }
 
@@ -54,8 +54,8 @@ impl<'a, T> GuardedVec<'a, T> {
     }
 
     pub fn push(&mut self, #[blaze::consumes] value: T) {
-        with alloc = self.0.1 {
-            self.0.0.push(value);
+        { let alloc = self.0.1;
+            self.0.0.push(value, alloc);
         }
     }
 
@@ -64,8 +64,8 @@ impl<'a, T> GuardedVec<'a, T> {
     }
 
     pub(crate) fn try_reserve(&mut self, additional: usize, table: Table) -> Result<(), StreamError> {
-        with alloc = self.0.1 {
-            crate::limit::reserve_table(&mut self.0.0, additional, table)
+        { let alloc = self.0.1;
+            crate::limit::reserve_table(&mut self.0.0, additional, table, alloc)
         }
     }
 
@@ -90,16 +90,16 @@ impl<T> core::ops::DerefMut for GuardedVec<'_, T> {
 
 impl GuardedVec<'_, u8> {
     pub fn extend_from_slice(&mut self, bytes: &[u8]) {
-        with alloc = self.0.1 {
-            self.0.0.extend_from_slice(bytes);
+        { let alloc = self.0.1;
+            self.0.0.extend_from_slice(bytes, alloc);
         }
     }
 }
 
 impl<'a, T: Clone> Clone for GuardedVec<'a, T> {
     fn clone(&self) -> Self {
-        with alloc = self.0.1 {
-            Self::new(guard(Vec::from_slice(self.as_slice()), self.0.1))
+        { let alloc = self.0.1;
+            Self::new(guard(Vec::from_slice(self.as_slice(), alloc), self.0.1))
         }
     }
 }
@@ -152,8 +152,8 @@ fn guard_can_shorten_both_lifetimes_and_release_storage() {
 
     let counting = Counting::new(heap().alloc());
     let storage = Erased::new(&counting);
-    let column = with alloc = storage.handle() {
-        guard(Column { name: "name", bytes: Vec::<u8>::from_slice(b"name") }, storage.handle())
+    let column = { let alloc = storage.handle();
+        guard(Column { name: "name", bytes: Vec::<u8>::from_slice(b"name", alloc) }, storage.handle())
     };
     let bytes = *b"name";
     let name = crate::ok(core::str::from_utf8(&bytes));

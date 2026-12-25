@@ -307,7 +307,8 @@ impl Tape {
         &self,
         sizes: RangeInclusive<usize>,
         label: &'static str,
-    ) -> cap::String using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> cap::String {
         let mut out = LinearGuard::new(cap::String::new(), |v| v.drop_with(alloc));
         #[cfg(feature = "edge-first")]
         {
@@ -315,7 +316,7 @@ impl Tape {
                 return LinearGuard::dismiss(out);
             }
         }
-        self.text_from_into(NAME_ALPHABET, sizes, label, Leak::None, &mut |c| out.push(c));
+        self.text_from_into(NAME_ALPHABET, sizes, label, Leak::None, &mut |c| out.push(c, alloc));
         LinearGuard::dismiss(out)
     }
 

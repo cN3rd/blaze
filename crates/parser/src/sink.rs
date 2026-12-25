@@ -117,7 +117,7 @@ fn next_event_end(len: usize) -> u32 {
 
 /// The sink of a parse whose tree is built: the flat list of events ([`Event`]) that
 /// [`event::process`] turns into an [`crate::Output`]. A handle is an event's index.
-pub struct EventSink {
+pub(crate) struct EventSink {
     /// The thread's event list, lent until [`event::process`] is done with it.
     pub(crate) events: crate::scratch::Lent<Events>,
     /// Side table of error messages. `Event::Error { err }` carries an index

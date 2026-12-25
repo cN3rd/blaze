@@ -9,10 +9,10 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 mod export;
 mod outline;
 
-pub use export::BootstrapExportRunner;
-pub use outline::BootstrapPar;
+pub(crate) use export::BootstrapExportRunner;
+pub(crate) use outline::BootstrapPar;
 
-pub fn jobs() -> usize {
+pub(crate) fn jobs() -> usize {
     let n = cpu_count();
     // The serial shim reports one CPU and aborts on multi-slot dispatch.
     // A single online CPU is indistinguishable from that configuration.
@@ -173,7 +173,7 @@ struct ScopedWorker<'s, 'p, 'a>(&'s mut EmitWorker<'p, 'a>);
 // after join.
 unsafe impl Send for ScopedWorker<'_, '_, '_> {}
 
-pub fn run(workers: &mut [EmitWorker<'_, '_>]) {
+pub(crate) fn run(workers: &mut [EmitWorker<'_, '_>]) {
     let arena = HeapArena::with_chunk(0);
     let mut slots: Buffer<'_, ScopedWorker<'_, '_, '_>> =
         Buffer::with_capacity_in(workers.len(), arena.alloc());

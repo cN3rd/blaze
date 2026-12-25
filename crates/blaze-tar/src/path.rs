@@ -69,20 +69,21 @@ pub(crate) fn normalize<'a, E>(
     plant: impl Planted<TarPlant>,
     path: fn(PathWhy) -> E,
     failure: fn(AllocFailure) -> E,
-) -> Result<VerifiedPath<'a>, E> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<VerifiedPath<'a>, E> {
     out.clear();
     path_length(raw, most).map_err(path)?;
     syntax(raw).map_err(path)?;
-    out.try_reserve(raw.len()).map_err(failure)?;
+    out.try_reserve(raw.len(), alloc).map_err(failure)?;
     for part in raw.split(|&b| b == b'/') {
         match part {
             b"" | b"." => {}
             b".." if !plant.has(TarPlant::ParentUnchecked) => return Err(path(PathWhy::Parent)),
             part => {
                 if !out.is_empty() {
-                    out.push(b'/');
+                    out.push(b'/', alloc);
                 }
-                out.extend_from_slice(part);
+                out.extend_from_slice(part, alloc);
             }
         }
     }
@@ -173,14 +174,14 @@ impl Paths {
         Self { edges: BTreeMap::new(), nodes: Vec::new(), key: (0, Vec::new()) }
     }
 
-    pub(crate) fn release(&mut self) using alloc: Alloc<'_> {
+    pub(crate) fn release(&mut self, alloc: Alloc<'_>) {
         // Map teardown runs ordinary drop glue, so release the linear keys first.
-        while let Some(((_, name), _)) = self.edges.pop_first() {
+        while let Some(((_, name), _)) = self.edges.pop_first(alloc) {
             name.drop_with(alloc);
         }
         blaze_own::replace_linear(&mut self.edges, BTreeMap::new()).drop_with(alloc);
-        self.nodes.clear_and_free();
-        self.key.1.clear_and_free();
+        self.nodes.clear_and_free(alloc);
+        self.key.1.clear_and_free(alloc);
     }
 
     fn node(&self, id: usize) -> Result<&Node, Why> {
@@ -191,19 +192,19 @@ impl Paths {
         self.nodes.get_mut(id).ok_or(Why::PathConflict)
     }
 
-    fn child(&mut self, parent: usize, name: &[u8]) -> Result<usize, Why> using alloc: Alloc<'_> {
+    fn child(&mut self, parent: usize, name: &[u8], alloc: Alloc<'_>) -> Result<usize, Why> {
         let folded_parent = self.node(parent)?.alias;
-        let alias = self.intern(folded_parent, name, None)?;
+        let alias = self.intern(folded_parent, name, None, alloc)?;
         if parent == folded_parent && !name.iter().any(u8::is_ascii_uppercase) {
             return Ok(alias);
         }
-        self.intern(parent, name, Some(alias))
+        self.intern(parent, name, Some(alias), alloc)
     }
 
-    fn intern(&mut self, parent: usize, name: &[u8], alias: Option<usize>) -> Result<usize, Why> using alloc: Alloc<'_> {
+    fn intern(&mut self, parent: usize, name: &[u8], alias: Option<usize>, alloc: Alloc<'_>) -> Result<usize, Why> {
         self.key.0 = parent;
         self.key.1.clear();
-        self.key.1.try_extend_from_slice(name).map_err(Why::Alloc)?;
+        self.key.1.try_extend_from_slice(name, alloc).map_err(Why::Alloc)?;
         if alias.is_none() {
             self.key.1.make_ascii_lowercase();
         }
@@ -211,9 +212,9 @@ impl Paths {
             return Ok(id);
         }
         let id = self.nodes.len();
-        self.nodes.try_reserve(1).map_err(Why::Alloc)?;
+        self.nodes.try_reserve(1, alloc).map_err(Why::Alloc)?;
         let key = blaze_own::replace_linear(&mut self.key, (0, Vec::new()));
-        match self.edges.try_insert(key, id) {
+        match self.edges.try_insert(key, id, alloc) {
             Ok(None) => {}
             Ok(Some(_)) => return Err(Why::PathConflict),
             Err(refused) => {
@@ -228,7 +229,8 @@ impl Paths {
             role: Role::Vacant,
             alias: alias.unwrap_or(id),
             alias_role: AliasRole::Vacant,
-        });
+        },
+        alloc);
         Ok(id)
     }
 
@@ -251,11 +253,11 @@ impl Paths {
         Ok(())
     }
 
-    fn walk(&mut self, path: VerifiedPath<'_>, plant: impl Planted<TarPlant>) -> Result<usize, Why> using alloc: Alloc<'_> {
+    fn walk(&mut self, path: VerifiedPath<'_>, plant: impl Planted<TarPlant>, alloc: Alloc<'_>) -> Result<usize, Why> {
         let mut id = 0;
         for part in path.bytes().split(|&b| b == b'/') {
             self.directory(id, Role::Parent, plant)?;
-            id = self.child(id, part)?;
+            id = self.child(id, part, alloc)?;
         }
         let alias = self.node(id)?.alias;
         if self.node(alias)?.alias_role == AliasRole::Symlink && !plant.has(TarPlant::ThroughLinkUnchecked) {
@@ -272,12 +274,13 @@ impl Paths {
         resolved: &mut Vec<u8>,
         most: u32,
         plant: impl Planted<TarPlant>,
-    ) -> Result<IndexedEntry, Why> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<IndexedEntry, Why> {
         if self.nodes.is_empty() {
-            self.nodes.try_push(Node { parent: 0, role: Role::Directory, alias: 0, alias_role: AliasRole::Occupied })
+            self.nodes.try_push(Node { parent: 0, role: Role::Directory, alias: 0, alias_role: AliasRole::Occupied }, alloc)
                 .map_err(|e| Why::Alloc(e.why))?;
         }
-        let id = self.walk(path, plant)?;
+        let id = self.walk(path, plant, alloc)?;
         let node = self.node(id)?;
         match node.role {
             Role::Vacant => {}
@@ -305,14 +308,14 @@ impl Paths {
             Tag::File => Role::File,
             Tag::Symlink => Role::Symlink,
             Tag::HardLink => {
-                let source = normalize(target, most, resolved, plant, Why::Target, Why::Alloc)?;
+                let source = normalize(target, most, resolved, plant, Why::Target, Why::Alloc, alloc)?;
                 if source.bytes().is_empty() {
                     return Err(Why::Target(PathWhy::Empty));
                 }
                 if target.ends_with(b"/") || target.ends_with(b"/.") {
                     return Err(Why::Target(PathWhy::NotNormal));
                 }
-                let source = self.walk(source, plant)?;
+                let source = self.walk(source, plant, alloc)?;
                 if self.node(source)?.role != Role::File {
                     return Err(Why::HardLinkTarget);
                 }
@@ -323,7 +326,7 @@ impl Paths {
         node.role = role;
         if tag == Tag::Symlink {
             let parent = node.parent;
-            self.resolve(parent, path, target, most, resolved, plant)?;
+            self.resolve(parent, path, target, most, resolved, plant, alloc)?;
         }
         Ok(IndexedEntry(tag))
     }
@@ -336,7 +339,8 @@ impl Paths {
         most: u32,
         out: &mut Vec<u8>,
         plant: impl Planted<TarPlant>,
-    ) -> Result<(), Why> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), Why> {
         out.clear();
         let link = link.bytes();
         let target = VerifiedLinkTarget::check(
@@ -344,25 +348,25 @@ impl Paths {
             most,
             |why| if why == PathWhy::Parent { Why::TargetEscapes } else { Why::Target(why) },
             |part| {
-                id = self.child(id, part)?;
+                id = self.child(id, part, alloc)?;
                 self.directory(id, Role::TargetParent, plant)
             },
         )?.bytes();
         let space = link.len().checked_add(target.len()).ok_or(Why::Alloc(AllocFailure::CapacityOverflow {
             what: "resolved tar link", len: link.len(), additional: target.len(),
         }))?;
-        out.try_reserve(space).map_err(Why::Alloc)?;
+        out.try_reserve(space, alloc).map_err(Why::Alloc)?;
         if let Some(slash) = link.iter().rposition(|&b| b == b'/') {
-            out.extend_from_slice(link.get(..slash).ok_or(Why::TargetEscapes)?);
+            out.extend_from_slice(link.get(..slash).ok_or(Why::TargetEscapes)?, alloc);
         }
         for part in target.split(|&b| b == b'/') {
             match part {
                 b"" | b"." => {}
                 part => {
                     if !out.is_empty() {
-                        out.push(b'/');
+                        out.push(b'/', alloc);
                     }
-                    out.extend_from_slice(part);
+                    out.extend_from_slice(part, alloc);
                 }
             }
         }

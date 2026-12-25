@@ -977,12 +977,10 @@ impl FileItems<'_> {
     /// where they are said to be, a range runs backwards or past its entry, a name is not in
     /// the text, or a message is not one.
     pub fn write<'a>(&self, alloc: Alloc<'a>) -> Result<RecordBytes<'a>, BuildError> {
-        with alloc = alloc {
-            self.write_record()
-        }
+        self.write_record(alloc)
     }
 
-    fn write_record<'a>(&self) -> Result<RecordBytes<'a>, BuildError> using alloc: Alloc<'a> {
+    fn write_record<'a>(&self, alloc: Alloc<'a>) -> Result<RecordBytes<'a>, BuildError> {
         count(self.items.len(), "FileItems items")?;
         count(self.attrs.len(), "FileItems attrs")?;
         count(self.errors.len(), "FileItems errors")?;
@@ -1002,7 +1000,7 @@ impl FileItems<'_> {
                     .and_then(|name| name.get(self.text))
                     .ok_or(BuildError::PastItem { index })?,
             };
-            rows.push(row_of(item, names.push(name, "FileItems names")?));
+            rows.push(row_of(item, names.push(name, "FileItems names")?), alloc);
         }
         check_attrs(self.file_attrs, self.items.iter().map(|item| (item.attrs, item.range)),
             self.attrs.len(), |i| self.attrs[i]).map_err(|index| Fault::Attrs.error(index))?;
@@ -1011,7 +1009,7 @@ impl FileItems<'_> {
         // every name, in the attributes' order (rule 25). A file with none makes no list.
         let mut bases: ScratchVec<'a, u32> = ScratchVec::new_in(alloc);
         if self.attrs.iter().any(|attr| keeps_text(attr.kind)) {
-            bases.resize(self.attrs.len(), u32::MAX);
+            bases.resize(self.attrs.len(), u32::MAX, alloc);
             for item in self.items.iter() {
                 bases[item.attrs.to_usize()].fill(item.range.start);
             }
@@ -1031,7 +1029,7 @@ impl FileItems<'_> {
                     Range::new(kept.at, end)
                 }
             };
-            attrs.push(attr_row_of(attr, text));
+            attrs.push(attr_row_of(attr, text), alloc);
         }
         let messages = core::str::from_utf8(self.messages)
             .map_err(|_| BuildError::BadIndex { table: "FileItems messages", index: 0 })?;
@@ -1041,7 +1039,7 @@ impl FileItems<'_> {
             if !forwards(error.range) || error.message.start != message_end || error.message.get(messages).is_none() {
                 return Err(BuildError::BadIndex { table: "FileItems errors", index: count(at, "FileItems errors")? });
             }
-            errors.push(error_row_of(error));
+            errors.push(error_row_of(error), alloc);
             message_end = error.message.end;
         }
         if wide(message_end) != messages.len() {
@@ -1107,7 +1105,7 @@ pub struct FileItemsView<'a> {
 pub struct OwnedFileItems(Vec<u128>);
 
 impl OwnedFileItems {
-    pub fn copy_from(bytes: &[u8]) -> Result<Self, FormatError> using alloc: Alloc<'_> {
+    pub fn copy_from(bytes: &[u8], alloc: Alloc<'_>) -> Result<Self, FormatError> {
         let chunks = bytes.chunks_exact(16);
         if !chunks.remainder().is_empty() || bytes.len() % blaze_format::ALIGN != 0 {
             return Err(FormatError::Header("a FileItems buffer length that is not aligned"));
@@ -1117,7 +1115,8 @@ impl OwnedFileItems {
             let mut block = [0; 16];
             block.copy_from_slice(chunk);
             u128::from_ne_bytes(block)
-        }));
+        }),
+        alloc);
         let owned = Self(blocks);
         if let Err(error) = FileItemsView::read(owned.as_bytes()) {
             owned.drop_with(alloc);
@@ -1302,7 +1301,7 @@ impl<'a> FileItemsView<'a> {
     }
 
     /// Every entry, in the file's order: an entry comes before the entries written inside it.
-    pub fn items(&self) -> impl ExactSizeIterator<Item = FileItem<'a>> + 'a {
+    pub fn items(&self) -> impl ExactSizeIterator<Item = FileItem<'a>> + use<'a> {
         let view = *self;
         (0..self.items.len()).map(move |at| view.entry(at))
     }
@@ -1325,7 +1324,7 @@ impl<'a> FileItemsView<'a> {
     }
 
     /// The attributes and doc comments of `item`. An invalid span yields no attributes.
-    pub fn attrs(&self, item: &Item) -> impl ExactSizeIterator<Item = Attr> + 'a {
+    pub fn attrs(&self, item: &Item) -> impl ExactSizeIterator<Item = Attr> + use<'a> {
         self.span(item.attrs).iter().map(attr_of)
     }
 
@@ -1340,7 +1339,7 @@ impl<'a> FileItemsView<'a> {
     }
 
     /// The file's own inner attributes and doc comments (`#![..]`, `//!`).
-    pub fn file_attrs(&self) -> impl ExactSizeIterator<Item = Attr> + 'a {
+    pub fn file_attrs(&self) -> impl ExactSizeIterator<Item = Attr> + use<'a> {
         self.span(self.file_attrs).iter().map(attr_of)
     }
 
@@ -1366,7 +1365,7 @@ impl<'a> FileItemsView<'a> {
     }
 
     /// The syntax errors: the parser's, in the order it found them, then the lexer's.
-    pub fn errors(&self) -> impl ExactSizeIterator<Item = SyntaxError> + 'a {
+    pub fn errors(&self) -> impl ExactSizeIterator<Item = SyntaxError> + use<'a> {
         let errors: &'a [ErrorRow] = self.errors;
         errors.iter().map(error_of)
     }

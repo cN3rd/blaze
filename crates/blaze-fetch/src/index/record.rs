@@ -175,11 +175,11 @@ impl Drop for Table<'_> {
     fn drop(&mut self) {
         // The string pool and all four columns grow from the parser's grant.
         let grant = *self.strings.allocator();
-        with alloc = grant {
-            self.versions.clear_and_free();
-            self.deps.clear_and_free();
-            self.features.clear_and_free();
-            self.values.clear_and_free();
+        { let alloc = grant;
+            self.versions.clear_and_free(alloc);
+            self.deps.clear_and_free(alloc);
+            self.features.clear_and_free(alloc);
+            self.values.clear_and_free(alloc);
         }
     }
 }
@@ -267,83 +267,81 @@ impl<'a> Table<'a> {
             most: usize::MAX.widen_to::<u64>(),
         })?;
         let mut out = LinearGuard::new(
-            with alloc = alloc { CapVec::<u8>::try_with_capacity(capacity) }.map_err(Bad::Alloc)?,
+            { CapVec::<u8>::try_with_capacity(capacity, alloc) }.map_err(Bad::Alloc)?,
             move |bytes| bytes.drop_with(alloc),
         );
         // The size calculation above covers every append, including the two extra strings.
-        with alloc = alloc {
-            out.extend_from_slice(&MAGIC);
-            out.push(FORMAT);
-            for count in [order.len(), self.deps.len(), self.features.len(), self.values.len(), self.strings.len()] {
-                let count = u32::try_from(count).map_err(|_overflow| Bad::TooLarge {
-                    len: count.widen_to::<u64>(),
-                    most: u64::from(u32::MAX),
-                })?;
-                put32(&mut out, count);
+        out.extend_from_slice(&MAGIC, alloc);
+        out.push(FORMAT, alloc);
+        for count in [order.len(), self.deps.len(), self.features.len(), self.values.len(), self.strings.len()] {
+            let count = u32::try_from(count).map_err(|_overflow| Bad::TooLarge {
+                len: count.widen_to::<u64>(),
+                most: u64::from(u32::MAX),
+            })?;
+            put32(&mut out, count, alloc);
+        }
+        out.extend_from_slice(&[kind, 0, 0, 0], alloc);
+        put_span(&mut out, validator, alloc);
+        put_span(&mut out, name, alloc);
+        out.extend_from_slice(&total.to_le_bytes(), alloc);
+        out.extend_from_slice(&[0; 8], alloc);
+        for at in order {
+            let row = self.versions.get((*at).widen_to::<usize>()).ok_or(Bad::TooLarge {
+                len: u64::from(*at) + 1,
+                most: self.versions.len().widen_to::<u64>(),
+            })?;
+            put_span(&mut out, row.name, alloc);
+            put_span(&mut out, row.vers, alloc);
+            out.extend_from_slice(&row.cksum, alloc);
+            put_span(&mut out, row.links, alloc);
+            put_span(&mut out, row.rust_version, alloc);
+            put_span(&mut out, row.pubtime, alloc);
+            put_run(&mut out, row.deps, alloc);
+            put_run(&mut out, row.features, alloc);
+            put32(&mut out, row.line, alloc);
+            put32(&mut out, row.v, alloc);
+            let (status, field) = match row.status {
+                Status::Candidate => (STATUS_CANDIDATE, 0),
+                Status::Yanked => (STATUS_YANKED, 0),
+                Status::Unsupported(_) => (STATUS_UNSUPPORTED, 0),
+                Status::Invalid(field) => (STATUS_INVALID, field.code()),
+            };
+            out.extend_from_slice(&[status, field, 0, 0, 0, 0, 0, 0], alloc);
+        }
+        for dep in self.deps.as_slice() {
+            for span in [dep.name, dep.package, dep.req, dep.target, dep.registry] {
+                put_span(&mut out, span, alloc);
             }
-            out.extend_from_slice(&[kind, 0, 0, 0]);
-            put_span(&mut out, validator);
-            put_span(&mut out, name);
-            out.extend_from_slice(&total.to_le_bytes());
-            out.extend_from_slice(&[0; 8]);
-            for at in order {
-                let row = self.versions.get((*at).widen_to::<usize>()).ok_or(Bad::TooLarge {
-                    len: u64::from(*at) + 1,
-                    most: self.versions.len().widen_to::<u64>(),
-                })?;
-                put_span(&mut out, row.name);
-                put_span(&mut out, row.vers);
-                out.extend_from_slice(&row.cksum);
-                put_span(&mut out, row.links);
-                put_span(&mut out, row.rust_version);
-                put_span(&mut out, row.pubtime);
-                put_run(&mut out, row.deps);
-                put_run(&mut out, row.features);
-                put32(&mut out, row.line);
-                put32(&mut out, row.v);
-                let (status, field) = match row.status {
-                    Status::Candidate => (STATUS_CANDIDATE, 0),
-                    Status::Yanked => (STATUS_YANKED, 0),
-                    Status::Unsupported(_) => (STATUS_UNSUPPORTED, 0),
-                    Status::Invalid(field) => (STATUS_INVALID, field.code()),
-                };
-                out.extend_from_slice(&[status, field, 0, 0, 0, 0, 0, 0]);
-            }
-            for dep in self.deps.as_slice() {
-                for span in [dep.name, dep.package, dep.req, dep.target, dep.registry] {
-                    put_span(&mut out, span);
-                }
-                put_run(&mut out, dep.features);
-                out.extend_from_slice(&[dep.kind.code(), dep.flags, 0, 0, 0, 0, 0, 0]);
-            }
-            for feature in self.features.as_slice() {
-                put_span(&mut out, feature.name);
-                put_run(&mut out, feature.values);
-            }
-            for value in self.values.as_slice() {
-                put_span(&mut out, *value);
-            }
-            out.extend_from_slice(self.strings.as_bytes());
-            if out.len() != capacity {
-                return Err(Bad::TooLarge { len: out.len().widen_to::<u64>(), most: total });
-            }
+            put_run(&mut out, dep.features, alloc);
+            out.extend_from_slice(&[dep.kind.code(), dep.flags, 0, 0, 0, 0, 0, 0], alloc);
+        }
+        for feature in self.features.as_slice() {
+            put_span(&mut out, feature.name, alloc);
+            put_run(&mut out, feature.values, alloc);
+        }
+        for value in self.values.as_slice() {
+            put_span(&mut out, *value, alloc);
+        }
+        out.extend_from_slice(self.strings.as_bytes(), alloc);
+        if out.len() != capacity {
+            return Err(Bad::TooLarge { len: out.len().widen_to::<u64>(), most: total });
         }
         Ok(out)
     }
 }
 
-fn put32(out: &mut CapVec<u8>, n: u32) using alloc: Alloc<'_> {
-    out.extend_from_slice(&n.to_le_bytes());
+fn put32(out: &mut CapVec<u8>, n: u32, alloc: Alloc<'_>) {
+    out.extend_from_slice(&n.to_le_bytes(), alloc);
 }
 
-fn put_span(out: &mut CapVec<u8>, span: Span) using alloc: Alloc<'_> {
-    put32(out, span.at);
-    put32(out, span.len);
+fn put_span(out: &mut CapVec<u8>, span: Span, alloc: Alloc<'_>) {
+    put32(out, span.at, alloc);
+    put32(out, span.len, alloc);
 }
 
-fn put_run(out: &mut CapVec<u8>, run: Run) using alloc: Alloc<'_> {
-    put32(out, run.first);
-    put32(out, run.count);
+fn put_run(out: &mut CapVec<u8>, run: Run, alloc: Alloc<'_>) {
+    put32(out, run.first, alloc);
+    put32(out, run.count, alloc);
 }
 
 /// Why bytes are not an index record this crate reads.

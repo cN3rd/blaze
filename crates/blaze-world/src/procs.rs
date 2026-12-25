@@ -257,7 +257,7 @@ pub fn identify<D: AsRef<str>, A: core::alloc::Allocator + Copy>(
         },
     };
     let scratch = Erased::new(alloc);
-    let deps_found = with alloc = scratch.handle() { unit_dep_packages(graph, unit) };
+    let deps_found = { let alloc = scratch.handle(); unit_dep_packages(graph, unit, alloc) };
     let Some(unit_deps) = deps_found else { return Ok(Err(unpinned())) };
     let has_path = match unit_deps.check_pins(lock, &missing) {
         Ok(has_path) => has_path || matches!(locked_package.source, LockSource::Path),
@@ -328,8 +328,8 @@ struct Traversal<'a, T> {
 }
 
 impl<'a, T> Traversal<'a, T> {
-    fn new(units: usize) -> Self using alloc: Alloc<'a> {
-        Self { seen: BitCol::from_elem(false, units), stack: cap::Vec::new(), alloc }
+    fn new(units: usize, alloc: Alloc<'a>) -> Self {
+        Self { seen: BitCol::from_elem(false, units, alloc), stack: cap::Vec::new(), alloc }
     }
 }
 
@@ -349,8 +349,8 @@ impl<T> Drop for Traversal<'_, T> {
 }
 
 /// Every `LockId` transitively depended on by `unit` in `graph` (normal deps and build scripts).
-fn unit_dep_packages<'a>(graph: &blaze_unit_graph::UnitGraph<'_>, unit: &Unit<'_>) -> Option<UnitDependencies<'a>> using alloc: Alloc<'a> {
-    let mut work = Traversal::new(graph.units.len());
+fn unit_dep_packages<'a>(graph: &blaze_unit_graph::UnitGraph<'_>, unit: &Unit<'_>, alloc: Alloc<'a>) -> Option<UnitDependencies<'a>> {
+    let mut work = Traversal::new(graph.units.len(), alloc);
     let Traversal { seen: seen_units, stack, .. } = &mut work;
     let mut enqueue = |unit: &Unit<'_>, stack: &mut cap::Vec<UnitId>| -> Option<()> {
         for id in unit.deps.iter().map(|dep| dep.unit).chain(unit.build_script) {
@@ -358,7 +358,7 @@ fn unit_dep_packages<'a>(graph: &blaze_unit_graph::UnitGraph<'_>, unit: &Unit<'_
                 continue;
             }
             seen_units.set(id.index(), true);
-            stack.push(id);
+            stack.push(id, alloc);
         }
         Some(())
     };
@@ -366,7 +366,7 @@ fn unit_dep_packages<'a>(graph: &blaze_unit_graph::UnitGraph<'_>, unit: &Unit<'_
     let mut deps = UnitDependencies { packages: crate::Scoped::new(cap::Vec::new(), alloc) };
     while let Some(uid) = stack.pop() {
         let u = graph.units.get(uid.index())?;
-        deps.packages.push(u.package);
+        deps.packages.push(u.package, alloc);
         enqueue(u, stack)?;
     }
     Some(deps)
@@ -493,8 +493,8 @@ pub fn register_macro_crates_with_probes<'u, A: core::alloc::Allocator + Copy>(
     let mut made = Registered { keys: Vec::new(), unregistered: Vec::new() };
     let scratch = Erased::new(alloc);
     let cap = scratch.handle();
-    let slots = with alloc = cap {
-        cap::Vec::try_from_elem(None::<PathPin>, lock.packages.len())
+    let slots = { let alloc = cap;
+        cap::Vec::try_from_elem(None::<PathPin>, lock.packages.len(), alloc)
     };
     let slots = slots.map_err(|error| ProcsError::Store {
         at: modules.to_path_buf(),
@@ -512,7 +512,7 @@ pub fn register_macro_crates_with_probes<'u, A: core::alloc::Allocator + Copy>(
             let identity = identity.with_unit_features(lock, graph, unit.package, |id| {
                 pins.slots.as_slice().get(id.index())?.as_ref().map(PathPin::as_ref)
             }, alloc)?;
-            let needs_probes = with alloc = cap { needs_dep_probes(graph, unit) };
+            let needs_probes = { let alloc = cap; needs_dep_probes(graph, unit, alloc) };
             match needs_probes {
                 Some(false) => Ok(identity),
                 Some(true) => match probes_hex {
@@ -559,9 +559,9 @@ pub fn register_macro_crates_with_probes<'u, A: core::alloc::Allocator + Copy>(
 /// Match the CLI's `unit_has_dep_build_scripts(..., true, ...)`: include the
 /// macro itself and only follow library and proc-macro edges.
 #[cfg(feature = "procs-run")]
-fn needs_dep_probes<'a>(graph: &blaze_unit_graph::UnitGraph<'_>, root: &Unit<'_>) -> Option<bool> using alloc: Alloc<'a> {
+fn needs_dep_probes<'a>(graph: &blaze_unit_graph::UnitGraph<'_>, root: &Unit<'_>, alloc: Alloc<'a>) -> Option<bool> {
     use blaze_unit_graph::UnitKind;
-    let mut work = Traversal::new(graph.units.len());
+    let mut work = Traversal::new(graph.units.len(), alloc);
     let Traversal { seen, stack, .. } = &mut work;
     let mut enqueue = |current: &Unit<'_>, stack: &mut cap::Vec<usize>| -> Option<bool> {
         if current.build_script.is_some() {
@@ -571,7 +571,7 @@ fn needs_dep_probes<'a>(graph: &blaze_unit_graph::UnitGraph<'_>, root: &Unit<'_>
             let index = dep.unit.index();
             if !seen.get(index)? && matches!(graph.units.get(index)?.kind, UnitKind::Lib | UnitKind::ProcMacro) {
                 seen.set(index, true);
-                stack.push(index);
+                stack.push(index, alloc);
             }
         }
         Some(false)
@@ -681,9 +681,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
                 unit(&lock, "unverified", UnitKind::BuildScript, true, edition, &[], None),
             ]);
             let scratch = blaze_own::Erased::new(alloc);
-            with alloc = scratch.handle() {
-                assert_eq!(super::needs_dep_probes(single, &single.units[0]), Some(false));
-                assert_eq!(super::needs_dep_probes(scripted, &scripted.units[0]), Some(true));
+            { let alloc = scratch.handle();
+                assert_eq!(super::needs_dep_probes(single, &single.units[0], alloc), Some(false));
+                assert_eq!(super::needs_dep_probes(scripted, &scripted.units[0], alloc), Some(true));
             }
         }
     }

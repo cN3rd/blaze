@@ -18,12 +18,12 @@ struct Queue {
 }
 
 impl Ring for Queue {
-    fn drain_into(&mut self, most: usize, into: &mut Vec<u8>) -> usize using alloc: Alloc<'_> {
+    fn drain_into(&mut self, most: usize, into: &mut Vec<u8>, alloc: Alloc<'_>) -> usize {
         let took = usize::try_from(self.waiting).unwrap_or(usize::MAX).min(most);
         for at in 0..took {
             let number = self.pushed - self.waiting + u64::try_from(at).unwrap_or(0);
-            into.extend_from_slice(&number.to_le_bytes());
-            into.resize(into.len() + EVENT_BYTES - 8, 0);
+            into.extend_from_slice(&number.to_le_bytes(), alloc);
+            into.resize(into.len() + EVENT_BYTES - 8, 0, alloc);
         }
         self.waiting -= u64::try_from(took).unwrap_or(0);
         took
@@ -94,11 +94,11 @@ fn a_viewer_arms_the_timer_and_is_sent_the_snapshots() {
     assert!(pump.ticking());
     assert_eq!(pump.next_deadline(), Some(MS * 3), "armed at once: the first drain is now");
     let asked = pump.take_actions();
-    with alloc = alloc() {
+    { let alloc = alloc();
         let mut texts = crate::guarded::guard(Vec::new(), alloc);
         for action in asked.as_slice().iter() {
             if let Action::SendText { to: ConnId(1), text } = action {
-                texts.get_mut().0.push(text.as_str());
+                texts.get_mut().0.push(text.as_str(), alloc);
             }
         }
         assert_eq!(
@@ -300,7 +300,7 @@ fn a_ring_that_does_not_attach_is_retried_then_reported() {
 /// and a run is not ended; nothing sent to viewers while there are none; no deadline before
 /// the clock.
 fn history(tape: &Tape) {
-    with alloc = alloc() {
+    { let alloc = alloc();
         let mut pump: Pump<'_, Queue> = Pump::new(config(), Duration::ZERO, alloc);
         let mut now = Duration::ZERO;
         let mut next_conn = 0u64;
@@ -311,7 +311,7 @@ fn history(tape: &Tape) {
                 0 => {
                     next_conn += 1;
                     pump.viewer_joined(ConnId(next_conn));
-                    conns.get_mut().0.push(ConnId(next_conn));
+                    conns.get_mut().0.push(ConnId(next_conn), alloc);
                 }
                 1 => {
                     if !conns.as_slice().is_empty() {

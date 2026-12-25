@@ -140,7 +140,7 @@ impl<'s, 'a: 's, S: SourceTexts<'a>> BodySources for Sourced<'s, S> {
 
     fn shown_file<'b>(&self, krate: usize, path: &str, alloc: Alloc<'b>) -> Option<Covariant<'b, String>> {
         let text = self.0.crate_env(krate)?.shown_file(path, alloc)?;
-        Some(with alloc = alloc { Covariant::new(String::from_str(text.as_str()), alloc) })
+        Some({ Covariant::new(String::from_str(text.as_str(), alloc), alloc) })
     }
 
     fn script_file(&self, krate: usize, path: &str) -> Option<Result<Option<&[u8]>, HostError>> {
@@ -348,7 +348,7 @@ impl<E: Expand> Expand for Tracking<'_, '_, E> {
         self.files.supplied.set(None);
     }
 
-    fn expand_body<'out>(&mut self, call: BodyCall<'_>, cfg: &mut dyn blaze_zir::body::Cfg, out: &mut BodyOut<'out>) -> Expansion using alloc: Alloc<'out> {
+    fn expand_body<'out>(&mut self, call: BodyCall<'_>, cfg: &mut dyn blaze_zir::body::Cfg, out: &mut BodyOut<'out>, alloc: Alloc<'out>) -> Expansion {
         let parent = match call.input {
             CallInput::Text(_) => None,
             CallInput::Expanded { expansion, .. } => self.origins.binary_search_by_key(&expansion, |row| row.0).ok()
@@ -362,12 +362,12 @@ impl<E: Expand> Expand for Tracking<'_, '_, E> {
                 }),
         };
         if let Some(site) = parent {
-            with alloc = self.files.bump.alloc() {
-                self.sites.insert(call.range.start, (site.path, site.byte.unwrap_or(0)));
+            { let alloc = self.files.bump.alloc();
+                self.sites.insert(call.range.start, (site.path, site.byte.unwrap_or(0)), alloc);
             }
         }
         self.files.current.set(parent);
-        let result = self.inner.expand_body(call, cfg, out);
+        let result = self.inner.expand_body(call, cfg, out, alloc);
         self.files.current.set(None);
         let supplied = self.files.supplied.take();
         if matches!(result, Expansion::Expanded) {

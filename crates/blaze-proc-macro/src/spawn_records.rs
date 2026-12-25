@@ -51,21 +51,21 @@ impl<E: Executor> Executor for Recorded<'_, E> {
         self.inner.name()
     }
 
-    fn answer(&self, request: &SpawnRequest, files: &dyn Files) -> Result<SpawnAnswer, SpawnRefused> using alloc: Alloc<'_> {
+    fn answer(&self, request: &SpawnRequest, files: &dyn Files, alloc: Alloc<'_>) -> Result<SpawnAnswer, SpawnRefused> {
         let key = request.key(alloc);
         let program = request.program.name.as_str();
-        let refused = |what: String| with alloc = alloc {
+        let refused = |what: String| {
             SpawnRefused::Refused {
-                program: cap::String::from_str(program),
-                what: cap::String::from_str(&what),
+                program: cap::String::from_str(program, alloc),
+                what: cap::String::from_str(&what, alloc),
             }
         };
-        let lookup = || with alloc = alloc {
+        let lookup = || {
             let bytes = self.records.get_spawn(&key)
                 .map_err(|error| refused(format!("the spawn record {}: {error}", Hex(&key.0))))?;
             match bytes {
                 None => Ok(None),
-                Some(bytes) => SpawnAnswer::decode(&bytes)
+                Some(bytes) => SpawnAnswer::decode(&bytes, alloc)
                     .map(|answer| Some(guard(answer, alloc)))
                     .map_err(|why| refused(format!("the spawn record {} is not an answer: {why:?}", Hex(&key.0)))),
             }
@@ -75,16 +75,16 @@ impl<E: Executor> Executor for Recorded<'_, E> {
         }
         // The winner may have published while we waited. Keep the lock through
         // publication and retain ownership of either result until unlock succeeds.
-        let (result, unlocked) = self.records.with_spawn_lock(&key, || with alloc = alloc {
+        let (result, unlocked) = self.records.with_spawn_lock(&key, || {
             if let Some(answer) = lookup()? {
                 return Ok(answer);
             }
-            let answer = guard(self.inner.answer(request, files)?, alloc);
+            let answer = guard(self.inner.answer(request, files, alloc)?, alloc);
             if !answer_fits(&answer.0) {
                 return Err(refused(format!("spawn answer {} exceeds record limit", Hex(&key.0))));
             }
-            let mut encoded = Scratch::new();
-            answer.0.encode(&mut encoded);
+            let mut encoded = Scratch::new(alloc);
+            answer.0.encode(&mut encoded, alloc);
             self.records.put_spawn(&key, encoded.as_slice())
                 .map_err(|error| refused(format!("the spawn record {}: {error}", Hex(&key.0))))?;
             Ok(answer)

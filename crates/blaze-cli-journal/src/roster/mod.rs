@@ -281,8 +281,8 @@ fn live_with<'a>(
     alloc: Alloc<'a>,
     plant: RosterPlant,
 ) -> Result<Live<'a>, RosterError> {
-    let mut out = with alloc = alloc {
-        Live { path_bytes: Scratch::new(), path_ends: Scratch::new(), rows: Scratch::new() }
+    let mut out = {
+        Live { path_bytes: Scratch::new(alloc), path_ends: Scratch::new(alloc), rows: Scratch::new(alloc) }
     };
     let folder = Path::new(ROSTER)?;
     let Some(entries) = home.entries(cx, &folder).map_err(RosterError::Fs)? else {
@@ -297,9 +297,9 @@ fn live_with<'a>(
     if found > MAX_ENTRIES {
         return Err(RosterError::TooMany { found });
     }
-    with alloc = alloc {
-        out.rows.try_reserve(found).map_err(RosterError::OutOfMemory)?;
-        out.path_ends.try_reserve(found).map_err(RosterError::OutOfMemory)?;
+    {
+        out.rows.try_reserve(found, alloc).map_err(RosterError::OutOfMemory)?;
+        out.path_ends.try_reserve(found, alloc).map_err(RosterError::OutOfMemory)?;
     }
     let mut held = Bytes::new_in(cx.frame(), "a roster entry");
     let mut head = Bytes::new_in(cx.frame(), "a binary's first 64 KiB");
@@ -334,12 +334,12 @@ fn live_with<'a>(
                 },
             }
         };
-        with alloc = alloc {
-            out.path_bytes.try_extend_from_slice(entry.path.as_bytes()).map_err(RosterError::OutOfMemory)?;
+        {
+            out.path_bytes.try_extend_from_slice(entry.path.as_bytes(), alloc).map_err(RosterError::OutOfMemory)?;
             let len = out.path_bytes.len();
             let end = u32::try_from(len).map_err(|why| RosterError::Length { field: "combined paths", len, why })?;
-            out.path_ends.push(end);
-            out.rows.push(Row { name, build_id: entry.id, day: entry.day, state });
+            out.path_ends.push(end, alloc);
+            out.rows.push(Row { name, build_id: entry.id, day: entry.day, state }, alloc);
         }
     }
     Ok(out)

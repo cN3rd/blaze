@@ -8,6 +8,8 @@
 //!     blaze run -q -p scripts --bin toolchain_pins -- selftest
 
 #![forbid(unsafe_code)]
+#![feature(register_tool)]
+#![register_tool(blaze)]
 
 const DOC: &str = r#"toolchain_pins: check or write `pins/rust.txt` from the nightly channel manifest.
 

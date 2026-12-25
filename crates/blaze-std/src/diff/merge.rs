@@ -136,7 +136,7 @@ struct SideSpan {
 }
 
 /// Extract non-equal change spans mapping base ranges to side ranges.
-fn extract_spans(ops_list: &[Op]) -> Result<cap::Vec<SideSpan>, DiffError> using alloc: Alloc<'_> {
+fn extract_spans(ops_list: &[Op], alloc: Alloc<'_>) -> Result<cap::Vec<SideSpan>, DiffError> {
     let mut out = LinearGuard::new(cap::Vec::<SideSpan>::new(), move |v| v.drop_with(alloc));
     let mut base_pos = 0usize;
     let mut side_pos = 0usize;
@@ -170,7 +170,8 @@ fn extract_spans(ops_list: &[Op]) -> Result<cap::Vec<SideSpan>, DiffError> using
                     base_end: base_pos,
                     side_start: ss,
                     side_end: side_pos,
-                })
+                },
+                alloc)
                 .map_err(|r| DiffError::Alloc(r.why))?;
             }
         }
@@ -262,15 +263,15 @@ pub fn merge3<'a, A: Allocator + Copy>(
     let scratch = Erased::new(alloc);
     let grant = scratch.handle();
     let base_lines = LinearGuard::new(
-        with alloc = grant { split_lines(base) }.map_err(DiffError::Alloc)?,
+        { split_lines(base, grant) }.map_err(DiffError::Alloc)?,
         move |v| v.drop_with(grant),
     );
     let ours_lines = LinearGuard::new(
-        with alloc = grant { split_lines(ours) }.map_err(DiffError::Alloc)?,
+        { split_lines(ours, grant) }.map_err(DiffError::Alloc)?,
         move |v| v.drop_with(grant),
     );
     let theirs_lines = LinearGuard::new(
-        with alloc = grant { split_lines(theirs) }.map_err(DiffError::Alloc)?,
+        { split_lines(theirs, grant) }.map_err(DiffError::Alloc)?,
         move |v| v.drop_with(grant),
     );
 
@@ -279,11 +280,11 @@ pub fn merge3<'a, A: Allocator + Copy>(
     let theirs_ops = ops(base_lines.as_slice(), theirs_lines.as_slice(), diff_opts)?;
 
     let ours_spans = LinearGuard::new(
-        with alloc = grant { extract_spans(ours_ops.as_slice()) }?,
+        { extract_spans(ours_ops.as_slice(), grant) }?,
         move |v| v.drop_with(grant),
     );
     let theirs_spans = LinearGuard::new(
-        with alloc = grant { extract_spans(theirs_ops.as_slice()) }?,
+        { extract_spans(theirs_ops.as_slice(), grant) }?,
         move |v| v.drop_with(grant),
     );
 

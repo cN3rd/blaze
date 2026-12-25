@@ -123,15 +123,14 @@ impl<'t> Lowered<'t, '_, '_> {
         let end = start.checked_add(offset).ok_or(PositionOverflow)?;
         for (child, pos) in missing.zip(start..=end) {
             let (name, module, macro_use) = declaration(child);
-            with alloc = alloc {
-                decls.mods.push(ChildModDecl {
-                    name,
-                    module,
-                    vis: WrittenVis::Private,
-                    macro_use,
-                    pos,
-                });
-            }
+            decls.mods.push(ChildModDecl {
+                name,
+                module,
+                vis: WrittenVis::Private,
+                macro_use,
+                pos,
+            },
+            alloc);
         }
         Ok(())
     }

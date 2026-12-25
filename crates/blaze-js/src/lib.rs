@@ -13,7 +13,7 @@
 
 #![no_std]
 #![forbid(unsafe_code)]
-#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
@@ -40,7 +40,8 @@ use parser::SyntaxKind;
 /// Keep scratch buffers and partial results alive until the pass exits, including on error.
 fn scoped<'a, T: DropWith<Alloc<'a>>>(
     #[blaze::consumes] value: T,
-) -> LinearGuard<T, impl FnOnce(T)> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> LinearGuard<T, impl FnOnce(T)> {
     LinearGuard::new(value, move |value| value.drop_with(alloc))
 }
 
@@ -48,8 +49,9 @@ fn scoped<'a, T: DropWith<Alloc<'a>>>(
 fn push_owned<'a, T: DropWith<Alloc<'a>>>(
     dst: &mut Vec<T>,
     #[blaze::consumes] value: T,
-) -> Result<(), JsEmitError> using alloc: Alloc<'a> {
-    if let Err(refused) = dst.try_push(value) {
+    alloc: Alloc<'a>,
+) -> Result<(), JsEmitError> {
+    if let Err(refused) = dst.try_push(value, alloc) {
         refused.value.drop_with(alloc);
         return Err(JsEmitError::Allocation(refused.why));
     }
@@ -82,7 +84,7 @@ impl<'s, 'a> TextSink<'s, 'a> {
 impl Put for TextSink<'_, '_> {
     fn put_str(&mut self, text: &str) {
         if self.status.is_ok() {
-            self.status = with alloc = self.alloc { self.text.try_push_str(text) };
+            self.status = { let alloc = self.alloc; self.text.try_push_str(text, alloc) };
         }
     }
 }
@@ -321,16 +323,17 @@ impl Show for JsEmitError {
 pub fn compile_source_to_js(
     source: &str,
     opts: JsCompileOpts,
-) -> Result<JsEmitOutput, JsEmitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<JsEmitOutput, JsEmitError> {
     // The parser can build long chains iteratively, but lowering uses the native stack.
     let mut limits = opts.limits;
     limits.max_depth = limits.max_depth.min(JsCompileLimits::DEFAULT.max_depth);
-    let cst = scoped(cst::Cst::parse(source, limits)?);
+    let cst = scoped(cst::Cst::parse(source, limits, alloc)?, alloc);
     let safe = safety::verify_safe_for_js(&cst)?;
-    let mut module = scoped(analysis::ModuleInfo::analyze(&safe, limits)?);
+    let mut module = scoped(analysis::ModuleInfo::analyze(&safe, limits, alloc)?, alloc);
 
-    let js = scoped(emit_js::emit_js(&cst, &module, limits)?);
-    let dts = scoped(emit_dts::emit_dts(&cst, &module, limits)?);
+    let js = scoped(emit_js::emit_js(&cst, &module, limits, alloc)?, alloc);
+    let dts = scoped(emit_dts::emit_dts(&cst, &module, limits, alloc)?, alloc);
     cst.check_reads()?;
 
     let digest = compute_output_digest(js.as_str(), dts.as_str());

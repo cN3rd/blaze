@@ -439,8 +439,8 @@ impl<A: Allocator> Response<A> {
         let malformed = if line_start == 0 { Why::StatusLine } else { Why::HeaderLine };
         let limit = usize::try_from(most).map_err(Why::Size)?
             .checked_sub(self.interim_bytes).ok_or(Why::HeadOver { most })?;
-        let complete = with alloc = self.alloc.handle() {
-            read_line(&mut self.head, input, at, limit, Why::HeadOver { most }, malformed)
+        let complete = { let alloc = self.alloc.handle();
+            read_line(&mut self.head, input, at, limit, Why::HeadOver { most }, malformed, alloc)
         }?;
         if !complete {
             return Ok(false);
@@ -557,8 +557,8 @@ impl<A: Allocator> Response<A> {
                 }
                 let most = self.limits.most_chunk_line;
                 let over = Why::ChunkLineOver { most };
-                let complete = with alloc = self.alloc.handle() {
-                    read_line(&mut self.line, input, at, usize::from(most), over, Why::ChunkSize)
+                let complete = { let alloc = self.alloc.handle();
+                    read_line(&mut self.line, input, at, usize::from(most), over, Why::ChunkSize, alloc)
                 }?;
                 if !complete {
                     return Ok(());
@@ -588,8 +588,8 @@ impl<A: Allocator> Response<A> {
                 let most = self.limits.most_head;
                 let room = most.checked_sub(bytes).ok_or(Why::HeadOver { most })?;
                 let limit = usize::try_from(room).map_err(Why::Size)?;
-                let complete = with alloc = self.alloc.handle() {
-                    read_line(&mut self.line, input, at, limit, Why::HeadOver { most }, Why::HeaderLine)
+                let complete = { let alloc = self.alloc.handle();
+                    read_line(&mut self.line, input, at, limit, Why::HeadOver { most }, Why::HeaderLine, alloc)
                 }?;
                 if !complete {
                     return Ok(());
@@ -656,8 +656,8 @@ impl<A: Allocator> Response<A> {
                 name: (field_offset(start)?, field_offset(colon)?),
                 value: (field_offset(v0)?, field_offset(v1)?),
             };
-            with alloc = self.alloc.handle() {
-                self.fields.try_push(field).map_err(|refused| Why::Alloc(refused.why))?;
+            { let alloc = self.alloc.handle();
+                self.fields.try_push(field, alloc).map_err(|refused| Why::Alloc(refused.why))?;
             }
         }
         if status == 101 {
@@ -754,7 +754,8 @@ fn read_line(
     limit: usize,
     over: Why,
     malformed: Why,
-) -> Result<bool, Why> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, Why> {
     let input = input.get(*at..).ok_or(malformed)?;
     let room = limit.checked_sub(buf.len()).ok_or(over)?;
     let mut cr = buf.last() == Some(&b'\r');
@@ -766,7 +767,7 @@ fn read_line(
         if cr {
             let line = input.get(..=i).ok_or(malformed)?;
             let end = at.checked_add(line.len()).ok_or(over)?;
-            buf.try_extend_from_slice(line).map_err(Why::Alloc)?;
+            buf.try_extend_from_slice(line, alloc).map_err(Why::Alloc)?;
             *at = end;
             return Ok(true);
         }
@@ -781,7 +782,7 @@ fn read_line(
         return Err(over);
     }
     let end = at.checked_add(input.len()).ok_or(over)?;
-    buf.try_extend_from_slice(input).map_err(Why::Alloc)?;
+    buf.try_extend_from_slice(input, alloc).map_err(Why::Alloc)?;
     *at = end;
     Ok(false)
 }

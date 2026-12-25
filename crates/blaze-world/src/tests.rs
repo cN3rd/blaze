@@ -124,8 +124,8 @@ pub(crate) fn t(s: &str) -> Text<'static> {
 /// One unit as the unit graph makes it.
 pub(crate) fn unit(lock: &Lock<'static>, name: &str, kind: UnitKind<'static>, for_host: bool, edition: PackageEdition, deps: &[(&str, u32)], build_script: Option<u32>) -> Unit<'static> {
     let Some(package) = lock.named(name).next() else { panic!("in the lock") };
-    let mut cfg = with alloc = g() {
-        Scratch::from_iter([CfgAtom::flag("debug_assertions", g()), CfgAtom::pair("target_os", "macos", g()), CfgAtom::flag("unix", g())])
+    let mut cfg = { let alloc = g();
+        Scratch::from_iter([CfgAtom::flag("debug_assertions", g()), CfgAtom::pair("target_os", "macos", g()), CfgAtom::flag("unix", g())], alloc)
     };
     if kind == UnitKind::ProcMacro {
         cfg.push(CfgAtom::flag("proc_macro", g()));
@@ -133,8 +133,8 @@ pub(crate) fn unit(lock: &Lock<'static>, name: &str, kind: UnitKind<'static>, fo
     if name == "util" {
         cfg.push(CfgAtom::pair("feature", "std", g()));
     }
-    let features = with alloc = g() { Scratch::from_iter((name == "util").then(|| t("std"))) };
-    let deps = with alloc = g() { Scratch::from_iter(deps.iter().map(|(n, u)| UnitDep { name: t(n), unit: UnitId(*u) })) };
+    let features = { let alloc = g(); Scratch::from_iter((name == "util").then(|| t("std")), alloc) };
+    let deps = { let alloc = g(); Scratch::from_iter(deps.iter().map(|(n, u)| UnitDep { name: t(n), unit: UnitId(*u) }), alloc) };
     let crate_name = name.replace('-', "_");
     let root = if kind == UnitKind::BuildScript { "build.rs" } else { "src/lib.rs" };
     Unit {
@@ -194,12 +194,12 @@ fn graph(lock: &Lock<'static>, order: &[u32; 9]) -> &'static UnitGraph<'static> 
 
 /// Collect only at the unit graph boundary, which owns its vectors in the graph allocator.
 pub(crate) fn fixture_graph(units: impl IntoIterator<Item = Unit<'static>>) -> &'static UnitGraph<'static> {
-    with alloc = g() {
+    { let alloc = g();
         StdBox::leak(StdBox::new(UnitGraph {
-            units: Scratch::from_iter(units),
+            units: Scratch::from_iter(units, alloc),
             resolver: Resolver::V2,
-            meta: Scratch::from_iter([]),
-            left_out: Scratch::from_iter([]),
+            meta: Scratch::from_iter([], alloc),
+            left_out: Scratch::from_iter([], alloc),
         }))
     }
 }
@@ -763,7 +763,7 @@ fn the_world_resolves() {
     let Some(c) = names.try_krate(at) else { panic!("missing app names at {at}") };
     // Its root, `inner` from its file, `off` cfg'd out.
     assert_eq!(c.tree.modules.len(), 2, "{:?}", c.tree.notes);
-    let errors: usize = c.done.values().map(|r| r.scope.errors.len()).sum();
+    let errors: usize = c.done.values().map(|r| r.scope.as_ref().errors.len()).sum();
     assert_eq!(errors, 0, "app's imports all resolve");
 }
 
@@ -957,7 +957,7 @@ version = "0.1.0"
         let Some(pm2) = w.crate_of_unit[0] else { panic!("pm2") };
         let at = crate::index(pm2);
         let Some(c) = names.try_krate(at) else { panic!("missing pm2 names at {at}") };
-        let errors: usize = c.done.values().map(|r| r.scope.errors.len()).sum();
+        let errors: usize = c.done.values().map(|r| r.scope.as_ref().errors.len()).sum();
         let bound = names
             .try_lookup(c.root, blaze_surface::Namespace::Types, "TokenStream")
             .unwrap_or_else(|e| panic!("pm2 TokenStream lookup failed: {e:?}"))
@@ -1038,7 +1038,7 @@ version = "0.1.0"
             .try_lookup(c.root, blaze_surface::Namespace::Types, "TokenStream")
             .unwrap_or_else(|e| panic!("blz TokenStream lookup failed: {e:?}"))
             .and_then(|b| names.crate_of(b.def.key));
-        let errors: usize = c.done.values().map(|r| r.scope.errors.len()).sum();
+        let errors: usize = c.done.values().map(|r| r.scope.as_ref().errors.len()).sum();
         (w.sysroot.proc_macro.is_some(), blz_key, imp_key, bound, errors)
     };
 

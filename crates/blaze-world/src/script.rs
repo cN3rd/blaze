@@ -23,9 +23,9 @@ use blaze_unit_graph::UnitId;
 /// never part of a crate's key. The cfg lives in `alloc`.
 pub fn joined<'w>(input: &CrateInput<'w>, outputs: OutputsRef<'w>, alloc: Bump<'w>) -> CrateInput<'w> {
     let mut cfg = crate::Scoped::new(Vec::new(), alloc.alloc());
-    with alloc = alloc.alloc() {
-        cfg.extend_from_slice(input.cfg);
-        cfg.extend_from_iter(outputs.cfgs());
+    { let alloc = alloc.alloc();
+        cfg.extend_from_slice(input.cfg, alloc);
+        cfg.extend_from_iter(outputs.cfgs(), alloc);
     }
     cfg.sort_unstable();
     cfg.dedup();
@@ -40,9 +40,9 @@ pub fn joined<'w>(input: &CrateInput<'w>, outputs: OutputsRef<'w>, alloc: Bump<'
 /// hashed live in `alloc` for the call.
 pub fn script_subject(package: &str, version: &str, side: crate::Side, features: &[&str], alloc: Alloc<'_>) -> blaze_id::ContentId {
     let mut bytes = crate::Scoped::new(Vec::new(), alloc);
-    let mut put = |part: &[u8]| with alloc = alloc {
-        bytes.extend_from_slice(&crate::len_bytes(part.len()));
-        bytes.extend_from_slice(part);
+    let mut put = |part: &[u8]| {
+        bytes.extend_from_slice(&crate::len_bytes(part.len()), alloc);
+        bytes.extend_from_slice(part, alloc);
     };
     put(package.as_bytes());
     put(version.as_bytes());
@@ -93,7 +93,7 @@ impl<'w> ScriptRecords<'w> {
         let mut served = crate::Scoped::new(Vec::new(), alloc);
         for (unit, bytes) in records {
             let outputs = OutputsRef::open(bytes).map_err(|why| ScriptRecordsError::NotARecord { unit, why })?;
-            with alloc = alloc { served.push(Served { unit, outputs }); }
+            served.push(Served { unit, outputs }, alloc);
         }
         served.sort_unstable_by_key(|s| s.unit);
         for (a, b) in served.iter().zip(served.iter().skip(1)) {

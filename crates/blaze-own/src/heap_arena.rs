@@ -16,7 +16,7 @@ pub struct HeapArenaOpts {
 }
 
 /// The maximum number of chunks a [`HeapArena`] holds.
-pub const HEAP_ARENA_CHUNKS: usize = 40;
+pub(crate) const HEAP_ARENA_CHUNKS: usize = 40;
 
 /// The alignment of every chunk, so a request aligned up to it costs no more than its padding.
 const CHUNK_ALIGN: usize = 16;

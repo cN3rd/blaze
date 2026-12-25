@@ -285,7 +285,7 @@ impl ShrinkOracle for SubstringBugOracle {
 fn check_perses_pass0_1hop_jump(alloc: Alloc<'_>) -> Result<(), String> {
     let mut big_src = String::new();
     for i in 0..55usize {
-        drop(writeln!(big_src, "pub fn noise_{i}(x: u64) -> u64 {{ x + {i} }}\n"));
+        let _ = writeln!(big_src, "pub fn noise_{i}(x: u64) -> u64 {{ x + {i} }}\n");
     }
     big_src.push_str(
         "pub struct TriggerData { pub v: u64 }\n\

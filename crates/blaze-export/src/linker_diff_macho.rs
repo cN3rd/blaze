@@ -27,7 +27,7 @@ struct Segment {
     linkedit: bool,
 }
 
-pub(super) fn parse(file: &[u8], image: &mut BinaryImage) -> Result<(), DiffError> using alloc: Alloc<'_> {
+pub(super) fn parse(file: &[u8], image: &mut BinaryImage, alloc: Alloc<'_>) -> Result<(), DiffError> {
     let header = range(file, 0, 32, "Mach-O header")?;
     image.machine = rd_u32(header, 4).ok_or(DiffError::Malformed("Mach-O machine"))?;
     let command_len = u64::from(rd_u32(header, 20).ok_or(DiffError::Malformed("Mach-O load command bytes"))?);
@@ -52,18 +52,18 @@ pub(super) fn parse(file: &[u8], image: &mut BinaryImage) -> Result<(), DiffErro
         signed_end = signed_end.max(span.end);
         match kind {
             LC_SEGMENT_64 => {
-                let seg = segment(file, command, image)?;
+                let seg = segment(file, command, image, alloc)?;
                 let vm_size = rd_u64(command, 32).ok_or(DiffError::Malformed("Mach-O segment virtual size"))?;
                 if vm_size != 0 {
-                    extents.push((true, seg.vaddr, seg.vaddr + vm_size));
+                    extents.push((true, seg.vaddr, seg.vaddr + vm_size), alloc);
                 }
                 if seg.file_size != 0 {
-                    extents.push((false, seg.file_offset, seg.file_offset + seg.file_size));
+                    extents.push((false, seg.file_offset, seg.file_offset + seg.file_size), alloc);
                 }
                 if range(command, 8, 16, "Mach-O segment name")?.starts_with(b"__TEXT\0") {
                     text = Some(seg);
                 }
-                segments.push(seg);
+                segments.push(seg, alloc);
             }
             LC_MAIN => image.entry = rd_u64(range(command, 0, 24, "Mach-O LC_MAIN")?, 8).ok_or(DiffError::Malformed("Mach-O entry point"))?,
             LC_LOAD_DYLIB
@@ -75,12 +75,12 @@ pub(super) fn parse(file: &[u8], image: &mut BinaryImage) -> Result<(), DiffErro
                 if offset < 24 {
                     return Err(DiffError::Malformed("Mach-O dylib name offset"));
                 }
-                image.dylibs.push(String::from_str(zstr(tail(command, offset, "Mach-O dylib name")?)?));
+                image.dylibs.push(String::from_str(zstr(tail(command, offset, "Mach-O dylib name")?)?, alloc), alloc);
             }
             LC_UUID => {
                 let uuid = range(command, 8, 16, "Mach-O UUID")?;
                 image.integrity.uuid_or_build_id.clear();
-                image.integrity.uuid_or_build_id.extend_from_slice(uuid);
+                image.integrity.uuid_or_build_id.extend_from_slice(uuid, alloc);
             }
             LC_SYMTAB => symbol_command = Some(command),
             LC_DYLD_EXPORTS_TRIE => {
@@ -104,24 +104,25 @@ pub(super) fn parse(file: &[u8], image: &mut BinaryImage) -> Result<(), DiffErro
     disjoint(extents.as_mut_slice(), "overlapping Mach-O segments")?;
     extents.clear();
     for section in image.sections.iter().filter(|s| s.size != 0) {
-        extents.push((true, section.vaddr, section.vaddr + section.size));
+        extents.push((true, section.vaddr, section.vaddr + section.size), alloc);
     }
     disjoint(extents.as_mut_slice(), "overlapping Mach-O sections")?;
     if let Some(command) = symbol_command {
-        symtab(file, command, image, &mut budget)?;
+        symtab(file, command, image, &mut budget, alloc)?;
     }
     sort_symbols_by(&mut image.symbols, |a, b| {
         (a.name.as_str(), a.kind, a.addr).cmp(&(b.name.as_str(), b.kind, b.addr))
-    })?;
+    },
+    alloc)?;
     let symtab_len = image.symbols.len();
     let base = text.map_or(0, |seg| seg.vaddr);
     if let Some(trie) = exports.filter(|trie| !trie.is_empty()) {
-        export_trie(trie, base, symtab_len, image, &mut budget)?;
+        export_trie(trie, base, symtab_len, image, &mut budget, alloc)?;
     }
     if let Some(blob) = fixups.filter(|blob| !blob.is_empty()) {
-        chained_fixups(file, blob, &segments, symtab_len, image, &mut budget)?;
+        chained_fixups(file, blob, &segments, symtab_len, image, &mut budget, alloc)?;
     }
-    size_symbols(image)?;
+    size_symbols(image, alloc)?;
     if let Some(command) = signature {
         let result = verify_signature(file, command, text, segments.iter().find(|seg| seg.linkedit), signed_end);
         image.integrity.code_signature_valid = result == Some(None);
@@ -136,7 +137,7 @@ fn fixed_name(field: &[u8]) -> Result<&str, DiffError> {
     core::str::from_utf8(name).map_err(|cause| DiffError::Encoding { field: "Mach-O name encoding", cause })
 }
 
-fn segment(file: &[u8], command: &[u8], image: &mut BinaryImage) -> Result<Segment, DiffError> using alloc: Alloc<'_> {
+fn segment(file: &[u8], command: &[u8], image: &mut BinaryImage, alloc: Alloc<'_>) -> Result<Segment, DiffError> {
     let header = range(command, 0, 72, "Mach-O segment command")?;
     let count = u64::from(rd_u32(header, 64).ok_or(DiffError::Malformed("Mach-O section count"))?);
     let rows = range(command, 72, count * 80, "Mach-O section headers")?;
@@ -178,12 +179,13 @@ fn segment(file: &[u8], command: &[u8], image: &mut BinaryImage) -> Result<Segme
             }
             blaze_ids::b3::hash(range(file, file_offset, size, "Mach-O section contents")?)
         };
-        let mut name = String::from_str(segname);
-        name.push(',');
-        name.push_str(sectname);
+        let mut name = String::from_str(segname, alloc);
+        name.push(',', alloc);
+        name.push_str(sectname, alloc);
         image.sections.push(SectionInfo {
             name, flags: u64::from(flags), align, vaddr: addr, file_offset, size, content_blake3,
-        });
+        },
+        alloc);
     }
     Ok(seg)
 }
@@ -195,7 +197,7 @@ fn linkedit_blob<'a>(file: &'a [u8], command: &[u8]) -> Result<&'a [u8], DiffErr
     range(file, u64::from(offset), u64::from(size), "Mach-O linkedit data")
 }
 
-fn symtab(file: &[u8], command: &[u8], image: &mut BinaryImage, budget: &mut NameBudget) -> Result<(), DiffError> using alloc: Alloc<'_> {
+fn symtab(file: &[u8], command: &[u8], image: &mut BinaryImage, budget: &mut NameBudget, alloc: Alloc<'_>) -> Result<(), DiffError> {
     let row = range(command, 0, 24, "Mach-O symbol table command")?;
     let symbol_offset = rd_u32(row, 8).ok_or(DiffError::Malformed("Mach-O symbol offset"))?;
     let count = rd_u32(row, 12).ok_or(DiffError::Malformed("Mach-O symbol count"))?;
@@ -226,8 +228,9 @@ fn symtab(file: &[u8], command: &[u8], image: &mut BinaryImage, budget: &mut Nam
             (addr, u32::from(section))
         };
         image.symbols.push(SymbolInfo {
-            name: String::from_str(name), addr, size: 0, kind, section_index,
-        });
+            name: String::from_str(name, alloc), addr, size: 0, kind, section_index,
+        },
+        alloc);
     }
     Ok(())
 }
@@ -235,30 +238,32 @@ fn symtab(file: &[u8], command: &[u8], image: &mut BinaryImage, budget: &mut Nam
 fn sort_symbols_by(
     symbols: &mut Vec<SymbolInfo>,
     cmp: fn(&SymbolInfo, &SymbolInfo) -> core::cmp::Ordering,
-) -> Result<(), DiffError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), DiffError> {
     let n = symbols.len();
     if n <= 1 {
         return Ok(());
     }
     // Pop in reverse order and sort descending so the final pops recover
     // ascending order, including original positions for equal symbols.
-    let mut rows = Vec::try_with_capacity(n)
+    let mut rows = Vec::try_with_capacity(n, alloc)
         .map_err(|cause| DiffError::Allocation { field: "Mach-O symbol sort", cause })?;
     while let Some(symbol) = symbols.pop() {
-        rows.push((symbols.len(), symbol));
+        rows.push((symbols.len(), symbol), alloc);
     }
     sort_linear_by(&mut rows, |(i, a), (j, b)| cmp(b, a).then(j.cmp(i)));
     while let Some((_, symbol)) = rows.pop() {
-        symbols.push(symbol);
+        symbols.push(symbol, alloc);
     }
-    rows.free();
+    rows.free(alloc);
     Ok(())
 }
 
-fn size_symbols(image: &mut BinaryImage) -> Result<(), DiffError> using alloc: Alloc<'_> {
+fn size_symbols(image: &mut BinaryImage, alloc: Alloc<'_>) -> Result<(), DiffError> {
     sort_symbols_by(&mut image.symbols, |a, b| {
         (a.section_index, a.addr, a.name.as_str()).cmp(&(b.section_index, b.addr, b.name.as_str()))
-    })?;
+    },
+    alloc)?;
     let mut next = None;
     let mut this = None;
     for index in (0..image.symbols.len()).rev() {
@@ -305,7 +310,8 @@ struct TrieNode<'a> {
 fn export_node<'a>(
     trie: &'a [u8], offset: usize, base: u64, name: &[u8], symtab_len: usize, image: &mut BinaryImage,
     sections: &[(u64, u64, u32)], names: &mut NameBudget,
-) -> Result<TrieNode<'a>, DiffError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<TrieNode<'a>, DiffError> {
     let mut bytes = trie.get(offset..).ok_or(DiffError::Malformed("Mach-O export trie node"))?;
     let terminal_size = uleb(&mut bytes)?;
     if terminal_size != 0 {
@@ -332,7 +338,7 @@ fn export_node<'a>(
         loop {
             match core::str::from_utf8(rest) {
                 Ok(text) => {
-                    decoded.push_str(text);
+                    decoded.push_str(text, alloc);
                     break;
                 }
                 Err(error) => {
@@ -340,11 +346,12 @@ fn export_node<'a>(
                     let valid = rest.get(..split).ok_or(DiffError::Malformed("Mach-O export name prefix"))?;
                     let tail = rest.get(split..).ok_or(DiffError::Malformed("Mach-O export name suffix"))?;
                     decoded.push_str(core::str::from_utf8(valid)
-                        .map_err(|cause| DiffError::Encoding { field: "Mach-O export name prefix", cause })?);
+                        .map_err(|cause| DiffError::Encoding { field: "Mach-O export name prefix", cause })?,
+                        alloc);
                     // An incomplete final sequence consumes the entire remaining suffix.
                     let invalid = error.error_len().unwrap_or(tail.len());
                     names.charge('\u{fffd}'.len_utf8().saturating_sub(invalid))?;
-                    decoded.push('\u{fffd}');
+                    decoded.push('\u{fffd}', alloc);
                     rest = tail.get(invalid..).ok_or(DiffError::Malformed("Mach-O export name suffix"))?;
                 }
             }
@@ -354,7 +361,8 @@ fn export_node<'a>(
         {
             image.symbols.push(SymbolInfo {
                 name: LinearGuard::dismiss(decoded), addr, size: 0, kind: SymbolKind::Exported, section_index,
-            });
+            },
+            alloc);
         }
     }
     let children = tail(bytes, terminal_size, "Mach-O export children")?;
@@ -362,7 +370,7 @@ fn export_node<'a>(
     Ok(TrieNode { offset, name_len: name.len(), remaining, children })
 }
 
-fn export_trie(trie: &[u8], base: u64, symtab_len: usize, image: &mut BinaryImage, names: &mut NameBudget) -> Result<(), DiffError> using alloc: Alloc<'_> {
+fn export_trie(trie: &[u8], base: u64, symtab_len: usize, image: &mut BinaryImage, names: &mut NameBudget, alloc: Alloc<'_>) -> Result<(), DiffError> {
     let mut stack = LinearGuard::new(Vec::new(), move |v: Vec<TrieNode<'_>>| v.drop_with(alloc));
     let mut name = LinearGuard::new(Vec::new(), move |v: Vec<u8>| v.drop_with(alloc));
     let mut sections = LinearGuard::new(Vec::new(), move |v: Vec<(u64, u64, u32)>| v.drop_with(alloc));
@@ -370,12 +378,12 @@ fn export_trie(trie: &[u8], base: u64, symtab_len: usize, image: &mut BinaryImag
         if section.size != 0 {
             let ordinal = u32::try_from(index + 1)
                 .map_err(|cause| DiffError::Integer { field: "Mach-O section ordinal", cause })?;
-            sections.push((section.vaddr, section.vaddr + section.size, ordinal));
+            sections.push((section.vaddr, section.vaddr + section.size, ordinal), alloc);
         }
     }
     sections.as_mut_slice().sort_unstable();
-    let mut active = LinearGuard::new(Vec::from_elem(false, trie.len()), move |v| v.drop_with(alloc));
-    stack.push(export_node(trie, 0, base, &[], symtab_len, image, &sections, names)?);
+    let mut active = LinearGuard::new(Vec::from_elem(false, trie.len(), alloc), move |v| v.drop_with(alloc));
+    stack.push(export_node(trie, 0, base, &[], symtab_len, image, &sections, names, alloc)?, alloc);
     *active.first_mut().ok_or(DiffError::Malformed("Mach-O export trie root"))? = true;
     // An export is a path. Limit node visits even if malformed data branches back into shared nodes.
     let mut budget = trie.len();
@@ -401,14 +409,14 @@ fn export_trie(trie: &[u8], base: u64, symtab_len: usize, image: &mut BinaryImag
             return Err(DiffError::Malformed("Mach-O export trie name length"));
         }
         name.truncate(node.name_len);
-        name.extend_from_slice(edge);
+        name.extend_from_slice(edge, alloc);
         let index = usize::try_from(child).map_err(|cause| DiffError::Integer { field: "Mach-O trie offset", cause })?;
         let visiting = active.get_mut(index).ok_or(DiffError::Malformed("Mach-O export trie node"))?;
         if *visiting {
             return Err(DiffError::Malformed("Mach-O export trie cycle"));
         }
         *visiting = true;
-        stack.push(export_node(trie, index, base, &name, symtab_len, image, &sections, names)?);
+        stack.push(export_node(trie, index, base, &name, symtab_len, image, &sections, names, alloc)?, alloc);
     }
     Ok(())
 }
@@ -423,7 +431,8 @@ struct Import<'a> {
 
 fn chained_fixups(
     file: &[u8], blob: &[u8], segments: &[Segment], symtab_len: usize, image: &mut BinaryImage, budget: &mut NameBudget,
-) -> Result<(), DiffError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), DiffError> {
     let header = range(blob, 0, 28, "Mach-O chained fixups header")?;
     let version = rd_u32(header, 0).ok_or(DiffError::Malformed("Mach-O fixups version"))?;
     let symbol_format = rd_u32(header, 24).ok_or(DiffError::Malformed("Mach-O symbol format"))?;
@@ -465,11 +474,11 @@ fn chained_fixups(
         };
         let name = zstr(tail(names, offset, "Mach-O chained import name")?)?;
         budget.charge(name.len())?;
-        imports.push(Import { name, addend, lib_ordinal, weak_import });
-        if seen.insert(name) && named_symbols(&image.symbols, symtab_len, name)?
+        imports.push(Import { name, addend, lib_ordinal, weak_import }, alloc);
+        if seen.insert(name, alloc) && named_symbols(&image.symbols, symtab_len, name)?
             .binary_search_by_key(&SymbolKind::Imported, |sym| sym.kind).is_err()
         {
-            image.symbols.push(SymbolInfo { name: String::from_str(name), addr: 0, size: 0, kind: SymbolKind::Imported, section_index: 0 });
+            image.symbols.push(SymbolInfo { name: String::from_str(name, alloc), addr: 0, size: 0, kind: SymbolKind::Imported, section_index: 0 }, alloc);
         }
     }
     let seg_count = u64::from(rd_u32(starts, 0).ok_or(DiffError::Malformed("Mach-O chained segment count"))?);
@@ -503,7 +512,7 @@ fn chained_fixups(
             }
             let page_start = usize_to_u64(page) * page_size;
             if start & 0x8000 == 0 {
-                walk_chain(file, segment, &imports, page_start, page_size, start, kind, &mut occupied, image, budget)?;
+                walk_chain(file, segment, &imports, page_start, page_size, start, kind, &mut occupied, image, budget, alloc)?;
             } else {
                 let mut index = u64::from(start & 0x7fff);
                 if index < pages {
@@ -512,7 +521,7 @@ fn chained_fixups(
                 loop {
                     let row = range(starts_table, index * 2, 2, "Mach-O chained overflow starts")?;
                     let entry = rd_u16(row, 0).ok_or(DiffError::Malformed("Mach-O overflow start"))?;
-                    walk_chain(file, segment, &imports, page_start, page_size, entry & 0x7fff, kind, &mut occupied, image, budget)?;
+                    walk_chain(file, segment, &imports, page_start, page_size, entry & 0x7fff, kind, &mut occupied, image, budget, alloc)?;
                     if entry & 0x8000 != 0 {
                         break;
                     }
@@ -527,7 +536,8 @@ fn chained_fixups(
 fn walk_chain(
     file: &[u8], segment: &Segment, imports: &[Import<'_>], page_start: u64,
     page_size: u64, start: u16, kind: u16, occupied: &mut blaze_hash::cap::Set<u64>, image: &mut BinaryImage, budget: &mut NameBudget,
-) -> Result<(), DiffError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), DiffError> {
     let mut slot = u64::from(start);
     loop {
         let delta = page_start + slot;
@@ -543,7 +553,7 @@ fn walk_chain(
         let word = rd_u64(pointer, 0).ok_or(DiffError::Malformed("Mach-O chained pointer"))?;
         // A pointer occupies two 4-byte strides. Repeated overflow starts
         // must not re-expand a chain or alias half of an earlier pointer.
-        if !occupied.insert(file_offset) || !occupied.insert(file_offset + 4) {
+        if !occupied.insert(file_offset, alloc) || !occupied.insert(file_offset + 4, alloc) {
             return Err(DiffError::Malformed("overlapping Mach-O chained pointers"));
         }
         let is_bind = word >> 63 != 0;
@@ -561,7 +571,7 @@ fn walk_chain(
             ("", i64::from_le_bytes(target.to_le_bytes()), u32::from(kind))
         };
         budget.charge_relocation(name.len())?;
-        image.relocs.push(RelocInfo { offset, kind: reloc_kind, symbol: String::from_str(name), addend, is_bind });
+        image.relocs.push(RelocInfo { offset, kind: reloc_kind, symbol: String::from_str(name, alloc), addend, is_bind }, alloc);
         let next = (word >> 51) & 0xfff;
         if next == 0 {
             return Ok(());

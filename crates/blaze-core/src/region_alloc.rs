@@ -53,12 +53,12 @@ impl RegionAlloc {
             return Ok(());
         }
         let erased = Erased::new(self);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             // The allocator checks the logical byte limit on both requests. Doubling
             // may exceed it even when the exact number of elements still fits.
-            match column.try_reserve(additional) {
+            match column.try_reserve(additional, alloc) {
                 Ok(()) => Ok(()),
-                Err(_) => column.try_reserve_exact(additional),
+                Err(_) => column.try_reserve_exact(additional, alloc),
             }
         }
     }
@@ -66,27 +66,27 @@ impl RegionAlloc {
     pub(crate) fn push<T>(&self, column: &mut cap::Vec<T>, value: T) -> Result<(), AllocFailure> {
         self.reserve(column, 1)?;
         let erased = Erased::new(self);
-        with alloc = erased.handle() {
-            column.try_push(value).map_err(|refused| refused.why)
+        { let alloc = erased.handle();
+            column.try_push(value, alloc).map_err(|refused| refused.why)
         }
     }
 
     /// Infallible like the slab insertion that already assigned this slot.
     pub(crate) fn push_or_fail<T>(&self, column: &mut cap::Vec<T>, value: T) {
         let erased = Erased::new(self);
-        with alloc = erased.handle() {
-            if column.try_reserve(1).is_err() {
-                column.reserve_exact(1);
+        { let alloc = erased.handle();
+            if column.try_reserve(1, alloc).is_err() {
+                column.reserve_exact(1, alloc);
             }
-            column.push(value);
+            column.push(value, alloc);
         }
     }
 
     pub(crate) fn extend(&self, column: &mut cap::Vec<u8>, bytes: &[u8]) -> Result<(), AllocFailure> {
         self.reserve(column, bytes.len())?;
         let erased = Erased::new(self);
-        with alloc = erased.handle() {
-            column.try_extend_from_slice(bytes)
+        { let alloc = erased.handle();
+            column.try_extend_from_slice(bytes, alloc)
         }
     }
 

@@ -192,7 +192,8 @@ impl SpawnAnswer {
         #[blaze::consumes] stderr: Vec<u8>,
         #[blaze::consumes] written: Vec<Written>,
         #[blaze::consumes] seen: Vec<Seen>,
-    ) -> Result<SpawnAnswer, AnswerError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<SpawnAnswer, AnswerError> {
         let mut answer = LinearGuard::new(
             Self { status, stdout, stderr, written, seen },
             |value| value.drop_with(alloc),
@@ -227,7 +228,7 @@ impl SpawnAnswer {
     }
 
     /// The one encoding: the layout word, then every field in declared order.
-    pub fn encode(&self, out: &mut Vec<u8>) using alloc: Alloc<'_> {
+    pub fn encode(&self, out: &mut Vec<u8>, alloc: Alloc<'_>) {
         self.write_record(&mut (out, alloc));
     }
 
@@ -271,7 +272,7 @@ impl SpawnAnswer {
 
     /// The answer in `bytes`, refused unless canonical.
     /// Each field is copied into the answer's allocator, so replay can release the input immediately.
-    pub fn decode(bytes: &[u8]) -> Result<SpawnAnswer, Malformed> using alloc: Alloc<'_> {
+    pub fn decode(bytes: &[u8], alloc: Alloc<'_>) -> Result<SpawnAnswer, Malformed> {
         let mut take = Take::new(bytes);
         let layout = take.u64()?;
         if layout != LAYOUT {
@@ -294,9 +295,9 @@ impl SpawnAnswer {
             },
             |value| value.drop_with(alloc),
         );
-        answer.stdout.try_extend_from_slice(stdout).map_err(Malformed::Allocation)?;
-        answer.stderr.try_extend_from_slice(stderr).map_err(Malformed::Allocation)?;
-        take.record_list(&mut answer.written, |take| with alloc = alloc {
+        answer.stdout.try_extend_from_slice(stdout, alloc).map_err(Malformed::Allocation)?;
+        answer.stderr.try_extend_from_slice(stderr, alloc).map_err(Malformed::Allocation)?;
+        take.record_list(&mut answer.written, |take| {
             let path = take.str("written")?;
             let bytes = match take.u8()? {
                 0 => None,
@@ -304,25 +305,27 @@ impl SpawnAnswer {
                 2..=u8::MAX => return Err(Malformed::NotCanonical { field: "written" }),
             };
             let path = LinearGuard::new(
-                String::try_from_str(path).map_err(Malformed::Allocation)?,
+                String::try_from_str(path, alloc).map_err(Malformed::Allocation)?,
                 |text| text.drop_with(alloc),
             );
             let bytes = match bytes {
-                Some(data) => Some(Vec::try_from_slice(data).map_err(Malformed::Allocation)?),
+                Some(data) => Some(Vec::try_from_slice(data, alloc).map_err(Malformed::Allocation)?),
                 None => None,
             };
             Ok(Written { path: LinearGuard::dismiss(path), bytes })
-        })?;
-        take.record_list(&mut answer.seen, |take| with alloc = alloc {
+        },
+        alloc)?;
+        take.record_list(&mut answer.seen, |take| {
             let kind = take.u8()?;
             let path = take.str("seen")?;
             match kind {
-                1 => Ok(Seen::Read { digest: take.id()?, path: String::try_from_str(path).map_err(Malformed::Allocation)? }),
-                2 => Ok(Seen::Miss { path: String::try_from_str(path).map_err(Malformed::Allocation)? }),
-                3 => Ok(Seen::List { digest: take.id()?, path: String::try_from_str(path).map_err(Malformed::Allocation)? }),
+                1 => Ok(Seen::Read { digest: take.id()?, path: String::try_from_str(path, alloc).map_err(Malformed::Allocation)? }),
+                2 => Ok(Seen::Miss { path: String::try_from_str(path, alloc).map_err(Malformed::Allocation)? }),
+                3 => Ok(Seen::List { digest: take.id()?, path: String::try_from_str(path, alloc).map_err(Malformed::Allocation)? }),
                 0 | 4..=u8::MAX => Err(Malformed::NotCanonical { field: "seen" }),
             }
-        })?;
+        },
+        alloc)?;
         take.end()?;
         if !strictly_sorted_written(&answer.written) {
             return Err(Malformed::Unsorted { field: "written" });

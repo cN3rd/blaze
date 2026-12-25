@@ -620,12 +620,11 @@ fn hash_lock_entries(hash: &mut crate::ProofHash, order: &[&CapLockEntry]) {
     }
 }
 
-fn sorted_entries<'a>(entries: &'a [CapLockEntry]) -> Vec<&'a CapLockEntry>
-using alloc: Alloc<'_>
+fn sorted_entries<'a>(entries: &'a [CapLockEntry], alloc: Alloc<'_>) -> Vec<&'a CapLockEntry>
 {
-    let mut order = Vec::<&CapLockEntry>::with_capacity(entries.len());
+    let mut order = Vec::<&CapLockEntry>::with_capacity(entries.len(), alloc);
     for entry in entries {
-        order.push(entry);
+        order.push(entry, alloc);
     }
     order.as_mut_slice().sort_unstable_by(|a, b| a.crate_name.as_str().cmp(b.crate_name.as_str()));
     order
@@ -634,23 +633,23 @@ using alloc: Alloc<'_>
 fn build_sorted_index<'a>(
     entries: &'a [CapLockEntry],
     in_new_lock: bool,
+    alloc: Alloc<'_>,
 ) -> Result<Vec<&'a CapLockEntry>, CapEscalationError>
-using alloc: Alloc<'_>
 {
     let cap = alloc;
-    let order = LinearGuard::new(sorted_entries(entries), |v| v.drop_with(cap));
+    let order = LinearGuard::new(sorted_entries(entries, alloc), |v| v.drop_with(cap));
 
     let mut previous = None;
     for &e in order.as_slice() {
         if CapMask::from_raw(e.granted_caps.bits()).is_none() {
             return Err(CapEscalationError::InvalidCapMask {
-                crate_name: String::from_str(e.crate_name.as_str()),
+                crate_name: String::from_str(e.crate_name.as_str(), alloc),
                 raw_bits: e.granted_caps.bits(),
             });
         }
         if previous == Some(e.crate_name.as_str()) {
             return Err(CapEscalationError::DuplicateCrate {
-                crate_name: String::from_str(e.crate_name.as_str()),
+                crate_name: String::from_str(e.crate_name.as_str(), alloc),
                 in_new_lock,
             });
         }
@@ -677,10 +676,10 @@ using alloc: Alloc<'_>
 pub fn verify_lock_transition(
     old_lock: &[CapLockEntry],
     new_lock: &[CapLockEntry],
+    alloc: Alloc<'_>,
 ) -> Result<CapLockDiff, CapEscalationError>
-using alloc: Alloc<'_>
 {
-    verify_lock_transition_with_approvals(old_lock, new_lock, &[])
+    verify_lock_transition_with_approvals(old_lock, new_lock, &[], alloc)
 }
 
 /// Verifies a lockfile transition `old_lock -> new_lock`, allowing only escalations or `unsafe`
@@ -692,12 +691,12 @@ pub fn verify_lock_transition_with_approvals(
     old_lock: &[CapLockEntry],
     new_lock: &[CapLockEntry],
     approvals: &[CapEscalationApproval],
+    alloc: Alloc<'_>,
 ) -> Result<CapLockDiff, CapEscalationError>
-using alloc: Alloc<'_>
 {
     let cap = alloc;
-    let old_order = LinearGuard::new(build_sorted_index(old_lock, false)?, |v| v.drop_with(cap));
-    let new_order = LinearGuard::new(build_sorted_index(new_lock, true)?, |v| v.drop_with(cap));
+    let old_order = LinearGuard::new(build_sorted_index(old_lock, false, alloc)?, |v| v.drop_with(cap));
+    let new_order = LinearGuard::new(build_sorted_index(new_lock, true, alloc)?, |v| v.drop_with(cap));
 
     let mut added = LinearGuard::new(Vec::<CapLockAdded>::new(), |v| {
         v.drop_with_alloc_elems(cap);
@@ -732,10 +731,11 @@ using alloc: Alloc<'_>
             (None, None) => break,
             (Some(old_e), None) => {
                 removed.push(CapLockRemoved {
-                    crate_name: String::from_str(old_e.crate_name.as_str()),
-                    old_version: String::from_str(old_e.version.as_str()),
+                    crate_name: String::from_str(old_e.crate_name.as_str(), alloc),
+                    old_version: String::from_str(old_e.version.as_str(), alloc),
                     old_tree_hash: old_e.blake3_tree_hash,
-                });
+                },
+                alloc);
                 old = old_entries.next();
             }
             (None, Some(new_e)) => {
@@ -743,36 +743,37 @@ using alloc: Alloc<'_>
                     && !has_cap_approval(approvals, new_e, new_e.granted_caps)
                 {
                     return Err(CapEscalationError::NewCrateWithCapabilities {
-                        crate_name: String::from_str(new_e.crate_name.as_str()),
-                        version: String::from_str(new_e.version.as_str()),
+                        crate_name: String::from_str(new_e.crate_name.as_str(), alloc),
+                        version: String::from_str(new_e.version.as_str(), alloc),
                         granted_caps: new_e.granted_caps,
                     });
                 }
                 if let Some(digest) = new_e.unsafe_digest {
                     if !has_unsafe_approval(approvals, new_e, digest) {
                         return Err(CapEscalationError::NewCrateWithUnsafe {
-                            crate_name: String::from_str(new_e.crate_name.as_str()),
-                            version: String::from_str(new_e.version.as_str()),
+                            crate_name: String::from_str(new_e.crate_name.as_str(), alloc),
+                            version: String::from_str(new_e.version.as_str(), alloc),
                             unsafe_digest: digest,
                         });
                     }
                 }
                 added.push(CapLockAdded {
-                    crate_name: String::from_str(new_e.crate_name.as_str()),
-                    version: String::from_str(new_e.version.as_str()),
+                    crate_name: String::from_str(new_e.crate_name.as_str(), alloc),
+                    version: String::from_str(new_e.version.as_str(), alloc),
                     blake3_tree_hash: new_e.blake3_tree_hash,
                     granted_caps: new_e.granted_caps,
                     unsafe_digest: new_e.unsafe_digest,
-                });
+                },
+                alloc);
                 new = new_entries.next();
             }
             (Some(old_e), Some(new_e)) => {
                 let gained = new_e.granted_caps.difference(old_e.granted_caps);
                 if !gained.is_pure() && !has_cap_approval(approvals, new_e, gained) {
                     return Err(CapEscalationError::CapabilityEscalated {
-                        crate_name: String::from_str(new_e.crate_name.as_str()),
-                        old_version: String::from_str(old_e.version.as_str()),
-                        new_version: String::from_str(new_e.version.as_str()),
+                        crate_name: String::from_str(new_e.crate_name.as_str(), alloc),
+                        old_version: String::from_str(old_e.version.as_str(), alloc),
+                        new_version: String::from_str(new_e.version.as_str(), alloc),
                         old_caps: old_e.granted_caps,
                         new_caps: new_e.granted_caps,
                         gained_caps: gained,
@@ -784,9 +785,9 @@ using alloc: Alloc<'_>
                         None => {
                             if !has_unsafe_approval(approvals, new_e, new_digest) {
                                 return Err(CapEscalationError::UnsafeAdded {
-                                    crate_name: String::from_str(new_e.crate_name.as_str()),
-                                    old_version: String::from_str(old_e.version.as_str()),
-                                    new_version: String::from_str(new_e.version.as_str()),
+                                    crate_name: String::from_str(new_e.crate_name.as_str(), alloc),
+                                    old_version: String::from_str(old_e.version.as_str(), alloc),
+                                    new_version: String::from_str(new_e.version.as_str(), alloc),
                                     new_unsafe_digest: new_digest,
                                 });
                             }
@@ -795,9 +796,9 @@ using alloc: Alloc<'_>
                         Some(old_digest) if !ct_eq_32(&old_digest, &new_digest) => {
                             if !has_unsafe_approval(approvals, new_e, new_digest) {
                                 return Err(CapEscalationError::UnsafeDigestChanged {
-                                    crate_name: String::from_str(new_e.crate_name.as_str()),
-                                    old_version: String::from_str(old_e.version.as_str()),
-                                    new_version: String::from_str(new_e.version.as_str()),
+                                    crate_name: String::from_str(new_e.crate_name.as_str(), alloc),
+                                    old_version: String::from_str(old_e.version.as_str(), alloc),
+                                    new_version: String::from_str(new_e.version.as_str(), alloc),
                                     old_unsafe_digest: old_digest,
                                     new_unsafe_digest: new_digest,
                                 });
@@ -818,9 +819,9 @@ using alloc: Alloc<'_>
                     unchanged_count = unchanged_count.saturating_add(1);
                 } else {
                     updated.push(CapLockUpdate {
-                        crate_name: String::from_str(new_e.crate_name.as_str()),
-                        old_version: String::from_str(old_e.version.as_str()),
-                        new_version: String::from_str(new_e.version.as_str()),
+                        crate_name: String::from_str(new_e.crate_name.as_str(), alloc),
+                        old_version: String::from_str(old_e.version.as_str(), alloc),
+                        new_version: String::from_str(new_e.version.as_str(), alloc),
                         old_tree_hash: old_e.blake3_tree_hash,
                         new_tree_hash: new_e.blake3_tree_hash,
                         old_caps: old_e.granted_caps,
@@ -828,7 +829,8 @@ using alloc: Alloc<'_>
                         dropped_caps: old_e.granted_caps.difference(new_e.granted_caps),
                         unsafe_removed: old_e.unsafe_digest.is_some()
                             && new_e.unsafe_digest.is_none(),
-                    });
+                    },
+                    alloc);
                 }
 
                 old = old_entries.next();
@@ -852,32 +854,28 @@ using alloc: Alloc<'_>
     })
 }
 
-fn push_u16(out: &mut Vec<u8>, v: u16)
-using alloc: Alloc<'_>
+fn push_u16(out: &mut Vec<u8>, v: u16, alloc: Alloc<'_>)
 {
-    out.extend_from_slice(&v.to_le_bytes());
+    out.extend_from_slice(&v.to_le_bytes(), alloc);
 }
 
-fn push_u32(out: &mut Vec<u8>, v: u32)
-using alloc: Alloc<'_>
+fn push_u32(out: &mut Vec<u8>, v: u32, alloc: Alloc<'_>)
 {
-    out.extend_from_slice(&v.to_le_bytes());
+    out.extend_from_slice(&v.to_le_bytes(), alloc);
 }
 
-fn push_str(out: &mut Vec<u8>, s: &str) -> Result<(), CapLockCodecError>
-using alloc: Alloc<'_>
+fn push_str(out: &mut Vec<u8>, s: &str, alloc: Alloc<'_>) -> Result<(), CapLockCodecError>
 {
     let len = u32::try_from(s.len())
         .map_err(|cause| CapLockCodecError::StringLengthOverflow { len: s.len(), cause })?;
-    push_u32(out, len);
-    out.extend_from_slice(s.as_bytes());
+    push_u32(out, len, alloc);
+    out.extend_from_slice(s.as_bytes(), alloc);
     Ok(())
 }
 
 /// Deterministically encodes `entries` into canonical `BZCLK01` binary format sorted by
 /// `crate_name`.
-pub fn encode_cap_lock(entries: &[CapLockEntry]) -> Result<Vec<u8>, CapLockCodecError>
-using alloc: Alloc<'_>
+pub fn encode_cap_lock(entries: &[CapLockEntry], alloc: Alloc<'_>) -> Result<Vec<u8>, CapLockCodecError>
 {
     let cap = alloc;
     let count = entries.len();
@@ -887,7 +885,7 @@ using alloc: Alloc<'_>
         return Err(CapLockCodecError::TooManyEntries { count });
     }
 
-    let order = LinearGuard::new(sorted_entries(entries), |v| v.drop_with(cap));
+    let order = LinearGuard::new(sorted_entries(entries, alloc), |v| v.drop_with(cap));
 
     // Validate every entry and compute the exact encoded payload length BEFORE allocating `out`.
     let mut total_bytes = CAP_LOCK_MAGIC.len() + 1 + 4;
@@ -929,23 +927,23 @@ using alloc: Alloc<'_>
         }
     }
 
-    let mut out = LinearGuard::new(Vec::<u8>::with_capacity(total_bytes), |v| v.drop_with(cap));
-    out.extend_from_slice(&CAP_LOCK_MAGIC);
-    out.push(CAP_LOCK_VERSION);
-    push_u32(&mut out, count_u32);
+    let mut out = LinearGuard::new(Vec::<u8>::with_capacity(total_bytes, alloc), |v| v.drop_with(cap));
+    out.extend_from_slice(&CAP_LOCK_MAGIC, alloc);
+    out.push(CAP_LOCK_VERSION, alloc);
+    push_u32(&mut out, count_u32, alloc);
 
     for &e in order.as_slice() {
-        push_str(&mut out, e.crate_name.as_str())?;
-        push_str(&mut out, e.version.as_str())?;
-        out.extend_from_slice(&e.blake3_tree_hash);
-        push_u16(&mut out, e.granted_caps.bits());
+        push_str(&mut out, e.crate_name.as_str(), alloc)?;
+        push_str(&mut out, e.version.as_str(), alloc)?;
+        out.extend_from_slice(&e.blake3_tree_hash, alloc);
+        push_u16(&mut out, e.granted_caps.bits(), alloc);
         match e.unsafe_digest {
             Some(digest) => {
-                out.push(1);
-                out.extend_from_slice(&digest);
+                out.push(1, alloc);
+                out.extend_from_slice(&digest, alloc);
             }
             None => {
-                out.push(0);
+                out.push(0, alloc);
             }
         }
     }
@@ -958,8 +956,7 @@ using alloc: Alloc<'_>
 /// Rejects oversized inputs, invalid magic/version, truncated or trailing bytes, invalid UTF-8,
 /// unknown capability mask bits, invalid `unsafe_digest` tags, duplicate crates, and
 /// non-canonical entry ordering.
-pub fn decode_cap_lock(bytes: &[u8]) -> Result<Vec<CapLockEntry>, CapLockCodecError>
-using alloc: Alloc<'_>
+pub fn decode_cap_lock(bytes: &[u8], alloc: Alloc<'_>) -> Result<Vec<CapLockEntry>, CapLockCodecError>
 {
     let cap = alloc;
     if bytes.len() > MAX_CAP_LOCK_BYTES {
@@ -990,8 +987,8 @@ using alloc: Alloc<'_>
         v.drop_with_alloc_elems(cap);
     });
     for entry_index in 0..count {
-        let crate_name = LinearGuard::new(cur.take_str(invalid_utf8)?, |s| s.drop_with(cap));
-        let version_str = LinearGuard::new(cur.take_str(invalid_utf8)?, |s| s.drop_with(cap));
+        let crate_name = LinearGuard::new(cur.take_str(invalid_utf8, alloc)?, |s| s.drop_with(cap));
+        let version_str = LinearGuard::new(cur.take_str(invalid_utf8, alloc)?, |s| s.drop_with(cap));
         let blake3_tree_hash = cur.take_exact::<32>()?;
         let raw_bits = cur.take_u16()?;
         let granted_caps = CapMask::from_raw(raw_bits)
@@ -1021,7 +1018,8 @@ using alloc: Alloc<'_>
             blake3_tree_hash,
             granted_caps,
             unsafe_digest,
-        });
+        },
+        alloc);
     }
 
     if !cur.wire.is_empty() {

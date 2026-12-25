@@ -38,7 +38,7 @@ fn parse_grants_reader<'a>(
     source: &str,
     alloc: Alloc<'a>,
 ) -> Result<GrantSpec<'a>, GrantSpecError> {
-    let mut buf = with alloc = alloc { Scratch::new() };
+    let mut buf = { Scratch::new(alloc) };
     let mut chunk = [0u8; 4096];
     loop {
         let n = reader.read(&mut chunk).map_err(|err| io_error(source, &err))?;
@@ -55,9 +55,7 @@ fn parse_grants_reader<'a>(
             source: trunc_fixed(source),
             detail: trunc_fixed("grants reader reported more bytes than requested"),
         })?;
-        with alloc = alloc {
-            buf.try_extend_from_slice(read).map_err(|_| GrantSpecError::Alloc)?;
-        }
+        buf.try_extend_from_slice(read, alloc).map_err(|_| GrantSpecError::Alloc)?;
     }
     let text = core::str::from_utf8(buf.as_slice()).map_err(|_| GrantSpecError::Io {
         source: trunc_fixed(source),

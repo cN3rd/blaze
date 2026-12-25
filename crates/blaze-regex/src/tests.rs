@@ -36,7 +36,8 @@ fn assert_is_core_error<E: core::error::Error>(_: &E) {}
 
 fn scan_output<'a, T: DropWith<Alloc<'a>>>(
     #[blaze::consumes] result: Result<T, RegexError>,
-) -> Result<LinearGuard<T, impl FnOnce(T) + 'a>, RegexError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<LinearGuard<T, impl FnOnce(T) + 'a>, RegexError> {
     Ok(LinearGuard::new(result?, move |v: T| v.drop_with(alloc)))
 }
 
@@ -46,10 +47,10 @@ fn test_text<'a>(a: Alloc<'a>) -> LinearGuard<String, impl FnOnce(String) + 'a> 
 
 fn repeat_char<'a>(ch: char, count: usize, a: Alloc<'a>) -> LinearGuard<String, impl FnOnce(String) + 'a> {
     let mut s = test_text(a);
-    with alloc = a {
-        s.reserve(count * ch.len_utf8());
+    { let alloc = a;
+        s.reserve(count * ch.len_utf8(), alloc);
         for _ in 0..count {
-            s.push(ch);
+            s.push(ch, alloc);
         }
     };
     s
@@ -98,7 +99,7 @@ fn escapes_and_character_classes() {
     // Shorthands `\D`, `\W`, `\S` both outside and inside `[...]`.
     let non_ws = must_ok(Regex::compile(r"\S+", lim, a), "compile");
     let all = must_ok(
-        with alloc = a { scan_output(non_ws.find_all("  one\t\ntwo  three ", steps)) },
+        { let alloc = a; scan_output(non_ws.find_all("  one\t\ntwo  three ", steps, alloc), alloc) },
         "find_all",
     );
     let words = all.as_slice().iter().map(|m| m.as_str("  one\t\ntwo  three "));
@@ -146,7 +147,7 @@ fn anchors_multiline_and_word_boundaries() {
     // Word boundaries `\b` and non-word boundaries `\B`.
     let word = must_ok(Regex::compile(r"\bcat\b", lim, a), "compile");
     let text = "scatter cat category cat!";
-    let matches = must_ok(with alloc = a { scan_output(word.find_all(text, steps)) }, "find_all");
+    let matches = must_ok({ let alloc = a; scan_output(word.find_all(text, steps, alloc), alloc) }, "find_all");
     assert_eq!(matches.as_slice(), &[Match { start: 8, end: 11 }, Match { start: 21, end: 24 }]);
 
     let inner = must_ok(Regex::compile(r"\Bcat\B", lim, a), "compile");
@@ -202,7 +203,7 @@ fn greedy_vs_lazy_and_counted_repetitions() {
     assert_eq!(must_some(must_ok(greedy.find(html, steps, a), "find"), "some").as_str(html), html);
 
     let lazy = must_ok(Regex::compile("<b>.*?</b>", lim, a), "compile");
-    let found = must_ok(with alloc = a { scan_output(lazy.find_all(html, steps)) }, "find_all");
+    let found = must_ok({ let alloc = a; scan_output(lazy.find_all(html, steps, alloc), alloc) }, "find_all");
     assert_eq!(found.len(), 2);
     assert_eq!(found[0].as_str(html), "<b>one</b>");
     assert_eq!(found[1].as_str(html), "<b>two</b>");
@@ -282,20 +283,20 @@ fn inline_flags_replace_all_and_split() {
     // `replace_all` with literal and capture substitutions.
     let kv = must_ok(Regex::compile(r"(\w+)=(\d+)", lim, a), "compile");
     let swapped = must_ok(
-        with alloc = a { scan_output(kv.replace_all("a=1, b=22", "$2:$1", steps)) },
+        { let alloc = a; scan_output(kv.replace_all("a=1, b=22", "$2:$1", steps, alloc), alloc) },
         "replace_all",
     );
     assert_eq!(swapped.as_str(), "1:a, 22:b");
 
     let braced = must_ok(
-        with alloc = a { scan_output(kv.replace_all("k=9", "${1}_val=$$${2}", steps)) },
+        { let alloc = a; scan_output(kv.replace_all("k=9", "${1}_val=$$${2}", steps, alloc), alloc) },
         "replace_all",
     );
     assert_eq!(braced.as_str(), "k_val=$9");
 
     let ws = must_ok(Regex::compile(r"\s+", lim, a), "compile");
     let collapsed = must_ok(
-        with alloc = a { scan_output(ws.replace_all("a   b\t\nc", " ", steps)) },
+        { let alloc = a; scan_output(ws.replace_all("a   b\t\nc", " ", steps, alloc), alloc) },
         "replace_all",
     );
     assert_eq!(collapsed.as_str(), "a b c");
@@ -303,13 +304,13 @@ fn inline_flags_replace_all_and_split() {
     // `split`
     let sep = must_ok(Regex::compile(r"\s*,\s*", lim, a), "compile");
     let parts = must_ok(
-        with alloc = a { scan_output(sep.split("alpha, beta ,gamma,", steps)) },
+        { let alloc = a; scan_output(sep.split("alpha, beta ,gamma,", steps, alloc), alloc) },
         "split",
     );
     assert_eq!(parts.as_slice(), &["alpha", "beta", "gamma", ""]);
 
     let empty_re = must_ok(Regex::compile("", lim, a), "compile");
-    let chars_split = must_ok(with alloc = a { scan_output(empty_re.split("ab", steps)) }, "split");
+    let chars_split = must_ok({ let alloc = a; scan_output(empty_re.split("ab", steps, alloc), alloc) }, "split");
     assert_eq!(chars_split.as_slice(), &["", "a", "b", ""]);
 }
 
@@ -322,12 +323,12 @@ fn catastrophic_backtracking_proof_linear_time() {
     // Classic pathological pattern: 25 `a?` followed by 25 `a`s (would take ~2^25 steps on a
     // backtracking engine). Thompson NFA / PikeVM solves it in strictly linear O(n * m) steps.
     let mut pat = test_text(a);
-    with alloc = a {
+    { let alloc = a;
         for _ in 0..25 {
-            pat.push_str("a?");
+            pat.push_str("a?", alloc);
         }
         for _ in 0..25 {
-            pat.push('a');
+            pat.push('a', alloc);
         }
     };
 
@@ -433,7 +434,7 @@ fn draw_from_pool<'a>(
     for _ in 0..count {
         let idx = usize::try_from(tape.below(pool_len, "frag")).unwrap_or(0);
         if let Some(frag) = pool.get(idx) {
-            with alloc = a { out.push_str(frag) };
+            { let alloc = a; out.push_str(frag, alloc) };
         }
     }
     out
@@ -471,13 +472,13 @@ fn property_hostile_patterns_never_panic() {
                     return Err(Broke::Oracle("is_match disagrees with find".into()));
                 }
             }
-            let all = with alloc = a { scan_output(re.find_all(text, steps)) };
+            let all = { let alloc = a; scan_output(re.find_all(text, steps, alloc), alloc) };
             for err in [
                 matched.err(),
                 found.err(),
                 re.captures(text, steps, a).err(),
-                (with alloc = a { scan_output(re.replace_all(text, "$0-X", steps)) }).err(),
-                (with alloc = a { scan_output(re.split(text, steps)) }).err(),
+                ({ let alloc = a; scan_output(re.replace_all(text, "$0-X", steps, alloc), alloc) }).err(),
+                ({ let alloc = a; scan_output(re.split(text, steps, alloc), alloc) }).err(),
                 all.as_ref().err().copied(),
             ].into_iter().flatten() {
                 if !matches!(err.kind, RegexErrorKind::StepLimitExceeded { .. }) {
@@ -601,7 +602,7 @@ fn property_literals_match_substring_search_and_split_reconstructs() {
             ));
         }
 
-        let all = (with alloc = a { scan_output(re.find_all(haystack.as_str(), lim.most_steps)) })
+        let all = ({ let alloc = a; scan_output(re.find_all(haystack.as_str(), lim.most_steps, alloc), alloc) })
             .map_err(|e| {
                 Broke::Oracle(
                     blaze_own::text::format(a, core::format_args!("find_all failed: {e}")).as_str().into(),
@@ -609,7 +610,7 @@ fn property_literals_match_substring_search_and_split_reconstructs() {
             })?;
         verify_find_all_invariants(haystack.as_str(), all.as_slice(), a)?;
 
-        let parts = (with alloc = a { scan_output(re.split(haystack.as_str(), lim.most_steps)) })
+        let parts = ({ let alloc = a; scan_output(re.split(haystack.as_str(), lim.most_steps, alloc), alloc) })
             .map_err(|e| {
                 Broke::Oracle(
                     blaze_own::text::format(a, core::format_args!("split failed: {e}")).as_str().into(),
@@ -626,11 +627,11 @@ fn property_literals_match_substring_search_and_split_reconstructs() {
             ));
         }
         let mut rebuilt = test_text(a);
-        with alloc = a {
+        { let alloc = a;
             for (i, part) in parts.as_slice().iter().enumerate() {
-                rebuilt.push_str(part);
+                rebuilt.push_str(part, alloc);
                 if let Some(m) = all.get(i) {
-                    rebuilt.push_str(m.as_str(haystack.as_str()));
+                    rebuilt.push_str(m.as_str(haystack.as_str()), alloc);
                 }
             }
         };
@@ -730,7 +731,7 @@ fn the_oracle_catches_ignored_case_flag() {
             }
             let mut upper = test_text(a);
             for ch in base.as_str().chars() {
-                with alloc = a { upper.push(ch.to_ascii_uppercase()) };
+                { let alloc = a; upper.push(ch.to_ascii_uppercase(), alloc) };
             }
             let pat = blaze_own::text::format(a, core::format_args!("(?i)^{}$", base.as_str()));
             let lim = RegexLimits::USUAL;
@@ -811,22 +812,22 @@ fn nested_alternations_observe_group_depth_before_expansion() {
     let a = h.alloc();
     let lim = RegexLimits::USUAL;
     let mut pat = test_text(a);
-    with alloc = a {
+    { let alloc = a;
         for _ in 0..crate::MAX_GROUP_DEPTH {
-            pat.push_str("(?:a|");
+            pat.push_str("(?:a|", alloc);
         }
-        pat.push_str("[[(]");
+        pat.push_str("[[(]", alloc);
         for _ in 0..crate::MAX_GROUP_DEPTH {
-            pat.push(')');
+            pat.push(')', alloc);
         }
     };
     let re = must_ok(Regex::compile(pat.as_str(), lim, a), "depth boundary");
     assert!(must_ok(re.is_full_match("(", lim.most_steps, a), "literal in class"));
     let mut outer = test_text(a);
-    with alloc = a {
-        outer.push_str("(?i:");
-        outer.push_str(pat.as_str());
-        outer.push(')');
+    { let alloc = a;
+        outer.push_str("(?i:", alloc);
+        outer.push_str(pat.as_str(), alloc);
+        outer.push(')', alloc);
     };
     let err = must_err(Regex::compile(outer.as_str(), lim, a), "one level too deep");
     assert_eq!(err.offset, 4 + 5 * (crate::MAX_GROUP_DEPTH - 1));
@@ -922,26 +923,26 @@ fn repeated_search_reuses_failed_suffixes_without_losing_winners() {
     let re = must_ok(Regex::compile("a*b|(a)", RegexLimits::USUAL, a), "compile");
     let steps = 100_000;
     assert_eq!(
-        must_ok(with alloc = a { scan_output(re.find_all(text.as_str(), steps)) }, "all").len(),
+        must_ok({ let alloc = a; scan_output(re.find_all(text.as_str(), steps, alloc), alloc) }, "all").len(),
         2048,
     );
     assert_eq!(
-        must_ok(with alloc = a { scan_output(re.split(text.as_str(), steps)) }, "split").len(),
+        must_ok({ let alloc = a; scan_output(re.split(text.as_str(), steps, alloc), alloc) }, "split").len(),
         2049,
     );
     let out = must_ok(
-        with alloc = a { scan_output(re.replace_all(text.as_str(), "$1", steps)) },
+        { let alloc = a; scan_output(re.replace_all(text.as_str(), "$1", steps, alloc), alloc) },
         "replace",
     );
     assert_eq!(out.as_str(), text.as_str());
     let out = must_ok(
-        with alloc = a { scan_output(re.replace_all("aaaabaaabaaa", "<$1>", steps)) },
+        { let alloc = a; scan_output(re.replace_all("aaaabaaabaaa", "<$1>", steps, alloc), alloc) },
         "later winners",
     );
     assert_eq!(out.as_str(), "<><><a><a><a>");
     let re = must_ok(Regex::compile("(?:ab)*z|.", RegexLimits::USUAL, a), "periodic");
     assert_eq!(
-        must_ok(with alloc = a { scan_output(re.find_all("ababababab", steps)) }, "all").len(),
+        must_ok({ let alloc = a; scan_output(re.find_all("ababababab", steps, alloc), alloc) }, "all").len(),
         10,
     );
 }
@@ -954,24 +955,24 @@ fn irregular_failed_suffixes_report_effective_scan_limit() {
     // Alternating UTF-8 widths prevent the failed offsets from forming one run.
     let mut text = test_text(a);
     for _ in 0..512 {
-        with alloc = a { text.push_str("aé") };
+        { let alloc = a; text.push_str("aé", alloc) };
     }
     let text = text.as_str();
     let limit = 32 * (text.len() + 1) * re.state_count();
     let expected = RegexErrorKind::StepLimitExceeded { steps: limit, limit };
     assert_eq!(
-        must_err(with alloc = a { scan_output(re.find_all(text, usize::MAX)) }, "scan ceiling").kind,
+        must_err({ let alloc = a; scan_output(re.find_all(text, usize::MAX, alloc), alloc) }, "scan ceiling").kind,
         expected,
     );
     assert_eq!(
-        must_err(with alloc = a { scan_output(re.split(text, usize::MAX)) }, "scan ceiling").kind,
+        must_err({ let alloc = a; scan_output(re.split(text, usize::MAX, alloc), alloc) }, "scan ceiling").kind,
         expected,
     );
     let err = must_err(
-        with alloc = a { scan_output(re.replace_all(text, "x", usize::MAX)) },
+        { let alloc = a; scan_output(re.replace_all(text, "x", usize::MAX, alloc), alloc) },
         "scan ceiling",
     );
     assert_eq!(err.kind, expected);
-    let err = must_err(with alloc = a { scan_output(re.find_all(text, 7)) }, "caller budget");
+    let err = must_err({ let alloc = a; scan_output(re.find_all(text, 7, alloc), alloc) }, "caller budget");
     assert_eq!(err.kind, RegexErrorKind::StepLimitExceeded { steps: 7, limit: 7 });
 }

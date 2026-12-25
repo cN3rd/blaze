@@ -31,7 +31,8 @@ type Guarded<'a, T> = LinearGuard<(T, Alloc<'a>), for<'b> fn((T, Alloc<'b>))>;
 
 fn guard<'a, T: for<'b> DropWith<Alloc<'b>>>(
     #[blaze::consumes] value: T,
-) -> Guarded<'a, T> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Guarded<'a, T> {
     fn release<T: for<'b> DropWith<Alloc<'b>>>(#[blaze::consumes] (value, alloc): (T, Alloc<'_>)) {
         value.drop_with(alloc);
     }
@@ -255,8 +256,8 @@ impl fmt::Debug for HoleDescription<'_> {
 
 impl fmt::Write for HoleDescription<'_> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
-        with alloc = self.text.1 {
-            self.text.0.push_str(text);
+        { let alloc = self.text.1;
+            self.text.0.push_str(text, alloc);
         }
         Ok(())
     }
@@ -412,12 +413,13 @@ pub fn resolve_cells<A: Allocator>(
     flow: &Flow<A>,
     place: Place,
     runtime_index_choices: &[u8],
-) -> Vec<ResolvedCells> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Vec<ResolvedCells> {
     if place.index() >= flow.places.len() || flow.validate().is_err() {
         return Vec::new();
     }
     let layouts = infer_local_layouts(flow);
-    LinearGuard::dismiss(resolve_cells_with_layouts(flow, &layouts, place, runtime_index_choices)).0
+    LinearGuard::dismiss(resolve_cells_with_layouts(flow, &layouts, place, runtime_index_choices, alloc)).0
 }
 
 fn resolve_cells_with_layouts<'a, A: Allocator>(
@@ -425,8 +427,9 @@ fn resolve_cells_with_layouts<'a, A: Allocator>(
     layouts: &[LocalLayout; MAX_TRACKED_LOCALS],
     place: Place,
     runtime_index_choices: &[u8],
-) -> Guarded<'a, Vec<ResolvedCells>> using alloc: Alloc<'a> {
-    let mut out = guard(Vec::new());
+    alloc: Alloc<'a>,
+) -> Guarded<'a, Vec<ResolvedCells>> {
+    let mut out = guard(Vec::new(), alloc);
     let row = flow.place(place);
     let li = row.local.index();
     if li >= MAX_TRACKED_LOCALS {
@@ -452,14 +455,15 @@ fn resolve_cells_with_layouts<'a, A: Allocator>(
     projs[..proj_len].reverse();
 
     let release = move |v: Vec<CellRange>| v.drop_with(alloc);
-    let mut frontier = LinearGuard::new(Vec::with_capacity(4), release);
-    let mut next_frontier = LinearGuard::new(Vec::with_capacity(4), release);
+    let mut frontier = LinearGuard::new(Vec::with_capacity(4, alloc), release);
+    let mut next_frontier = LinearGuard::new(Vec::with_capacity(4, alloc), release);
     frontier.push(CellRange {
         start: 0,
         len: layout.total_cells(),
         step_index: 0,
         chosen_index: None,
-    });
+    },
+    alloc);
 
     let mut choice_cursor = 0usize;
     for &proj in &projs[..proj_len] {
@@ -483,7 +487,7 @@ fn resolve_cells_with_layouts<'a, A: Allocator>(
 
             match proj {
                 Proj::Deref | Proj::DerefBox | Proj::Fields(_) => {
-                    next_frontier.push(range);
+                    next_frontier.push(range, alloc);
                 }
                 Proj::Downcast(variant) => {
                     if layout.has_multi_downcast {
@@ -493,10 +497,11 @@ fn resolve_cells_with_layouts<'a, A: Allocator>(
                                 len: stride,
                                 step_index: range.step_index.saturating_add(1),
                                 chosen_index: range.chosen_index,
-                            });
+                            },
+                            alloc);
                         }
                     } else {
-                        next_frontier.push(range);
+                        next_frontier.push(range, alloc);
                     }
                 }
                 Proj::Field(field) => {
@@ -506,7 +511,8 @@ fn resolve_cells_with_layouts<'a, A: Allocator>(
                             len: stride,
                             step_index: range.step_index.saturating_add(1),
                             chosen_index: range.chosen_index,
-                        });
+                        },
+                        alloc);
                     }
                 }
                 Proj::ConstantIndex { offset, min_length, from_end } => {
@@ -531,7 +537,8 @@ fn resolve_cells_with_layouts<'a, A: Allocator>(
                             len: stride,
                             step_index: range.step_index.saturating_add(1),
                             chosen_index: range.chosen_index,
-                        });
+                        },
+                        alloc);
                     }
                 }
                 Proj::Subslice { from, to, from_end } => {
@@ -548,7 +555,8 @@ fn resolve_cells_with_layouts<'a, A: Allocator>(
                             len: (hi - lo).saturating_mul(stride),
                             step_index: range.step_index.saturating_add(1),
                             chosen_index: range.chosen_index,
-                        });
+                        },
+                        alloc);
                     }
                 }
                 Proj::Index => {
@@ -559,7 +567,8 @@ fn resolve_cells_with_layouts<'a, A: Allocator>(
                                 len: stride,
                                 step_index: range.step_index.saturating_add(1),
                                 chosen_index: Some(c),
-                            });
+                            },
+                            alloc);
                         }
                     } else {
                         for idx in 0..elem_count {
@@ -568,7 +577,8 @@ fn resolve_cells_with_layouts<'a, A: Allocator>(
                                 len: stride,
                                 step_index: range.step_index.saturating_add(1),
                                 chosen_index: Some(idx),
-                            });
+                            },
+                            alloc);
                         }
                     }
                 }
@@ -587,7 +597,8 @@ fn resolve_cells_with_layouts<'a, A: Allocator>(
                 local: row.local,
                 cell_mask: mask,
                 chosen_index: range.chosen_index,
-            });
+            },
+            alloc);
         }
     }
     out
@@ -1043,7 +1054,8 @@ fn check_dest_deref_prefix<A: Allocator>(
     causes: &[ConflictCause; MAX_TRACKED_LOANS],
     stmt: Stmt,
     dest: Place,
-) -> Option<UbKind> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<UbKind> {
     let mut cur = dest;
     let mut saw_deref = false;
     while let Some(parent) = flow.place(cur).parent {
@@ -1058,7 +1070,7 @@ fn check_dest_deref_prefix<A: Allocator>(
                     return Some(ub);
                 }
             }
-            let prefix_res = resolve_cells_with_layouts(flow, &ctx.layouts, cur, &[]);
+            let prefix_res = resolve_cells_with_layouts(flow, &ctx.layouts, cur, &[], alloc);
             for res in prefix_res.0.iter() {
                 if let Some(ub) =
                     check_cells_initialized(state, stmt, res.local, res.cell_mask, false)
@@ -1090,9 +1102,10 @@ fn push_branch_capped(
     out: &mut Vec<BranchState>,
     branch: &BranchState,
     cap: usize,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     if out.len() < cap {
-        out.push(*branch);
+        out.push(*branch, alloc);
     }
 }
 
@@ -1111,14 +1124,15 @@ fn apply_operand_frontier<A: Allocator>(
     frontier: &mut Vec<BranchState>,
     next_frontier: &mut Vec<BranchState>,
     branch_cap: usize,
-) -> Option<(UbKind, Option<u8>)> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<(UbKind, Option<u8>)> {
     let (place, is_move, deep) = match input {
         Input::Operand(Operand::Copy(p)) => (p, false, true),
         Input::Operand(Operand::Move(p)) => (p, true, true),
         Input::Operand(Operand::Const) => return None,
         Input::PointerPrefix(p) => (p, false, false),
     };
-    let resolved = resolve_cells_with_layouts(flow, &ctx.layouts, place, &[]);
+    let resolved = resolve_cells_with_layouts(flow, &ctx.layouts, place, &[], alloc);
     let pointer_depth = if deep { None } else { Some(flow.place(place).depth) };
     next_frontier.clear();
 
@@ -1132,7 +1146,7 @@ fn apply_operand_frontier<A: Allocator>(
             if deep && li < MAX_TRACKED_LOCALS {
                 updated.incoming_loans |= br.state.local_loans[li];
             }
-            push_branch_capped(next_frontier, &updated, branch_cap);
+            push_branch_capped(next_frontier, &updated, branch_cap, alloc);
             continue;
         }
         for res in resolved.0.iter() {
@@ -1176,7 +1190,7 @@ fn apply_operand_frontier<A: Allocator>(
                     }
                 }
             }
-            push_branch_capped(next_frontier, &updated, branch_cap);
+            push_branch_capped(next_frontier, &updated, branch_cap, alloc);
         }
     }
     blaze_own::swap_linear(frontier, next_frontier);
@@ -1192,15 +1206,16 @@ fn apply_dest_frontier<A: Allocator>(
     frontier: &mut Vec<BranchState>,
     next_frontier: &mut Vec<BranchState>,
     branch_cap: usize,
-) -> Option<(UbKind, Option<u8>)> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<(UbKind, Option<u8>)> {
     let dest_row = flow.place(dest);
     let dest_li = dest_row.local.index();
-    let resolved = resolve_cells_with_layouts(flow, &ctx.layouts, dest, &[]);
+    let resolved = resolve_cells_with_layouts(flow, &ctx.layouts, dest, &[], alloc);
     next_frontier.clear();
 
     for br in frontier.iter() {
         if let Some(ub) =
-            check_dest_deref_prefix(flow, ctx, &br.state, &br.causes, stmt, dest)
+            check_dest_deref_prefix(flow, ctx, &br.state, &br.causes, stmt, dest, alloc)
         {
             return Some((ub, br.index_choice));
         }
@@ -1219,7 +1234,7 @@ fn apply_dest_frontier<A: Allocator>(
                     updated.state.local_loans[dest_li] |= filtered;
                 }
             }
-            push_branch_capped(next_frontier, &updated, branch_cap);
+            push_branch_capped(next_frontier, &updated, branch_cap, alloc);
             continue;
         }
         for res in resolved.0.iter() {
@@ -1258,7 +1273,7 @@ fn apply_dest_frontier<A: Allocator>(
                     updated.state.local_loans[dest_li] |= filtered;
                 }
             }
-            push_branch_capped(next_frontier, &updated, branch_cap);
+            push_branch_capped(next_frontier, &updated, branch_cap, alloc);
         }
     }
     blaze_own::swap_linear(frontier, next_frontier);
@@ -1279,12 +1294,13 @@ fn build_trace<'a>(
     parent_idx: usize,
     final_step: TraceStep,
     kind: UbKind,
-) -> ConcreteUbTrace<'a> using alloc: Alloc<'a> {
-    let mut path = guard(Vec::new());
-    path.0.push(final_step);
+    alloc: Alloc<'a>,
+) -> ConcreteUbTrace<'a> {
+    let mut path = guard(Vec::new(), alloc);
+    path.0.push(final_step, alloc);
     let mut cur = parent_idx;
     while let Some(prev) = nodes[cur].parent {
-        path.0.push(nodes[cur].step);
+        path.0.push(nodes[cur].step, alloc);
         cur = prev;
     }
     path.0.reverse();
@@ -1301,15 +1317,14 @@ pub fn explore_concrete_ub<'a, A: Allocator>(
     max_states: usize,
     alloc: Alloc<'a>,
 ) -> Option<ConcreteUbTrace<'a>> {
-    with alloc = alloc {
-        explore(flow, max_states)
-    }
+    explore(flow, max_states, alloc)
 }
 
 fn explore<'a, A: Allocator>(
     flow: &Flow<A>,
     max_states: usize,
-) -> Option<ConcreteUbTrace<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Option<ConcreteUbTrace<'a>> {
     if max_states == 0 || flow.validate().is_err() {
         return None;
     }
@@ -1318,7 +1333,7 @@ fn explore<'a, A: Allocator>(
     let initial = MachineState::initial(flow, &ctx.layouts);
 
     let mut nodes = LinearGuard::new(
-        Vec::with_capacity(max_states.min(256)),
+        Vec::with_capacity(max_states.min(256), alloc),
         move |v: Vec<BfsNode>| v.drop_with(alloc),
     );
     let mut hashes = LinearGuard::new(BTreeMap::new(), move |m: BTreeMap<u64, usize>| m.drop_with(alloc));
@@ -1330,12 +1345,13 @@ fn explore<'a, A: Allocator>(
         parent: None,
         step: TraceStep { stmt: flow.entry(), index_choice: None, branch_target: None },
         same_hash: None,
-    });
-    hashes.insert(init_hash, 0);
+    },
+    alloc);
+    hashes.insert(init_hash, 0, alloc);
 
     let release = move |v: Vec<BranchState>| v.drop_with(alloc);
-    let mut frontier = LinearGuard::new(Vec::with_capacity(16), release);
-    let mut next_frontier = LinearGuard::new(Vec::with_capacity(16), release);
+    let mut frontier = LinearGuard::new(Vec::with_capacity(16, alloc), release);
+    let mut next_frontier = LinearGuard::new(Vec::with_capacity(16, alloc), release);
     let branch_cap = max_states.clamp(16, 64);
 
     // Each new state is appended once, so the unread suffix is the BFS queue.
@@ -1357,7 +1373,8 @@ fn explore<'a, A: Allocator>(
             causes: cur_causes,
             index_choice: None,
             incoming_loans: 0,
-        });
+        },
+        alloc);
 
         match kind {
             StmtKind::Assign { dest, value } => match value {
@@ -1371,6 +1388,7 @@ fn explore<'a, A: Allocator>(
                             &mut frontier,
                             &mut next_frontier,
                             branch_cap,
+                            alloc,
                         )
                     };
                     let failure = match flow.raw_address(stmt) {
@@ -1392,6 +1410,7 @@ fn explore<'a, A: Allocator>(
                             node_idx,
                             TraceStep { stmt, index_choice: idx_choice, branch_target: None },
                             ub,
+                            alloc,
                         ));
                     }
                     if let Some((ub, idx_choice)) = apply_dest_frontier(
@@ -1402,19 +1421,21 @@ fn explore<'a, A: Allocator>(
                         &mut frontier,
                         &mut next_frontier,
                         branch_cap,
+                        alloc,
                     ) {
                         return Some(build_trace(
                             &nodes,
                             node_idx,
                             TraceStep { stmt, index_choice: idx_choice, branch_target: None },
                             ub,
+                            alloc,
                         ));
                     }
                 }
                 Value::Borrow { kind: bkind, place, loan } => {
                     let place_li = flow.place(place).local.index();
                     let resolved_borrow =
-                        resolve_cells_with_layouts(flow, &ctx.layouts, place, &[]);
+                        resolve_cells_with_layouts(flow, &ctx.layouts, place, &[], alloc);
                     let is_write = matches!(bkind, BorrowKind::Mut | BorrowKind::Out);
                     let is_deep = !matches!(bkind, BorrowKind::Shallow);
                     let through_deref = flow.deref_below(place, 0);
@@ -1437,6 +1458,7 @@ fn explore<'a, A: Allocator>(
                                     branch_target: None,
                                 },
                                 ub,
+                                alloc,
                             ));
                         }
                         if resolved_borrow.0.is_empty() {
@@ -1447,7 +1469,7 @@ fn explore<'a, A: Allocator>(
                             if through_deref && place_li < MAX_TRACKED_LOCALS {
                                 updated.incoming_loans |= updated.state.local_loans[place_li];
                             }
-                            push_branch_capped(&mut next_frontier, &updated, branch_cap);
+                            push_branch_capped(&mut next_frontier, &updated, branch_cap, alloc);
                             continue;
                         }
                         for res in resolved_borrow.0.iter() {
@@ -1468,6 +1490,7 @@ fn explore<'a, A: Allocator>(
                                         branch_target: None,
                                     },
                                     ub,
+                                    alloc,
                                 ));
                             }
                             let mut updated = *br;
@@ -1497,7 +1520,7 @@ fn explore<'a, A: Allocator>(
                             if through_deref && place_li < MAX_TRACKED_LOCALS {
                                 updated.incoming_loans |= updated.state.local_loans[place_li];
                             }
-                            push_branch_capped(&mut next_frontier, &updated, branch_cap);
+                            push_branch_capped(&mut next_frontier, &updated, branch_cap, alloc);
                         }
                     }
                     blaze_own::swap_linear(&mut frontier, &mut next_frontier);
@@ -1511,12 +1534,14 @@ fn explore<'a, A: Allocator>(
                         &mut frontier,
                         &mut next_frontier,
                         branch_cap,
+                        alloc,
                     ) {
                         return Some(build_trace(
                             &nodes,
                             node_idx,
                             TraceStep { stmt, index_choice: idx_choice, branch_target: None },
                             ub,
+                            alloc,
                         ));
                     }
 
@@ -1569,12 +1594,14 @@ fn explore<'a, A: Allocator>(
                         &mut frontier,
                         &mut next_frontier,
                         branch_cap,
+                        alloc,
                     ) {
                         return Some(build_trace(
                             &nodes,
                             node_idx,
                             TraceStep { stmt, index_choice: idx_choice, branch_target: None },
                             ub,
+                            alloc,
                         ));
                     }
                 }
@@ -1586,12 +1613,14 @@ fn explore<'a, A: Allocator>(
                     &mut frontier,
                     &mut next_frontier,
                     branch_cap,
+                    alloc,
                 ) {
                     return Some(build_trace(
                         &nodes,
                         node_idx,
                         TraceStep { stmt, index_choice: idx_choice, branch_target: None },
                         ub,
+                        alloc,
                     ));
                 }
             }
@@ -1628,11 +1657,11 @@ fn explore<'a, A: Allocator>(
             StmtKind::Drop(place) => {
                 let row = flow.place(place);
                 let li = row.local.index();
-                let resolved = resolve_cells_with_layouts(flow, &ctx.layouts, place, &[]);
+                let resolved = resolve_cells_with_layouts(flow, &ctx.layouts, place, &[], alloc);
                 next_frontier.clear();
                 for br in frontier.iter() {
                     if resolved.0.is_empty() {
-                        push_branch_capped(&mut next_frontier, br, branch_cap);
+                        push_branch_capped(&mut next_frontier, br, branch_cap, alloc);
                         continue;
                     }
                     for res in resolved.0.iter() {
@@ -1658,6 +1687,7 @@ fn explore<'a, A: Allocator>(
                                             branch_target: None,
                                         },
                                         ub,
+                                        alloc,
                                     ));
                                 }
                                 apply_loan_conflicts(
@@ -1683,7 +1713,7 @@ fn explore<'a, A: Allocator>(
                             }
                             updated.state.clear_cells(flow, place, res.cell_mask);
                         }
-                        push_branch_capped(&mut next_frontier, &updated, branch_cap);
+                        push_branch_capped(&mut next_frontier, &updated, branch_cap, alloc);
                     }
                 }
                 blaze_own::swap_linear(&mut frontier, &mut next_frontier);
@@ -1706,6 +1736,7 @@ fn explore<'a, A: Allocator>(
                                     branch_target: None,
                                 },
                                 ub,
+                                alloc,
                             ));
                         }
                         let mask = br.state.loan_cell_mask[loan_idx];
@@ -1756,6 +1787,7 @@ fn explore<'a, A: Allocator>(
                                         branch_target: None,
                                     },
                                     ub,
+                                    alloc,
                                 ));
                             }
                         }
@@ -1764,7 +1796,7 @@ fn explore<'a, A: Allocator>(
             }
             StmtKind::Switch { on, targets } => {
                 let on_li = flow.place(on).local.index();
-                let resolved = resolve_cells_with_layouts(flow, &ctx.layouts, on, &[]);
+                let resolved = resolve_cells_with_layouts(flow, &ctx.layouts, on, &[], alloc);
                 next_frontier.clear();
                 for br in frontier.iter() {
                     if let Some(ub) = br.invalidated_at(on_li) {
@@ -1777,10 +1809,11 @@ fn explore<'a, A: Allocator>(
                                 branch_target: None,
                             },
                             ub,
+                            alloc,
                         ));
                     }
                     if resolved.0.is_empty() {
-                        push_branch_capped(&mut next_frontier, br, branch_cap);
+                        push_branch_capped(&mut next_frontier, br, branch_cap, alloc);
                         continue;
                     }
                     for res in resolved.0.iter() {
@@ -1793,6 +1826,7 @@ fn explore<'a, A: Allocator>(
                                 node_idx,
                                 TraceStep { stmt, index_choice: idx_choice, branch_target: None },
                                 ub,
+                                alloc,
                             ));
                         }
                         let mut updated = *br;
@@ -1813,7 +1847,7 @@ fn explore<'a, A: Allocator>(
                                 except: None,
                             },
                         );
-                        push_branch_capped(&mut next_frontier, &updated, branch_cap);
+                        push_branch_capped(&mut next_frontier, &updated, branch_cap, alloc);
                     }
                 }
                 blaze_own::swap_linear(&mut frontier, &mut next_frontier);
@@ -1843,6 +1877,7 @@ fn explore<'a, A: Allocator>(
                                 index_choice: br.index_choice,
                                 branch_target: Some(target_blk),
                             },
+                            alloc,
                         );
                     }
                 }
@@ -1866,6 +1901,7 @@ fn explore<'a, A: Allocator>(
                                 index_choice: br.index_choice,
                                 branch_target: Some(target_blk),
                             },
+                            alloc,
                         );
                     }
                 }
@@ -1892,6 +1928,7 @@ fn explore<'a, A: Allocator>(
                                 index_choice: br.index_choice,
                                 branch_target: Some(target_blk),
                             },
+                            alloc,
                         );
                     }
                 }
@@ -1913,6 +1950,7 @@ fn explore<'a, A: Allocator>(
                                     branch_target: None,
                                 },
                                 ub,
+                                alloc,
                             ));
                         }
                         if let Some(ub) =
@@ -1927,6 +1965,7 @@ fn explore<'a, A: Allocator>(
                                     branch_target: None,
                                 },
                                 ub,
+                                alloc,
                             ));
                         }
                     }
@@ -1951,6 +1990,7 @@ fn explore<'a, A: Allocator>(
                 &br.causes,
                 node_idx,
                 TraceStep { stmt, index_choice: br.index_choice, branch_target: None },
+                alloc,
             );
         }
     }
@@ -1966,7 +2006,8 @@ fn enqueue_unique(
     causes: &[ConflictCause; MAX_TRACKED_LOANS],
     parent_idx: usize,
     step: TraceStep,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     if nodes.len() >= max_states {
         return;
     }
@@ -1980,8 +2021,8 @@ fn enqueue_unique(
         candidate = nodes[idx].same_hash;
     }
     let new_idx = nodes.len();
-    nodes.push(BfsNode { state: *next_state, causes: *causes, parent: Some(parent_idx), step, same_hash });
-    hashes.insert(fp, new_idx);
+    nodes.push(BfsNode { state: *next_state, causes: *causes, parent: Some(parent_idx), step, same_hash }, alloc);
+    hashes.insert(fp, new_idx, alloc);
 }
 
 // --------------------------------------------------------------------------- soundness law checker
@@ -2190,8 +2231,9 @@ fn build_projection_pool<'a>(
     b: &mut FlowBuilder<Alloc<'a>>,
     root: Place,
     mode: u32,
-) -> Guarded<'a, Vec<Place>> using alloc: Alloc<'a> {
-    let mut pool = guard(Vec::with_capacity(8));
+    alloc: Alloc<'a>,
+) -> Guarded<'a, Vec<Place>> {
+    let mut pool = guard(Vec::with_capacity(8, alloc), alloc);
     match mode {
         0 => {
             // 1D array with ConstantIndex (start + end), Subslice (start + end), and Index.
@@ -2205,13 +2247,13 @@ fn build_projection_pool<'a>(
             let sub12 = b.project(root, Proj::Subslice { from: 1, to: 2, from_end: false });
             let sub_end = b.project(root, Proj::Subslice { from: 0, to: 1, from_end: true });
             let idx = b.project(root, Proj::Index);
-            pool.0.push(c0);
-            pool.0.push(c1);
-            pool.0.push(e1);
-            pool.0.push(sub01);
-            pool.0.push(sub12);
-            pool.0.push(sub_end);
-            pool.0.push(idx);
+            pool.0.push(c0, alloc);
+            pool.0.push(c1, alloc);
+            pool.0.push(e1, alloc);
+            pool.0.push(sub01, alloc);
+            pool.0.push(sub12, alloc);
+            pool.0.push(sub_end, alloc);
+            pool.0.push(idx, alloc);
         }
         1 => {
             // 2D `[[Box<T>; 2]; 2]` layout (Dave Plummer class).
@@ -2227,13 +2269,13 @@ fn build_projection_pool<'a>(
                 b.project(r1, Proj::ConstantIndex { offset: 0, min_length: 2, from_end: false });
             let ri = b.project(root, Proj::Index);
             let ri_cj = b.project(ri, Proj::Index);
-            pool.0.push(r0);
-            pool.0.push(r1);
-            pool.0.push(r0_c0);
-            pool.0.push(r0_c1);
-            pool.0.push(r1_c0);
-            pool.0.push(ri);
-            pool.0.push(ri_cj);
+            pool.0.push(r0, alloc);
+            pool.0.push(r1, alloc);
+            pool.0.push(r0_c0, alloc);
+            pool.0.push(r0_c1, alloc);
+            pool.0.push(r1_c0, alloc);
+            pool.0.push(ri, alloc);
+            pool.0.push(ri_cj, alloc);
         }
         _ => {
             // 4-field struct layout.
@@ -2241,10 +2283,10 @@ fn build_projection_pool<'a>(
             let f1 = b.project(root, Proj::Field(1));
             let f2 = b.project(root, Proj::Field(2));
             let f3 = b.project(root, Proj::Field(3));
-            pool.0.push(f0);
-            pool.0.push(f1);
-            pool.0.push(f2);
-            pool.0.push(f3);
+            pool.0.push(f0, alloc);
+            pool.0.push(f1, alloc);
+            pool.0.push(f2, alloc);
+            pool.0.push(f3, alloc);
         }
     }
     pool
@@ -2437,7 +2479,8 @@ fn generate_structured_safe_or_boundary_flow<'a>(
 /// move/borrow/write/drop/activate across a `Switch` diamond.
 fn generate_adversarial_pair_flow<'a>(
     rng: &mut SplitMix64,
-) -> Flow<Alloc<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Flow<Alloc<'a>> {
     let mut b = FlowBuilder::new_in(8, 2, alloc);
     let p_data = b.local(1);
     let p_disc = b.local(2);
@@ -2453,7 +2496,7 @@ fn generate_adversarial_pair_flow<'a>(
     b.mentions(4, o_b);
 
     let mode = rng.below(3);
-    let projections = build_projection_pool(&mut b, p_data, mode);
+    let projections = build_projection_pool(&mut b, p_data, mode, alloc);
     let pool = projections.0.as_slice();
     let pool_len = u32::try_from(pool.len()).unwrap_or(1);
     let pa = pool[usize::try_from(rng.below(pool_len)).unwrap_or(0)];
@@ -2593,7 +2636,8 @@ fn generate_adversarial_pair_flow<'a>(
 /// (`Assign`, `Move`, `Copy`, `Borrow(Shared|Mut|TwoPhase)`, `Activate`, `Drop`, `Switch`).
 fn generate_freeform_multiblock_flow<'a>(
     rng: &mut SplitMix64,
-) -> Flow<Alloc<'a>> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Flow<Alloc<'a>> {
     let mut b = FlowBuilder::new_in(9, 2, alloc);
     let p_data = b.local(1);
     let p_disc = b.local(2);
@@ -2607,7 +2651,7 @@ fn generate_freeform_multiblock_flow<'a>(
     b.mentions(5, origins[2]);
 
     let mode = rng.below(3);
-    let projections = build_projection_pool(&mut b, p_data, mode);
+    let projections = build_projection_pool(&mut b, p_data, mode, alloc);
     let pool = projections.0.as_slice();
     let pool_len = u32::try_from(pool.len()).unwrap_or(1);
 
@@ -2635,7 +2679,7 @@ fn generate_freeform_multiblock_flow<'a>(
                 let loan = b.borrow(refs[r_idx], bkind, p, origins[r_idx], ZERO_SPAN);
                 active_ref_mask |= 1u8 << r_idx;
                 if bkind == BorrowKind::TwoPhase {
-                    entry_tp_loans.push(loan);
+                    entry_tp_loans.push(loan, alloc);
                 }
             }
             1 => {
@@ -2653,7 +2697,7 @@ fn generate_freeform_multiblock_flow<'a>(
     let work_blocks = [bb1, bb2];
     for blk in work_blocks {
         b.start(blk);
-        let mut local_tp_loans = LinearGuard::new(Vec::from_slice(&entry_tp_loans), release);
+        let mut local_tp_loans = LinearGuard::new(Vec::from_slice(&entry_tp_loans, alloc), release);
         let mut local_ref_mask = active_ref_mask;
         let stmt_count = 2 + rng.below(3);
         for _ in 0..stmt_count {
@@ -2680,7 +2724,7 @@ fn generate_freeform_multiblock_flow<'a>(
                     let loan = b.borrow(refs[r_idx], bkind, p, origins[r_idx], ZERO_SPAN);
                     local_ref_mask |= 1u8 << r_idx;
                     if bkind == BorrowKind::TwoPhase {
-                        local_tp_loans.push(loan);
+                        local_tp_loans.push(loan, alloc);
                     }
                 }
                 4 => {
@@ -2737,7 +2781,8 @@ fn generate_freeform_multiblock_flow<'a>(
 pub fn run_soundness_hunter_suite<'a>(
     seed: u64,
     count: u32,
-) -> HunterSummary<'a> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> HunterSummary<'a> {
     let mut summary = HunterSummary {
         gallery_checked: 0,
         gallery_ub_caught_by_both: 0,
@@ -2771,7 +2816,7 @@ pub fn run_soundness_hunter_suite<'a>(
             Some(trace) if checker_accepted => {
                 summary.soundness_holes = summary.soundness_holes.saturating_add(1);
                 if summary.first_hole.is_none() {
-                    let mut description = HoleDescription { text: guard(String::new()) };
+                    let mut description = HoleDescription { text: guard(String::new(), alloc) };
                     if let Err(error) = write!(description, "gallery[{name}]: {trace}") {
                         panic!("format gallery witness: {error:?}");
                     }
@@ -2791,8 +2836,8 @@ pub fn run_soundness_hunter_suite<'a>(
     for idx in 0..count {
         let flow = match idx % 3 {
             0 => generate_structured_safe_or_boundary_flow(&mut rng, alloc),
-            1 => generate_adversarial_pair_flow(&mut rng),
-            _ => generate_freeform_multiblock_flow(&mut rng),
+            1 => generate_adversarial_pair_flow(&mut rng, alloc),
+            _ => generate_freeform_multiblock_flow(&mut rng, alloc),
         };
         summary.random_checked += 1;
         let checker_accepted = match record::check(&flow, alloc) {
@@ -2804,7 +2849,7 @@ pub fn run_soundness_hunter_suite<'a>(
             (true, Some(trace)) => {
                 summary.soundness_holes = summary.soundness_holes.saturating_add(1);
                 if summary.first_hole.is_none() {
-                    let mut description = HoleDescription { text: guard(String::new()) };
+                    let mut description = HoleDescription { text: guard(String::new(), alloc) };
                     if let Err(error) = write!(description, "random[{idx}]: {trace}\n--- FLOW ---\n") {
                         panic!("format random witness: {error:?}");
                     }
@@ -2859,18 +2904,18 @@ mod tests {
         assert_ne!(a.fingerprint(), b.fingerprint());
         let counting = blaze_own::testing::Counting::new(crate::test_alloc());
         let erased = blaze_own::Erased::new(&counting);
-        with alloc = erased.handle() {
-            let mut nodes = guard(Vec::new());
-            let mut hashes = guard(BTreeMap::new());
+        { let alloc = erased.handle();
+            let mut nodes = guard(Vec::new(), alloc);
+            let mut hashes = guard(BTreeMap::new(), alloc);
             let causes = [ConflictCause::NONE; MAX_TRACKED_LOANS];
             let step = TraceStep { stmt: flow.entry(), index_choice: None, branch_target: None };
-            enqueue_unique(&mut nodes.0, &mut hashes.0, 4, &a, &causes, 0, step);
+            enqueue_unique(&mut nodes.0, &mut hashes.0, 4, &a, &causes, 0, step, alloc);
             // Force both states into the same chain, then probe its head and tail.
-            hashes.0.insert(b.fingerprint(), 0);
-            enqueue_unique(&mut nodes.0, &mut hashes.0, 4, &b, &causes, 0, step);
-            hashes.0.insert(a.fingerprint(), 1);
+            hashes.0.insert(b.fingerprint(), 0, alloc);
+            enqueue_unique(&mut nodes.0, &mut hashes.0, 4, &b, &causes, 0, step, alloc);
+            hashes.0.insert(a.fingerprint(), 1, alloc);
             for state in [&a, &b] {
-                enqueue_unique(&mut nodes.0, &mut hashes.0, 4, state, &causes, 0, step);
+                enqueue_unique(&mut nodes.0, &mut hashes.0, 4, state, &causes, 0, step, alloc);
             }
             assert_eq!(nodes.0.len(), 2);
             assert_eq!(nodes.0[0].state, a);
@@ -2969,8 +3014,8 @@ mod tests {
     fn soundness_hunter_250_random_flows_zero_soundness_holes() {
         let alloc = crate::test_alloc();
 
-        let summary = with alloc = alloc {
-            run_soundness_hunter_suite(0x50u64.wrapping_mul(0x9e37_79b9_7f4a_7c15), 250)
+        let summary = {
+            run_soundness_hunter_suite(0x50u64.wrapping_mul(0x9e37_79b9_7f4a_7c15), 250, alloc)
         };
         assert_eq!(
             summary.gallery_ub_caught_by_both, summary.gallery_checked,

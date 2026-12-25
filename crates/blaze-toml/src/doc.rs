@@ -176,8 +176,8 @@ impl<'id> Nodes<'id> {
     pub(crate) fn try_push<A: Allocator>(&mut self, owner: &BrandedAlloc<'id, A>, node: Node) -> Result<(), AllocFailure> {
         let erased = Erased::new(owner.alloc());
         let Node { kind, origin, parent, key, key_span, span, payload, first_child, last_child, child_count, next_sibling } = node;
-        with alloc = erased.handle() {
-            self.rows.try_push((kind, origin, parent, key, key_span, span, payload, first_child, last_child, child_count, next_sibling))
+        { let alloc = erased.handle();
+            self.rows.try_push((kind, origin, parent, key, key_span, span, payload, first_child, last_child, child_count, next_sibling), alloc)
                 .map_err(|refused| refused.why)
         }
     }
@@ -334,13 +334,13 @@ impl<'t, 'id> Document<'t, 'id> {
     #[blaze::consumes]
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
         let erased = Erased::new(alloc.alloc());
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let Document { text: _text, nodes, arena, datetimes, index } = self;
             let Nodes { rows, _brand } = nodes;
-            rows.free();
-            arena.free();
-            datetimes.free();
-            index.free();
+            rows.free(alloc);
+            arena.free(alloc);
+            datetimes.free(alloc);
+            index.free(alloc);
         }
     }
 

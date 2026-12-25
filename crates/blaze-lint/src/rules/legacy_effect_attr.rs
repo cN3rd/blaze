@@ -35,19 +35,20 @@ pub(super) fn check_at(
     cands: &mut Vec<Cand>,
     fix_buf: &mut Vec<u8>,
     i: usize,
-) -> Result<(), LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LintError> {
     if view.safety_allowed(i, RULE.rule) {
         return Ok(());
     }
     let hit = if view.is_ident(i, "fn") {
         clause(view, i)
     } else if view.punct(i, b'#') {
-        attribute(view, fix_buf, i)?
+        attribute(view, fix_buf, i, alloc)?
     } else {
         None
     };
     if let Some((range, kind, plan)) = hit {
-        cands.try_push(Cand { template: RULE.template, range, arg: Some(Arg::Int(kind)), plan })?;
+        cands.try_push(Cand { template: RULE.template, range, arg: Some(Arg::Int(kind)), plan }, alloc)?;
     }
     Ok(())
 }
@@ -171,7 +172,8 @@ fn attribute(
     view: &View<'_, '_>,
     fix_buf: &mut Vec<u8>,
     hash: usize,
-) -> Result<Option<(Span, u32, Plan)>, LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<(Span, u32, Plan)>, LintError> {
     let inner = view.punct(hash + 1, b'!');
     let open = hash + 1 + usize::from(inner);
     if !view.punct(open, b'[') || !view.is_ident(open + 1, "blaze") || !view.colons(open + 2) {
@@ -191,7 +193,7 @@ fn attribute(
         Plan::None
     } else if let Some((at, gap)) = effect_insertion(view, close + 1) {
         let effects = view.span(name + 2, close - 2).of(view.text);
-        buffered_text(fix_buf, &[" / { ", effects, " }", gap])?
+        buffered_text(fix_buf, &[" / { ", effects, " }", gap], alloc)?
             .map_or(Plan::None, |text| Plan::MoveEffects { delete, at, text })
     } else {
         Plan::None

@@ -21,7 +21,7 @@ use super::asked::Asked;
 use super::shown;
 
 /// One program behind the recording wrapper, as the walk's maker.
-pub struct Over<'a, P> {
+pub(super) struct Over<'a, P> {
     pub program: Asked<'a, P>,
     state: Option<MakerState>,
     checks: CheckCount,
@@ -34,7 +34,7 @@ pub struct Over<'a, P> {
 }
 
 impl<'a, P: FrontEnd> Over<'a, P> {
-    pub fn new(program: Asked<'a, P>, builder: &Builder, alloc: Alloc<'static>) -> Over<'a, P> {
+    pub(super) fn new(program: Asked<'a, P>, builder: &Builder, alloc: Alloc<'static>) -> Over<'a, P> {
         Over {
             program,
             state: None,
@@ -74,9 +74,7 @@ impl<'a, P: FrontEnd> Over<'a, P> {
         match state.static_entry(&self.program, value, kind, template) {
             Ok(made) => {
                 let alloc = entry.get().1;
-                with alloc = alloc {
-                    entry.extend_from_slice(&made);
-                }
+                entry.extend_from_slice(&made, alloc);
                 Ok(())
             }
             Err(error) => match self.program.inner.item_named(item) {

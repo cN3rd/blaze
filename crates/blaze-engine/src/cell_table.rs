@@ -87,10 +87,10 @@ pub struct CellTable<'a, V> {
 
 impl<V> Drop for CellTable<'_, V> {
     fn drop(&mut self) {
-        with alloc = self.alloc.local() {
-            self.order.clear_and_free();
-            self.slots.clear_and_free();
-            self.rows.clear_and_free();
+        { let alloc = self.alloc.local();
+            self.order.clear_and_free(alloc);
+            self.slots.clear_and_free(alloc);
+            self.rows.clear_and_free(alloc);
         }
     }
 }
@@ -172,13 +172,13 @@ impl<'a, V> CellTable<'a, V> {
             if let Some(old) = self.get_mut(&id) {
                 return Ok(Some(core::mem::replace(old, value)));
             }
-            with alloc = self.alloc.local() {
-                self.rows.try_reserve(1)?;
+            { let alloc = self.alloc.local();
+                self.rows.try_reserve(1, alloc)?;
                 if self.order.len() == row {
-                    self.order.try_reserve(1)?;
+                    self.order.try_reserve(1, alloc)?;
                 }
                 if grow {
-                    let slots = Vec::try_from_elem(Slot::EMPTY, self.next_size())?;
+                    let slots = Vec::try_from_elem(Slot::EMPTY, self.next_size(), alloc)?;
                     self.replace_slots(slots);
                 }
             }
@@ -192,7 +192,7 @@ impl<'a, V> CellTable<'a, V> {
             match self.probe::<false>(&id, tag) {
                 Ok((_, row)) => return Some(core::mem::replace(&mut self.rows.get_mut(row)?.1, value)),
                 Err(_) if self.len() == self.slots.len() / 2 => {
-                    let slots = with alloc = self.alloc.local() { Vec::from_elem(Slot::EMPTY, self.next_size()) };
+                    let slots = { let alloc = self.alloc.local(); Vec::from_elem(Slot::EMPTY, self.next_size(), alloc) };
                     self.replace_slots(slots);
                 }
                 Err(at) => break at,
@@ -202,17 +202,17 @@ impl<'a, V> CellTable<'a, V> {
         let ordered = self.order.len() == row
             && self.order.last().map_or(true, |&last| self.rows.get(last).map_or(false, |prev| prev.0 < id));
         let slot = self.slots.get_mut(at)?;
-        with alloc = self.alloc.local() {
+        { let alloc = self.alloc.local();
             if ordered {
-                self.order.reserve(1);
+                self.order.reserve(1, alloc);
             }
-            self.rows.push((id, value));
+            self.rows.push((id, value), alloc);
         }
         *slot = Slot { tag, row };
         // A cold answer is filled by the sorted fold. Keep its order as we append, so
         // encoding it needs no second sort. Unordered writes are sorted together at fold.
         if ordered {
-            with alloc = self.alloc.local() { self.order.push(row) };
+            { let alloc = self.alloc.local(); self.order.push(row, alloc) };
         } else {
             self.order.clear();
         }
@@ -257,8 +257,8 @@ impl<'a, V> CellTable<'a, V> {
 
     fn sorted_index(&self) -> Vec<usize> {
         let cap = self.alloc.local();
-        let mut order = with alloc = cap { Vec::with_capacity(self.len()) };
-        with alloc = cap { order.extend_from_iter(0..self.len()) };
+        let mut order = { let alloc = cap; Vec::with_capacity(self.len(), alloc) };
+        { let alloc = cap; order.extend_from_iter(0..self.len(), alloc) };
         order.sort_unstable_by_key(|&at| self.rows.get(at).map(|row| &row.0));
         order
     }
@@ -266,7 +266,7 @@ impl<'a, V> CellTable<'a, V> {
     pub(crate) fn finish_order(&mut self) {
         if self.order.len() != self.len() {
             let order = self.sorted_index();
-            with alloc = self.alloc.local() { replace_linear(&mut self.order, order).free() };
+            { let alloc = self.alloc.local(); replace_linear(&mut self.order, order).free(alloc) };
         }
     }
 
@@ -349,11 +349,11 @@ impl<'a, V> CellTable<'a, Option<V>> {
             return Ok(dense);
         }
         let cap = self.alloc.local();
-        with alloc = cap { dense.rows.try_reserve_exact(present)?; }
+        { let alloc = cap; dense.rows.try_reserve_exact(present, alloc)?; }
         if present == old_len {
             for (id, value) in self.rows.iter_mut() {
                 if let Some(value) = value.take() {
-                    with alloc = cap { dense.rows.push((*id, value)) };
+                    { let alloc = cap; dense.rows.push((*id, value), alloc) };
                 }
             }
             blaze_own::brand::swap_linear(&mut dense.slots, &mut self.slots);
@@ -367,18 +367,18 @@ impl<'a, V> CellTable<'a, Option<V>> {
             size /= 2;
         }
         let mut remap = guard_column(Vec::new(), cap);
-        with alloc = cap {
-            dense.slots.try_resize(size, Slot::EMPTY)?;
+        { let alloc = cap;
+            dense.slots.try_resize(size, Slot::EMPTY, alloc)?;
             if keep_order {
-                remap.try_resize(old_len, usize::MAX)?;
-                dense.order.try_reserve_exact(present)?;
+                remap.try_resize(old_len, usize::MAX, alloc)?;
+                dense.order.try_reserve_exact(present, alloc)?;
             }
         }
         for (old_row, (id, value)) in self.rows.iter_mut().enumerate() {
             let Some(value) = value.take() else { continue };
             let new_row = dense.rows.len();
             place(&mut dense.slots, Slot { tag: tag(id), row: new_row });
-            with alloc = cap { dense.rows.push((*id, value)) };
+            { let alloc = cap; dense.rows.push((*id, value), alloc) };
             if let Some(slot) = remap.get_mut(old_row) {
                 *slot = new_row;
             }
@@ -386,7 +386,7 @@ impl<'a, V> CellTable<'a, Option<V>> {
         if keep_order {
             for &old_row in self.order.iter() {
                 if let Some(&new_row) = remap.get(old_row).filter(|&&row| row != usize::MAX) {
-                    with alloc = cap { dense.order.push(new_row) };
+                    { let alloc = cap; dense.order.push(new_row, alloc) };
                 }
             }
         }
@@ -487,9 +487,9 @@ mod into_present_tests {
                     let val = (ContentId::of("val", &i.to_le_bytes()), Gen(i + 1));
                     src.insert(id, Some(val));
                     reference.insert(id, val);
-                    with alloc = alloc.local() { probes.push(id) };
+                    { let alloc = alloc.local(); probes.push(id, alloc) };
                 }
-                with alloc = alloc.local() { probes.push(make_key(seed, count + 17)) };
+                { let alloc = alloc.local(); probes.push(make_key(seed, count + 17), alloc) };
                 if finish_first {
                     src.finish_order();
                 }
@@ -542,9 +542,9 @@ mod into_present_tests {
                 if let Some(val) = entry {
                     reference.insert(id, val);
                 }
-                with alloc = alloc.local() { probes.push(id) };
+                { let alloc = alloc.local(); probes.push(id, alloc) };
             }
-            with alloc = alloc.local() { probes.push(make_key(seed, count + 99)) };
+            { let alloc = alloc.local(); probes.push(make_key(seed, count + 99), alloc) };
             if finish_first {
                 src.finish_order();
             }

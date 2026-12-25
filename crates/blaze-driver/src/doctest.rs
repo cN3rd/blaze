@@ -168,24 +168,24 @@ pub fn is_closing_fence(line: &str, fence_char: u8, min_len: usize) -> bool {
 }
 
 /// Unhides `# ` (and bare `#`) lines and unescapes `##` -> `#`, while preserving `#![...]` and `#[...]`.
-pub fn preprocess_hidden_lines<'a>(raw: &str) -> Guarded<'a, String> using alloc: Alloc<'a> {
+pub fn preprocess_hidden_lines<'a>(raw: &str, alloc: Alloc<'a>) -> Guarded<'a, String> {
     let mut out = guard(String::new(), alloc);
     for (idx, line) in raw.split('\n').enumerate() {
         if idx > 0 {
-            out.0.push('\n');
+            out.0.push('\n', alloc);
         }
         let trimmed = line.trim_start_matches([' ', '\t']);
         if let Some(rest) = trimmed.strip_prefix("##") {
             let indent = &line[..line.len() - trimmed.len()];
-            out.0.push_str(indent);
-            out.0.push('#');
-            out.0.push_str(rest);
+            out.0.push_str(indent, alloc);
+            out.0.push('#', alloc);
+            out.0.push_str(rest, alloc);
         } else if let Some(rest) = trimmed.strip_prefix("# ") {
-            out.0.push_str(rest);
+            out.0.push_str(rest, alloc);
         } else if trimmed == "#" {
             // Bare `#` becomes an empty line.
         } else {
-            out.0.push_str(line);
+            out.0.push_str(line, alloc);
         }
     }
     out
@@ -343,7 +343,7 @@ pub fn contains_no_std_attr(code: &str) -> bool {
 }
 
 /// Splits leading crate-level inner attributes (`#![...]`) from the remainder of `code`.
-pub fn split_crate_attrs<'a>(code: &str) -> (Guarded<'a, String>, Guarded<'a, String>) using alloc: Alloc<'a> {
+pub fn split_crate_attrs<'a>(code: &str, alloc: Alloc<'a>) -> (Guarded<'a, String>, Guarded<'a, String>) {
     let mut attrs = guard(String::new(), alloc);
     let mut body = guard(String::new(), alloc);
     let mut tokens = significant_tokens(code);
@@ -353,14 +353,14 @@ pub fn split_crate_attrs<'a>(code: &str) -> (Guarded<'a, String>, Guarded<'a, St
     }
     let (header, rest) = code.split_at(split);
     if !header.is_empty() {
-        attrs.0.push_str(header);
-        attrs.0.push('\n');
+        attrs.0.push_str(header, alloc);
+        attrs.0.push('\n', alloc);
     }
-    body.0.push_str(rest.trim_start_matches(['\r', '\n']));
+    body.0.push_str(rest.trim_start_matches(['\r', '\n']), alloc);
     // Wrappers append the body verbatim. Even indentation after a newline
     // can be part of a literal. Separate the following wrapper syntax once.
     if !body.0.as_str().ends_with('\n') {
-        body.0.push('\n');
+        body.0.push('\n', alloc);
     }
     (attrs, body)
 }
@@ -488,12 +488,12 @@ mod tests {
     #[test]
     fn hoists_inner_attributes_after_unhiding_lines() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
-            let code = preprocess_hidden_lines("#![no_std]\n# use core::fmt;\n##[test]");
-            let (attrs, body) = split_crate_attrs(code.as_str());
+        {
+            let code = preprocess_hidden_lines("#![no_std]\n# use core::fmt;\n##[test]", alloc);
+            let (attrs, body) = split_crate_attrs(code.as_str(), alloc);
             assert_eq!(attrs.as_str(), "#![no_std]\n");
             assert_eq!(body.as_str(), "use core::fmt;\n#[test]\n");
-            let (attrs, body) = split_crate_attrs("#![doc = stringify!([x])]\n#![\n /* ] */ no_main\n] fn f() {}");
+            let (attrs, body) = split_crate_attrs("#![doc = stringify!([x])]\n#![\n /* ] */ no_main\n] fn f() {}", alloc);
             assert_eq!(attrs.as_str(), "#![doc = stringify!([x])]\n#![\n /* ] */ no_main\n]\n");
             assert_eq!(body.as_str(), " fn f() {}\n");
         }

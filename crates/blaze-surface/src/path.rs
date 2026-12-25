@@ -166,7 +166,7 @@ pub struct NameList<'alloc, N> {
 impl<'alloc, N> NameList<'alloc, N> {
     pub fn from_iter_in(names: impl IntoIterator<Item = N>, alloc: Alloc<'alloc>) -> Self {
         let mut list = Self { names: Vec::new(), alloc };
-        with alloc = alloc { list.names.extend_from_iter(names); }
+        list.names.extend_from_iter(names, alloc);
         list
     }
 
@@ -175,13 +175,13 @@ impl<'alloc, N> NameList<'alloc, N> {
     }
 
     pub fn push(&mut self, name: N) {
-        with alloc = self.alloc { self.names.push(name); }
+        { let alloc = self.alloc; self.names.push(name, alloc); }
     }
 }
 
 impl<N> Drop for NameList<'_, N> {
     fn drop(&mut self) {
-        with alloc = self.alloc { self.names.clear_and_free(); }
+        { let alloc = self.alloc; self.names.clear_and_free(alloc); }
     }
 }
 
@@ -216,7 +216,7 @@ pub struct Path<'alloc, N> {
 }
 
 impl<'alloc, N> Path<'alloc, N> {
-    pub fn from_segments(kind: PathKind, segments: impl IntoIterator<Item = N>) -> Self using alloc: Alloc<'alloc> {
+    pub fn from_segments(kind: PathKind, segments: impl IntoIterator<Item = N>, alloc: Alloc<'alloc>) -> Self {
         Path { kind, segments: NameList::from_iter_in(segments, alloc) }
     }
 }
@@ -673,8 +673,8 @@ impl<'a> PathView<'a> {
     }
 
     /// The path as a working form, its segments borrowed from the record, in `alloc`.
-    pub fn to_path<'alloc>(&self) -> Path<'alloc, &'a str> using alloc: Alloc<'alloc> {
-        Path::from_segments(self.kind, self.segments())
+    pub fn to_path<'alloc>(&self, alloc: Alloc<'alloc>) -> Path<'alloc, &'a str> {
+        Path::from_segments(self.kind, self.segments(), alloc)
     }
 }
 

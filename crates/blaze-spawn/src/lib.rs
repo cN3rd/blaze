@@ -160,7 +160,7 @@ pub(crate) fn append_record(
 // The proc-macro record cache supplies its own output buffer.
 impl RecordBytes for (&mut Vec<u8>, Alloc<'_>) {
     fn append_bytes(&mut self, bytes: &[u8]) {
-        with alloc = self.1 { self.0.extend_from_slice(bytes) }
+        { let alloc = self.1; self.0.extend_from_slice(bytes, alloc) }
     }
 }
 
@@ -329,12 +329,13 @@ impl<'b> Take<'b> {
         &mut self,
         items: &mut Vec<T>,
         mut item: impl FnMut(&mut Self) -> Result<T, Malformed>,
-    ) -> Result<(), Malformed> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), Malformed> {
         for _ in 0..self.count()? {
             // Acquire a slot before the decoder hands us an owned linear value.
             // The callback cannot touch this vector, so push cannot grow it.
-            items.try_reserve(1).map_err(Malformed::Allocation)?;
-            items.push(item(self)?);
+            items.try_reserve(1, alloc).map_err(Malformed::Allocation)?;
+            items.push(item(self)?, alloc);
         }
         Ok(())
     }

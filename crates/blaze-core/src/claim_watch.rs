@@ -148,11 +148,11 @@ impl<A: Allocator> ClaimWatch<A> {
         let mut watch = Self {
             alloc: Erased::new(alloc), live: cap::Vec::new(), index: cap::Vec::new(), cap, plant,
         };
-        with alloc = watch.alloc.handle() {
-            watch.live.try_reserve_exact(usize::try_from(cap).map_err(|_| refused)?).map_err(|_| refused)?;
+        { let alloc = watch.alloc.handle();
+            watch.live.try_reserve_exact(usize::try_from(cap).map_err(|_| refused)?, alloc).map_err(|_| refused)?;
             let len = usize::try_from(buckets).map_err(|_| refused)?;
-            watch.index.try_reserve_exact(len).map_err(|_| refused)?;
-            watch.index.resize(len, NO_ENTRY);
+            watch.index.try_reserve_exact(len, alloc).map_err(|_| refused)?;
+            watch.index.resize(len, NO_ENTRY, alloc);
         }
         Ok(watch)
     }
@@ -173,8 +173,8 @@ impl<A: Allocator> ClaimWatch<A> {
             return Err(WatchError::Full { cap: self.cap, at });
         }
         let entry = self.index.get_mut(bucket).ok_or(WatchError::Full { cap: self.cap, at })?;
-        with alloc = self.alloc.handle() {
-            self.live.push(Watched { at, by, kind, since: now, report: Report::Waiting });
+        { let alloc = self.alloc.handle();
+            self.live.push(Watched { at, by, kind, since: now, report: Report::Waiting }, alloc);
         }
         *entry = position;
         Ok(())
@@ -206,8 +206,8 @@ impl<A: Allocator> ClaimWatch<A> {
         now: Nanos,
         deadline_of: impl Fn(u16) -> Nanos,
         out: &mut cap::Vec<Hung>,
+        alloc: Alloc<'_>,
     ) -> Result<(), WatchError>
-    using alloc: Alloc<'_>
     {
         // A deadline function can consult mutable state. Stage each decision once so
         // the commit cannot exceed the reservation or lose a report on allocation failure.
@@ -230,12 +230,12 @@ impl<A: Allocator> ClaimWatch<A> {
             return Ok(());
         }
         let len = usize::try_from(count).map_err(|_| WatchError::Memory { wanted: count })?;
-        out.try_reserve(len).map_err(|_| WatchError::Memory { wanted: count })?;
+        out.try_reserve(len, alloc).map_err(|_| WatchError::Memory { wanted: count })?;
         let start = out.len();
         for w in self.live.iter_mut() {
             if w.report == Report::Due {
                 let held = Nanos(now.0 - w.since.0);
-                out.try_push(Hung { at: w.at, by: w.by, kind: w.kind, held })
+                out.try_push(Hung { at: w.at, by: w.by, kind: w.kind, held }, alloc)
                     .map_err(|_| WatchError::Memory { wanted: count })?;
                 w.report = Report::Named;
             }
@@ -356,9 +356,7 @@ mod tests {
         [49 * MS, 50 * MS, 60 * MS].map(|now| {
             let alloc = heap().alloc();
             let mut out = LinearGuard::new(cap::Vec::<Hung>::new(), |v| v.drop_with(alloc));
-            with alloc = alloc {
-                crate::ok(watch.tick(Nanos(now), deadline, &mut out));
-            }
+            crate::ok(watch.tick(Nanos(now), deadline, &mut out, alloc));
             out.as_slice().to_vec()
         })
     }
@@ -370,8 +368,8 @@ mod tests {
         let calls = core::cell::Cell::new(0u64);
         let alloc = heap().alloc();
         let mut out = cap::Vec::<Hung>::new();
-        let tick = with alloc = alloc {
-            watch.tick(Nanos(0), |_| Nanos(calls.replace(calls.get() + 1)), &mut out)
+        let tick = {
+            watch.tick(Nanos(0), |_| Nanos(calls.replace(calls.get() + 1)), &mut out, alloc)
         };
         let count = out.len();
         out.drop_with(alloc);
@@ -453,9 +451,7 @@ mod tests {
                 want.sort_by_key(|h| (h.kind, h.at.0));
                 let alloc = heap().alloc();
                 let mut out = LinearGuard::new(cap::Vec::<Hung>::new(), |v| v.drop_with(alloc));
-                with alloc = alloc {
-                    watch.tick(Nanos(ms * MS), deadline, &mut out).map_err(|e| Broke::Oracle(format!("tick: {e}")))?;
-                }
+                watch.tick(Nanos(ms * MS), deadline, &mut out, alloc).map_err(|e| Broke::Oracle(format!("tick: {e}")))?;
                 if !want.is_empty() {
                     tape.reached("a claim was named hung");
                 }

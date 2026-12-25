@@ -347,7 +347,8 @@ impl SoaSlab {
         fields: &[Field],
         additional: usize,
         exact: bool,
-    ) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), AllocFailure> {
         // SAFETY: the caller guarantees that this capability owns the slab.
         unsafe { self.try_grow_in(&alloc, fields, additional, exact) }
     }
@@ -392,7 +393,8 @@ impl SoaSlab {
         &mut self,
         fields: &[Field],
         min_cap: usize,
-    ) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), AllocFailure> {
         // SAFETY: the caller guarantees that this capability owns the slab.
         unsafe { self.try_shrink_to_in(&alloc, fields, min_cap) }
     }
@@ -411,7 +413,7 @@ impl SoaSlab {
 
     /// # Safety
     /// As for `free_slab_in`, with the original allocator supplied by the capability.
-    pub unsafe fn free_slab(self, fields: &[Field]) using alloc: Alloc<'_> {
+    pub unsafe fn free_slab(self, fields: &[Field], alloc: Alloc<'_>) {
         // SAFETY: caller retired all values and guarantees allocator identity.
         unsafe { self.free_slab_in(&alloc, fields) };
     }
@@ -743,8 +745,7 @@ impl<C: Columns> crate::cap::Soa<C> {
     }
 
     /// Fills the new range one column at a time. A failed reservation leaves the rows intact.
-    pub fn try_resize(&mut self, new_len: usize, row: C) -> Result<(), AllocFailure>
-    using alloc: Alloc<'_>
+    pub fn try_resize(&mut self, new_len: usize, row: C, alloc: Alloc<'_>) -> Result<(), AllocFailure>
     where
         C: Copy,
     {
@@ -753,7 +754,7 @@ impl<C: Columns> crate::cap::Soa<C> {
             self.truncate(new_len);
             return Ok(());
         }
-        self.try_reserve(new_len - cur)?;
+        self.try_reserve(new_len - cur, alloc)?;
         // SAFETY: reserve ensured capacity for new_len rows. Copy columns cannot drop or panic.
         unsafe {
             C::fill(row, self.raw.cols(), cur, new_len);
@@ -763,12 +764,11 @@ impl<C: Columns> crate::cap::Soa<C> {
     }
 
     #[track_caller]
-    pub fn resize(&mut self, new_len: usize, row: C)
-    using alloc: Alloc<'_>
+    pub fn resize(&mut self, new_len: usize, row: C, alloc: Alloc<'_>)
     where
         C: Copy,
     {
-        if let Err(error) = self.try_resize(new_len, row) {
+        if let Err(error) = self.try_resize(new_len, row, alloc) {
             fail_in(error, &alloc);
         }
     }
@@ -780,14 +780,15 @@ impl<C: Columns> crate::cap::Soa<C> {
     pub fn retain(
         #[blaze::consumes] &mut self,
         mut keep: impl FnMut(&Self, usize) -> bool,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         let len = self.raw.len();
         if len == 0 {
             return;
         }
-        let mut kept = LinearGuard::new(CompactVec::with_capacity(len), |v| v.drop_with(alloc));
+        let mut kept = LinearGuard::new(CompactVec::with_capacity(len, alloc), |v| v.drop_with(alloc));
         for row in 0..len {
-            kept.push(keep(self, row));
+            kept.push(keep(self, row), alloc);
         }
         self.raw.retain_with_flags(kept.as_slice());
     }
@@ -797,20 +798,21 @@ impl<C: Columns> crate::cap::Soa<C> {
     pub fn sort_by_key<K: Ord>(
         #[blaze::consumes] &mut self,
         mut key: impl FnMut(&Self, usize) -> K,
-    ) using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) {
         let len = self.raw.len();
         if len < 2 || C::ROW_SIZE == 0 {
             return;
         }
         let raw_alloc = &alloc;
-        let mut keyed = LinearGuard::new(CompactVec::with_capacity(len), |v| v.drop_with(alloc));
+        let mut keyed = LinearGuard::new(CompactVec::with_capacity(len, alloc), |v| v.drop_with(alloc));
         for row in 0..len {
-            keyed.push((key(self, row), row));
+            keyed.push((key(self, row), row), alloc);
         }
         keyed.as_mut_slice().sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
-        let mut order = LinearGuard::new(CompactVec::with_capacity(len), |v| v.drop_with(alloc));
+        let mut order = LinearGuard::new(CompactVec::with_capacity(len, alloc), |v| v.drop_with(alloc));
         for &(_, row) in keyed.as_slice() {
-            order.push(row);
+            order.push(row, alloc);
         }
         drop(keyed);
         let layout = scratch_layout::<C>(len);
@@ -896,7 +898,7 @@ impl<'id, C: Columns + Copy> CapCopyRows<'id, C> for crate::cap::Soa<C> {
     #[inline]
     fn from_elem_in<A: Allocator>(alloc: &BrandedAlloc<'id, A>, row: C, len: usize) -> Self {
         let erased = Erased::new(alloc.alloc());
-        with alloc = erased.handle() { Self::from_elem(row, len) }
+        { let alloc = erased.handle(); Self::from_elem(row, len, alloc) }
     }
 
     #[inline]
@@ -906,7 +908,7 @@ impl<'id, C: Columns + Copy> CapCopyRows<'id, C> for crate::cap::Soa<C> {
         len: usize,
     ) -> Result<Self, AllocFailure> {
         let erased = Erased::new(alloc.alloc());
-        with alloc = erased.handle() { Self::try_from_elem(row, len) }
+        { let alloc = erased.handle(); Self::try_from_elem(row, len, alloc) }
     }
 
     #[track_caller]
@@ -918,7 +920,7 @@ impl<'id, C: Columns + Copy> CapCopyRows<'id, C> for crate::cap::Soa<C> {
         row: C,
     ) {
         let erased = Erased::new(alloc.alloc());
-        with alloc = erased.handle() { self.resize(new_len, row); }
+        { let alloc = erased.handle(); self.resize(new_len, row, alloc); }
     }
 
     #[inline]
@@ -929,6 +931,6 @@ impl<'id, C: Columns + Copy> CapCopyRows<'id, C> for crate::cap::Soa<C> {
         row: C,
     ) -> Result<(), AllocFailure> {
         let erased = Erased::new(alloc.alloc());
-        with alloc = erased.handle() { self.try_resize(new_len, row) }
+        { let alloc = erased.handle(); self.try_resize(new_len, row, alloc) }
     }
 }

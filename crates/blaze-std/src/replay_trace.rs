@@ -271,10 +271,9 @@ impl CapabilityRecorder {
     }
 
     /// Creates a recorder with pre-reserved body byte capacity.
-    pub fn try_with_capacity(code_id: [u8; 32], body_bytes: usize) -> Result<Self, AllocFailure>
-    using alloc: Alloc<'_>
+    pub fn try_with_capacity(code_id: [u8; 32], body_bytes: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure>
     {
-        let body = Vec::try_with_capacity(body_bytes)?;
+        let body = Vec::try_with_capacity(body_bytes, alloc)?;
         Ok(Self { code_id, event_count: 0, body })
     }
 
@@ -299,8 +298,8 @@ impl CapabilityRecorder {
         kind: CapabilityEventKind,
         input_hash: [u8; 32],
         payload: &[u8],
+        alloc: Alloc<'_>,
     ) -> Result<u64, RecordError>
-    using alloc: Alloc<'_>
     {
         if payload.len() > MAX_EVENT_PAYLOAD_BYTES {
             return Err(RecordError::PayloadTooLarge {
@@ -323,7 +322,7 @@ impl CapabilityRecorder {
                 max: MAX_EVENT_PAYLOAD_BYTES,
             });
         };
-        self.body.try_reserve(frame_len).map_err(RecordError::Alloc)?;
+        self.body.try_reserve(frame_len, alloc).map_err(RecordError::Alloc)?;
 
         let seq = self.event_count;
         let (tag, custom_id) = kind.encode_wire();
@@ -335,31 +334,31 @@ impl CapabilityRecorder {
         header[12..16].copy_from_slice(&payload_len_u32.to_le_bytes());
         header[16..48].copy_from_slice(&input_hash);
 
-        self.body.try_extend_from_slice(&header).map_err(RecordError::Alloc)?;
-        self.body.try_extend_from_slice(payload).map_err(RecordError::Alloc)?;
+        self.body.try_extend_from_slice(&header, alloc).map_err(RecordError::Alloc)?;
+        self.body.try_extend_from_slice(payload, alloc).map_err(RecordError::Alloc)?;
         self.event_count = next_count;
         Ok(seq)
     }
 
     /// Seals the recorded stream into a complete BLAKE3-authenticated `BZTR01\0\0` byte vector.
-    pub fn seal(&self) -> Result<Vec<u8>, AllocFailure> using alloc: Alloc<'_> {
+    pub fn seal(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, AllocFailure> {
         let digest = compute_trace_blake3(&self.code_id, self.event_count, self.body.as_slice());
         let total = TRACE_HEADER_LEN.saturating_add(self.body.len());
-        let mut out = LinearGuard::new(Vec::try_with_capacity(total)?, |v: Vec<u8>| {
+        let mut out = LinearGuard::new(Vec::try_with_capacity(total, alloc)?, |v: Vec<u8>| {
             v.drop_with(alloc);
         });
-        out.try_extend_from_slice(&TRACE_MAGIC)?;
-        out.try_extend_from_slice(&self.code_id)?;
-        out.try_extend_from_slice(&self.event_count.to_le_bytes())?;
-        out.try_extend_from_slice(&digest)?;
-        out.try_extend_from_slice(self.body.as_slice())?;
+        out.try_extend_from_slice(&TRACE_MAGIC, alloc)?;
+        out.try_extend_from_slice(&self.code_id, alloc)?;
+        out.try_extend_from_slice(&self.event_count.to_le_bytes(), alloc)?;
+        out.try_extend_from_slice(&digest, alloc)?;
+        out.try_extend_from_slice(self.body.as_slice(), alloc)?;
         Ok(LinearGuard::dismiss(out))
     }
 
     /// Seals the trace and frees this recorder's working buffer.
-    pub fn into_sealed(self) -> Result<Vec<u8>, AllocFailure> using alloc: Alloc<'_> {
+    pub fn into_sealed(self, alloc: Alloc<'_>) -> Result<Vec<u8>, AllocFailure> {
         let recorder = LinearGuard::new(self, |r: Self| r.drop_with(alloc));
-        recorder.seal()
+        recorder.seal(alloc)
     }
 }
 
@@ -399,8 +398,8 @@ impl fmt::Debug for CapabilityReplayer<'_> {
 impl<'a> CapabilityReplayer<'a> {
     /// Verifies `BZTR01\0\0` magic, BLAKE3 integrity digest, framing bounds, and strict sequence
     /// ordering **once** and opens a zero-copy replay cursor at `seq = 0`.
-    pub fn open(bytes: &'a [u8]) -> Result<Self, ReplayError> using alloc: Alloc<'_> {
-        Self::open_inner(bytes, None)
+    pub fn open(bytes: &'a [u8], alloc: Alloc<'_>) -> Result<Self, ReplayError> {
+        Self::open_inner(bytes, None, alloc)
     }
 
     /// Opens a `BZTR01` trace and verifies `header.code_id == expected_code_id` **before**
@@ -408,17 +407,17 @@ impl<'a> CapabilityReplayer<'a> {
     pub fn open_for_code(
         bytes: &'a [u8],
         expected_code_id: &[u8; 32],
+        alloc: Alloc<'_>,
     ) -> Result<Self, ReplayError>
-    using alloc: Alloc<'_>
     {
-        Self::open_inner(bytes, Some(expected_code_id))
+        Self::open_inner(bytes, Some(expected_code_id), alloc)
     }
 
     fn open_inner(
         bytes: &'a [u8],
         expected_code_id: Option<&[u8; 32]>,
+        alloc: Alloc<'_>,
     ) -> Result<Self, ReplayError>
-    using alloc: Alloc<'_>
     {
         let Some(hdr) = bytes.get(..TRACE_HEADER_LEN) else {
             return Err(ReplayError::TruncatedHeader { actual_len: bytes.len() });
@@ -470,7 +469,7 @@ impl<'a> CapabilityReplayer<'a> {
         }
 
         let mut index = LinearGuard::new(
-            Vec::try_with_capacity(event_count_usize).map_err(ReplayError::Alloc)?,
+            Vec::try_with_capacity(event_count_usize, alloc).map_err(ReplayError::Alloc)?,
             |v: Vec<IndexedEvent>| v.drop_with(alloc),
         );
 
@@ -533,7 +532,7 @@ impl<'a> CapabilityReplayer<'a> {
             }
 
             index
-                .try_push(IndexedEvent { kind, input_hash, payload_start, payload_end })
+                .try_push(IndexedEvent { kind, input_hash, payload_start, payload_end }, alloc)
                 .map_err(|r| ReplayError::Alloc(r.why))?;
             offset = payload_end;
         }
@@ -677,37 +676,37 @@ mod tests {
 
         // 1. Record and seal into BZTR01\0\0 wire bytes.
         let sealed = LinearGuard::new(
-            with alloc = alloc {
+            {
                 let mut rec = LinearGuard::new(CapabilityRecorder::new(code_id), |r: CapabilityRecorder| {
                     r.drop_with(alloc);
                 });
                 assert_eq!(
-                    rec.record_event(CapabilityEventKind::ClockNowNs, clock_in, &clock_ans)
+                    rec.record_event(CapabilityEventKind::ClockNowNs, clock_in, &clock_ans, alloc)
                         .expect("record clock"),
                     0
                 );
                 assert_eq!(
-                    rec.record_event(CapabilityEventKind::RngBytes, rng_in, &rng_ans)
+                    rec.record_event(CapabilityEventKind::RngBytes, rng_in, &rng_ans, alloc)
                         .expect("record rng"),
                     1
                 );
                 assert_eq!(
-                    rec.record_event(CapabilityEventKind::FsRead, fs_in, fs_ans)
+                    rec.record_event(CapabilityEventKind::FsRead, fs_in, fs_ans, alloc)
                         .expect("record fs"),
                     2
                 );
                 assert_eq!(
-                    rec.record_event(CapabilityEventKind::NetRecv, net_in, net_ans)
+                    rec.record_event(CapabilityEventKind::NetRecv, net_in, net_ans, alloc)
                         .expect("record net"),
                     3
                 );
                 assert_eq!(
-                    rec.record_event(CapabilityEventKind::Custom(9), custom_in, &custom_ans)
+                    rec.record_event(CapabilityEventKind::Custom(9), custom_in, &custom_ans, alloc)
                         .expect("record custom"),
                     4
                 );
                 assert_eq!(rec.event_count(), 5);
-                rec.seal().expect("seal BZTR01")
+                rec.seal(alloc).expect("seal BZTR01")
             },
             |v: Vec<u8>| v.drop_with(alloc),
         );
@@ -716,8 +715,8 @@ mod tests {
 
         // 2. Verify-once open and replay all 5 events deterministically.
         let mut replayer = LinearGuard::new(
-            with alloc = alloc {
-                CapabilityReplayer::open_for_code(sealed.as_slice(), &code_id)
+            {
+                CapabilityReplayer::open_for_code(sealed.as_slice(), &code_id, alloc)
                     .expect("valid BZTR01 trace")
             },
             |r: CapabilityReplayer<'_>| r.drop_with(alloc),
@@ -812,47 +811,47 @@ mod tests {
 
         // 6. Any tampered byte (payload, header code_id, or magic) is refused on open.
         let mut tampered_payload = LinearGuard::new(
-            with alloc = alloc { sealed.clone_in() },
+            { sealed.clone_in(alloc) },
             |v: Vec<u8>| v.drop_with(alloc),
         );
         let last_idx = tampered_payload.len() - 1;
         tampered_payload.as_mut_slice()[last_idx] ^= 0x01;
-        let payload_err = with alloc = alloc {
-            CapabilityReplayer::open(tampered_payload.as_slice()).unwrap_err()
+        let payload_err = {
+            CapabilityReplayer::open(tampered_payload.as_slice(), alloc).unwrap_err()
         };
         assert!(matches!(payload_err, ReplayError::DigestMismatch { .. }));
 
         let mut tampered_header = LinearGuard::new(
-            with alloc = alloc { sealed.clone_in() },
+            { sealed.clone_in(alloc) },
             |v: Vec<u8>| v.drop_with(alloc),
         );
         tampered_header.as_mut_slice()[8] ^= 0x80;
-        let header_err = with alloc = alloc {
-            CapabilityReplayer::open(tampered_header.as_slice()).unwrap_err()
+        let header_err = {
+            CapabilityReplayer::open(tampered_header.as_slice(), alloc).unwrap_err()
         };
         assert!(matches!(header_err, ReplayError::DigestMismatch { .. }));
 
         let mut bad_magic = LinearGuard::new(
-            with alloc = alloc { sealed.clone_in() },
+            { sealed.clone_in(alloc) },
             |v: Vec<u8>| v.drop_with(alloc),
         );
         bad_magic.as_mut_slice()[0] = b'X';
-        let magic_err = with alloc = alloc {
-            CapabilityReplayer::open(bad_magic.as_slice()).unwrap_err()
+        let magic_err = {
+            CapabilityReplayer::open(bad_magic.as_slice(), alloc).unwrap_err()
         };
         assert!(matches!(magic_err, ReplayError::InvalidMagic { .. }));
 
         let wrong_code = hash_capability_input(b"code", b"other-binary-v2");
-        let code_err = with alloc = alloc {
-            CapabilityReplayer::open_for_code(sealed.as_slice(), &wrong_code).unwrap_err()
+        let code_err = {
+            CapabilityReplayer::open_for_code(sealed.as_slice(), &wrong_code, alloc).unwrap_err()
         };
         assert_eq!(
             code_err,
             ReplayError::CodeIdMismatch { expected: wrong_code, recorded: code_id }
         );
 
-        let short_err = with alloc = alloc {
-            CapabilityReplayer::open(&sealed.as_slice()[..TRACE_HEADER_LEN - 1]).unwrap_err()
+        let short_err = {
+            CapabilityReplayer::open(&sealed.as_slice()[..TRACE_HEADER_LEN - 1], alloc).unwrap_err()
         };
         assert_eq!(
             short_err,

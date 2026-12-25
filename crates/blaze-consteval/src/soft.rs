@@ -370,9 +370,7 @@ impl Format {
                         discarded += 1;
                         tail |= c != b'0';
                     } else if !(d.is_zero() && c == b'0') {
-                        with alloc = alloc {
-                            d.mul_add_small(10, u32::from(c - b'0'))?;
-                        }
+                        d.mul_add_small(10, u32::from(c - b'0'), alloc)?;
                         digits += 1;
                     }
                 }
@@ -421,7 +419,7 @@ impl Format {
         if total <= QUAD_UNDER {
             return Ok(0);
         }
-        let (q, k, sticky) = with alloc = alloc { quotient(&mut d, e10) }?;
+        let (q, k, sticky) = { quotient(&mut d, e10, alloc) }?;
         // `|k|` is under 16,600 + 117 after the clamps above.
         let e = i32::try_from(-k).map_err(LitError::from)?;
         Ok(round_pack(self, false, q, e, sticky || tail))
@@ -521,26 +519,26 @@ const EXP_CAP: i64 = 5_000_000_000;
 
 /// `(q, k, sticky)` with `d * 10^e10 = (q + f) * 2^-k`, `0 <= f < 1`, `sticky` = `f != 0`,
 /// and `2^(Q_BITS - 2) <= q < 2^Q_BITS`. `d` is nonzero.
-fn quotient(n: &mut Big, e10: i64) -> Result<(u128, i64, bool), Refusal<'static>> using alloc: Alloc<'_> {
+fn quotient(n: &mut Big, e10: i64, alloc: Alloc<'_>) -> Result<(u128, i64, bool), Refusal<'static>> {
     let mut m = LinearGuard::new(Big::new(), move |b| b.limbs.drop_with(alloc));
-    m.mul_add_small(1, 1)?;
+    m.mul_add_small(1, 1, alloc)?;
     let power = u32::try_from(e10.unsigned_abs()).map_err(LitError::from)?;
     if e10 >= 0 {
-        n.mul_pow10(power)?;
+        n.mul_pow10(power, alloc)?;
     } else {
-        m.mul_pow10(power)?;
+        m.mul_pow10(power, alloc)?;
     }
     // n / m lies in [2^(bn - bm - 1), 2^(bn - bm + 1)); scaled by 2^k it lies in
     // [2^(Q_BITS - 2), 2^Q_BITS).
     let k = i64::from(Q_BITS - 1) - (n.bits()? - m.bits()?);
     if k >= 0 {
-        n.shl(k.unsigned_abs())?;
+        n.shl(k.unsigned_abs(), alloc)?;
     } else {
-        m.shl(k.unsigned_abs())?;
+        m.shl(k.unsigned_abs(), alloc)?;
     }
     // Restoring division, one bit of `q` a step from bit Q_BITS - 1 down: `m` is the divisor
     // shifted to the step's bit.
-    m.shl(u64::from(Q_BITS - 1))?;
+    m.shl(u64::from(Q_BITS - 1), alloc)?;
     let mut q = 0u128;
     for bit in (0..Q_BITS).rev() {
         if Big::cmp(n, &m) != Ordering::Less {
@@ -569,7 +567,7 @@ impl Big {
     }
 
     /// `self = self * mul + add` (`mul` nonzero).
-    fn mul_add_small(&mut self, mul: u32, add: u32) -> Result<(), Refusal<'static>> using alloc: Alloc<'_> {
+    fn mul_add_small(&mut self, mul: u32, add: u32, alloc: Alloc<'_>) -> Result<(), Refusal<'static>> {
         let mut carry = add;
         for limb in self.limbs.iter_mut() {
             let x = u64::from(*limb) * u64::from(mul) + u64::from(carry);
@@ -578,24 +576,24 @@ impl Big {
             *limb = u32::from_le_bytes([a, b, c, d]);
             carry = u32::from_le_bytes([e, f, g, h]);
         }
-        self.push_carry(carry)
+        self.push_carry(carry, alloc)
     }
 
-    fn push_carry(&mut self, carry: u32) -> Result<(), Refusal<'static>> using alloc: Alloc<'_> {
+    fn push_carry(&mut self, carry: u32, alloc: Alloc<'_>) -> Result<(), Refusal<'static>> {
         if carry != 0 {
-            self.limbs.try_push(carry).map_err(|error| scratch_failure(error.why))?;
+            self.limbs.try_push(carry, alloc).map_err(|error| scratch_failure(error.why))?;
         }
         Ok(())
     }
 
     /// `self = self * 10^n`.
-    fn mul_pow10(&mut self, mut n: u32) -> Result<(), Refusal<'static>> using alloc: Alloc<'_> {
+    fn mul_pow10(&mut self, mut n: u32, alloc: Alloc<'_>) -> Result<(), Refusal<'static>> {
         while n >= 9 {
-            self.mul_add_small(1_000_000_000, 0)?;
+            self.mul_add_small(1_000_000_000, 0, alloc)?;
             n -= 9;
         }
         if n > 0 {
-            self.mul_add_small(10u32.pow(n), 0)?; // 1 <= n < 9
+            self.mul_add_small(10u32.pow(n), 0, alloc)?; // 1 <= n < 9
         }
         Ok(())
     }
@@ -612,7 +610,7 @@ impl Big {
     }
 
     /// `self = self << n`.
-    fn shl(&mut self, n: u64) -> Result<(), Refusal<'static>> using alloc: Alloc<'_> {
+    fn shl(&mut self, n: u64, alloc: Alloc<'_>) -> Result<(), Refusal<'static>> {
         if self.is_zero() || n == 0 {
             return Ok(());
         }
@@ -624,13 +622,13 @@ impl Big {
                 *limb = (x << bits) | carry;
                 carry = x >> (32 - bits);
             }
-            self.push_carry(carry)?;
+            self.push_carry(carry, alloc)?;
         }
         let words = usize::try_from(n / 32).map_err(LitError::from)?;
         if words != 0 {
             let old = self.limbs.len();
             let len = old.checked_add(words).ok_or(LitError::TooLarge)?;
-            self.limbs.try_resize(len, 0).map_err(scratch_failure)?;
+            self.limbs.try_resize(len, 0, alloc).map_err(scratch_failure)?;
             self.limbs.copy_within(0..old, words);
             self.limbs.get_mut(..words).ok_or(LitError::TooLarge)?.fill(0);
         }

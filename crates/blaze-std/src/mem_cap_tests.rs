@@ -3,30 +3,30 @@ use core::mem::size_of;
 use super::{Alloc, Frame, Provide, ScratchBuf, Tag, with_alloc};
 use crate::cap::{Box as CapBox, String as CapString, Vec as CapVec};
 
-fn build_packet_payload(count: u8) -> CapVec<u8> using alloc: Alloc<'_> {
-    let mut v = CapVec::with_capacity(usize::from(count));
+fn build_packet_payload(count: u8, alloc: Alloc<'_>) -> CapVec<u8> {
+    let mut v = CapVec::with_capacity(usize::from(count), alloc);
     for i in 0..count {
-        v.push(i);
+        v.push(i, alloc);
     }
     v
 }
 
-fn format_label(prefix: &str, suffix: &str) -> CapString using alloc: Alloc<'_> {
-    let mut s = CapString::with_capacity(prefix.len() + suffix.len());
-    s.push_str(prefix);
-    s.push_str(suffix);
+fn format_label(prefix: &str, suffix: &str, alloc: Alloc<'_>) -> CapString {
+    let mut s = CapString::with_capacity(prefix.len() + suffix.len(), alloc);
+    s.push_str(prefix, alloc);
+    s.push_str(suffix, alloc);
     s
 }
 
-fn exercise_frame_vec(count: u8) -> (usize, u8, u8) using alloc: Alloc<'_> {
-    let v = build_packet_payload(count);
+fn exercise_frame_vec(count: u8, alloc: Alloc<'_>) -> (usize, u8, u8) {
+    let v = build_packet_payload(count, alloc);
     let summary = (v.len(), v[0], v[v.len() - 1]);
     v.drop_in_bump();
     summary
 }
 
-fn exercise_frame_string() -> (usize, bool) using alloc: Alloc<'_> {
-    let s = format_label("blaze-", "using-alloc");
+fn exercise_frame_string(alloc: Alloc<'_>) -> (usize, bool) {
+    let s = format_label("blaze-", "using-alloc", alloc);
     let out = (s.len(), s.as_str() == "blaze-using-alloc");
     s.drop_in_bump();
     out
@@ -44,9 +44,7 @@ fn bstd_cap_frame_using_alloc_and_o1_reset() {
     // Scoped marker reset via `with_alloc` + `Provide<Alloc<'_>>`.
     let mark = frame.mark();
     let (len, first, last) = with_alloc(&frame, |a| {
-        with alloc = a {
-            exercise_frame_vec(32)
-        }
+        exercise_frame_vec(32, a)
     });
     assert_eq!((len, first, last), (32, 0, 31));
     assert!(frame.used() > 0);
@@ -55,8 +53,8 @@ fn bstd_cap_frame_using_alloc_and_o1_reset() {
 
     // Direct `Provide<Alloc<'_>>` binding with `using alloc: Alloc<'_>` string builder + O(1) reset.
     let alloc_handle: Alloc<'_> = frame.provide();
-    let (slen, matched) = with alloc = alloc_handle {
-        exercise_frame_string()
+    let (slen, matched) = {
+        exercise_frame_string(alloc_handle)
     };
     assert_eq!(slen, "blaze-using-alloc".len());
     assert!(matched);

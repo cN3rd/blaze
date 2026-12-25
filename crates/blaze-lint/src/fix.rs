@@ -24,12 +24,10 @@ pub enum FixError {
 /// The order of `edits` does not matter; overlapping edits are refused.
 /// Free the returned string with the same allocator.
 pub fn apply(text: &str, edits: &[(Span, &str)], alloc: Alloc<'_>) -> Result<String, FixError> {
-    with alloc = alloc {
-        apply_edits(text, edits)
-    }
+    apply_edits(text, edits, alloc)
 }
 
-fn apply_edits(text: &str, edits: &[(Span, &str)]) -> Result<String, FixError> using alloc: Alloc<'_> {
+fn apply_edits(text: &str, edits: &[(Span, &str)], alloc: Alloc<'_>) -> Result<String, FixError> {
     for (range, _) in edits {
         if range.start > range.end || crate::index(range.end) > text.len() {
             return Err(FixError::OutOfRange { range: *range });
@@ -40,15 +38,15 @@ fn apply_edits(text: &str, edits: &[(Span, &str)]) -> Result<String, FixError> u
             }
         }
     }
-    let mut order = Vec::with_capacity(edits.len());
-    order.extend_from_iter(0..edits.len());
+    let mut order = Vec::with_capacity(edits.len(), alloc);
+    order.extend_from_iter(0..edits.len(), alloc);
     order.sort_unstable_by_key(|at| (edits[*at].0.start, edits[*at].0.end));
     for pair in order.windows(2) {
         let (first, second) = (edits[pair[0]].0, edits[pair[1]].0);
         // Touching ends are apart, unless both are one point (two insertions there).
         let apart = first.end < second.start || (first.end == second.start && !(first.is_empty() && second.is_empty()));
         if !apart {
-            order.free();
+            order.free(alloc);
             return Err(FixError::Overlap { first, second });
         }
     }
@@ -57,19 +55,19 @@ fn apply_edits(text: &str, edits: &[(Span, &str)]) -> Result<String, FixError> u
     let retained = edits.iter().fold(text.len(), |len, (range, _)| len - crate::index(range.len()));
     let size = edits.iter().try_fold(retained, |len, (_, new)| len.checked_add(new.len()));
     let Some(size) = size.filter(|&len| isize::try_from(len).is_ok()) else {
-        order.free();
+        order.free(alloc);
         return Err(FixError::OutputTooLarge);
     };
-    let mut out = String::with_capacity(size);
+    let mut out = String::with_capacity(size, alloc);
     let mut at = 0usize;
     for index in order.iter() {
         let (range, new) = edits[*index];
-        out.push_str(&text[at..crate::index(range.start)]);
-        out.push_str(new);
+        out.push_str(&text[at..crate::index(range.start)], alloc);
+        out.push_str(new, alloc);
         at = crate::index(range.end);
     }
-    order.free();
-    out.push_str(&text[at..]);
+    order.free(alloc);
+    out.push_str(&text[at..], alloc);
     Ok(out)
 }
 
@@ -77,17 +75,17 @@ fn apply_edits(text: &str, edits: &[(Span, &str)]) -> Result<String, FixError> u
 /// writes when every finding's first fix is chosen.
 /// Free the returned string with the same allocator.
 pub fn apply_all(text: &str, findings: &Findings<'_>, alloc: Alloc<'_>) -> Result<String, FixError> {
-    with alloc = alloc {
+    {
         let mut edits = Vec::new();
         for finding in findings.list.iter() {
             if let Some(fix) = findings.fixes_of(finding).first() {
                 for edit in findings.edits_of(fix) {
-                    edits.push((edit.range, findings.text_of(edit)));
+                    edits.push((edit.range, findings.text_of(edit)), alloc);
                 }
             }
         }
-        let result = apply_edits(text, &edits);
-        edits.free();
+        let result = apply_edits(text, &edits, alloc);
+        edits.free(alloc);
         result
     }
 }

@@ -32,7 +32,7 @@ impl Names for LeafNames {
 
 fn match_arms(body: &mut BodyBuf, scrutinee: ExprId, arms: &[(PatId, ExprId)]) -> ExprId {
     let Ok(start) = u32::try_from(body.arms.0.len()) else { panic!("fixture index") };
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         for &(pat, value) in arms {
             body.arms.0.push(Arm { pat, guard: None, body: value });
         }
@@ -73,14 +73,14 @@ fn build_constructor(left: &str, right: &str, empty: bool) -> Built<Global> {
     let (mut world, a, b, _) = make_enum(left, right, empty);
     world.func(MAIN.0, "main", &[U64, a, b], U64);
     world.generic_func(6, "transmute", 2, &[PNode::Param(0)], PNode::Param(1));
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         world.intrinsics.0.push((ItemKey(6), Intrinsic::Table(crate::intrinsics::Which::Transmute)));
     }
     let mut body = BodyBuf::new();
     let pick = body.bind("pick");
     let first = body.bind("first");
     let second = body.bind("second");
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         body.params.0.extend_from_slice(&[pick, first, second]);
     }
     let scrutinee = body.local(pick);
@@ -111,7 +111,7 @@ fn build_match(left: &str, right: &str, empty: bool, compare: bool) -> Built<Glo
     world.func(MAIN.0, "main", &[PNode::Ref(Mutbl::Not, enum_ty), ref_u32], U64);
     if compare {
         world.generic_func(6, "ptr_cmp", 1, &[PNode::Param(0), PNode::Param(0)], U8);
-        with alloc = blaze_own::testing::heap().alloc() {
+        { let alloc = blaze_own::testing::heap().alloc();
             world.intrinsics.0.push((ItemKey(6), Intrinsic::Table(crate::intrinsics::Which::PtrGuaranteedCmp)));
         }
     }
@@ -119,7 +119,7 @@ fn build_match(left: &str, right: &str, empty: bool, compare: bool) -> Built<Glo
     let mut body = BodyBuf::new();
     let result = body.bind("result");
     let expected = body.bind("expected");
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         body.params.0.extend_from_slice(&[result, expected]);
     }
     let result = body.local(result);

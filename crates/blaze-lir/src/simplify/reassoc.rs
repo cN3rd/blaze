@@ -137,7 +137,7 @@ fn normalize_call(
 
 /// Stable order for equal-depth leaves. Bound the tiny-tree insertion sort,
 /// then use one counting pass per key byte, reusing the DFS stack as scratch.
-fn order(leaves: &mut [u32], scratch: &mut Vec<u32>, depth: impl Fn(u32) -> u64) -> Option<()> using alloc: Alloc<'_> {
+fn order(leaves: &mut [u32], scratch: &mut Vec<u32>, depth: impl Fn(u32) -> u64, alloc: Alloc<'_>) -> Option<()> {
     if leaves.len() <= 16 {
         for i in 1..leaves.len() {
             let mut j = i;
@@ -148,7 +148,7 @@ fn order(leaves: &mut [u32], scratch: &mut Vec<u32>, depth: impl Fn(u32) -> u64)
         }
         return Some(());
     }
-    scratch.resize(leaves.len(), 0);
+    scratch.resize(leaves.len(), 0, alloc);
     for byte in 0..8 {
         let digit = |v| depth(v).to_le_bytes().get(byte).copied().map(usize::from);
         let mut offsets = [0usize; 256];
@@ -193,7 +193,8 @@ fn can_alias(nodes: &mut [Node], root: usize, mut target: u32) -> Option<Option<
 fn plan(
     view: &View<'_>, laws: AlgebraicLawTable<'_>, rpo: &[u32],
     nodes: &mut [Node], leaves: &mut Vec<u32>, leaf_starts: &mut [usize],
-) -> Option<()> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Option<()> {
     let mut stack = scratch_vec(0, alloc);
     let mut inner = scratch_vec(0, alloc);
     let mut carried: crate::GuardedVec<'_, (u32, u32)> = scratch_vec(0, alloc);
@@ -305,9 +306,9 @@ fn plan(
                     stack.push(b);
                     stack.push(a);
                 } else if let Role::Alias(target) = nodes.get(j)?.role {
-                    leaves.push(target);
+                    leaves.push(target, alloc);
                 } else {
-                    leaves.push(v);
+                    leaves.push(v, alloc);
                 }
             }
             let tree = leaves.get_mut(start..)?;
@@ -316,7 +317,7 @@ fn plan(
                 // renumbering. Never apply the integer recurrence rotation to
                 // an ordered semigroup.
                 if proof.contains(AlgebraicLaws::COMMUTATIVE) {
-                    order(tree, &mut stack, u64::from)?;
+                    order(tree, &mut stack, u64::from, alloc)?;
                 }
                 if proof.contains(AlgebraicLaws::IDEMPOTENT)
                     || proof.contains(AlgebraicLaws::LEFT_IDENTITY)
@@ -353,7 +354,7 @@ fn plan(
                 }
                 continue;
             }
-            order(tree, &mut stack, &depth)?;
+            order(tree, &mut stack, &depth, alloc)?;
             let (&head, tail) = tree.split_first()?;
             let best = tail.iter().fold(depth(head), |d, &v| d.max(depth(v)) + latency);
             let root = to_u32(i);
@@ -517,9 +518,9 @@ pub(super) fn try_reassociate_with_laws<A: Allocator + Copy>(
     let invalid = || SimplifyError::Refused { inst: 0, what: "invalid reassociation tree" };
     {
         let cfg = CfgAnalysis::build(&view, alloc);
-        with alloc = scratch {
-            plan(&view, laws, &cfg.rpo, &mut nodes, &mut leaves, &mut leaf_starts)
-        }.ok_or_else(invalid)?;
+        ({ let alloc = scratch;
+            plan(&view, laws, &cfg.rpo, &mut nodes, &mut leaves, &mut leaf_starts, alloc)
+        }).ok_or_else(invalid)?;
     }
     if leaves.is_empty() && !nodes.iter().any(|n| matches!(n.role, Role::Alias(_))) {
         return Ok(None);

@@ -119,6 +119,10 @@
 // compiles, each with a plain form under `cfg(not(blaze))` that says what the extension adds.
 #![cfg_attr(blaze, feature(blaze_comptime, blaze_const_exprs, blaze_verify, lang_items))]
 #![feature(
+    // Re-exported by the edition prelude (`prelude.rs`).
+    alloc_error_handler,
+    custom_test_frameworks,
+    test,
     allocator_ext,
     atomic_internals,
     auto_traits,

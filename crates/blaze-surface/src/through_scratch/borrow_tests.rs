@@ -35,16 +35,16 @@ enum Held {
 /// each answer against a fresh scratch's (and the reference walk's, so the oracle is itself
 /// checked).
 fn held_agrees(tape: &Tape, held: Held) -> Result<(), Broke> {
-    with alloc = heap() {
-        check_held(tape, held)
+    { let alloc = heap();
+        check_held(tape, held, alloc)
     }
 }
 
-fn check_held(tape: &Tape, held: Held) -> Result<(), Broke> using alloc: Alloc<'static> {
+fn check_held(tape: &Tape, held: Held, alloc: Alloc<'static>) -> Result<(), Broke> {
     let count = 2 + tape.index(3, "worlds");
     let mut worlds: ScratchVec<'static, ScratchVec<'static, Spec>> = ScratchVec::new_in(alloc);
     for _ in 0..count {
-        worlds.push(draw(tape));
+        worlds.push(draw(tape), alloc);
     }
     let root = Def::module(item(0));
     let mut scratch = ThroughScratch::new_in(heap());
@@ -84,36 +84,36 @@ fn a_held_scratch_answers_as_a_fresh_one() {
 /// node 9; every edge written `repeat` times (the same source again: the same reached set), every
 /// chain `chain` modules long (the node, then modules no visibility names).
 fn ring(chain: u32, repeat: u32) -> ScratchVec<'static, Spec> {
-    with alloc = heap() {
-        ring_graph(chain, repeat)
+    { let alloc = heap();
+        ring_graph(chain, repeat, alloc)
     }
 }
 
 const NODES: u32 = 9;
 
-fn ring_graph(chain: u32, repeat: u32) -> ScratchVec<'static, Spec> using alloc: Alloc<'static> {
+fn ring_graph(chain: u32, repeat: u32, alloc: Alloc<'static>) -> ScratchVec<'static, Spec> {
     let mut graph: ScratchVec<'static, Spec> = ScratchVec::new_in(alloc);
     for i in 0..NODES {
         let mut edges: ScratchVec<'static, GlobEdge> = ScratchVec::new_in(alloc);
         let mut targets: ScratchVec<'static, u32> = ScratchVec::new_in(alloc);
-        targets.push((i + 1) % NODES);
-        targets.push((i + 2) % NODES);
+        targets.push((i + 1) % NODES, alloc);
+        targets.push((i + 2) % NODES, alloc);
         if i == NODES - 1 {
-            targets.push(NODES);
+            targets.push(NODES, alloc);
         }
         for _ in 0..repeat {
             for &to in targets.iter() {
-                edges.push(GlobEdge { source: Def::module(item(to)), vis: Visibility::Public, expansion: 0 });
+                edges.push(GlobEdge { source: Def::module(item(to)), vis: Visibility::Public, expansion: 0 }, alloc);
             }
         }
         let mut modules: ScratchVec<'static, blaze_id::ItemKey> = ScratchVec::new_in(alloc);
-        modules.push(item(i));
+        modules.push(item(i), alloc);
         for j in 1..chain {
-            modules.push(item(500_000 + j));
+            modules.push(item(500_000 + j), alloc);
         }
-        graph.push(Spec::Edges { edges, krate: K1, chain: modules });
+        graph.push(Spec::Edges { edges, krate: K1, chain: modules }, alloc);
     }
-    graph.push(Spec::Value(Some(found())));
+    graph.push(Spec::Value(Some(found())), alloc);
     graph
 }
 

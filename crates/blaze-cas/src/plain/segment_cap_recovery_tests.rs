@@ -846,16 +846,16 @@ fn run_cap_history(tape: &Tape, cap_plant: CapPlant) -> Result<(), Broken<CapBro
     // 1. Oversized streamed commit (`LayoutSink::Borrowed`): ~160 KiB under a 64 KiB cap -> rotates
     //    into >= 3 segments atomically in one generation.
     let mut expected_streamed: std::vec::Vec<(u32, std::vec::Vec<u8>)> = std::vec::Vec::new();
-    with alloc = Alloc::of(&root) {
+    { let alloc = Alloc::of(&root);
         let mut s = open_capped(&mut sim, d, &mut next_id, boot, durable, plant, true, &root)?;
         let count = tape.int_in(18..=24u32, "streamed records");
-        let mut keys = cap::Vec::with_capacity(blaze_int::idx(count));
+        let mut keys = cap::Vec::with_capacity(blaze_int::idx(count), alloc);
         for i in 0..count {
             let k = key_of("cap streamed", i);
             let v = payload_of(i, 8 << 10);
             s.put(k, Namespace::LOCAL, TAG, &v)
                 .map_err(|why| Broken::Oracle(CapBroken::Store { doing: "put streamed", why: why.into_store(TAG) }))?;
-            keys.push(k);
+            keys.push(k, alloc);
             expected_streamed.push((i, v));
         }
         let idx = s
@@ -875,18 +875,18 @@ fn run_cap_history(tape: &Tape, cap_plant: CapPlant) -> Result<(), Broken<CapBro
     // 2. Oversized non-streamed batch commit (`LayoutSink::Owned`): ~144 KiB via external Batch ->
     //    rotates into >= 2 segments atomically.
     let mut expected_laid: std::vec::Vec<(u32, std::vec::Vec<u8>)> = std::vec::Vec::new();
-    with alloc = Alloc::of(&root) {
+    { let alloc = Alloc::of(&root);
         let mut s = open_capped(&mut sim, d, &mut next_id, boot, durable, plant, false, &root)?;
         let mut batch = Batch::new(Namespace::LOCAL);
         let count = tape.int_in(16..=20u32, "laid records");
-        let mut keys = cap::Vec::with_capacity(blaze_int::idx(count));
+        let mut keys = cap::Vec::with_capacity(blaze_int::idx(count), alloc);
         for i in 1000..1000 + count {
             let k = key_of("cap laid", i);
             let v = payload_of(i, 8 << 10);
             batch
                 .put(k, TAG, &v)
                 .map_err(|why| Broken::Oracle(CapBroken::Store { doing: "batch put laid", why: why.into_store(TAG) }))?;
-            keys.push(k);
+            keys.push(k, alloc);
             expected_laid.push((i, v));
         }
         let idx = s
@@ -908,15 +908,15 @@ fn run_cap_history(tape: &Tape, cap_plant: CapPlant) -> Result<(), Broken<CapBro
     //    them, drop `carry.root` in another writer, run GC to sweep their segments, then commit
     //    `stale` -> `carry()` MUST split the carried records across >= 2 segments <= CAP!
     let mut carry_expected: std::vec::Vec<(u32, std::vec::Vec<u8>)> = std::vec::Vec::new();
-    with alloc = Alloc::of(&root) {
+    { let alloc = Alloc::of(&root);
         let mut s = open_capped(&mut sim, d, &mut next_id, boot, durable, Plant::None, true, &root)?;
-        let mut keys = cap::Vec::with_capacity(12);
+        let mut keys = cap::Vec::with_capacity(12, alloc);
         for i in 2000..2012u32 {
             let k = key_of("cap carry", i);
             let v = payload_of(i, 8 << 10);
             s.put(k, Namespace::LOCAL, TAG, &v)
                 .map_err(|why| Broken::Oracle(CapBroken::Store { doing: "put carry seed", why: why.into_store(TAG) }))?;
-            keys.push(k);
+            keys.push(k, alloc);
             carry_expected.push((i, v));
         }
         let idx = s

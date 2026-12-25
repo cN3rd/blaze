@@ -313,27 +313,28 @@ struct VerifyFrame {
 /// Verifies `module` once and mints a [`VerifiedGpuAir`] proof token.
 pub fn verify_module(
     module: &AirGpuModule,
-) -> Result<VerifiedGpuAir, GpuAirVerifyError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<VerifiedGpuAir, GpuAirVerifyError> {
     if module.func_count() == 0 {
         return Err(GpuAirVerifyError::EmptyModule);
     }
-    verify_tables(module)?;
+    verify_tables(module, alloc)?;
 
     let r_count = module.region_count();
     let v_count = module.val_count();
     let n_count = module.node_count();
 
     let mut region_seen = LinearGuard::new(CompactVec::<bool>::new(), |v| v.drop_with(alloc));
-    region_seen.try_resize(r_count, false).map_err(GpuAirVerifyError::ScratchAllocation)?;
+    region_seen.try_resize(r_count, false, alloc).map_err(GpuAirVerifyError::ScratchAllocation)?;
 
     let mut in_scope = LinearGuard::new(CompactVec::<u8>::new(), |v| v.drop_with(alloc));
-    in_scope.try_resize(v_count, 0).map_err(GpuAirVerifyError::ScratchAllocation)?;
+    in_scope.try_resize(v_count, 0, alloc).map_err(GpuAirVerifyError::ScratchAllocation)?;
 
     let mut state_consumed = LinearGuard::new(CompactVec::<bool>::new(), |v| v.drop_with(alloc));
-    state_consumed.try_resize(v_count, false).map_err(GpuAirVerifyError::ScratchAllocation)?;
+    state_consumed.try_resize(v_count, false, alloc).map_err(GpuAirVerifyError::ScratchAllocation)?;
 
     let mut node_region = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
-    node_region.try_resize(n_count, u32::MAX).map_err(GpuAirVerifyError::ScratchAllocation)?;
+    node_region.try_resize(n_count, u32::MAX, alloc).map_err(GpuAirVerifyError::ScratchAllocation)?;
 
     let mut scope_stack = LinearGuard::new(CompactVec::<ValId>::new(), |v| v.drop_with(alloc));
     let mut stack = LinearGuard::new(CompactVec::<VerifyFrame>::new(), |v| v.drop_with(alloc));
@@ -346,6 +347,7 @@ pub fn verify_module(
             false,
             region_seen.as_mut_slice(),
             &mut stack,
+            alloc,
         )?;
 
         while let Some(frame) = stack.as_mut_slice().last_mut() {
@@ -364,7 +366,7 @@ pub fn verify_module(
                         return Err(GpuAirVerifyError::OutOfScopeValue { region: rid, val: p });
                     };
                     *slot = slot.saturating_add(1);
-                    scope_stack.try_push(p).map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
+                    scope_stack.try_push(p, alloc).map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
                 }
             }
 
@@ -378,7 +380,7 @@ pub fn verify_module(
                         return Err(GpuAirVerifyError::OutOfScopeValue { region: rid, val: out_v });
                     };
                     *slot = slot.saturating_add(1);
-                    scope_stack.try_push(out_v).map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
+                    scope_stack.try_push(out_v, alloc).map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
                 }
             }
 
@@ -444,6 +446,7 @@ pub fn verify_module(
                             require_pure || child_pure,
                             region_seen.as_mut_slice(),
                             &mut stack,
+                            alloc,
                         )?;
                     }
                 }
@@ -467,7 +470,7 @@ pub fn verify_module(
         }
     }
 
-    verify_events(module, node_region.as_slice())?;
+    verify_events(module, node_region.as_slice(), alloc)?;
 
     let digest = compute_digest(module);
     Ok(VerifiedGpuAir {
@@ -631,7 +634,7 @@ fn table_lengths_fit(module: &AirGpuModule) -> bool {
     .all(|&len| u32::try_from(len).is_ok())
 }
 
-fn verify_tables(module: &AirGpuModule) -> Result<(), GpuAirVerifyError> using alloc: Alloc<'_> {
+fn verify_tables(module: &AirGpuModule, alloc: Alloc<'_>) -> Result<(), GpuAirVerifyError> {
     if !table_lengths_fit(module) {
         return Err(GpuAirVerifyError::InvalidTypeOrTable {
             what: "GPU AIR table exceeds the 32-bit ID space",
@@ -745,7 +748,7 @@ fn verify_tables(module: &AirGpuModule) -> Result<(), GpuAirVerifyError> using a
     // Each tuple-pool entry is checked once. Grey entries detect recursive tuple types;
     // the explicit DFS stack bounds nesting without recursion or exponential revisits.
     let mut marks = LinearGuard::new(CompactVec::<u8>::new(), |v| v.drop_with(alloc));
-    marks.try_resize(module.type_pool.len(), 0).map_err(GpuAirVerifyError::ScratchAllocation)?;
+    marks.try_resize(module.type_pool.len(), 0, alloc).map_err(GpuAirVerifyError::ScratchAllocation)?;
     let mut stack = LinearGuard::new(CompactVec::<(usize, usize)>::new(), |v| v.drop_with(alloc));
     let bad_index = GpuAirVerifyError::InvalidTypeOrTable { what: "GPU AIR invalid tuple index" };
     for root in 0..module.type_pool.len() {
@@ -754,7 +757,7 @@ fn verify_tables(module: &AirGpuModule) -> Result<(), GpuAirVerifyError> using a
             continue;
         }
         *mark = 1;
-        stack.try_push((root, 0)).map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
+        stack.try_push((root, 0), alloc).map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
         while let Some((index, next)) = stack.as_mut_slice().last_mut() {
             let ty = *module.type_pool.as_slice().get(*index).ok_or(bad_index)?;
             let AirGpuTy::Tuple { fields } = ty else {
@@ -784,7 +787,7 @@ fn verify_tables(module: &AirGpuModule) -> Result<(), GpuAirVerifyError> using a
                 return Err(GpuAirVerifyError::NestingTooDeep { limit: MAX_REGION_DEPTH });
             }
             *mark = 1;
-            stack.try_push((child, 0)).map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
+            stack.try_push((child, 0), alloc).map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
         }
     }
     Ok(())
@@ -797,7 +800,8 @@ fn push_region_frame(
     require_pure: bool,
     region_seen: &mut [bool],
     stack: &mut CompactVec<VerifyFrame>,
-) -> Result<(), GpuAirVerifyError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), GpuAirVerifyError> {
     if region.index() >= module.region_count() {
         return Err(GpuAirVerifyError::InvalidRegion { region });
     }
@@ -821,6 +825,7 @@ fn push_region_frame(
             entered: false,
             pending_outputs: None,
         },
+        alloc,
     ).map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
     Ok(())
 }
@@ -2251,7 +2256,8 @@ fn visit_edges(
 fn verify_events(
     module: &AirGpuModule,
     node_region: &[u32],
-) -> Result<(), GpuAirVerifyError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), GpuAirVerifyError> {
     // Reject the reserved count even for a table supplied with no operations.
     if module.events.event_count() == u32::MAX {
         return Err(GpuAirVerifyError::InvalidTypeOrTable {
@@ -2275,6 +2281,7 @@ fn verify_events(
             }
             signals.try_push(
                 SignalEntry { event, producer_node, region: RegionId(p_reg), awaited: false },
+                alloc,
             ).map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
         }
     }
@@ -2318,7 +2325,7 @@ fn verify_events(
                 });
             }
             sig.awaited = true;
-            event_edges.try_push((sig.producer_node.0, consumer_node.0))
+            event_edges.try_push((sig.producer_node.0, consumer_node.0), alloc)
                 .map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
         }
     }
@@ -2335,9 +2342,9 @@ fn verify_events(
 
     // Pass 4: combined RVSDG dataflow + EventArray DAG check (CSR + Kahn topological sort).
     let mut out_deg = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
-    out_deg.try_resize(n_count, 0).map_err(GpuAirVerifyError::ScratchAllocation)?;
+    out_deg.try_resize(n_count, 0, alloc).map_err(GpuAirVerifyError::ScratchAllocation)?;
     let mut in_deg = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
-    in_deg.try_resize(n_count, 0).map_err(GpuAirVerifyError::ScratchAllocation)?;
+    in_deg.try_resize(n_count, 0, alloc).map_err(GpuAirVerifyError::ScratchAllocation)?;
 
     let invalid = GpuAirVerifyError::InvalidTypeOrTable {
         what: "GPU AIR event graph index or edge count exceeds its table",
@@ -2354,7 +2361,7 @@ fn verify_events(
     // Reuse the degree table for insertion cursors. After filling, each cursor is the
     // exclusive end of its own row, so there is no extra node-count sentinel slot.
     let mut out_off = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
-    out_off.try_resize(n_count, 0).map_err(GpuAirVerifyError::ScratchAllocation)?;
+    out_off.try_resize(n_count, 0, alloc).map_err(GpuAirVerifyError::ScratchAllocation)?;
     let mut running = 0u32;
     for (slot, deg) in out_off.as_mut_slice().iter_mut().zip(out_deg.as_mut_slice().iter_mut()) {
         *slot = running;
@@ -2362,7 +2369,7 @@ fn verify_events(
         *deg = *slot;
     }
     let mut adj = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
-    adj.try_resize(u32_to_usize(running), 0).map_err(GpuAirVerifyError::ScratchAllocation)?;
+    adj.try_resize(u32_to_usize(running), 0, alloc).map_err(GpuAirVerifyError::ScratchAllocation)?;
     visit_edges(module, node_region, event_edges.as_slice(), |u, v| {
         let cursor = out_deg.as_mut_slice().get_mut(u)?;
         *adj.as_mut_slice().get_mut(u32_to_usize(*cursor))? = v;
@@ -2374,7 +2381,7 @@ fn verify_events(
     for (v, (&v_reg, &deg)) in node_region.iter().zip(in_deg.as_slice().iter()).enumerate() {
         if v_reg != u32::MAX && deg == 0 {
             let Ok(node) = u32::try_from(v) else { return Err(invalid) };
-            queue.try_push(node)
+            queue.try_push(node, alloc)
                 .map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
         }
     }
@@ -2389,7 +2396,7 @@ fn verify_events(
             let slot = in_deg.as_mut_slice().get_mut(u32_to_usize(v_raw)).ok_or(invalid)?;
             *slot = slot.checked_sub(1).ok_or(invalid)?;
             if *slot == 0 {
-                queue.try_push(v_raw).map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
+                queue.try_push(v_raw, alloc).map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
             }
         }
     }
@@ -2763,7 +2770,8 @@ pub fn verify_safe_gpu_air(
     verified: &VerifiedGpuAir,
     func_idx: usize,
     policy: GpuSafetyPolicy,
-) -> Result<VerifiedSafeGpuAir, GpuAirVerifyError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<VerifiedSafeGpuAir, GpuAirVerifyError> {
     if !verified.matches_module(module) {
         return Err(GpuAirVerifyError::ProofMismatch);
     }
@@ -2805,7 +2813,7 @@ pub fn verify_safe_gpu_air(
     }
 
     let mut stack = LinearGuard::new(CompactVec::<SafeGpuFrame>::new(), |v| v.drop_with(alloc));
-    push_safe_frame(&mut stack, func.root_region, Uniformity::Uniform, module, policy)?;
+    push_safe_frame(&mut stack, func.root_region, Uniformity::Uniform, module, policy, alloc)?;
 
     while let Some(top) = stack.as_mut_slice().last_mut() {
         let rid = top.region;
@@ -2826,7 +2834,7 @@ pub fn verify_safe_gpu_air(
                     });
                 }
                 for &ov in module.node_outputs(nid) {
-                    check_val_pod(module, rid, ov)?;
+                    check_val_pod(module, rid, ov, alloc)?;
                 }
             }
 
@@ -2857,16 +2865,16 @@ pub fn verify_safe_gpu_air(
                 NodeKind::If { cond, then_region, else_region, .. } => {
                     let cond_u = module.val_uniformity(cond).unwrap_or(Uniformity::Divergent);
                     let branch_u = ctrl_u.join(cond_u);
-                    push_safe_frame(&mut stack, else_region, branch_u, module, policy)?;
-                    push_safe_frame(&mut stack, then_region, branch_u, module, policy)?;
+                    push_safe_frame(&mut stack, else_region, branch_u, module, policy, alloc)?;
+                    push_safe_frame(&mut stack, then_region, branch_u, module, policy, alloc)?;
                 }
 
                 NodeKind::Switch { scrutinee, arms, default_region, .. } => {
                     let sc_u = module.val_uniformity(scrutinee).unwrap_or(Uniformity::Divergent);
                     let arm_u = ctrl_u.join(sc_u);
-                    push_safe_frame(&mut stack, default_region, arm_u, module, policy)?;
+                    push_safe_frame(&mut stack, default_region, arm_u, module, policy, alloc)?;
                     for &arm in module.switch_arm_slice(arms).iter().rev() {
-                        push_safe_frame(&mut stack, arm.region, arm_u, module, policy)?;
+                        push_safe_frame(&mut stack, arm.region, arm_u, module, policy, alloc)?;
                     }
                 }
 
@@ -2882,7 +2890,7 @@ pub fn verify_safe_gpu_air(
                         .join(module.val_uniformity(start).unwrap_or(Uniformity::Divergent))
                         .join(module.val_uniformity(end).unwrap_or(Uniformity::Divergent))
                         .join(module.val_uniformity(step).unwrap_or(Uniformity::Divergent));
-                    push_safe_frame(&mut stack, body_region, loop_u, module, policy)?;
+                    push_safe_frame(&mut stack, body_region, loop_u, module, policy, alloc)?;
                 }
 
                 NodeKind::While { cond_region, body_region, .. } => {
@@ -2893,8 +2901,8 @@ pub fn verify_safe_gpu_air(
                         .and_then(|&v| module.val_uniformity(v))
                         .unwrap_or(Uniformity::Divergent);
                     let loop_u = ctrl_u.join(cond_u);
-                    push_safe_frame(&mut stack, body_region, loop_u, module, policy)?;
-                    push_safe_frame(&mut stack, cond_region, loop_u, module, policy)?;
+                    push_safe_frame(&mut stack, body_region, loop_u, module, policy, alloc)?;
+                    push_safe_frame(&mut stack, cond_region, loop_u, module, policy, alloc)?;
                 }
 
                 NodeKind::Tile { input, tile_m, tile_n, body_region, cute_tile, .. } => {
@@ -2912,7 +2920,7 @@ pub fn verify_safe_gpu_air(
                         align,
                         policy.max_shared_bytes,
                     )?;
-                    push_safe_frame(&mut stack, body_region, ctrl_u, module, policy)?;
+                    push_safe_frame(&mut stack, body_region, ctrl_u, module, policy, alloc)?;
                 }
 
                 NodeKind::MatMulTile { lhs, tile_m, tile_n, tile_k, cute_tile, .. } => {
@@ -2978,15 +2986,15 @@ pub fn verify_safe_gpu_air(
                             | FusedStage::ZipMap { region }
                             | FusedStage::Filter { region } => region,
                         };
-                        push_safe_frame(&mut stack, sr, ctrl_u, module, policy)?;
+                        push_safe_frame(&mut stack, sr, ctrl_u, module, policy, alloc)?;
                     }
                 }
 
                 NodeKind::Map { body_region, .. } => {
-                    push_safe_frame(&mut stack, body_region, ctrl_u, module, policy)?;
+                    push_safe_frame(&mut stack, body_region, ctrl_u, module, policy, alloc)?;
                 }
                 NodeKind::Filter { pred_region, .. } => {
-                    push_safe_frame(&mut stack, pred_region, ctrl_u, module, policy)?;
+                    push_safe_frame(&mut stack, pred_region, ctrl_u, module, policy, alloc)?;
                 }
 
                 NodeKind::ConstI32(_)
@@ -3111,17 +3119,18 @@ fn push_safe_frame(
     ctrl_uniformity: Uniformity,
     module: &AirGpuModule,
     policy: GpuSafetyPolicy,
-) -> Result<(), GpuAirVerifyError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), GpuAirVerifyError> {
     if stack.len() >= MAX_REGION_DEPTH {
         return Err(GpuAirVerifyError::NestingTooDeep { limit: MAX_REGION_DEPTH });
     }
     if policy.require_pod {
         for &p in module.region_params(region) {
-            check_val_pod(module, region, p)?;
+            check_val_pod(module, region, p, alloc)?;
         }
     }
     stack
-        .try_push(SafeGpuFrame { region, next_node: 0, ctrl_uniformity })
+        .try_push(SafeGpuFrame { region, next_node: 0, ctrl_uniformity }, alloc)
         .map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
     Ok(())
 }
@@ -3130,11 +3139,12 @@ fn check_val_pod(
     module: &AirGpuModule,
     region: RegionId,
     val: ValId,
-) -> Result<(), GpuAirVerifyError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), GpuAirVerifyError> {
     let mut ty = module.val_ty(val).ok_or(GpuAirVerifyError::OutOfScopeValue { region, val })?;
     let mut seen = LinearGuard::new(CompactVec::<bool>::new(), |v| v.drop_with(alloc));
     if matches!(ty, AirGpuTy::Tuple { .. }) {
-        seen.try_resize(module.type_pool.len(), false).map_err(GpuAirVerifyError::ScratchAllocation)?;
+        seen.try_resize(module.type_pool.len(), false, alloc).map_err(GpuAirVerifyError::ScratchAllocation)?;
     }
     let mut stack = [RangeU32::EMPTY; MAX_REGION_DEPTH];
     let mut depth = 0usize;
@@ -3280,7 +3290,7 @@ fn constant_tensor_load_checks_logical_extent() {
 
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         for index in [5, 6, u32::MAX] {
             let mut m = AirGpuModule::new();
             let u = Uniformity::Uniform;
@@ -3293,21 +3303,24 @@ fn constant_tensor_load_checks_logical_extent() {
             };
             let root = m.create_region(
                 RegionKind::FuncRoot, &[(tensor, u, pure), (AirGpuTy::State, u, pure)],
+                alloc,
             );
             let buf = m.region_params(root)[0];
             let state = m.region_params(root)[1];
             let literal = m.push_node(
                 NodeKind::ConstU32(index), pure, u, NumericPolicy::STRICT, &[(AirGpuTy::U32, u, pure)],
+                alloc,
             );
             let idx = m.node_outputs(literal)[0];
             let load = m.push_node(
                 NodeKind::Load { buf, idx, state }, read, u, NumericPolicy::STRICT,
                 &[(AirGpuTy::F32, u, pure), (AirGpuTy::State, u, read)],
+                alloc,
             );
-            m.seal_region(root, &[literal, load], &[]);
-            m.push_func("tensor_load", root, true, [1, 1, 1]);
-            assert_eq!(verify_module(&m).is_ok(), index < 6);
-            m.free();
+            m.seal_region(root, &[literal, load], &[], alloc);
+            m.push_func("tensor_load", root, true, [1, 1, 1], alloc);
+            assert_eq!(verify_module(&m, alloc).is_ok(), index < 6);
+            m.free(alloc);
         }
     }
     counting.assert_empty();
@@ -3321,25 +3334,26 @@ fn constant_integer_division_rejects_zero_and_signed_overflow() {
 
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         for op in [BinaryOp::Div, BinaryOp::Rem] {
             for divisor in [0, -1, 1] {
                 let mut m = AirGpuModule::new();
-                let root = m.create_region(RegionKind::FuncRoot, &[]);
+                let root = m.create_region(RegionKind::FuncRoot, &[], alloc);
                 let u = Uniformity::Uniform;
                 let pure = EffectMask::PURE;
                 let ports = [(AirGpuTy::I64, u, pure)];
-                let a = m.push_node(NodeKind::ConstI64(i64::MIN), pure, u, NumericPolicy::STRICT, &ports);
-                let b = m.push_node(NodeKind::ConstI64(divisor), pure, u, NumericPolicy::STRICT, &ports);
+                let a = m.push_node(NodeKind::ConstI64(i64::MIN), pure, u, NumericPolicy::STRICT, &ports, alloc);
+                let b = m.push_node(NodeKind::ConstI64(divisor), pure, u, NumericPolicy::STRICT, &ports, alloc);
                 let lhs = m.node_outputs(a)[0];
                 let rhs = m.node_outputs(b)[0];
                 let c = m.push_node(
                     NodeKind::Binary { op, lhs, rhs }, pure, u, NumericPolicy::STRICT, &ports,
+                    alloc,
                 );
-                m.seal_region(root, &[a, b, c], &[]);
-                m.push_func("division", root, true, [1, 1, 1]);
-                assert_eq!(verify_module(&m).is_ok(), divisor == 1);
-                m.free();
+                m.seal_region(root, &[a, b, c], &[], alloc);
+                m.push_func("division", root, true, [1, 1, 1], alloc);
+                assert_eq!(verify_module(&m, alloc).is_ok(), divisor == 1);
+                m.free(alloc);
             }
         }
     }
@@ -3371,40 +3385,42 @@ fn switch_cases_are_unique_at_selector_width() {
 
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         for ty in [AirGpuTy::I32, AirGpuTy::I64] {
             let mut m = AirGpuModule::new();
             let uniform = Uniformity::Uniform;
             let pure = EffectMask::PURE;
-            let root = m.create_region(RegionKind::FuncRoot, &[(ty, uniform, pure)]);
-            let first = m.create_region(RegionKind::SwitchArm, &[]);
-            let second = m.create_region(RegionKind::SwitchArm, &[]);
-            let default_region = m.create_region(RegionKind::SwitchArm, &[]);
+            let root = m.create_region(RegionKind::FuncRoot, &[(ty, uniform, pure)], alloc);
+            let first = m.create_region(RegionKind::SwitchArm, &[], alloc);
+            let second = m.create_region(RegionKind::SwitchArm, &[], alloc);
+            let default_region = m.create_region(RegionKind::SwitchArm, &[], alloc);
             for region in [first, second, default_region] {
-                m.seal_region(region, &[], &[]);
+                m.seal_region(region, &[], &[], alloc);
             }
             let arms = m.push_switch_arms(&[
                 SwitchArm { value: u64::MAX, region: first },
                 SwitchArm { value: u64::from(u32::MAX), region: second },
-            ]);
+            ],
+            alloc);
             let scrutinee = m.region_params(root)[0];
             let switch = m.push_node(
                 NodeKind::Switch { scrutinee, inputs: RangeU32::EMPTY, arms, default_region },
                 pure, uniform, NumericPolicy::STRICT, &[],
+                alloc,
             );
-            m.seal_region(root, &[switch], &[]);
-            m.push_func("cases", root, true, [1, 1, 1]);
+            m.seal_region(root, &[switch], &[], alloc);
+            m.push_func("cases", root, true, [1, 1, 1], alloc);
             if ty == AirGpuTy::I32 {
                 assert!(matches!(
-                    verify_module(&m),
+                    verify_module(&m, alloc),
                     Err(GpuAirVerifyError::TypeMismatch {
                         what: "Duplicate Switch case at scrutinee width", ..
                     })
                 ));
             } else {
-                verify_module(&m).unwrap_or_else(|e| panic!("{}", e.describe()));
+                verify_module(&m, alloc).unwrap_or_else(|e| panic!("{}", e.describe()));
             }
-            m.free();
+            m.free(alloc);
         }
     }
     counting.assert_empty();

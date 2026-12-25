@@ -115,9 +115,9 @@ impl StaticStdin {
 }
 
 impl QueryStdin for StaticStdin {
-    fn read(&mut self, out: &mut CapString) -> Result<(), CliError> using alloc: Alloc<'_> {
+    fn read(&mut self, out: &mut CapString, alloc: Alloc<'_>) -> Result<(), CliError> {
         self.reads += 1;
-        out.push_str(self.content);
+        out.push_str(self.content, alloc);
         Ok(())
     }
 }
@@ -131,7 +131,7 @@ fn stdout(cx: &Cx, out: &Out, io: &Io) -> Guarded<'static, CapString> {
     let Some(text) = io.script(|host| {
         let Ok(text) = core::str::from_utf8(&host.out) else { panic!("utf8") };
         let alloc = test_heap().alloc();
-        with alloc = alloc { guard(CapString::from_str(text), alloc) }
+        guard(CapString::from_str(text, alloc), alloc)
     }) else { panic!("stdout") };
     text
 }
@@ -256,10 +256,10 @@ fn saved_login_and_environment_route_all_repl_queries_through_single_exec_endpoi
         let mut transport = RecordingTransport::default();
         let mut stdin = StaticStdin::new("");
         for &(query, format, body) in queries {
-            let argv = with alloc = test_heap().alloc() {
-                let mut argv = Scratch::with_capacity(2 + query.len());
-                argv.extend_from_slice(&["blaze", "query"]);
-                argv.extend_from_slice(query);
+            let argv = { let alloc = test_heap().alloc();
+                let mut argv = Scratch::with_capacity(2 + query.len(), alloc);
+                argv.extend_from_slice(&["blaze", "query"], alloc);
+                argv.extend_from_slice(query, alloc);
                 args(argv.as_slice())
             };
             transport.expected = Some(ExpectedRequest { body, format });
@@ -365,9 +365,9 @@ fn file_and_stdin_inputs_and_option_validation() {
 
     // Exact 32 KiB file succeeds (leading spaces trimmed before send); 32 KiB + 1 byte is refused.
     let alloc = test_heap().alloc();
-    with alloc = alloc {
-        let mut exact = guard(Vec::from_elem(b' ', MAX_EXEC_EXPR_BYTES - "entropy()".len()), alloc);
-        exact.0.extend_from_slice(b"entropy()");
+    {
+        let mut exact = guard(Vec::from_elem(b' ', MAX_EXEC_EXPR_BYTES - "entropy()".len(), alloc), alloc);
+        exact.0.extend_from_slice(b"entropy()", alloc);
         assert_eq!(exact.0.len(), MAX_EXEC_EXPR_BYTES);
         publish("queries/exact_limit.blz", exact.0.as_slice());
     }
@@ -387,8 +387,8 @@ fn file_and_stdin_inputs_and_option_validation() {
     assert!(matches!(ok_exact, Ok(Status::OK)), "exact 32 KiB script");
     assert_eq!(transport.calls, 6);
 
-    with alloc = alloc {
-        let over = guard(Vec::from_elem(b'a', MAX_EXEC_EXPR_BYTES + 1), alloc);
+    {
+        let over = guard(Vec::from_elem(b'a', MAX_EXEC_EXPR_BYTES + 1, alloc), alloc);
         publish("queries/over_limit.blz", over.0.as_slice());
     }
 
@@ -397,15 +397,13 @@ fn file_and_stdin_inputs_and_option_validation() {
     let mut empty_stdin = StaticStdin::new("   \n\t ");
     let mut long_path = guard(CapString::new(), alloc);
     let mut deep_path = guard(CapString::new(), alloc);
-    with alloc = alloc {
-        for _ in 0..=super::MAX_PATH_BYTES / 2 {
-            long_path.0.push('é');
-        }
-        for _ in 0..super::MAX_PATH_COMPONENTS {
-            deep_path.0.push_str("a/");
-        }
-        deep_path.0.push_str("query.blz");
+    for _ in 0..=super::MAX_PATH_BYTES / 2 {
+        long_path.0.push('é', alloc);
     }
+    for _ in 0..super::MAX_PATH_COMPONENTS {
+        deep_path.0.push_str("a/", alloc);
+    }
+    deep_path.0.push_str("query.blz", alloc);
     let invalid_cases: &[&[&str]] = &[
         &["blaze", "query", "entropy()", "--file", "queries/borrow_errors.blz"],
         &["blaze", "query", "--file", "queries/over_limit.blz"],
@@ -709,23 +707,23 @@ fn response_row_limit_counts_complete_rows_only() {
         super::validate_ok_response(text.as_bytes(), format, wire, &token, test_heap().alloc()).is_ok()
     };
     let alloc = test_heap().alloc();
-    with alloc = alloc {
-        let mut tab = guard(CapString::from_str("id\n"), alloc);
-        let mut json = guard(CapString::from_str(r#"{"ok":true,"rows":["#), alloc);
+    {
+        let mut tab = guard(CapString::from_str("id\n", alloc), alloc);
+        let mut json = guard(CapString::from_str(r#"{"ok":true,"rows":["#, alloc), alloc);
         for n in 0..super::MAX_EXEC_ROWS {
-            tab.0.push_str("1\n");
+            tab.0.push_str("1\n", alloc);
             if n != 0 {
-                json.0.push(',');
+                json.0.push(',', alloc);
             }
-            json.0.push_str(r#"{"id":[1,2]}"#);
+            json.0.push_str(r#"{"id":[1,2]}"#, alloc);
         }
         let rows_end = json.0.len();
-        json.0.push_str("]}");
+        json.0.push_str("]}", alloc);
         assert!(valid(tab.as_str(), ExecOutputFormat::BlazeTab, ResponseWireFormat::BlazeTab));
         assert!(valid(json.as_str(), ExecOutputFormat::Json, ResponseWireFormat::Json));
-        tab.0.push('2');
+        tab.0.push('2', alloc);
         json.0.truncate(rows_end);
-        json.0.push_str(",0]}");
+        json.0.push_str(",0]}", alloc);
         assert!(!valid(tab.as_str(), ExecOutputFormat::BlazeTab, ResponseWireFormat::BlazeTab));
         assert!(!valid(json.as_str(), ExecOutputFormat::Json, ResponseWireFormat::Json));
     }

@@ -95,11 +95,12 @@ pub(crate) fn names_digests<C: Compress>(
     attrs: &[Attr],
     out: &mut Guarded<'_, Vec<ContentId>>,
     scratch: &mut Vec<u8>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     // The outline can outlive the scratch that batches its messages.
     let output = out.alloc();
     let additional = items.len().saturating_sub(out.len());
-    with alloc = output { out.reserve(additional) }
+    { let alloc = output; out.reserve(additional, alloc) }
     out.clear();
     scratch.clear();
     let mut ends = [0usize; BATCH + 1];
@@ -107,9 +108,9 @@ pub(crate) fn names_digests<C: Compress>(
     for (at, item) in items.iter().enumerate() {
         let calls_macros =
             item.parent.map_or(true, |parent| items.get(parent.at()).map_or(true, |owner| lowered_one_by_one(owner.detail)));
-        let mut sink = Message(|bytes: &[u8]| with alloc = alloc { scratch.extend_from_slice(bytes) });
+        let mut sink = Message(|bytes: &[u8]| { scratch.extend_from_slice(bytes, alloc) });
         if let Some(attrs) = attrs.get(item.attrs.to_usize()) {
-            message(&mut sink, text, edition, item, attrs, calls_macros);
+            message(&mut sink, text, edition, item, attrs, calls_macros, alloc);
         } else {
             sink.part(b"invalid attribute span").id(&item.hash);
             if let Some(source) = item.range.get(text) {
@@ -131,8 +132,8 @@ pub(crate) fn names_digests<C: Compress>(
             let mut digests = [[0u8; 32]; BATCH];
             let Some(digests) = digests.get_mut(..count) else { return };
             C::derive_many(NAMES.context_key(), inputs, digests);
-            with alloc = output {
-                out.extend_from_iter(digests.iter().map(|digest| ContentId(*digest)));
+            { let alloc = output;
+                out.extend_from_iter(digests.iter().map(|digest| ContentId(*digest)), alloc);
             }
             scratch.clear();
             count = 0;
@@ -179,12 +180,13 @@ pub fn names_digest(
     item: &Item,
     attrs: &[Attr],
     calls_macros: bool,
-) -> ContentId using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> ContentId {
     let mut hasher = blaze_ids::Hasher::of(&NAMES);
     let mut sink = Message(|bytes: &[u8]| {
         hasher.update(bytes);
     });
-    message(&mut sink, text, edition, item, attrs, calls_macros);
+    message(&mut sink, text, edition, item, attrs, calls_macros, alloc);
     hasher.finish()
 }
 
@@ -197,7 +199,8 @@ fn message(
     item: &Item,
     attrs: &[Attr],
     calls_macros: bool,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     let Some(source) = item.range.get(text) else {
         sink.part(b"invalid item range").id(&item.hash);
         return;
@@ -254,7 +257,8 @@ fn message(
                 whole |=
                     crate::nested::digest_body_blocks(source, &mut |bytes| {
                         sink.part(bytes);
-                    });
+                    },
+                    alloc);
             }
         }
         ItemDetail::Struct => {

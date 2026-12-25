@@ -55,6 +55,7 @@ const MAX_REMOTE_FETCH_POLLS: usize = 10_000;
 /// Maximum unique temporary-file allocation retries on `AlreadyExists`.
 const MAX_TMP_ATTEMPTS: usize = 64;
 
+#[derive(Clone, Copy)]
 enum EnsureIgnore {
     RemoveTempFile,
     StatusStderrLine,
@@ -500,7 +501,7 @@ fn render_missing_toolchain_fix_box(
     ];
     let options = if include_unset_env { &options[..] } else { &options[..1] };
     let mut rendered = guarded::guard(blaze_own::cap::String::new(), alloc);
-    with alloc = alloc { fix_box(&mut rendered.0, &FixBox { title: "fix", options }, caps); }
+    fix_box(&mut rendered.0, &FixBox { title: "fix", options }, caps, alloc);
     String::from(rendered.as_str().trim_end_matches('\n'))
 }
 

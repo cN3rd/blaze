@@ -131,9 +131,9 @@ pub fn parse_pre_dash_selection(
         return Ok(None);
     }
     let erased = blaze_own::Erased::new(frame);
-    let mut argv = with alloc = erased.handle() { Scratch::new() };
-    with alloc = erased.handle() {
-        argv.try_extend_from_iter(args.each().skip(1).take_while(|word| *word != "--"))
+    let mut argv = { let alloc = erased.handle(); Scratch::new(alloc) };
+    { let alloc = erased.handle();
+        argv.try_extend_from_iter(args.each().skip(1).take_while(|word| *word != "--"), alloc)
             .map_err(|why| TestArgsError::Text {
                 what: match why {
                     blaze_own::AllocFailure::CapacityOverflow { .. } => "the test selection argument count exceeds the address space",
@@ -346,7 +346,7 @@ fn once<'w, T>(slot: &mut Option<T>, value: T, flag: &'static str) -> Result<(),
 pub fn parse<'w, 'a>(words: &'w [&'w str], alloc: Alloc<'a>) -> Result<TestArgs<'w, 'a>, TestWordError<'w>> {
     let mut filter: Option<&'w str> = None;
     let mut exact = false;
-    let mut skip = with alloc = alloc { Scratch::new() };
+    let mut skip = { Scratch::new(alloc) };
     let (mut only_ignored, mut include_ignored) = (false, false);
     let (mut fail_fast, mut no_fail_fast) = (false, false);
     let (mut benches, mut run_all, mut list, mut nocapture) = (false, false, false, false);
@@ -378,8 +378,8 @@ pub fn parse<'w, 'a>(words: &'w [&'w str], alloc: Alloc<'a>) -> Result<TestArgs<
                     if text.is_empty() {
                         return Err(TestWordError::MissingValue { flag: "--skip" });
                     }
-                    with alloc = alloc {
-                        skip.push(text);
+                    {
+                        skip.push(text, alloc);
                     }
                 } else if let Some(text) = value(&mut rest, word, "--format")? {
                     let chosen = match text {

@@ -14,7 +14,7 @@ use crate::ids::ix8;
 
 /// What a column holds.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Role {
+pub(crate) enum Role {
     /// Always 0.
     None,
     /// A number that is part of the kind's identity.
@@ -29,7 +29,7 @@ pub enum Role {
 
 /// One kind's columns.
 #[derive(Clone, Copy, Debug)]
-pub struct Desc {
+pub(crate) struct Desc {
     pub a: Role,
     pub b: Role,
     /// The children are under one more binder (a fn pointer's signature, an existential
@@ -48,170 +48,170 @@ impl Desc {
 }
 
 /// Type and predicate kinds (the type arena).
-pub mod ty {
-    pub const BOOL: u8 = 0;
-    pub const CHAR: u8 = 1;
+pub(crate) mod ty {
+    pub(crate) const BOOL: u8 = 0;
+    pub(crate) const CHAR: u8 = 1;
     /// `a`: an `IntTy` code.
-    pub const INT: u8 = 2;
+    pub(crate) const INT: u8 = 2;
     /// `a`: a `UintTy` code.
-    pub const UINT: u8 = 3;
+    pub(crate) const UINT: u8 = 3;
     /// `a`: a `FloatTy` code.
-    pub const FLOAT: u8 = 4;
-    pub const STR: u8 = 5;
-    pub const NEVER: u8 = 6;
+    pub(crate) const FLOAT: u8 = 4;
+    pub(crate) const STR: u8 = 5;
+    pub(crate) const NEVER: u8 = 6;
     /// `a`: the ADT; `b`: its arguments (a list).
-    pub const ADT: u8 = 7;
+    pub(crate) const ADT: u8 = 7;
     /// `a`: the extern type.
-    pub const FOREIGN: u8 = 8;
+    pub(crate) const FOREIGN: u8 = 8;
     /// `a`: the element type; `b`: the length (a const).
-    pub const ARRAY: u8 = 9;
+    pub(crate) const ARRAY: u8 = 9;
     /// `a`: the element type.
-    pub const SLICE: u8 = 10;
+    pub(crate) const SLICE: u8 = 10;
     /// `*const a`.
-    pub const PTR: u8 = 11;
+    pub(crate) const PTR: u8 = 11;
     /// `*mut a`.
-    pub const PTR_MUT: u8 = 12;
+    pub(crate) const PTR_MUT: u8 = 12;
     /// `&b a`.
-    pub const REF: u8 = 13;
+    pub(crate) const REF: u8 = 13;
     /// `&b mut a`.
-    pub const REF_MUT: u8 = 14;
+    pub(crate) const REF_MUT: u8 = 14;
     /// `a`: the fn item; `b`: its arguments.
-    pub const FN_DEF: u8 = 15;
+    pub(crate) const FN_DEF: u8 = 15;
     /// `a`: the signature (a list: inputs, then the output), under a binder; `b`: the header
     /// (`FnHeader::bits`).
-    pub const FN_PTR: u8 = 16;
+    pub(crate) const FN_PTR: u8 = 16;
     /// `a`: the predicates (a list of `EX_*` rows, each a binder); `b`: the region.
-    pub const DYNAMIC: u8 = 17;
+    pub(crate) const DYNAMIC: u8 = 17;
     /// `a`: the closure; `b`: its arguments (rustc's closure args: parent's, kind, signature,
     /// upvars).
-    pub const CLOSURE: u8 = 18;
-    pub const CORO_CLOSURE: u8 = 19;
-    pub const COROUTINE: u8 = 20;
-    pub const CORO_WITNESS: u8 = 21;
+    pub(crate) const CLOSURE: u8 = 18;
+    pub(crate) const CORO_CLOSURE: u8 = 19;
+    pub(crate) const COROUTINE: u8 = 20;
+    pub(crate) const CORO_WITNESS: u8 = 21;
     /// `a`: the fields (a list).
-    pub const TUPLE: u8 = 22;
+    pub(crate) const TUPLE: u8 = 22;
     /// Aliases not known to be rigid: `a` the associated item, impl item, opaque or type
     /// alias; `b` the arguments. Relating one registers a projection goal.
-    pub const PROJECTION: u8 = 23;
-    pub const INHERENT: u8 = 24;
-    pub const OPAQUE: u8 = 25;
-    pub const FREE: u8 = 26;
+    pub(crate) const PROJECTION: u8 = 23;
+    pub(crate) const INHERENT: u8 = 24;
+    pub(crate) const OPAQUE: u8 = 25;
+    pub(crate) const FREE: u8 = 26;
     /// The same four, known rigid (the fork's `IsRigid::Yes`): related structurally.
-    pub const RIGID_PROJECTION: u8 = 27;
-    pub const RIGID_INHERENT: u8 = 28;
-    pub const RIGID_OPAQUE: u8 = 29;
-    pub const RIGID_FREE: u8 = 30;
+    pub(crate) const RIGID_PROJECTION: u8 = 27;
+    pub(crate) const RIGID_INHERENT: u8 = 28;
+    pub(crate) const RIGID_OPAQUE: u8 = 29;
+    pub(crate) const RIGID_FREE: u8 = 30;
     /// `a`: the parameter's index in the item's generics (parents first).
-    pub const PARAM: u8 = 31;
+    pub(crate) const PARAM: u8 = 31;
     /// `a`: the De Bruijn index; `b`: the variable.
-    pub const BOUND: u8 = 32;
+    pub(crate) const BOUND: u8 = 32;
     /// `a`: the canonical variable.
-    pub const CANONICAL: u8 = 33;
+    pub(crate) const CANONICAL: u8 = 33;
     /// `a`: the universe; `b`: the variable.
-    pub const PLACEHOLDER: u8 = 34;
+    pub(crate) const PLACEHOLDER: u8 = 34;
     /// `a`: the variable.
-    pub const TY_VAR: u8 = 35;
-    pub const INT_VAR: u8 = 36;
-    pub const FLOAT_VAR: u8 = 37;
-    pub const ERROR: u8 = 38;
+    pub(crate) const TY_VAR: u8 = 35;
+    pub(crate) const INT_VAR: u8 = 36;
+    pub(crate) const FLOAT_VAR: u8 = 37;
+    pub(crate) const ERROR: u8 = 38;
     /// A pattern type `a is ..` (typeck.md "Pattern types"): `a` the base; `b` its valid
     /// values, a list of const values in pairs, `start ..= end` each, canonical (sorted,
     /// merged, `start > end` wrapping).
-    pub const PAT: u8 = 39;
+    pub(crate) const PAT: u8 = 39;
 
     /// `dyn` predicates. `a`: the trait; `b`: its arguments without `Self`.
-    pub const EX_TRAIT: u8 = 40;
+    pub(crate) const EX_TRAIT: u8 = 40;
     /// `a`: the associated item; `b`: its arguments without `Self`, then the term last.
-    pub const EX_PROJECTION: u8 = 41;
+    pub(crate) const EX_PROJECTION: u8 = 41;
     /// `a`: the auto trait.
-    pub const EX_AUTO: u8 = 42;
+    pub(crate) const EX_AUTO: u8 = 42;
     /// A structural record: `a` the sorted field types (a list); `b` the schema hash (a scalar).
-    pub const RECORD: u8 = 43;
+    pub(crate) const RECORD: u8 = 43;
     /// A structural tagged union: `a` the canonical member types (a list).
-    pub const UNION: u8 = 44;
+    pub(crate) const UNION: u8 = 44;
     /// A sub-byte or arbitrary-width integer (`u1..u7`, `i1..i7`, `u9..u127`, `i9..i127`):
     /// `a` is [`crate::SubByteInt::code`].
-    pub const SUB_BYTE_INT: u8 = 45;
+    pub(crate) const SUB_BYTE_INT: u8 = 45;
     /// A quantized small float (`bf16`, `f8e4m3`, `f8e5m2`; `f16` stays `ty::FLOAT`):
     /// `a` is [`crate::SmallFloat::code`].
-    pub const SMALL_FLOAT: u8 = 46;
+    pub(crate) const SMALL_FLOAT: u8 = 46;
     /// `&b out a`: write-only definite-initialization output reference.
-    pub const OUT_REF: u8 = 47;
+    pub(crate) const OUT_REF: u8 = 47;
 
     /// Predicates. `a`: the trait; `b`: its arguments, `Self` first.
-    pub const P_TRAIT: u8 = 48;
+    pub(crate) const P_TRAIT: u8 = 48;
     /// A negative trait predicate (`T: !Trait`).
-    pub const P_NOT_TRAIT: u8 = 49;
+    pub(crate) const P_NOT_TRAIT: u8 = 49;
     /// `a`: the alias (a type); `b`: the term.
-    pub const P_PROJECTION: u8 = 50;
+    pub(crate) const P_PROJECTION: u8 = 50;
     /// `a: b` of regions.
-    pub const P_REGION_OUTLIVES: u8 = 51;
+    pub(crate) const P_REGION_OUTLIVES: u8 = 51;
     /// `a: b`, a type and a region.
-    pub const P_TYPE_OUTLIVES: u8 = 52;
+    pub(crate) const P_TYPE_OUTLIVES: u8 = 52;
     /// `a` (any argument) is well formed.
-    pub const P_WELL_FORMED: u8 = 53;
+    pub(crate) const P_WELL_FORMED: u8 = 53;
     /// The const `a` has the type `b`.
-    pub const P_CONST_HAS_TYPE: u8 = 54;
-    pub const P_CONST_EVALUATABLE: u8 = 55;
+    pub(crate) const P_CONST_HAS_TYPE: u8 = 54;
+    pub(crate) const P_CONST_EVALUATABLE: u8 = 55;
     /// `a <: b`.
-    pub const P_SUBTYPE: u8 = 56;
+    pub(crate) const P_SUBTYPE: u8 = 56;
     /// `a` coerces to `b`.
-    pub const P_COERCE: u8 = 57;
+    pub(crate) const P_COERCE: u8 = 57;
     /// `a == b` where one is an alias.
-    pub const P_ALIAS_EQ: u8 = 58;
+    pub(crate) const P_ALIAS_EQ: u8 = 58;
     /// `a <: b` where one is an alias.
-    pub const P_ALIAS_SUB: u8 = 59;
+    pub(crate) const P_ALIAS_SUB: u8 = 59;
     /// The trait `a` is dyn-compatible.
-    pub const P_DYN_COMPATIBLE: u8 = 60;
+    pub(crate) const P_DYN_COMPATIBLE: u8 = 60;
     /// The alias `a` normalizes to the term `b`.
-    pub const P_NORMALIZES_TO: u8 = 61;
+    pub(crate) const P_NORMALIZES_TO: u8 = 61;
     /// The consts `a` and `b` are equal (one unevaluated).
-    pub const P_CONST_EQUATE: u8 = 62;
-    pub const P_AMBIGUOUS: u8 = 63;
+    pub(crate) const P_CONST_EQUATE: u8 = 62;
+    pub(crate) const P_AMBIGUOUS: u8 = 63;
 
-    pub const COUNT: usize = 64;
+    pub(crate) const COUNT: usize = 64;
 }
 
 /// Region kinds.
-pub mod re {
+pub(crate) mod re {
     /// `a`: the parameter's index.
-    pub const EARLY_PARAM: u8 = 0;
+    pub(crate) const EARLY_PARAM: u8 = 0;
     /// `a`: the De Bruijn index; `b`: the variable.
-    pub const BOUND: u8 = 1;
+    pub(crate) const BOUND: u8 = 1;
     /// `a`: the item whose late-bound region it is; `b`: the variable.
-    pub const LATE_PARAM: u8 = 2;
-    pub const STATIC: u8 = 3;
+    pub(crate) const LATE_PARAM: u8 = 2;
+    pub(crate) const STATIC: u8 = 3;
     /// `a`: the variable.
-    pub const VAR: u8 = 4;
+    pub(crate) const VAR: u8 = 4;
     /// `a`: the universe; `b`: the variable.
-    pub const PLACEHOLDER: u8 = 5;
-    pub const ERASED: u8 = 6;
-    pub const ERROR: u8 = 7;
+    pub(crate) const PLACEHOLDER: u8 = 5;
+    pub(crate) const ERASED: u8 = 6;
+    pub(crate) const ERROR: u8 = 7;
     /// `a`: the canonical variable.
-    pub const CANONICAL: u8 = 8;
+    pub(crate) const CANONICAL: u8 = 8;
 
-    pub const COUNT: usize = 9;
+    pub(crate) const COUNT: usize = 9;
 }
 
 /// Const kinds.
-pub mod ct {
+pub(crate) mod ct {
     /// `a`: the parameter's index.
-    pub const PARAM: u8 = 0;
+    pub(crate) const PARAM: u8 = 0;
     /// `a`: the variable.
-    pub const VAR: u8 = 1;
+    pub(crate) const VAR: u8 = 1;
     /// `a`: the De Bruijn index; `b`: the variable.
-    pub const BOUND: u8 = 2;
+    pub(crate) const BOUND: u8 = 2;
     /// `a`: the universe; `b`: the variable.
-    pub const PLACEHOLDER: u8 = 3;
+    pub(crate) const PLACEHOLDER: u8 = 3;
     /// `a`: the type; `b`: the value, in the scalar column.
-    pub const VALUE: u8 = 4;
+    pub(crate) const VALUE: u8 = 4;
     /// `a`: the const item or anonymous const; `b`: its arguments.
-    pub const UNEVALUATED: u8 = 5;
-    pub const ERROR: u8 = 6;
+    pub(crate) const UNEVALUATED: u8 = 5;
+    pub(crate) const ERROR: u8 = 6;
     /// `a`: the canonical variable.
-    pub const CANONICAL: u8 = 7;
+    pub(crate) const CANONICAL: u8 = 7;
 
-    pub const COUNT: usize = 8;
+    pub(crate) const COUNT: usize = 8;
 }
 
 const fn ty_desc(kind: u8) -> Desc {
@@ -332,27 +332,27 @@ pub(crate) fn valid(tag: u32, kind: u8) -> bool {
 }
 
 /// Whether `kind` is a predicate kind.
-pub const fn is_pred(kind: u8) -> bool {
+pub(crate) const fn is_pred(kind: u8) -> bool {
     kind >= ty::P_TRAIT && kind <= ty::P_AMBIGUOUS
 }
 
 /// Whether `kind` is an existential predicate of a `dyn` (`ExTrait`, `ExProjection`, `ExAuto`).
-pub const fn is_existential(kind: u8) -> bool {
+pub(crate) const fn is_existential(kind: u8) -> bool {
     kind >= ty::EX_TRAIT && kind <= ty::EX_AUTO
 }
 
 /// Whether `kind` is an alias not known to be rigid.
-pub const fn is_unnormalized_alias(kind: u8) -> bool {
+pub(crate) const fn is_unnormalized_alias(kind: u8) -> bool {
     kind >= ty::PROJECTION && kind <= ty::FREE
 }
 
 /// Whether `kind` is an alias of any kind.
-pub const fn is_alias(kind: u8) -> bool {
+pub(crate) const fn is_alias(kind: u8) -> bool {
     kind >= ty::PROJECTION && kind <= ty::RIGID_FREE
 }
 
 /// Whether `kind` is an inference variable.
-pub const fn is_infer(kind: u8) -> bool {
+pub(crate) const fn is_infer(kind: u8) -> bool {
     kind >= ty::TY_VAR && kind <= ty::FLOAT_VAR
 }
 

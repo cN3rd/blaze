@@ -39,19 +39,19 @@ use crate::world::{Def, World};
 
 /// Root place identifier for a local variable whose partial views are tracked at call sites.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub struct BasePlaceId(pub u32);
+pub(crate) struct BasePlaceId(pub u32);
 
 impl BasePlaceId {
     /// Constructs a [`BasePlaceId`] from a body local [`PatId`].
     #[inline]
-    pub const fn of_pat(pat: PatId) -> Self {
+    pub(crate) const fn of_pat(pat: PatId) -> Self {
         Self(pat.0)
     }
 }
 
 /// Typed diagnostic emitted when a partial-borrow view access, narrowing, or call fails verification.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum ViewCheckError {
+pub(crate) enum ViewCheckError {
     Allocation(crate::AllocationCause),
     /// Accessed field `field` is outside the view's permitted [`FieldSet`].
     FieldOutsideView { field: u16, allowed: FieldSet },
@@ -99,7 +99,7 @@ impl core::error::Error for ViewCheckError {}
 /// Checks that accessing `field` with permission `access` (`ViewMut::Shared` read or
 /// `ViewMut::Mut` write/mut-borrow) is legal through `view`.
 #[inline]
-pub const fn check_view_field_access(
+pub(crate) const fn check_view_field_access(
     view: &PlaceViewTy,
     field: u16,
     access: ViewMut,
@@ -115,7 +115,7 @@ pub const fn check_view_field_access(
 
 /// One view-typed argument passed at a call site.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct ViewCallArg {
+pub(crate) struct ViewCallArg {
     /// Zero-based parameter index in the callee signature.
     pub param_idx: u16,
     /// Root place being borrowed by this argument.
@@ -132,7 +132,7 @@ pub struct ViewCallArg {
 ///    auto-narrowing `&mut S` (`FieldSet::ALL`) to any `&mut S.{...}` or `&S.{...}`).
 /// 2. Checks that every pair of arguments borrowing the same `base_place` is non-conflicting
 ///    under [`PlaceViewTy::conflicts_with`].
-pub fn check_view_call_args(args: &[ViewCallArg]) -> Result<(), ViewCheckError> {
+pub(crate) fn check_view_call_args(args: &[ViewCallArg]) -> Result<(), ViewCheckError> {
     // Pass 1: validate narrowing / auto-narrowing for every argument.
     for arg in args {
         if !arg.caller_view.can_narrow_to(&arg.target_view) {
@@ -164,7 +164,7 @@ pub fn check_view_call_args(args: &[ViewCallArg]) -> Result<(), ViewCheckError> 
 
 /// Lexical checkpoint returned by [`ViewScope::push_scope`] and restored by [`ViewScope::pop_scope`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct ViewScopeMark(usize);
+pub(crate) struct ViewScopeMark(usize);
 
 #[derive(Clone, Copy, Debug)]
 struct ViewBinding {
@@ -174,7 +174,7 @@ struct ViewBinding {
 
 /// Call-site target descriptor referencing a local bound inside a [`ViewScope`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct ScopedCallArg {
+pub(crate) struct ScopedCallArg {
     pub param_idx: u16,
     pub base_place: BasePlaceId,
     pub target_view: PlaceViewTy,
@@ -187,7 +187,7 @@ pub struct ScopedCallArg {
 /// multi-argument partial-borrow calls.
 #[derive(Debug)]
 #[blaze::linear]
-pub struct ViewScope {
+pub(crate) struct ViewScope {
     bindings: cap::Vec<ViewBinding>,
 }
 
@@ -200,45 +200,45 @@ impl DropWith<Alloc<'_>> for ViewScope {
 impl ViewScope {
     /// Creates an empty view scope.
     #[inline]
-    pub const fn new() -> Self {
+    pub(crate) const fn new() -> Self {
         Self { bindings: cap::Vec::new() }
     }
 
     /// Opens a nested lexical scope checkpoint.
     #[inline]
-    pub fn push_scope(&self) -> ViewScopeMark {
+    pub(crate) fn push_scope(&self) -> ViewScopeMark {
         ViewScopeMark(self.bindings.len())
     }
 
     /// Closes a lexical scope checkpoint, discarding bindings pushed since `mark`.
     #[inline]
-    pub fn pop_scope(&mut self, mark: ViewScopeMark) {
+    pub(crate) fn pop_scope(&mut self, mark: ViewScopeMark) {
         self.bindings.truncate(mark.0);
     }
 
     /// Binds `place` to partial view `view` in the current lexical scope (shadowing any outer binding).
     #[inline]
-    pub fn bind_place(&mut self, place: BasePlaceId, view: PlaceViewTy) -> Result<(), ViewCheckError> using alloc: Alloc<'_> {
-        self.bindings.try_push(ViewBinding { place, view }).map_err(|r| ViewCheckError::Allocation(r.why.into()))
+    pub(crate) fn bind_place(&mut self, place: BasePlaceId, view: PlaceViewTy, alloc: Alloc<'_>) -> Result<(), ViewCheckError> {
+        self.bindings.try_push(ViewBinding { place, view }, alloc).map_err(|r| ViewCheckError::Allocation(r.why.into()))
     }
 
     /// Binds `place` to a whole mutable struct `&mut S` (`FieldSet::ALL`), enabling automatic
     /// narrowing to any `&mut S.{...}` or `&S.{...}` at call sites.
     #[inline]
-    pub fn bind_whole_mut(&mut self, place: BasePlaceId, struct_id: u32) -> Result<(), ViewCheckError> using alloc: Alloc<'_> {
-        self.bind_place(place, PlaceViewTy::whole_mut(struct_id))
+    pub(crate) fn bind_whole_mut(&mut self, place: BasePlaceId, struct_id: u32, alloc: Alloc<'_>) -> Result<(), ViewCheckError> {
+        self.bind_place(place, PlaceViewTy::whole_mut(struct_id), alloc)
     }
 
     /// Binds `place` to a whole shared struct `&S` (`FieldSet::ALL`), enabling automatic
     /// narrowing to any `&S.{...}` at call sites.
     #[inline]
-    pub fn bind_whole_shared(&mut self, place: BasePlaceId, struct_id: u32) -> Result<(), ViewCheckError> using alloc: Alloc<'_> {
-        self.bind_place(place, PlaceViewTy::whole_shared(struct_id))
+    pub(crate) fn bind_whole_shared(&mut self, place: BasePlaceId, struct_id: u32, alloc: Alloc<'_>) -> Result<(), ViewCheckError> {
+        self.bind_place(place, PlaceViewTy::whole_shared(struct_id), alloc)
     }
 
     /// Looks up the innermost active [`PlaceViewTy`] for `place`.
     #[inline]
-    pub fn lookup(&self, place: BasePlaceId) -> Option<PlaceViewTy> {
+    pub(crate) fn lookup(&self, place: BasePlaceId) -> Option<PlaceViewTy> {
         for entry in self.bindings.as_slice().iter().rev() {
             if entry.place == place {
                 return Some(entry.view);
@@ -248,7 +248,7 @@ impl ViewScope {
     }
 
     /// Verifies a direct field read (`ViewMut::Shared`) or write (`ViewMut::Mut`) on `place.field`.
-    pub fn check_field_access(
+    pub(crate) fn check_field_access(
         &self,
         place: BasePlaceId,
         field: u16,
@@ -261,7 +261,7 @@ impl ViewScope {
     }
 
     /// Verifies that `place` can be narrowed/reborrowed to `target`, returning `target` on success.
-    pub fn check_narrow(
+    pub(crate) fn check_narrow(
         &self,
         place: BasePlaceId,
         target: PlaceViewTy,
@@ -277,13 +277,14 @@ impl ViewScope {
 
     /// Splits `place`'s active view into two disjoint sub-views bound to `left_place` and
     /// `right_place` in the current scope (`left` gets `left_fields`, `right` gets the remainder).
-    pub fn split_place(
+    pub(crate) fn split_place(
         &mut self,
         place: BasePlaceId,
         left_place: BasePlaceId,
         left_fields: FieldSet,
         right_place: BasePlaceId,
-    ) -> Result<(PlaceViewTy, PlaceViewTy), ViewCheckError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(PlaceViewTy, PlaceViewTy), ViewCheckError> {
         let Some(have) = self.lookup(place) else {
             return Err(ViewCheckError::InvalidNarrowing {
                 have: PlaceViewTy::shared(0, FieldSet::EMPTY),
@@ -300,13 +301,14 @@ impl ViewScope {
         self.bindings.try_extend_from_slice(&[
             ViewBinding { place: left_place, view: left },
             ViewBinding { place: right_place, view: right },
-        ]).map_err(|cause| ViewCheckError::Allocation(cause.into()))?;
+        ],
+        alloc).map_err(|cause| ViewCheckError::Allocation(cause.into()))?;
         Ok((left, right))
     }
 
     /// Checks a call site whose arguments borrow places tracked in `self`, verifying auto-narrowing
     /// and pairwise non-conflict across all arguments using `scratch` for staging.
-    pub fn check_call(
+    pub(crate) fn check_call(
         &self,
         call_args: &[ScopedCallArg],
         scratch: Alloc<'_>,
@@ -322,7 +324,7 @@ impl ViewScope {
                 caller_view,
                 target_view: arg.target_view,
             };
-            with alloc = scratch { staged.try_push(staged_arg) }
+            ({ let alloc = scratch; staged.try_push(staged_arg, alloc) })
                 .map_err(|r| ViewCheckError::Allocation(r.why.into()))?;
         }
         check_view_call_args(staged.as_slice())
@@ -521,7 +523,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let n = self.body.exprs.len();
         let mut consumed_local_use = crate::scratch_vec::<bool>(self.alloc);
         if !bindings.is_empty() {
-            with alloc = self.alloc { consumed_local_use.try_resize(n, false) }.map_err(table_alloc)?;
+            ({ let alloc = self.alloc; consumed_local_use.try_resize(n, false, alloc) }).map_err(table_alloc)?;
         }
         let mark_chain = |body: &BodyView<'_>, start: ExprId, flags: &mut [bool]| {
             if flags.is_empty() {
@@ -541,7 +543,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         if !bindings.is_empty() {
             // Compute mutable-place expressions using `mut_places::mutable_roots`.
             let mut mutable = crate::scratch_vec::<u8>(self.alloc);
-            with alloc = self.alloc { mutable.try_resize(n, MUT_UNUSED) }.map_err(table_alloc)?;
+            ({ let alloc = self.alloc; mutable.try_resize(n, MUT_UNUSED, alloc) }).map_err(table_alloc)?;
             let mut roots = crate::scratch_vec::<ExprId>(self.alloc);
             self.mutable_roots(&mut roots)?;
             while let Some(root) = roots.pop() {
@@ -672,7 +674,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
                 for &inp in sig.inputs {
                     let is_mut_ref = matches!(sig.types.node(inp)?, PNode::Ref(Mutbl::Mut, _));
-                    with alloc = self.alloc { formal_mut.try_push(is_mut_ref) }.map_err(|r| table_alloc(r.why))?;
+                    ({ let alloc = self.alloc; formal_mut.try_push(is_mut_ref, alloc) }).map_err(|r| table_alloc(r.why))?;
                 }
             }
             if bindings.is_empty() && want_views.is_empty() {
@@ -758,7 +760,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     }
                 }
 
-                with alloc = self.alloc { call_views.try_push((root_pat, arg_expr, want, adt_key, struct_ty)) }
+                ({ let alloc = self.alloc; call_views.try_push((root_pat, arg_expr, want, adt_key, struct_ty), alloc) })
                     .map_err(|r| table_alloc(r.why))?;
             }
 
@@ -1135,7 +1137,7 @@ mod tests {
 
         // Caller holds `&mut ExportState` (`FieldSet::ALL`).
         let state = BasePlaceId::of_pat(PatId(1));
-        assert_eq!(with alloc = alloc { scope.bind_whole_mut(state, EXPORT_STATE) }, Ok(()));
+        assert_eq!({ scope.bind_whole_mut(state, EXPORT_STATE, alloc) }, Ok(()));
 
         // Callee takes:
         //   param 0: `&mut ExportState.{clobbers, heat, flags}`
@@ -1166,8 +1168,8 @@ mod tests {
         let mut callee_scope = blaze_own::LinearGuard::new(ViewScope::new(), |scope| scope.drop_with(alloc));
         let p_mut = BasePlaceId::of_pat(PatId(10));
         let p_ro = BasePlaceId::of_pat(PatId(11));
-        assert_eq!(with alloc = alloc { callee_scope.bind_place(p_mut, view_mut_sink) }, Ok(()));
-        assert_eq!(with alloc = alloc { callee_scope.bind_place(p_ro, view_ro_walk) }, Ok(()));
+        assert_eq!({ callee_scope.bind_place(p_mut, view_mut_sink, alloc) }, Ok(()));
+        assert_eq!({ callee_scope.bind_place(p_ro, view_ro_walk, alloc) }, Ok(()));
 
         assert_eq!(callee_scope.check_field_access(p_mut, F_CLOBBERS, ViewMut::Mut), Ok(()));
         assert_eq!(callee_scope.check_field_access(p_mut, F_HEAT, ViewMut::Mut), Ok(()));
@@ -1202,9 +1204,9 @@ mod tests {
         let state_b = BasePlaceId::of_pat(PatId(2));
         let ro_state = BasePlaceId::of_pat(PatId(3));
 
-        assert_eq!(with alloc = alloc { scope.bind_whole_mut(state_a, EXPORT_STATE) }, Ok(()));
-        assert_eq!(with alloc = alloc { scope.bind_whole_mut(state_b, EXPORT_STATE) }, Ok(()));
-        assert_eq!(with alloc = alloc { scope.bind_whole_shared(ro_state, EXPORT_STATE) }, Ok(()));
+        assert_eq!({ scope.bind_whole_mut(state_a, EXPORT_STATE, alloc) }, Ok(()));
+        assert_eq!({ scope.bind_whole_mut(state_b, EXPORT_STATE, alloc) }, Ok(()));
+        assert_eq!({ scope.bind_whole_shared(ro_state, EXPORT_STATE, alloc) }, Ok(()));
 
         let v_clobbers_heat = PlaceViewTy::unique(
             EXPORT_STATE,
@@ -1279,7 +1281,7 @@ mod tests {
         // 5. Partial view cannot widen to a field outside its own FieldSet.
         let mark = scope.push_scope();
         let partial = BasePlaceId::of_pat(PatId(4));
-        assert_eq!(with alloc = alloc { scope.bind_place(partial, v_clobbers_heat) }, Ok(()));
+        assert_eq!({ scope.bind_place(partial, v_clobbers_heat, alloc) }, Ok(()));
         assert_eq!(
             scope.check_narrow(partial, v_heat_flags),
             Err(ViewCheckError::InvalidNarrowing {
@@ -1293,7 +1295,7 @@ mod tests {
         // 6. Splitting a partial view in scope produces two disjoint sub-bindings.
         let left_p = BasePlaceId::of_pat(PatId(5));
         let right_p = BasePlaceId::of_pat(PatId(6));
-        let split_res = with alloc = alloc { scope.split_place(partial, left_p, FieldSet::singleton(F_CLOBBERS), right_p) };
+        let split_res = { scope.split_place(partial, left_p, FieldSet::singleton(F_CLOBBERS), right_p, alloc) };
         let Ok((left_v, right_v)) = split_res else {
             panic!("valid view split must succeed");
         };

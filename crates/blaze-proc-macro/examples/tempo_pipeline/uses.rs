@@ -17,7 +17,7 @@ use blaze_surface::Edition;
 
 /// What a name of the file is bound to by its `use` items.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Bound {
+pub(crate) enum Bound {
     /// The whole path, its segments in order (`tokio::select`).
     Path(Vec<String>),
     /// Two `use`s of the file bind the name to different paths.
@@ -26,13 +26,13 @@ pub enum Bound {
 
 /// The names the file's `use` items bind.
 #[derive(Default, Debug)]
-pub struct Uses {
+pub(crate) struct Uses {
     by_name: BTreeMap<String, Bound>,
 }
 
 impl Uses {
     /// The `use` items of `text`.
-    pub fn of(text: &str, edition: Edition, alloc: Alloc<'_>) -> Result<Uses, LexError> {
+    pub(crate) fn of(text: &str, edition: Edition, alloc: Alloc<'_>) -> Result<Uses, LexError> {
         let stream = lex(text, edition, alloc)?;
         let mut uses = Uses::default();
         let list = stream.tokens();
@@ -48,7 +48,7 @@ impl Uses {
     }
 
     /// What `name` is bound to, when a `use` of the file binds it.
-    pub fn get(&self, name: &str) -> Option<&Bound> {
+    pub(crate) fn get(&self, name: &str) -> Option<&Bound> {
         self.by_name.get(name)
     }
 

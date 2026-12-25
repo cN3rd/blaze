@@ -187,7 +187,8 @@ fn validate_lts(lts: &Lts<'_>) -> Result<(), StutterError> {
 pub fn verify_stuttering_simulation(
     impl_lts: &Lts<'_>,
     spec_lts: &Lts<'_>,
-) -> Result<StutterOutcome, StutterError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<StutterOutcome, StutterError> {
     let mut fuel = WORK_LIMIT;
     charge(&mut fuel, impl_lts.labels.len())?;
     charge(&mut fuel, spec_lts.labels.len())?;
@@ -208,42 +209,42 @@ pub fn verify_stuttering_simulation(
     // Charge the product before allocation. Each strict outer round removes a pair.
     charge(&mut fuel, pairs)?;
     let mut rel = LinearGuard::new(
-        alloc_vec(pairs).map_err(StutterError::Domain)?,
+        alloc_vec(pairs, alloc).map_err(StutterError::Domain)?,
         move |v: CompactVec<bool>| v.drop_with(alloc),
     );
     for &left in impl_lts.labels {
         for &right in spec_lts.labels {
-            rel.try_push(left == right)
+            rel.try_push(left == right, alloc)
                 .map_err(|_| StutterError::Domain(FormalError::AllocFailure))?;
         }
     }
     let mut edges = LinearGuard::new(
-        alloc_vec(spec_lts.edges.len()).map_err(StutterError::Domain)?,
+        alloc_vec(spec_lts.edges.len(), alloc).map_err(StutterError::Domain)?,
         move |v: CompactVec<(StateId, StateId)>| v.drop_with(alloc),
     );
-    edges.try_extend_from_slice(spec_lts.edges)
+    edges.try_extend_from_slice(spec_lts.edges, alloc)
         .map_err(|_| StutterError::Domain(FormalError::AllocFailure))?;
     edges.as_mut_slice().sort_unstable();
     let mut seen = LinearGuard::new(
-        CompactVec::try_from_elem(false, n_spec)
+        CompactVec::try_from_elem(false, n_spec, alloc)
             .map_err(|_| StutterError::Domain(FormalError::AllocFailure))?,
         move |v: CompactVec<bool>| v.drop_with(alloc),
     );
     let mut queue = LinearGuard::new(
-        alloc_vec(n_spec).map_err(StutterError::Domain)?,
+        alloc_vec(n_spec, alloc).map_err(StutterError::Domain)?,
         move |v: CompactVec<StateId>| v.drop_with(alloc),
     );
     let mut nodes = LinearGuard::new(
-        CompactVec::try_from_elem(RankNode::default(), n_impl)
+        CompactVec::try_from_elem(RankNode::default(), n_impl, alloc)
             .map_err(|_| StutterError::Domain(FormalError::AllocFailure))?,
         move |v: CompactVec<RankNode>| v.drop_with(alloc),
     );
     let mut dependencies = LinearGuard::new(
-        alloc_vec(impl_lts.edges.len()).map_err(StutterError::Domain)?,
+        alloc_vec(impl_lts.edges.len(), alloc).map_err(StutterError::Domain)?,
         move |v: CompactVec<(StateId, Option<NonZeroU32>)>| v.drop_with(alloc),
     );
     let mut ready = LinearGuard::new(
-        alloc_vec(n_impl).map_err(StutterError::Domain)?,
+        alloc_vec(n_impl, alloc).map_err(StutterError::Domain)?,
         move |v: CompactVec<StateId>| v.drop_with(alloc),
     );
 
@@ -267,10 +268,11 @@ pub fn verify_stuttering_simulation(
                     && !matches_path(
                         t, edges.as_slice(), source,
                         row(rel.as_slice(), d, n_spec)?, seen.as_mut_slice(), &mut queue, &mut fuel,
+                        alloc,
                     )?
                 {
                     let dst_node = nodes.as_mut_slice().get_mut(d).ok_or(overflow)?;
-                    dependencies.try_push((src, dst_node.head))
+                    dependencies.try_push((src, dst_node.head), alloc)
                         .map_err(|_| StutterError::Domain(FormalError::AllocFailure))?;
                     let end = u32::try_from(dependencies.len()).map_err(|_| overflow)?;
                     dst_node.head = Some(NonZeroU32::new(end).ok_or(overflow)?);
@@ -281,7 +283,7 @@ pub fn verify_stuttering_simulation(
             for (s, node) in nodes.as_slice().iter().enumerate() {
                 if node.pending == 0 && *rel.as_slice().get(s * n_spec + t).ok_or(overflow)? {
                     let state = StateId(u16::try_from(s).map_err(|_| overflow)?);
-                    ready.try_push(state).map_err(|_| StutterError::Domain(FormalError::AllocFailure))?;
+                    ready.try_push(state, alloc).map_err(|_| StutterError::Domain(FormalError::AllocFailure))?;
                 }
             }
             let mut cursor = 0;
@@ -299,7 +301,7 @@ pub fn verify_stuttering_simulation(
                     // Every ranked dependency chain is simple and has at most u16::MAX nodes.
                     parent.rank = parent.rank.max(node.rank + 1);
                     if parent.pending == 0 {
-                        ready.try_push(src)
+                        ready.try_push(src, alloc)
                             .map_err(|_| StutterError::Domain(FormalError::AllocFailure))?;
                     }
                 }
@@ -342,6 +344,7 @@ pub fn verify_stuttering_simulation(
                     if src == s0 && !*dest.get(t).ok_or(overflow)? && !matches_path(
                         t, edges.as_slice(), source,
                         dest, seen.as_mut_slice(), &mut queue, &mut fuel,
+                        alloc,
                     )? {
                         witness_succ = Some(dst);
                         break;
@@ -404,7 +407,8 @@ fn matches_path(
     seen: &mut [bool],
     queue: &mut CompactVec<StateId>,
     fuel: &mut u32,
-) -> Result<bool, StutterError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<bool, StutterError> {
     // The previous queue contains exactly the marked states, even on early success.
     charge(fuel, 1)?;
     let overflow = StutterError::Domain(FormalError::SizeOverflow);
@@ -414,7 +418,7 @@ fn matches_path(
     *seen.get_mut(start).ok_or(overflow)? = true;
     queue.clear();
     let first = u16::try_from(start).map_err(|_| StutterError::Domain(FormalError::SizeOverflow))?;
-    queue.try_push(StateId(first)).map_err(|_| StutterError::Domain(FormalError::AllocFailure))?;
+    queue.try_push(StateId(first), alloc).map_err(|_| StutterError::Domain(FormalError::AllocFailure))?;
     let mut head = 0;
     while let Some(&cur) = queue.as_slice().get(head) {
         head += 1;
@@ -431,7 +435,7 @@ fn matches_path(
             let marked = seen.get_mut(i).ok_or(overflow)?;
             if *source.get(i).ok_or(overflow)? && !*marked {
                 *marked = true;
-                queue.try_push(next).map_err(|_| StutterError::Domain(FormalError::AllocFailure))?;
+                queue.try_push(next, alloc).map_err(|_| StutterError::Domain(FormalError::AllocFailure))?;
             }
         }
     }

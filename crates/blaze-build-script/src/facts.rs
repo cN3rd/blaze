@@ -295,19 +295,19 @@ enum ModuleParse {
 /// `>`, `>=`, `!=`), comma- or space-separated, in single-arg (`"glib-2.0 >= 2.56"`) or
 /// split-arg (`"glib-2.0"`, `">="`, `"2.56"`) form. Newlines and malformed constraints are
 /// refused by name.
-fn pkg_config<'a>(args: &[&str]) -> Result<FactAnswer<'a>, FactRefused<'a>> using alloc: Alloc<'a> {
+fn pkg_config<'a>(args: &[&str], alloc: Alloc<'a>) -> Result<FactAnswer<'a>, FactRefused<'a>> {
     let (mut version, mut exists, mut output, mut print_errors) = (false, false, false, false);
-    let mut modules = Scratch::new();
+    let mut modules = Scratch::new(alloc);
     let mut state = ModuleParse::Ready;
     let mut last_arg = "";
 
     for &arg in args {
         if arg.chars().any(|c| c.is_control() && c != '\t') {
-            return Err(FactRefused::PkgConfigArgs { arg: GuardedString::from_str(arg) });
+            return Err(FactRefused::PkgConfigArgs { arg: GuardedString::from_str(arg, alloc) });
         }
         if arg.starts_with('-') {
             if matches!(state, ModuleParse::ExpectVersion | ModuleParse::AfterComma) {
-                return Err(FactRefused::PkgConfigArgs { arg: GuardedString::from_str(arg) });
+                return Err(FactRefused::PkgConfigArgs { arg: GuardedString::from_str(arg, alloc) });
             }
             match arg {
                 "--version" => version = true,
@@ -315,7 +315,7 @@ fn pkg_config<'a>(args: &[&str]) -> Result<FactAnswer<'a>, FactRefused<'a>> usin
                 "--libs" | "--cflags" | "--modversion" => output = true,
                 "--static" => {}
                 "--print-errors" => print_errors = true,
-                _ => return Err(FactRefused::PkgConfigArgs { arg: GuardedString::from_str(arg) }),
+                _ => return Err(FactRefused::PkgConfigArgs { arg: GuardedString::from_str(arg, alloc) }),
             }
             state = ModuleParse::Ready;
             continue;
@@ -329,7 +329,7 @@ fn pkg_config<'a>(args: &[&str]) -> Result<FactAnswer<'a>, FactRefused<'a>> usin
                 match state {
                     ModuleParse::AfterModule | ModuleParse::AfterVersion => state = ModuleParse::AfterComma,
                     ModuleParse::Ready | ModuleParse::AfterComma | ModuleParse::ExpectVersion => {
-                        return Err(FactRefused::PkgConfigArgs { arg: GuardedString::from_str(arg) });
+                        return Err(FactRefused::PkgConfigArgs { arg: GuardedString::from_str(arg, alloc) });
                     }
                 }
             }
@@ -338,24 +338,24 @@ fn pkg_config<'a>(args: &[&str]) -> Result<FactAnswer<'a>, FactRefused<'a>> usin
                 match state {
                     ModuleParse::Ready | ModuleParse::AfterComma | ModuleParse::AfterVersion => {
                         if !is_module_or_version(word) {
-                            return Err(FactRefused::PkgConfigArgs { arg: GuardedString::from_str(arg) });
+                            return Err(FactRefused::PkgConfigArgs { arg: GuardedString::from_str(arg, alloc) });
                         }
-                        modules.push(word);
+                        modules.push(word, alloc);
                         state = ModuleParse::AfterModule;
                     }
                     ModuleParse::AfterModule => {
                         if is_operator(word) {
                             state = ModuleParse::ExpectVersion;
                         } else if is_module_or_version(word) {
-                            modules.push(word);
+                            modules.push(word, alloc);
                             state = ModuleParse::AfterModule;
                         } else {
-                            return Err(FactRefused::PkgConfigArgs { arg: GuardedString::from_str(arg) });
+                            return Err(FactRefused::PkgConfigArgs { arg: GuardedString::from_str(arg, alloc) });
                         }
                     }
                     ModuleParse::ExpectVersion => {
                         if !is_module_or_version(word) {
-                            return Err(FactRefused::PkgConfigArgs { arg: GuardedString::from_str(arg) });
+                            return Err(FactRefused::PkgConfigArgs { arg: GuardedString::from_str(arg, alloc) });
                         }
                         state = ModuleParse::AfterVersion;
                     }
@@ -363,28 +363,28 @@ fn pkg_config<'a>(args: &[&str]) -> Result<FactAnswer<'a>, FactRefused<'a>> usin
             }
         }
         if !saw_token {
-            return Err(FactRefused::PkgConfigArgs { arg: GuardedString::from_str(arg) });
+            return Err(FactRefused::PkgConfigArgs { arg: GuardedString::from_str(arg, alloc) });
         }
     }
 
     if matches!(state, ModuleParse::ExpectVersion | ModuleParse::AfterComma) {
-        return Err(FactRefused::PkgConfigArgs { arg: GuardedString::from_str(last_arg) });
+        return Err(FactRefused::PkgConfigArgs { arg: GuardedString::from_str(last_arg, alloc) });
     }
     if version {
         // main.c answers `--version` before it reads any module.
-        let mut stdout = GuardedString::from_str(PKG_CONFIG_VERSION);
+        let mut stdout = GuardedString::from_str(PKG_CONFIG_VERSION, alloc);
         stdout.push('\n');
-        return Ok(FactAnswer { code: 0, stdout, stderr: GuardedString::new() });
+        return Ok(FactAnswer { code: 0, stdout, stderr: GuardedString::new(alloc) });
     }
     if modules.is_empty() {
         // main.c: with no package names (including 0-arg `pkg-config`), pkg-config always prints
         // this message to stderr (even under `--exists`) and exits 1.
-        return Ok(FactAnswer { code: 1, stdout: GuardedString::new(), stderr: GuardedString::from_str(NO_MODULES_STDERR) });
+        return Ok(FactAnswer { code: 1, stdout: GuardedString::new(alloc), stderr: GuardedString::from_str(NO_MODULES_STDERR, alloc) });
     }
     // main.c: errors are off by default for `--exists` and for no output option at all
     // (`--print-errors` turns them on), on for every output option.
     let loud = print_errors || (output && !exists);
-    let mut stderr = GuardedString::new();
+    let mut stderr = GuardedString::new(alloc);
     if loud {
         for &module in modules.iter() {
             // pkg-config 0.29.2 prints the internal_get_package diagnostic followed by
@@ -400,11 +400,11 @@ fn pkg_config<'a>(args: &[&str]) -> Result<FactAnswer<'a>, FactRefused<'a>> usin
             );
         }
     }
-    Ok(FactAnswer { code: 1, stdout: GuardedString::new(), stderr })
+    Ok(FactAnswer { code: 1, stdout: GuardedString::new(alloc), stderr })
 }
 
-fn joined<'a>(args: &[&str], by: char) -> GuardedString<'a> using alloc: Alloc<'a> {
-    let mut out = GuardedString::new();
+fn joined<'a>(args: &[&str], by: char, alloc: Alloc<'a>) -> GuardedString<'a> {
+    let mut out = GuardedString::new(alloc);
     for (at, arg) in args.iter().enumerate() {
         if at > 0 {
             out.push(by);
@@ -417,7 +417,7 @@ fn joined<'a>(args: &[&str], by: char) -> GuardedString<'a> using alloc: Alloc<'
 /// Answers a derived fact from the pins.
 pub fn answer<'a>(fact: &Fact<'_>, pins: &Pins<'_>, alloc: Alloc<'a>) -> Result<FactAnswer<'a>, FactRefused<'a>> {
     match *fact {
-        Fact::PkgConfig { args } => with alloc = alloc { pkg_config(args) },
+        Fact::PkgConfig { args } => { pkg_config(args, alloc) },
         Fact::SwVers { args } => {
             if pins.macos_product_version.is_empty() || pins.macos_build_version.is_empty() {
                 return Err(FactRefused::NoAppleUserland);
@@ -426,7 +426,7 @@ pub fn answer<'a>(fact: &Fact<'_>, pins: &Pins<'_>, alloc: Alloc<'a>) -> Result<
                 ["-productVersion"] => pins.macos_product_version,
                 ["-buildVersion"] => pins.macos_build_version,
                 ["-productName"] => MACOS_PRODUCT_NAME,
-                _ => return Err(FactRefused::SwVersArgs { args: with alloc = alloc { joined(args, ' ') } }),
+                _ => return Err(FactRefused::SwVersArgs { args: { joined(args, ' ', alloc) } }),
             };
             let mut stdout = GuardedString::from_str_in(value, alloc);
             stdout.push('\n');
@@ -467,7 +467,7 @@ pub fn answer<'a>(fact: &Fact<'_>, pins: &Pins<'_>, alloc: Alloc<'a>) -> Result<
                 Some(t) => t,
                 None => rustc_host_from_pins(pins).ok_or(FactRefused::RustcNoHost)?,
             };
-            let stdout = (with alloc = alloc { probe::target_features(eff_target) })
+            let stdout = ({ probe::target_features(eff_target, alloc) })
                 .ok_or_else(|| FactRefused::RustcTargetFeatures { target: GuardedString::from_str_in(eff_target, alloc) })?;
             Ok(FactAnswer { code: 0, stdout, stderr: GuardedString::new_in(alloc) })
         }
@@ -506,8 +506,9 @@ pub fn cc_probe_subject<'a>(
     clang: &[u8; 32],
     sdk: &[u8; 32],
     key: &crate::c_tasks_probe::ProbeKey,
-) -> GuardedString<'a> using alloc: Alloc<'a> {
-    let mut out = GuardedString::with_capacity(CC_PROBE_HEAD.len() + 4 * 65);
+    alloc: Alloc<'a>,
+) -> GuardedString<'a> {
+    let mut out = GuardedString::with_capacity(CC_PROBE_HEAD.len() + 4 * 65, alloc);
     out.push_str(CC_PROBE_HEAD);
     let mut hex = [0u8; 64];
     for bytes in [&answerer.0, clang, sdk, &key.0.0] {
@@ -538,8 +539,8 @@ pub fn parse_cc_probe_subject(subject: &str) -> Option<CcProbeSubject> {
 
 /// The fact's record subject for the script's read list (as D54's `git:` subjects): the whole
 /// question, one field per line. `pkgconf` is recorded as `pkg-config`: both are answered alike.
-pub fn subject<'a>(fact: &Fact<'_>) -> GuardedString<'a> using alloc: Alloc<'a> {
-    let mut out = GuardedString::new();
+pub fn subject<'a>(fact: &Fact<'_>, alloc: Alloc<'a>) -> GuardedString<'a> {
+    let mut out = GuardedString::new(alloc);
     match *fact {
         Fact::PkgConfig { args } => {
             out.push_str("pkg-config");

@@ -478,7 +478,8 @@ impl Lines for SymbolOnlyLines {
 pub fn build_gdb_jit_elf_object(
     entries: &[PerfMapEntry],
     arch: Arch,
-) -> Result<blaze_own::cap::Vec<u8>, JitError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<blaze_own::cap::Vec<u8>, JitError> {
     if entries.len() > MAX_GDB_JIT_BATCH {
         return Err(JitError::TooLarge {
             what: "GDB/LLDB JIT batch entries",
@@ -512,7 +513,7 @@ pub fn build_gdb_jit_elf_object(
             frames: &[],
         };
     }
-    jit_debug::object(codes, arch, &SymbolOnlyLines)
+    jit_debug::object(codes, arch, &SymbolOnlyLines, alloc)
 }
 
 /// Builds an in-memory ELF64 symbol object for a sorted slice of [`PerfMapEntry`] items and
@@ -525,9 +526,9 @@ pub fn register_gdb_jit_batch<'j>(
     arch: Arch,
     alloc: Alloc<'_>,
 ) -> Result<Registered<'j>, JitError> {
-    with alloc = alloc {
-        let elf = build_gdb_jit_elf_object(entries, arch)?;
-        jit.register(elf)
+    {
+        let elf = build_gdb_jit_elf_object(entries, arch, alloc)?;
+        jit.register(elf, alloc)
     }
 }
 
@@ -625,8 +626,8 @@ mod tests {
             PerfMapEntry::new(0x70_0200_0200, 0x200, 2, 512, "blaze::beta"),
         ];
         let alloc = blaze_own::testing::heap().alloc();
-        let elf = with alloc = alloc {
-            crate::guarded::guard(build_gdb_jit_elf_object(&entries, Arch::Arm64).expect("build ELF64 symbol object"), alloc)
+        let elf = {
+            crate::guarded::guard(build_gdb_jit_elf_object(&entries, Arch::Arm64, alloc).expect("build ELF64 symbol object"), alloc)
         };
         let elf = elf.as_slice();
         assert!(elf.len() > 64, "ELF64 object too short");

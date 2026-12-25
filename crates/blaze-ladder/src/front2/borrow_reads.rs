@@ -492,18 +492,17 @@ fn hash_clause_ty(
     h: &mut StableHasher,
     stack: &mut Vec<tc::PTy>,
     seen: &mut Map<u32, u32>,
-) using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) {
     stack.clear();
     seen.clear();
     let mut next_ord = 0u32;
-    stack.push(root);
+    stack.push(root, alloc);
     let push_list = |tys: tc::PTys<'_>, list: tc::List, stack: &mut Vec<tc::PTy>, h: &mut StableHasher| {
         if let Ok(es) = tys.list(list) {
             h.u32(u32::try_from(es.len()).unwrap_or(u32::MAX));
-            with alloc = alloc {
-                for &e in es.iter().rev() {
-                    stack.push(e);
-                }
+            for &e in es.iter().rev() {
+                stack.push(e, alloc);
             }
         } else {
             h.tag(0xfd);
@@ -515,7 +514,7 @@ fn hash_clause_ty(
             h.u32(ord);
             continue;
         }
-        seen.insert(ty.0, next_ord);
+        seen.insert(ty.0, next_ord, alloc);
         next_ord = next_ord.wrapping_add(1);
         match tys.node(ty) {
             Ok(tc::PNode::Bool) => h.tag(1),
@@ -542,35 +541,35 @@ fn hash_clause_ty(
             Ok(tc::PNode::Ptr(m, inner)) => {
                 h.tag(8);
                 h.tag(u8::from(m == tc::Mutbl::Mut));
-                stack.push(inner);
+                stack.push(inner, alloc);
             }
             Ok(tc::PNode::Ref(m, inner)) => {
                 h.tag(9);
                 h.tag(u8::from(m == tc::Mutbl::Mut));
-                stack.push(inner);
+                stack.push(inner, alloc);
             }
             Ok(tc::PNode::OutRef(inner)) => {
                 h.tag(40);
-                stack.push(inner);
+                stack.push(inner, alloc);
             }
             Ok(tc::PNode::Slice(inner)) => {
                 h.tag(10);
-                stack.push(inner);
+                stack.push(inner, alloc);
             }
             Ok(tc::PNode::Array(elem, len)) => {
                 h.tag(11);
-                stack.push(len);
-                stack.push(elem);
+                stack.push(len, alloc);
+                stack.push(elem, alloc);
             }
             Ok(tc::PNode::Pat(elem, ranges)) => {
                 h.tag(12);
                 push_list(tys, ranges, stack, h);
-                stack.push(elem);
+                stack.push(elem, alloc);
             }
             Ok(tc::PNode::ConstValue { ty: ct, bits }) => {
                 h.tag(13);
                 h.u128(bits);
-                stack.push(ct);
+                stack.push(ct, alloc);
             }
             Ok(tc::PNode::ConstParam(cp)) => {
                 h.tag(14);
@@ -636,7 +635,7 @@ fn hash_clause_ty(
                 h.tag(27);
                 h.u128(trait_.0);
                 h.u64(name.0);
-                stack.push(term);
+                stack.push(term, alloc);
                 push_list(tys, args, stack, h);
             }
             Ok(tc::PNode::ExAuto(k)) => {
@@ -652,8 +651,8 @@ fn hash_clause_ty(
             Ok(tc::PNode::Future(e, out, int)) => {
                 h.tag(30);
                 h.u32(e.0);
-                stack.push(int);
-                stack.push(out);
+                stack.push(int, alloc);
+                stack.push(out, alloc);
             }
             Ok(tc::PNode::Coroutine { owner, ordinal, args }) => {
                 h.tag(31);
@@ -691,9 +690,7 @@ pub fn clauses_read(item: u128, regions: &dyn blaze_typeck::borrow_air::RegionFa
             for cv in cls {
                 h.u32(cv.nth);
                 h.u32(cv.binders);
-                with alloc = alloc {
-                    hash_clause_ty(tys, cv.col.ty(), &mut h, &mut stack.0, &mut seen.0);
-                }
+                hash_clause_ty(tys, cv.col.ty(), &mut h, &mut stack.0, &mut seen.0, alloc);
                 h.u32(u32::try_from(cv.col.as_slice().len()).unwrap_or(u32::MAX));
                 for &r in cv.col.as_slice() {
                     region(&mut h, r);
@@ -776,7 +773,7 @@ pub fn file_borrow_reads<'a>(verdict: &mut BodyVerdict<'a>, rows: &[Read], alloc
         return;
     }
     let Ok(list) = &mut verdict.facts else { return };
-    with alloc = list.rows.get().1 { list.rows.extend_from_slice(rows); }
+    { let alloc = list.rows.get().1; list.rows.extend_from_slice(rows, alloc); }
     if let Err(why) = canonicalize(&mut list.rows) {
         verdict.facts = Err(why);
         verdict.reads = None;

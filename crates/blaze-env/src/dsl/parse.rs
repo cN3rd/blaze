@@ -91,8 +91,8 @@ impl<'a> PureBlazeEval<'a> {
                     limit: budget.max_tokens,
                 });
             }
-            with alloc = arena.alloc() {
-                tokens.append(LexTok { kind: tok.kind, text: slice, line: tok_line })?;
+            { let alloc = arena.alloc();
+                tokens.append(LexTok { kind: tok.kind, text: slice, line: tok_line }, alloc)?;
             }
         }
 
@@ -158,7 +158,7 @@ impl<'a> PureBlazeEval<'a> {
                 limit: self.budget.max_bindings,
             });
         }
-        with alloc = arena.alloc() { self.bindings.append(StrBinding { name, value }) }
+        { let alloc = arena.alloc(); self.bindings.append(StrBinding { name, value }, alloc) }
     }
 
     fn lookup_str(&self, name: &str) -> Option<&'a str> {
@@ -453,7 +453,7 @@ fn unescape_str_literal<'a>(
         } else {
             ch
         };
-        with alloc = arena.alloc() { out.try_push(decoded) }?;
+        ({ let alloc = arena.alloc(); out.try_push(decoded, alloc) })?;
     }
     arena.try_put_str(out.as_str()).map_err(EnvError::from)
 }

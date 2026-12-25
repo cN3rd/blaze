@@ -124,20 +124,21 @@ impl Drop for TokensBuilder<'_> {
 fn append_column<T: Copy>(
     column: &mut CompactVec<T>,
     values: &[T],
-) -> Result<(), BuildError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), BuildError> {
     let capacity = column.capacity();
     if capacity != 0 && values.len() > capacity - column.len() {
         let required = column.len().checked_add(values.len())
             .ok_or(BuildError::TooLarge { what: "token column length" })?;
         let doubled = capacity.saturating_mul(2).min(crate::form::at(u32::MAX));
         let mut next = LinearGuard::new(
-            CompactVec::with_capacity(required.max(doubled)),
+            CompactVec::with_capacity(required.max(doubled), alloc),
             |v: CompactVec<T>| v.drop_in_bump(),
         );
-        next.extend_from_slice(column.as_slice());
+        next.extend_from_slice(column.as_slice(), alloc);
         replace_linear(column, LinearGuard::dismiss(next)).drop_in_bump();
     }
-    column.extend_from_slice(values);
+    column.extend_from_slice(values, alloc);
     Ok(())
 }
 
@@ -183,7 +184,7 @@ impl<'b> TokensBuilder<'b> {
             .ok()
             .filter(|&index| index < MAX_TOKENS)
             .ok_or(BuildError::TooLarge { what: "contexts" })?;
-        with alloc = arena.alloc() { append_column(&mut self.nodes, &[NodeRow::of(node)])? };
+        { let alloc = arena.alloc(); append_column(&mut self.nodes, &[NodeRow::of(node)], alloc)? };
         let previous = self.node_indexes.insert(&arena, node, index);
         debug_assert!(previous.is_none());
         Ok(Ctx::of_node(index))
@@ -221,14 +222,14 @@ impl<'b> TokensBuilder<'b> {
         };
         let (tag, value) = token.origin.parts();
         let bit = self.len();
-        with alloc = arena.alloc() {
-            append_column(&mut self.words, &[token.word])?;
-            append_column(&mut self.lexeme_of, &[lexeme])?;
-            append_column(&mut self.ctxs, &[token.ctx.raw()])?;
-            append_column(&mut self.origin_values, &[value])?;
-            append_column(&mut self.origin_tags, &[tag])?;
+        { let alloc = arena.alloc();
+            append_column(&mut self.words, &[token.word], alloc)?;
+            append_column(&mut self.lexeme_of, &[lexeme], alloc)?;
+            append_column(&mut self.ctxs, &[token.ctx.raw()], alloc)?;
+            append_column(&mut self.origin_values, &[value], alloc)?;
+            append_column(&mut self.origin_tags, &[tag], alloc)?;
             if bit % 64 == 0 {
-                append_column(&mut self.joined, &[u64::from(token.joined)])?;
+                append_column(&mut self.joined, &[u64::from(token.joined)], alloc)?;
             } else if token.joined {
                 let Some(word) = self.joined.last_mut() else {
                     unreachable!("the first token of every 64 starts a joined word");
@@ -256,7 +257,7 @@ impl<'b> TokensBuilder<'b> {
                 what: "a group before one it follows: groups are sorted by start, outer first",
             });
         }
-        with alloc = arena.alloc() { append_column(&mut self.groups, &[range])? };
+        { let alloc = arena.alloc(); append_column(&mut self.groups, &[range], alloc)? };
         Ok(())
     }
 
@@ -278,8 +279,8 @@ impl<'b> TokensBuilder<'b> {
             .map_err(|(token, what)| BuildError::Word { token, what })?;
         crate::form::check_groups(&self.words, &self.groups)
             .map_err(|(row, what)| BuildError::Group { row, what })?;
-        with alloc = arena.alloc() {
-            append_column(&mut self.words, &[parser::Tokens::EOF_WORD; PAD])?;
+        { let alloc = arena.alloc();
+            append_column(&mut self.words, &[parser::Tokens::EOF_WORD; PAD], alloc)?;
         };
         // The first root field must reach back over every column with an i32.
         // Reject impossible records before allocating a second copy in the arena.
@@ -384,12 +385,12 @@ impl<'b> TokensBuilder<'b> {
             // The first column always contains at least the parser pad.
             .filter(|&end| end < i32::MIN.unsigned_abs())
             .ok_or(BuildError::TooLarge { what: "lexeme bytes" })?;
-        with alloc = arena.alloc() {
-            append_column(&mut self.lexeme_bytes, text.as_bytes())?;
-            append_column(&mut self.lexeme_ends, &[end])?;
+        { let alloc = arena.alloc();
+            append_column(&mut self.lexeme_bytes, text.as_bytes(), alloc)?;
+            append_column(&mut self.lexeme_ends, &[end], alloc)?;
         };
         let before = self.lexeme_heads.insert(&arena, hash, k);
-        with alloc = arena.alloc() { append_column(&mut self.chain, &[before.unwrap_or(NO_LEXEME)])? };
+        { let alloc = arena.alloc(); append_column(&mut self.chain, &[before.unwrap_or(NO_LEXEME)], alloc)? };
         Ok(k)
     }
 }

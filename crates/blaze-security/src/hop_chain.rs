@@ -254,17 +254,15 @@ impl BootstrapChain {
     }
 
     /// Encodes this bootstrap chain into canonical `BZHC01` wire bytes.
-    pub fn encode(&self) -> Result<Vec<u8>, HopChainCodecError>
-    using alloc: Alloc<'_>
+    pub fn encode(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, HopChainCodecError>
     {
-        encode_hop_chain(self.hops.as_slice())
+        encode_hop_chain(self.hops.as_slice(), alloc)
     }
 
     /// Decodes a canonical `BZHC01` wire buffer into a [`BootstrapChain`].
-    pub fn decode(bytes: &[u8]) -> Result<Self, HopChainCodecError>
-    using alloc: Alloc<'_>
+    pub fn decode(bytes: &[u8], alloc: Alloc<'_>) -> Result<Self, HopChainCodecError>
     {
-        decode_hop_chain(bytes)
+        decode_hop_chain(bytes, alloc)
     }
 }
 
@@ -454,8 +452,8 @@ impl core::error::Error for HopChainCodecError {
 pub fn sign_bootstrap_hop(
     hop: BootstrapHop,
     signing_keys: &[&Ed25519SigningKey],
+    alloc: Alloc<'_>,
 ) -> SignedBootstrapHop
-using alloc: Alloc<'_>
 {
     let cap = alloc;
     let body = hop.canonical_body();
@@ -464,7 +462,8 @@ using alloc: Alloc<'_>
         signatures.push(SignerSignature {
             signer_pubkey: *key.public_key(),
             signature: key.sign_parts(&[HOP_SIGN_DOMAIN, &body]),
-        });
+        },
+        alloc);
     }
     SignedBootstrapHop { hop, signatures: LinearGuard::dismiss(signatures) }
 }
@@ -630,8 +629,7 @@ pub fn verify_latest_hop_with_tlog(
 
 /// Encodes `hops` into canonical `BZHC01` wire bytes matching `tools/mblaze/src/hop_chain.c`
 /// bit-for-bit.
-pub fn encode_hop_chain(hops: &[SignedBootstrapHop]) -> Result<Vec<u8>, HopChainCodecError>
-using alloc: Alloc<'_>
+pub fn encode_hop_chain(hops: &[SignedBootstrapHop], alloc: Alloc<'_>) -> Result<Vec<u8>, HopChainCodecError>
 {
     let cap = alloc;
     if hops.is_empty() {
@@ -676,19 +674,19 @@ using alloc: Alloc<'_>
         }
     }
 
-    let mut out = LinearGuard::new(Vec::<u8>::with_capacity(total_bytes), |v| v.drop_with(cap));
-    out.extend_from_slice(&HOP_CHAIN_MAGIC);
-    out.push(HOP_CHAIN_WIRE_VERSION);
-    out.push(0u8); // reserved flags
+    let mut out = LinearGuard::new(Vec::<u8>::with_capacity(total_bytes, alloc), |v| v.drop_with(cap));
+    out.extend_from_slice(&HOP_CHAIN_MAGIC, alloc);
+    out.push(HOP_CHAIN_WIRE_VERSION, alloc);
+    out.push(0u8, alloc); // reserved flags
     let count_u32 = u32::try_from(hops.len()).map_err(|cause| HopChainCodecError::HopCountOverflow {
         count: hops.len(),
         cause,
     })?;
-    out.extend_from_slice(&count_u32.to_le_bytes());
+    out.extend_from_slice(&count_u32.to_le_bytes(), alloc);
 
     for signed in hops {
         let body = signed.hop.canonical_body();
-        out.extend_from_slice(&body);
+        out.extend_from_slice(&body, alloc);
         let sig_count_u8 = u8::try_from(signed.signatures.len()).map_err(|cause| {
             HopChainCodecError::SignatureCountOverflow {
                 hop_index: signed.hop.hop_index,
@@ -696,11 +694,11 @@ using alloc: Alloc<'_>
                 cause,
             }
         })?;
-        out.push(sig_count_u8);
-        out.extend_from_slice(&[0u8; 3]);
+        out.push(sig_count_u8, alloc);
+        out.extend_from_slice(&[0u8; 3], alloc);
         for sig in signed.signatures.as_slice() {
-            out.extend_from_slice(&sig.signer_pubkey);
-            out.extend_from_slice(&sig.signature);
+            out.extend_from_slice(&sig.signer_pubkey, alloc);
+            out.extend_from_slice(&sig.signature, alloc);
         }
     }
 
@@ -712,8 +710,7 @@ using alloc: Alloc<'_>
 /// Rejects oversized inputs, invalid magic/version, non-zero reserved bytes, empty or oversized
 /// chains, excessive per-hop signature counts, invalid `version_tag` UTF-8 or padding, truncated
 /// payloads, and trailing bytes.
-pub fn decode_hop_chain(bytes: &[u8]) -> Result<BootstrapChain, HopChainCodecError>
-using alloc: Alloc<'_>
+pub fn decode_hop_chain(bytes: &[u8], alloc: Alloc<'_>) -> Result<BootstrapChain, HopChainCodecError>
 {
     let cap = alloc;
     if bytes.len() > MAX_HOP_CHAIN_BYTES {
@@ -774,10 +771,10 @@ using alloc: Alloc<'_>
         for _ in 0..sig_count {
             let signer_pubkey = cur.take_exact::<32>()?;
             let signature = cur.take_exact::<64>()?;
-            signatures.push(SignerSignature { signer_pubkey, signature });
+            signatures.push(SignerSignature { signer_pubkey, signature }, alloc);
         }
 
-        hops.push(SignedBootstrapHop { hop, signatures: LinearGuard::dismiss(signatures) });
+        hops.push(SignedBootstrapHop { hop, signatures: LinearGuard::dismiss(signatures) }, alloc);
     }
 
     if !cur.wire.is_empty() {

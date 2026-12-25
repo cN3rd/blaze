@@ -213,10 +213,11 @@ fn rebuild<'a>(
     out: &'a mut Vec<u64>,
     left: &[u64],
     right: &[u64],
-) -> &'a mut [u64] using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> &'a mut [u64] {
     out.clear();
-    out.extend_from_slice(left);
-    out.extend_from_slice(right);
+    out.extend_from_slice(left, alloc);
+    out.extend_from_slice(right, alloc);
     out.as_mut_slice()
 }
 
@@ -268,8 +269,8 @@ impl<A: Allocator + Clone> ShrinkerIn<A> {
             #[cfg(test)]
             plant: Plant::None,
         };
-        with alloc = handle(&shrinker.alloc) {
-            record.values_cap(&mut shrinker.best);
+        { let alloc = handle(&shrinker.alloc);
+            record.values_cap(&mut shrinker.best, alloc);
         }
         shrinker.take_spans(record);
         let first = fingerprint(shrinker.best());
@@ -323,8 +324,8 @@ impl<A: Allocator> ShrinkerIn<A> {
         record.check_replay(self.candidate())?;
         self.waiting = false;
         self.runs += 1;
-        with alloc = handle(&self.alloc) {
-            record.values_cap(&mut self.values);
+        { let alloc = handle(&self.alloc);
+            record.values_cap(&mut self.values, alloc);
         }
         let fate = self.keeps(fails);
         if fate == Fate::Kept {
@@ -463,8 +464,8 @@ impl<A: Allocator> ShrinkerIn<A> {
     #[blaze::nonblocking(trusted = "Inserting a fingerprint shifts u128 words in usize RawParts using the shrinker's allocator for growth")]
     fn remember(&mut self, print: u128) -> bool {
         let Err(at) = cap_slice(&self.seen).binary_search(&print) else { return false };
-        with alloc = handle(&self.alloc) {
-            self.seen.insert_shift(at, print);
+        { let alloc = handle(&self.alloc);
+            self.seen.insert_shift(at, print, alloc);
         }
         true
     }
@@ -473,8 +474,8 @@ impl<A: Allocator> ShrinkerIn<A> {
     #[blaze::pure(trusted = "slice::sort_unstable_by on Span with a pure comparator never blocks, suspends, or mutates ambient state")]
     fn take_spans<B: Allocator>(&mut self, record: &RecordIn<B>) {
         self.spans.clear();
-        with alloc = handle(&self.alloc) {
-            self.spans.extend_from_slice(&record.spans);
+        { let alloc = handle(&self.alloc);
+            self.spans.extend_from_slice(&record.spans, alloc);
         }
         self.spans.sort_unstable_by(|a, b| {
             let (a_len, b_len) = (a.end.saturating_sub(a.start), b.end.saturating_sub(b.start));
@@ -533,8 +534,8 @@ impl<A: Allocator> ShrinkerIn<A> {
     }
 
     fn copy_best(&mut self) -> &mut [u64] {
-        with alloc = handle(&self.alloc) {
-            rebuild(&mut self.candidate, cap_slice(&self.best), &[])
+        { let alloc = handle(&self.alloc);
+            rebuild(&mut self.candidate, cap_slice(&self.best), &[], alloc)
         }
     }
 
@@ -607,8 +608,8 @@ impl<A: Allocator> ShrinkerIn<A> {
         let (Some(left), Some(right)) = (best.get(..cut.start), best.get(cut.end..)) else {
             return Built::PassOver;
         };
-        with alloc = handle(&self.alloc) {
-            rebuild(&mut self.candidate, left, right);
+        { let alloc = handle(&self.alloc);
+            rebuild(&mut self.candidate, left, right, alloc);
         }
         Built::Candidate
     }

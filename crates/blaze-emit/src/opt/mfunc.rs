@@ -91,13 +91,13 @@ impl<'a> EncodedMFunc<'a> {
 
 impl Drop for EncodedMFunc<'_> {
     fn drop(&mut self) {
-        with alloc = self.alloc {
-            self.words.clear_and_free();
-            self.block_word_off.clear_and_free();
-            self.reloc_byte_offs.clear_and_free();
-            self.trap_byte_offs.clear_and_free();
-            self.unwind_byte_offs.clear_and_free();
-            self.table_adr_word_idxs.clear_and_free();
+        { let alloc = self.alloc;
+            self.words.clear_and_free(alloc);
+            self.block_word_off.clear_and_free(alloc);
+            self.reloc_byte_offs.clear_and_free(alloc);
+            self.trap_byte_offs.clear_and_free(alloc);
+            self.unwind_byte_offs.clear_and_free(alloc);
+            self.table_adr_word_idxs.clear_and_free(alloc);
         }
     }
 }
@@ -220,14 +220,14 @@ pub(super) fn mencode_preverified_with_metering<'a>(
     let n_blocks = func.block_insts.len();
 
     let mut inst_enc = LinearGuard::new(
-        with alloc = alloc { cap::Soa::<(bool, u32)>::from_elem((false, 0), n_ops) },
+        { cap::Soa::<(bool, u32)>::from_elem((false, 0), n_ops, alloc) },
         move |v| v.drop_with(alloc),
     );
     let (relaxed, inst_word_off) = inst_enc.columns_mut();
     let mut encoded = EncodedMFunc {
         alloc,
         words: cap::Vec::new(),
-        block_word_off: with alloc = alloc { cap::Vec::from_elem(0, n_blocks) },
+        block_word_off: { cap::Vec::from_elem(0, n_blocks, alloc) },
         reloc_byte_offs: cap::Vec::new(),
         trap_byte_offs: cap::Vec::new(),
         unwind_byte_offs: cap::Vec::new(),
@@ -236,7 +236,7 @@ pub(super) fn mencode_preverified_with_metering<'a>(
     };
     let block_word_off = encoded.block_word_off.as_mut_slice();
     let mut blk_enc = LinearGuard::new(
-        with alloc = alloc { cap::Soa::<(u32, bool)>::from_elem((u32::MAX, false), n_blocks) },
+        { cap::Soa::<(u32, bool)>::from_elem((u32::MAX, false), n_blocks, alloc) },
         move |v| v.drop_with(alloc),
     );
     let (block_ord_pos, is_backedge_target) = blk_enc.columns_mut();
@@ -448,15 +448,13 @@ pub(super) fn mencode_preverified_with_metering<'a>(
     }
 
     let words = &mut encoded.words;
-    with alloc = alloc {
-        words.reserve_exact(to_idx(total_words));
-        encoded.reloc_byte_offs.reserve_exact(n_relocs);
-        encoded.trap_byte_offs.reserve_exact(n_traps);
-        encoded.unwind_byte_offs.reserve_exact(n_unwinds);
-        encoded.table_adr_word_idxs.reserve_exact(n_tables);
-    }
-    let mut local_stub_sites = with alloc = alloc {
-        crate::scratch_vec(cap::Vec::with_capacity(n_stubs))
+    words.reserve_exact(to_idx(total_words), alloc);
+    encoded.reloc_byte_offs.reserve_exact(n_relocs, alloc);
+    encoded.trap_byte_offs.reserve_exact(n_traps, alloc);
+    encoded.unwind_byte_offs.reserve_exact(n_unwinds, alloc);
+    encoded.table_adr_word_idxs.reserve_exact(n_tables, alloc);
+    let mut local_stub_sites = {
+        crate::scratch_vec(cap::Vec::with_capacity(n_stubs, alloc), alloc)
     };
 
     // Final 1-pass emission: every block offset & displacement is exact!
@@ -466,7 +464,7 @@ pub(super) fn mencode_preverified_with_metering<'a>(
             let cur = u32_of(words.len()).ok_or(MEncodeError::CodeTooLarge)?;
             let pad = (4 - (cur & 3)) & 3;
             for _ in 0..pad {
-                with alloc = alloc { words.push(enc::nop()); }
+                words.push(enc::nop(), alloc);
             }
         }
 
@@ -485,34 +483,32 @@ pub(super) fn mencode_preverified_with_metering<'a>(
             // each instruction's byte offset is exact!).
             let is_adr_table = matches!(op, MOp::AdrTable { .. });
             if let MOp::AdrTable { table_id, .. } = *op {
-                with alloc = alloc { encoded.table_adr_word_idxs.push(TableAdrAt { table_id, word_idx }); }
+                encoded.table_adr_word_idxs.push(TableAdrAt { table_id, word_idx }, alloc);
             }
             let mut cur_note = func.note_idx.get(i).copied().unwrap_or(NO_NOTE);
             while cur_note != NO_NOTE {
                 let Some(&note) = func.notes().get(to_idx(cur_note)) else {
                     break;
                 };
-                with alloc = alloc {
-                    match note.kind {
-                        MNoteKind::Reloc { kind, target, addend } => {
-                            encoded.reloc_byte_offs.push(RelocAt { byte_off, kind, target, addend });
-                        }
-                        MNoteKind::Trap { trap_idx } => {
-                            encoded.trap_byte_offs.push(TrapAt { byte_off, trap_idx });
-                        }
-                        MNoteKind::Unwind { unwind_idx } => {
-                            encoded.unwind_byte_offs.push(UnwindAt { byte_off, unwind_idx });
-                        }
-                        MNoteKind::JumpTableAnchor { table_id } => {
-                            if !is_adr_table {
-                                encoded.table_adr_word_idxs.push(TableAdrAt { table_id, word_idx });
-                            }
-                        }
-                        MNoteKind::LocalStub { kind } => {
-                            local_stub_sites.0.push((kind, word_idx));
-                        }
-                        MNoteKind::Volatile | MNoteKind::CallClobbers { .. } => {}
+                match note.kind {
+                    MNoteKind::Reloc { kind, target, addend } => {
+                        encoded.reloc_byte_offs.push(RelocAt { byte_off, kind, target, addend }, alloc);
                     }
+                    MNoteKind::Trap { trap_idx } => {
+                        encoded.trap_byte_offs.push(TrapAt { byte_off, trap_idx }, alloc);
+                    }
+                    MNoteKind::Unwind { unwind_idx } => {
+                        encoded.unwind_byte_offs.push(UnwindAt { byte_off, unwind_idx }, alloc);
+                    }
+                    MNoteKind::JumpTableAnchor { table_id } => {
+                        if !is_adr_table {
+                            encoded.table_adr_word_idxs.push(TableAdrAt { table_id, word_idx }, alloc);
+                        }
+                    }
+                    MNoteKind::LocalStub { kind } => {
+                        local_stub_sites.0.push((kind, word_idx), alloc);
+                    }
+                    MNoteKind::Volatile | MNoteKind::CallClobbers { .. } => {}
                 }
                 cur_note = note.next;
             }
@@ -521,7 +517,7 @@ pub(super) fn mencode_preverified_with_metering<'a>(
             if is_relaxed {
                 encoded.relaxed_branches = encoded.relaxed_branches.saturating_add(1);
             }
-            with alloc = alloc { encode_inst(op, inst, word_idx, is_relaxed, block_word_off, words)?; }
+            { encode_inst(op, inst, word_idx, is_relaxed, block_word_off, words, alloc)?; }
         }
     }
 
@@ -541,29 +537,29 @@ pub(super) fn mencode_preverified_with_metering<'a>(
                 continue;
             }
             while words.len() % 4 != 0 {
-                with alloc = alloc { words.push(enc::nop()); }
+                words.push(enc::nop(), alloc);
             }
             let stub_w = u32_of(words.len()).ok_or(MEncodeError::CodeTooLarge)?;
-            with alloc = alloc {
+            {
                 let stub_words = match kind {
-                    LocalStubKind::Sme2GemmF32 => super::sme2::emit_sme2_gemm_f32_words(),
-                    LocalStubKind::Sme2GemmF64 => super::sme2::emit_sme2_gemm_f64_words(),
-                    LocalStubKind::Sme2GemmI8I32 => super::sme2::emit_sme2_gemm_i8_i32_words(),
-                    LocalStubKind::Sme2GemmU8U32 => super::sme2::emit_sme2_gemm_u8_u32_words(),
-                    LocalStubKind::Sme2GemmBf16F32 => super::sme2::emit_sme2_gemm_bf16_f32_words(),
-                    LocalStubKind::Sme2GemmF16F32 => super::sme2::emit_sme2_gemm_f16_f32_words(),
+                    LocalStubKind::Sme2GemmF32 => super::sme2::emit_sme2_gemm_f32_words(alloc),
+                    LocalStubKind::Sme2GemmF64 => super::sme2::emit_sme2_gemm_f64_words(alloc),
+                    LocalStubKind::Sme2GemmI8I32 => super::sme2::emit_sme2_gemm_i8_i32_words(alloc),
+                    LocalStubKind::Sme2GemmU8U32 => super::sme2::emit_sme2_gemm_u8_u32_words(alloc),
+                    LocalStubKind::Sme2GemmBf16F32 => super::sme2::emit_sme2_gemm_bf16_f32_words(alloc),
+                    LocalStubKind::Sme2GemmF16F32 => super::sme2::emit_sme2_gemm_f16_f32_words(alloc),
                     LocalStubKind::Sme2EpilogueF32 => {
-                        super::sme2::emit_sme2_epilogue_f32_kernel_words(false)
+                        super::sme2::emit_sme2_epilogue_f32_kernel_words(false, alloc)
                     }
                     LocalStubKind::Sme2EpilogueF32Relu => {
-                        super::sme2::emit_sme2_epilogue_f32_kernel_words(true)
+                        super::sme2::emit_sme2_epilogue_f32_kernel_words(true, alloc)
                     }
                 };
                 let stub_words = LinearGuard::new(stub_words, |v| v.drop_with(alloc));
                 if stub_words.is_empty() {
                     return Err(MEncodeError::CodeTooLarge);
                 }
-                words.extend_from_slice(stub_words.as_slice());
+                words.extend_from_slice(stub_words.as_slice(), alloc);
             }
             for &(site_kind, bl_w) in local_stub_sites.as_slice() {
                 if site_kind == kind {
@@ -1258,31 +1254,32 @@ fn encode_inst(
     is_relaxed: bool,
     block_word_off: &[u32],
     out: &mut cap::Vec<u32>,
-) -> Result<(), MEncodeError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), MEncodeError> {
     match *op {
         MOp::Mov { dst, src, wide } => {
             let rd = req_gpr_or_zr(inst, dst)?;
             let rm = req_gpr_or_zr(inst, src)?;
-            out.push(enc::sf(wide, enc::mov(rd, rm)));
+            out.push(enc::sf(wide, enc::mov(rd, rm)), alloc);
         }
         MOp::MovImm { dst, imm, wide } => {
             let rd = req_gpr_or_zr(inst, dst)?;
             let (buf, count) = encode_mov_imm_words(rd, imm, wide);
             for &w in buf.get(..to_idx(count)).unwrap_or(&[]) {
-                out.push(w);
+                out.push(w, alloc);
             }
         }
         MOp::MovSp { dst, src } => {
             let rd = req_gpr_or_sp(inst, dst)?;
             let rn = req_gpr_or_sp(inst, src)?;
-            out.push(enc::add_imm(rd, rn, 0, false));
+            out.push(enc::add_imm(rd, rn, 0, false), alloc);
         }
         MOp::AddImm { dst, rn, imm12, shift12, wide, sets_flags } => {
             let rd = if sets_flags { req_gpr_or_zr(inst, dst)? } else { req_gpr_or_sp(inst, dst)? };
             let n = req_gpr_or_sp(inst, rn)?;
             let base = enc::add_imm(rd, n, u32::from(imm12), shift12);
             let word = if sets_flags { base | (1u32 << 29) } else { base };
-            out.push(enc::sf(wide, word));
+            out.push(enc::sf(wide, word), alloc);
         }
         MOp::SubImm { dst, rn, imm12, shift12, wide, sets_flags } => {
             let rd = if sets_flags { req_gpr_or_zr(inst, dst)? } else { req_gpr_or_sp(inst, dst)? };
@@ -1292,21 +1289,21 @@ fn encode_inst(
             } else {
                 enc::sub_imm(rd, n, u32::from(imm12), shift12)
             };
-            out.push(enc::sf(wide, word));
+            out.push(enc::sf(wide, word), alloc);
         }
         MOp::AddReg { dst, rn, rm, shift, wide, sets_flags } => {
             let rd = req_gpr_or_zr(inst, dst)?;
             let n = req_gpr_or_zr(inst, rn)?;
             let m = req_gpr_or_zr(inst, rm)?;
             let base = if sets_flags { enc::adds(rd, n, m) } else { enc::add(rd, n, m) };
-            out.push(enc::sf(wide, base | shift_bits(shift)));
+            out.push(enc::sf(wide, base | shift_bits(shift)), alloc);
         }
         MOp::SubReg { dst, rn, rm, shift, wide, sets_flags } => {
             let rd = req_gpr_or_zr(inst, dst)?;
             let n = req_gpr_or_zr(inst, rn)?;
             let m = req_gpr_or_zr(inst, rm)?;
             let base = if sets_flags { enc::subs(rd, n, m) } else { enc::sub(rd, n, m) };
-            out.push(enc::sf(wide, base | shift_bits(shift)));
+            out.push(enc::sf(wide, base | shift_bits(shift)), alloc);
         }
         MOp::AddExt { dst, rn, rm, ext, wide, sets_flags } => {
             let rd = if sets_flags { req_gpr_or_zr(inst, dst)? } else { req_gpr_or_sp(inst, dst)? };
@@ -1319,7 +1316,7 @@ fn encode_inst(
                 MExt::Sxtw => enc::add_uxtb(rd, n, m) | (0b110u32 << 13),
             };
             let word = if sets_flags { base | (1u32 << 29) } else { base };
-            out.push(enc::sf(wide, word));
+            out.push(enc::sf(wide, word), alloc);
         }
         MOp::SubExt { dst, rn, rm, ext, wide, sets_flags } => {
             let rd = if sets_flags { req_gpr_or_zr(inst, dst)? } else { req_gpr_or_sp(inst, dst)? };
@@ -1332,7 +1329,7 @@ fn encode_inst(
                 MExt::Sxtw => enc::sub_uxtb(rd, n, m) | (0b110u32 << 13),
             };
             let word = if sets_flags { base | (1u32 << 29) } else { base };
-            out.push(enc::sf(wide, word));
+            out.push(enc::sf(wide, word), alloc);
         }
         MOp::LogicalImm { dst, rn, imm, kind, wide } => {
             let rd = match kind {
@@ -1348,7 +1345,7 @@ fn encode_inst(
                 LogicalKind::Eor => enc::eor_imm_nrs(rd, n, nrs),
                 LogicalKind::Ands => enc::ands_imm(rd, n, nrs),
             };
-            out.push(enc::sf(wide, word));
+            out.push(enc::sf(wide, word), alloc);
         }
         MOp::LogicalReg { dst, rn, rm, shift, invert_rm, kind, wide } => {
             let rd = req_gpr_or_zr(inst, dst)?;
@@ -1364,7 +1361,7 @@ fn encode_inst(
                 (LogicalKind::Ands, false) => enc::ands(rd, n, m),
                 (LogicalKind::Ands, true) => enc::ands(rd, n, m) | (1u32 << 21),
             };
-            out.push(enc::sf(wide, base | shift_bits(shift)));
+            out.push(enc::sf(wide, base | shift_bits(shift)), alloc);
         }
         MOp::Mvn { dst, rm, shift, wide } => {
             let rd = req_gpr_or_zr(inst, dst)?;
@@ -1373,7 +1370,7 @@ fn encode_inst(
                 Some(sh) => (sh.kind_bits(), u32::from(sh.amount())),
                 None => (0, 0),
             };
-            out.push(enc::mvn_shifted(wide, rd, m, sk, amt));
+            out.push(enc::mvn_shifted(wide, rd, m, sk, amt), alloc);
         }
         MOp::ShiftVar { dst, rn, rm, kind, wide } => {
             let rd = req_gpr_or_zr(inst, dst)?;
@@ -1385,7 +1382,7 @@ fn encode_inst(
                 ShiftKind::Asr => enc::asrv(rd, n, m),
                 ShiftKind::Ror => enc::rorv(rd, n, m),
             };
-            out.push(enc::sf(wide, base));
+            out.push(enc::sf(wide, base), alloc);
         }
         MOp::Ubfm { dst, rn, immr, imms, wide } => {
             let rd = req_gpr_or_zr(inst, dst)?;
@@ -1395,7 +1392,7 @@ fn encode_inst(
             } else {
                 enc::ubfm_w(rd, n, u32::from(immr), u32::from(imms))
             };
-            out.push(word);
+            out.push(word, alloc);
         }
         MOp::Sbfm { dst, rn, immr, imms, wide } => {
             let rd = req_gpr_or_zr(inst, dst)?;
@@ -1405,12 +1402,12 @@ fn encode_inst(
             } else {
                 enc::sbfm_w(rd, n, u32::from(immr), u32::from(imms))
             };
-            out.push(word);
+            out.push(word, alloc);
         }
         MOp::Bfxil { dst, rn, lsb, width, wide } => {
             let rd = req_gpr_or_zr(inst, dst)?;
             let n = req_gpr_or_zr(inst, rn)?;
-            out.push(enc::bfxil(wide, rd, n, u32::from(lsb), u32::from(width)));
+            out.push(enc::bfxil(wide, rd, n, u32::from(lsb), u32::from(width)), alloc);
         }
         MOp::Extr { dst, rn, rm, lsb, wide } => {
             let rd = req_gpr_or_zr(inst, dst)?;
@@ -1421,24 +1418,25 @@ fn encode_inst(
             } else {
                 enc::extr_w(rd, n, m, u32::from(lsb))
             };
-            out.push(word);
+            out.push(word, alloc);
         }
         MOp::Rbit { dst, rn, wide } => {
-            out.push(enc::sf(wide, enc::rbit(req_gpr_or_zr(inst, dst)?, req_gpr_or_zr(inst, rn)?)));
+            out.push(enc::sf(wide, enc::rbit(req_gpr_or_zr(inst, dst)?, req_gpr_or_zr(inst, rn)?)), alloc);
         }
         MOp::Clz { dst, rn, wide } => {
-            out.push(enc::sf(wide, enc::clz(req_gpr_or_zr(inst, dst)?, req_gpr_or_zr(inst, rn)?)));
+            out.push(enc::sf(wide, enc::clz(req_gpr_or_zr(inst, dst)?, req_gpr_or_zr(inst, rn)?)), alloc);
         }
         MOp::Rev { dst, rn, wide } => {
             let rd = req_gpr_or_zr(inst, dst)?;
             let n = req_gpr_or_zr(inst, rn)?;
-            out.push(if wide { enc::rev(rd, n) } else { enc::rev_w(rd, n) });
+            out.push(if wide { enc::rev(rd, n) } else { enc::rev_w(rd, n) }, alloc);
         }
         MOp::Mul { dst, rn, rm, wide } => {
             out.push(enc::sf(
                 wide,
                 enc::mul(req_gpr_or_zr(inst, dst)?, req_gpr_or_zr(inst, rn)?, req_gpr_or_zr(inst, rm)?),
-            ));
+            ),
+            alloc);
         }
         MOp::Madd { dst, rn, rm, ra, wide } => {
             out.push(enc::sf(
@@ -1449,7 +1447,8 @@ fn encode_inst(
                     req_gpr_or_zr(inst, rm)?,
                     req_gpr_or_zr(inst, ra)?,
                 ),
-            ));
+            ),
+            alloc);
         }
         MOp::Msub { dst, rn, rm, ra, wide } => {
             out.push(enc::sf(
@@ -1460,21 +1459,24 @@ fn encode_inst(
                     req_gpr_or_zr(inst, rm)?,
                     req_gpr_or_zr(inst, ra)?,
                 ),
-            ));
+            ),
+            alloc);
         }
         MOp::Umulh { dst, rn, rm } => {
             out.push(enc::umulh(
                 req_gpr_or_zr(inst, dst)?,
                 req_gpr_or_zr(inst, rn)?,
                 req_gpr_or_zr(inst, rm)?,
-            ));
+            ),
+            alloc);
         }
         MOp::Smulh { dst, rn, rm } => {
             out.push(enc::smulh(
                 req_gpr_or_zr(inst, dst)?,
                 req_gpr_or_zr(inst, rn)?,
                 req_gpr_or_zr(inst, rm)?,
-            ));
+            ),
+            alloc);
         }
         MOp::CarryAddSub { dst, rn, rm, is_sub, sets_flags } => {
             let rd = req_gpr_or_zr(inst, dst)?;
@@ -1486,67 +1488,74 @@ fn encode_inst(
                 (true, false) => enc::sbc(rd, r1, r2),
                 (true, true) => enc::sbcs(rd, r1, r2),
             };
-            out.push(word);
+            out.push(word, alloc);
         }
         MOp::Udiv { dst, rn, rm, wide } => {
             out.push(enc::sf(
                 wide,
                 enc::udiv(req_gpr_or_zr(inst, dst)?, req_gpr_or_zr(inst, rn)?, req_gpr_or_zr(inst, rm)?),
-            ));
+            ),
+            alloc);
         }
         MOp::Sdiv { dst, rn, rm, wide } => {
             out.push(enc::sf(
                 wide,
                 enc::sdiv(req_gpr_or_zr(inst, dst)?, req_gpr_or_zr(inst, rn)?, req_gpr_or_zr(inst, rm)?),
-            ));
+            ),
+            alloc);
         }
         MOp::Umin { dst, rn, rm, wide } => {
             out.push(enc::sf(
                 wide,
                 enc::cssc_minmax(true, true, req_gpr_or_zr(inst, dst)?, req_gpr_or_zr(inst, rn)?, req_gpr_or_zr(inst, rm)?),
-            ));
+            ),
+            alloc);
         }
         MOp::Umax { dst, rn, rm, wide } => {
             out.push(enc::sf(
                 wide,
                 enc::cssc_minmax(true, false, req_gpr_or_zr(inst, dst)?, req_gpr_or_zr(inst, rn)?, req_gpr_or_zr(inst, rm)?),
-            ));
+            ),
+            alloc);
         }
         MOp::Smin { dst, rn, rm, wide } => {
             out.push(enc::sf(
                 wide,
                 enc::cssc_minmax(false, true, req_gpr_or_zr(inst, dst)?, req_gpr_or_zr(inst, rn)?, req_gpr_or_zr(inst, rm)?),
-            ));
+            ),
+            alloc);
         }
         MOp::Smax { dst, rn, rm, wide } => {
             out.push(enc::sf(
                 wide,
                 enc::cssc_minmax(false, false, req_gpr_or_zr(inst, dst)?, req_gpr_or_zr(inst, rn)?, req_gpr_or_zr(inst, rm)?),
-            ));
+            ),
+            alloc);
         }
         MOp::CmpImm { rn, imm12, shift12, wide } => {
             let n = req_gpr_or_sp(inst, rn)?;
-            out.push(enc::sf(wide, enc::subs_imm(enc::ZR, n, u32::from(imm12), shift12)));
+            out.push(enc::sf(wide, enc::subs_imm(enc::ZR, n, u32::from(imm12), shift12)), alloc);
         }
         MOp::CmpReg { rn, rm, shift, wide } => {
             let n = req_gpr_or_zr(inst, rn)?;
             let m = req_gpr_or_zr(inst, rm)?;
-            out.push(enc::sf(wide, enc::cmp(n, m) | shift_bits(shift)));
+            out.push(enc::sf(wide, enc::cmp(n, m) | shift_bits(shift)), alloc);
         }
         MOp::TstImm { rn, imm, wide } => {
             let n = req_gpr_or_zr(inst, rn)?;
             let width = if wide { 64 } else { 32 };
             let nrs = trunc_u32(enc::logical_imm(imm, width).ok_or(MEncodeError::InvalidOperand { inst })?);
-            out.push(enc::sf(wide, enc::ands_imm(enc::ZR, n, nrs)));
+            out.push(enc::sf(wide, enc::ands_imm(enc::ZR, n, nrs)), alloc);
         }
         MOp::TstReg { rn, rm, wide } => {
-            out.push(enc::sf(wide, enc::ands(enc::ZR, req_gpr_or_zr(inst, rn)?, req_gpr_or_zr(inst, rm)?)));
+            out.push(enc::sf(wide, enc::ands(enc::ZR, req_gpr_or_zr(inst, rn)?, req_gpr_or_zr(inst, rm)?)), alloc);
         }
         MOp::CcmpImm { rn, imm5, nzcv, cond, wide } => {
             out.push(enc::sf(
                 wide,
                 enc::ccmp_imm(req_gpr_or_zr(inst, rn)?, u32::from(imm5), u32::from(nzcv), cond.to_enc()),
-            ));
+            ),
+            alloc);
         }
         MOp::CcmpReg { rn, rm, nzcv, cond, wide } => {
             out.push(enc::sf(
@@ -1557,39 +1566,44 @@ fn encode_inst(
                     u32::from(nzcv),
                     cond.to_enc(),
                 ),
-            ));
+            ),
+            alloc);
         }
         MOp::Csel { dst, rn, rm, cond, wide } => {
             out.push(enc::sf(
                 wide,
                 enc::csel(req_gpr_or_zr(inst, dst)?, req_gpr_or_zr(inst, rn)?, req_gpr_or_zr(inst, rm)?, cond.to_enc()),
-            ));
+            ),
+            alloc);
         }
         MOp::Csinc { dst, rn, rm, cond, wide } => {
             out.push(enc::sf(
                 wide,
                 enc::csinc(req_gpr_or_zr(inst, dst)?, req_gpr_or_zr(inst, rn)?, req_gpr_or_zr(inst, rm)?, cond.to_enc()),
-            ));
+            ),
+            alloc);
         }
         MOp::Csinv { dst, rn, rm, cond, wide } => {
             out.push(enc::sf(
                 wide,
                 enc::csinv(req_gpr_or_zr(inst, dst)?, req_gpr_or_zr(inst, rn)?, req_gpr_or_zr(inst, rm)?, cond.to_enc()),
-            ));
+            ),
+            alloc);
         }
         MOp::Csneg { dst, rn, rm, cond, wide } => {
             out.push(enc::sf(
                 wide,
                 enc::csneg(req_gpr_or_zr(inst, dst)?, req_gpr_or_zr(inst, rn)?, req_gpr_or_zr(inst, rm)?, cond.to_enc()),
-            ));
+            ),
+            alloc);
         }
         MOp::Ldr { dst, addr, size, signed } => {
             let rt = if size.is_fp_or_vec() { req_vec(inst, dst)? } else { req_gpr_or_zr(inst, dst)? };
-            out.push(encode_mem_single(inst, rt, addr, size, true, signed)?);
+            out.push(encode_mem_single(inst, rt, addr, size, true, signed)?, alloc);
         }
         MOp::Str { src, addr, size } => {
             let rt = if size.is_fp_or_vec() { req_vec(inst, src)? } else { req_gpr_or_zr(inst, src)? };
-            out.push(encode_mem_single(inst, rt, addr, size, false, false)?);
+            out.push(encode_mem_single(inst, rt, addr, size, false, false)?, alloc);
         }
         MOp::Ldp { dst0, dst1, base, off, size, post_idx, pre_idx } => {
             let (rt0, rt1) = if size.is_fp_or_vec() {
@@ -1597,7 +1611,7 @@ fn encode_inst(
             } else {
                 (req_gpr_or_zr(inst, dst0)?, req_gpr_or_zr(inst, dst1)?)
             };
-            out.push(encode_pair_mem(inst, rt0, rt1, base, off, size, post_idx, pre_idx, true)?);
+            out.push(encode_pair_mem(inst, rt0, rt1, base, off, size, post_idx, pre_idx, true)?, alloc);
         }
         MOp::Stp { src0, src1, base, off, size, post_idx, pre_idx } => {
             let (rt0, rt1) = if size.is_fp_or_vec() {
@@ -1605,13 +1619,13 @@ fn encode_inst(
             } else {
                 (req_gpr_or_zr(inst, src0)?, req_gpr_or_zr(inst, src1)?)
             };
-            out.push(encode_pair_mem(inst, rt0, rt1, base, off, size, post_idx, pre_idx, false)?);
+            out.push(encode_pair_mem(inst, rt0, rt1, base, off, size, post_idx, pre_idx, false)?, alloc);
         }
         MOp::FpAlu { op: fp_op, dst, rn, rm, ra, double } => {
-            out.push(encode_fp_alu(inst, fp_op, dst, rn, rm, ra, double)?);
+            out.push(encode_fp_alu(inst, fp_op, dst, rn, rm, ra, double)?, alloc);
         }
         MOp::FpCmp { rn, rm, double } => {
-            out.push(enc::fcmp(double, req_vec(inst, rn)?, req_vec(inst, rm)?));
+            out.push(enc::fcmp(double, req_vec(inst, rn)?, req_vec(inst, rm)?), alloc);
         }
         MOp::Fcsel { dst, rn, rm, cond, double } => {
             out.push(enc::fcsel(
@@ -1620,51 +1634,52 @@ fn encode_inst(
                 req_vec(inst, rn)?,
                 req_vec(inst, rm)?,
                 cond.to_enc(),
-            ));
+            ),
+            alloc);
         }
         MOp::VecAlu { op: vec_op, dst, rn, rm, elem_size } => {
-            out.push(encode_vec_alu(inst, vec_op, dst, rn, rm, elem_size)?);
+            out.push(encode_vec_alu(inst, vec_op, dst, rn, rm, elem_size)?, alloc);
         }
         MOp::Adrp { dst } => {
-            out.push(enc::adrp(req_gpr_or_zr(inst, dst)?, 0));
+            out.push(enc::adrp(req_gpr_or_zr(inst, dst)?, 0), alloc);
         }
         MOp::AddLo12 { dst, rn } => {
-            out.push(enc::add_imm(req_gpr_or_sp(inst, dst)?, req_gpr_or_sp(inst, rn)?, 0, false));
+            out.push(enc::add_imm(req_gpr_or_sp(inst, dst)?, req_gpr_or_sp(inst, rn)?, 0, false), alloc);
         }
         MOp::AdrTable { dst, .. } => {
-            out.push(enc::adr(req_gpr_or_zr(inst, dst)?, 0));
+            out.push(enc::adr(req_gpr_or_zr(inst, dst)?, 0), alloc);
         }
         MOp::Bl => {
-            out.push(enc::bl(0));
+            out.push(enc::bl(0), alloc);
         }
         MOp::BExt => {
-            out.push(enc::b(0));
+            out.push(enc::b(0), alloc);
         }
         MOp::Blr { target } => {
-            out.push(enc::blr(req_gpr_or_zr(inst, target)?));
+            out.push(enc::blr(req_gpr_or_zr(inst, target)?), alloc);
         }
         MOp::Br { target } => {
-            out.push(enc::br(req_gpr_or_zr(inst, target)?));
+            out.push(enc::br(req_gpr_or_zr(inst, target)?), alloc);
         }
         MOp::B { target } => {
             let delta = branch_delta_i32(inst, target, word_idx, block_word_off, IMM26_MIN_WORDS, IMM26_MAX_WORDS)?;
-            out.push(enc::b(delta));
+            out.push(enc::b(delta), alloc);
         }
         MOp::BCond { cond, target } => {
             if matches!(cond, MCond::Al | MCond::Nv) {
                 let delta = branch_delta_i32(inst, target, word_idx, block_word_off, IMM26_MIN_WORDS, IMM26_MAX_WORDS)?;
-                out.push(enc::b(delta));
+                out.push(enc::b(delta), alloc);
                 if is_relaxed {
-                    out.push(enc::nop());
+                    out.push(enc::nop(), alloc);
                 }
             } else if is_relaxed {
                 let b_word = word_idx.checked_add(1).ok_or(MEncodeError::CodeTooLarge)?;
                 let delta = branch_delta_i32(inst, target, b_word, block_word_off, IMM26_MIN_WORDS, IMM26_MAX_WORDS)?;
-                out.push(enc::b_cond(cond.invert().to_enc(), 2));
-                out.push(enc::b(delta));
+                out.push(enc::b_cond(cond.invert().to_enc(), 2), alloc);
+                out.push(enc::b(delta), alloc);
             } else {
                 let delta = branch_delta_i32(inst, target, word_idx, block_word_off, IMM19_MIN_WORDS, IMM19_MAX_WORDS)?;
-                out.push(enc::b_cond(cond.to_enc(), delta));
+                out.push(enc::b_cond(cond.to_enc(), delta), alloc);
             }
         }
         MOp::Cbz { rt, target, wide } => {
@@ -1672,11 +1687,11 @@ fn encode_inst(
             if is_relaxed {
                 let b_word = word_idx.checked_add(1).ok_or(MEncodeError::CodeTooLarge)?;
                 let delta = branch_delta_i32(inst, target, b_word, block_word_off, IMM26_MIN_WORDS, IMM26_MAX_WORDS)?;
-                out.push(enc::sf(wide, enc::cbnz(r, 2)));
-                out.push(enc::b(delta));
+                out.push(enc::sf(wide, enc::cbnz(r, 2)), alloc);
+                out.push(enc::b(delta), alloc);
             } else {
                 let delta = branch_delta_i32(inst, target, word_idx, block_word_off, IMM19_MIN_WORDS, IMM19_MAX_WORDS)?;
-                out.push(enc::sf(wide, enc::cbz(r, delta)));
+                out.push(enc::sf(wide, enc::cbz(r, delta)), alloc);
             }
         }
         MOp::Cbnz { rt, target, wide } => {
@@ -1684,11 +1699,11 @@ fn encode_inst(
             if is_relaxed {
                 let b_word = word_idx.checked_add(1).ok_or(MEncodeError::CodeTooLarge)?;
                 let delta = branch_delta_i32(inst, target, b_word, block_word_off, IMM26_MIN_WORDS, IMM26_MAX_WORDS)?;
-                out.push(enc::sf(wide, enc::cbz(r, 2)));
-                out.push(enc::b(delta));
+                out.push(enc::sf(wide, enc::cbz(r, 2)), alloc);
+                out.push(enc::b(delta), alloc);
             } else {
                 let delta = branch_delta_i32(inst, target, word_idx, block_word_off, IMM19_MIN_WORDS, IMM19_MAX_WORDS)?;
-                out.push(enc::sf(wide, enc::cbnz(r, delta)));
+                out.push(enc::sf(wide, enc::cbnz(r, delta)), alloc);
             }
         }
         MOp::Tbz { rt, bit, target } => {
@@ -1697,11 +1712,11 @@ fn encode_inst(
             if is_relaxed {
                 let b_word = word_idx.checked_add(1).ok_or(MEncodeError::CodeTooLarge)?;
                 let delta = branch_delta_i32(inst, target, b_word, block_word_off, IMM26_MIN_WORDS, IMM26_MAX_WORDS)?;
-                out.push(enc::tbnz(r, b, 2));
-                out.push(enc::b(delta));
+                out.push(enc::tbnz(r, b, 2), alloc);
+                out.push(enc::b(delta), alloc);
             } else {
                 let delta = branch_delta_i32(inst, target, word_idx, block_word_off, IMM14_MIN_WORDS, IMM14_MAX_WORDS)?;
-                out.push(enc::tbz(r, b, delta));
+                out.push(enc::tbz(r, b, delta), alloc);
             }
         }
         MOp::Tbnz { rt, bit, target } => {
@@ -1710,18 +1725,18 @@ fn encode_inst(
             if is_relaxed {
                 let b_word = word_idx.checked_add(1).ok_or(MEncodeError::CodeTooLarge)?;
                 let delta = branch_delta_i32(inst, target, b_word, block_word_off, IMM26_MIN_WORDS, IMM26_MAX_WORDS)?;
-                out.push(enc::tbz(r, b, 2));
-                out.push(enc::b(delta));
+                out.push(enc::tbz(r, b, 2), alloc);
+                out.push(enc::b(delta), alloc);
             } else {
                 let delta = branch_delta_i32(inst, target, word_idx, block_word_off, IMM14_MIN_WORDS, IMM14_MAX_WORDS)?;
-                out.push(enc::tbnz(r, b, delta));
+                out.push(enc::tbnz(r, b, delta), alloc);
             }
         }
-        MOp::Ret => out.push(enc::ret()),
-        MOp::Brk { imm } => out.push(enc::brk(u32::from(imm))),
+        MOp::Ret => out.push(enc::ret(), alloc),
+        MOp::Brk { imm } => out.push(enc::brk(u32::from(imm)), alloc),
         MOp::Prfm { base, imm12 } => {
             let b = req_gpr_or_sp(inst, base)?;
-            out.push(enc::prfm_pldl1keep(b, u32::from(imm12)));
+            out.push(enc::prfm_pldl1keep(b, u32::from(imm12)), alloc);
         }
         MOp::Crc32 { dst, rn, rm, castagnoli, size } => {
             if size > 3 {
@@ -1730,74 +1745,74 @@ fn encode_inst(
             let rd = req_gpr_or_zr(inst, dst)?;
             let n = req_gpr_or_zr(inst, rn)?;
             let m = req_gpr_or_zr(inst, rm)?;
-            out.push(enc::crc32(castagnoli, u32::from(size), rd, n, m));
+            out.push(enc::crc32(castagnoli, u32::from(size), rd, n, m), alloc);
         }
         MOp::Sha256H { dst, rn, rm } => {
             let rd = req_vec(inst, dst)?;
             let n = req_vec(inst, rn)?;
             let m = req_vec(inst, rm)?;
-            out.push(enc::sha256h_v(rd, n, m));
+            out.push(enc::sha256h_v(rd, n, m), alloc);
         }
         MOp::Sha256H2 { dst, rn, rm } => {
             let rd = req_vec(inst, dst)?;
             let n = req_vec(inst, rn)?;
             let m = req_vec(inst, rm)?;
-            out.push(enc::sha256h2_v(rd, n, m));
+            out.push(enc::sha256h2_v(rd, n, m), alloc);
         }
         MOp::Sha256Su0 { dst, rn } => {
             let rd = req_vec(inst, dst)?;
             let n = req_vec(inst, rn)?;
-            out.push(enc::sha256su0_v(rd, n));
+            out.push(enc::sha256su0_v(rd, n), alloc);
         }
         MOp::Sha256Su1 { dst, rn, rm } => {
             let rd = req_vec(inst, dst)?;
             let n = req_vec(inst, rn)?;
             let m = req_vec(inst, rm)?;
-            out.push(enc::sha256su1_v(rd, n, m));
+            out.push(enc::sha256su1_v(rd, n, m), alloc);
         }
         MOp::Ldar { dst, base, size } => {
             let sz = size.to_enc_size().ok_or(MEncodeError::InvalidOperand { inst })?;
             let rd = req_gpr_or_zr(inst, dst)?;
             let b = req_gpr_or_sp(inst, base)?;
-            out.push(enc::ldar(sz, rd, b));
+            out.push(enc::ldar(sz, rd, b), alloc);
         }
         MOp::Stlr { src, base, size } => {
             let sz = size.to_enc_size().ok_or(MEncodeError::InvalidOperand { inst })?;
             let rt = req_gpr_or_zr(inst, src)?;
             let b = req_gpr_or_sp(inst, base)?;
-            out.push(enc::stlr(sz, rt, b));
+            out.push(enc::stlr(sz, rt, b), alloc);
         }
         MOp::LseRmw { op, dst, val, base, size, acq, rel } => {
             let sz = size.to_enc_size().ok_or(MEncodeError::InvalidOperand { inst })?;
             let rd = req_gpr_or_zr(inst, dst)?;
             let rs = req_gpr_or_zr(inst, val)?;
             let b = req_gpr_or_sp(inst, base)?;
-            out.push(enc::lse(op.to_enc(), sz, acq, rel, rs, rd, b));
+            out.push(enc::lse(op.to_enc(), sz, acq, rel, rs, rd, b), alloc);
         }
         MOp::LseCas { dst_expected, new_val, base, size, acq, rel } => {
             let sz = size.to_enc_size().ok_or(MEncodeError::InvalidOperand { inst })?;
             let rs = req_gpr_or_zr(inst, dst_expected)?;
             let rt = req_gpr_or_zr(inst, new_val)?;
             let b = req_gpr_or_sp(inst, base)?;
-            out.push(enc::cas(sz, acq, rel, rs, rt, b));
+            out.push(enc::cas(sz, acq, rel, rs, rt, b), alloc);
         }
         MOp::Ldxr { dst, base, size, acq } => {
             let sz = size.to_enc_size().ok_or(MEncodeError::InvalidOperand { inst })?;
             let rd = req_gpr_or_zr(inst, dst)?;
             let b = req_gpr_or_sp(inst, base)?;
-            out.push(enc::ldxr(sz, acq, rd, b));
+            out.push(enc::ldxr(sz, acq, rd, b), alloc);
         }
         MOp::Stxr { status, src, base, size, rel } => {
             let sz = size.to_enc_size().ok_or(MEncodeError::InvalidOperand { inst })?;
             let rs = req_gpr_or_zr(inst, status)?;
             let rt = req_gpr_or_zr(inst, src)?;
             let b = req_gpr_or_sp(inst, base)?;
-            out.push(enc::stxr(sz, rel, rs, rt, b));
+            out.push(enc::stxr(sz, rel, rs, rt, b), alloc);
         }
-        MOp::Udf => out.push(0),
-        MOp::Nop => out.push(enc::nop()),
+        MOp::Udf => out.push(0, alloc),
+        MOp::Nop => out.push(enc::nop(), alloc),
         MOp::ParallelCopy { .. } => return Err(MEncodeError::UnloweredParallelCopy { inst }),
-        MOp::RawWord { word, .. } => out.push(word),
+        MOp::RawWord { word, .. } => out.push(word, alloc),
     }
     Ok(())
 }

@@ -1,7 +1,7 @@
 //! `blaze-repl`: standalone sibling binary for `blaze repl` and `blaze eval`, transparently
 //! dispatched by lean core `blaze` via `tool_dispatch.rs`.
 
-#![feature(allocator_api, register_tool)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
 
@@ -38,9 +38,9 @@ fn run(cx: &Cx, io: Io, heap: bstd::mem::Heap) -> Result<Status, Error> {
 
     let frame = cx.frame();
     let erased = blaze_own::Erased::new(frame);
-    let raw = with alloc = erased.handle() {
-        let mut raw = Scratch::new();
-        raw.extend_from_iter(args.each());
+    let raw = { let alloc = erased.handle();
+        let mut raw = Scratch::new(alloc);
+        raw.extend_from_iter(args.each(), alloc);
         raw
     };
     let norm = normalize_tool_argv("repl", &["repl", "eval"], raw.as_slice(), erased.handle());

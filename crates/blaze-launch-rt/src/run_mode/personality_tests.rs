@@ -57,19 +57,19 @@ const ABSPTR: u8 = 0x00;
 /// value live across it).
 fn record(alloc: Alloc<'static>) -> Guarded<'static, cap::Vec<u8>> {
     let mut r = Emitted::new_in(alloc);
-    with alloc = alloc {
+    {
         for inst in [ADRP_X16, LDR_X16, BLR_X16, RET] {
-            r.code.extend_from_slice(&inst.to_le_bytes());
+            r.code.extend_from_slice(&inst.to_le_bytes(), alloc);
         }
         let g = r.target(Target { space: Space::Func, symbol: G });
-        r.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::GotPage21, target: g, addend: 0 });
-        r.relocs.push(Reloc { at: 4, in_relro: false, kind: RelocKind::GotPageOff12, target: g, addend: 0 });
+        r.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::GotPage21, target: g, addend: 0 }, alloc);
+        r.relocs.push(Reloc { at: 4, in_relro: false, kind: RelocKind::GotPageOff12, target: g, addend: 0 }, alloc);
         r.unwind_frame = Some(Frame::PLAIN);
-        r.unwind.push(Row { start: 8, len: 4, landing: 12, action: Action::Cleanup });
+        r.unwind.push(Row { start: 8, len: 4, landing: 12, action: Action::Cleanup }, alloc);
     }
     declare(&mut r, &BasicDeclares).expect("the record declares");
     let sealed = seal(r).expect("the record seals");
-    with alloc = alloc { encoded_record(&sealed) }
+    encoded_record(&sealed, alloc)
 }
 
 /// The store: one record.
@@ -98,7 +98,7 @@ struct Sim {
 
 impl Memory for Sim {
     fn stub(&mut self, slot: SlotId) -> Result<(), RunModeError> {
-        with alloc = self.alloc { self.stubbed.get_mut().0.push(slot); }
+        self.stubbed.get_mut().0.push(slot, self.alloc);
         Ok(())
     }
 
@@ -133,11 +133,11 @@ impl Memory for Sim {
         match step {
             Step::Copy => {
                 if let Some((_, bytes, _)) = placing.entry {
-                    let kept = guard(with alloc = self.alloc { cap::Vec::from_slice(bytes) }, self.alloc);
-                    with alloc = self.alloc { self.entries.get_mut().0.push((placing.slot, kept)); }
+                    let kept = guard({ cap::Vec::from_slice(bytes, self.alloc) }, self.alloc);
+                    self.entries.get_mut().0.push((placing.slot, kept), self.alloc);
                 }
             }
-            Step::Register => with alloc = self.alloc { self.registered.get_mut().0.push(placing.slot) },
+            Step::Register => { self.registered.get_mut().0.push(placing.slot, self.alloc) },
             Step::Flush | Step::Store => {}
         }
         Ok(())

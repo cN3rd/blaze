@@ -155,7 +155,8 @@ type Shadow<'a> = (usize, &'a str, Option<(usize, Number)>);
 
 fn bind<'a>(
     v: &View<'a, '_>, at: usize, end: usize, scope: Scope, locals: &mut Locals<'a>, undo: &mut Vec<Shadow<'a>>,
-) -> Result<(), LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LintError> {
     let name = at + usize::from(matches!(v.ident(at), Some("mut" | "uniq")));
     let kind = if v.punct(name + 1, b':') && !v.colons(name + 1) {
         number_type(v, name + 2).map_or(Number::NonInteger, |(kind, _)| kind)
@@ -176,33 +177,33 @@ fn bind<'a>(
         let mut outcome = Ok(());
         each_pattern_name(v, at, top_colon(v, at, eq).unwrap_or(eq), |index| {
             if let Some(key) = v.path_ident(index) {
-                with alloc = alloc {
-                    if outcome.is_ok() {
-                        outcome = shadow(key, Number::Unknown, scope, locals, undo);
-                    }
+                if outcome.is_ok() {
+                    outcome = shadow(key, Number::Unknown, scope, locals, undo, alloc);
                 }
             }
         });
         return outcome;
     };
     let Some(key) = v.path_ident(name) else { return Ok(()) };
-    shadow(key, kind, scope, locals, undo)
+    shadow(key, kind, scope, locals, undo, alloc)
 }
 
 fn shadow<'a>(
     key: &'a str, kind: Number, scope: Scope, locals: &mut Locals<'a>, undo: &mut Vec<Shadow<'a>>,
-) -> Result<(), LintError> using alloc: Alloc<'_> {
-    let previous = locals.try_insert(key, (scope.function, kind))?;
-    undo.try_push((scope.end, key, previous))?;
+    alloc: Alloc<'_>,
+) -> Result<(), LintError> {
+    let previous = locals.try_insert(key, (scope.function, kind), alloc)?;
+    undo.try_push((scope.end, key, previous), alloc)?;
     Ok(())
 }
 
 fn bind_parameters<'a>(
     v: &View<'a, '_>, mut at: usize, close: usize, scope: Scope, locals: &mut Locals<'a>, undo: &mut Vec<Shadow<'a>>,
-) -> Result<(), LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LintError> {
     while at < close {
         let Some(next) = field_separator(v, at, close, b',') else { break };
-        bind(v, at, next, scope, locals, undo)?;
+        bind(v, at, next, scope, locals, undo, alloc)?;
         at = next + 1;
     }
     Ok(())
@@ -282,20 +283,20 @@ fn operand(
     (sensitive(v, end), kind)
 }
 
-pub(super) fn check(v: &View<'_, '_>, cands: &mut Vec<Cand>) -> Result<(), LintError> using alloc: Alloc<'_> {
-    let local = super::local_macro_masks(v)?;
+pub(super) fn check(v: &View<'_, '_>, cands: &mut Vec<Cand>, alloc: Alloc<'_>) -> Result<(), LintError> {
+    let local = super::local_macro_masks(v, alloc)?;
     let mut scopes = Vec::new();
     let mut locals = Locals::new();
     let mut closures = ClosureBounds::new();
     let mut undo = Vec::new();
     let mut patterns = Vec::new();
-    let result = scan(v, cands, &local, &mut scopes, &mut locals, &mut closures, &mut undo, &mut patterns);
-    local.free();
-    closures.free();
-    patterns.free();
-    undo.free();
-    locals.free();
-    scopes.free();
+    let result = scan(v, cands, &local, &mut scopes, &mut locals, &mut closures, &mut undo, &mut patterns, alloc);
+    local.free(alloc);
+    closures.free(alloc);
+    patterns.free(alloc);
+    undo.free(alloc);
+    locals.free(alloc);
+    scopes.free(alloc);
     result
 }
 
@@ -303,7 +304,8 @@ fn scan<'a>(
     v: &View<'a, '_>, cands: &mut Vec<Cand>, local: &super::LocalMacros, scopes: &mut Vec<Scope>,
     locals: &mut Locals<'a>, closures: &mut ClosureBounds, undo: &mut Vec<Shadow<'a>>,
     patterns: &mut Vec<(usize, usize, usize, usize)>,
-) -> Result<(), LintError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), LintError> {
     let non_operand_keyword = |at| matches!(v.ident(at), Some(
         "return" | "break" | "yield" | "if" | "while" | "match" | "in" | "as"
     ));
@@ -321,7 +323,7 @@ fn scan<'a>(
         while undo.last().is_some_and(|row| row.0 <= i) {
             let Some((_, name, previous)) = undo.pop() else { break };
             if let Some(value) = previous {
-                let _previous = locals.try_insert(name, value)?;
+                let _previous = locals.try_insert(name, value, alloc)?;
             } else {
                 locals.remove(name);
             }
@@ -331,17 +333,15 @@ fn scan<'a>(
         while patterns.last().is_some_and(|row| row.2 <= i) {
             let Some((from, to, _, end)) = patterns.pop() else { break };
             if i < end {
-                bind(v, from, to, Scope { end, ..scope }, locals, undo)?;
+                bind(v, from, to, Scope { end, ..scope }, locals, undo, alloc)?;
             }
         }
         if matches!(v.ident(i), Some("match" | "for" | "if" | "while")) {
             let first = patterns.len();
             let mut outcome = Ok(());
             control_patterns(v, i, scope.end, |from, to, start, end| {
-                with alloc = alloc {
-                    if outcome.is_ok() {
-                        outcome = patterns.try_push((from, to, start, end));
-                    }
+                if outcome.is_ok() {
+                    outcome = patterns.try_push((from, to, start, end), alloc);
                 }
             });
             outcome?;
@@ -351,9 +351,9 @@ fn scan<'a>(
         }
         if v.is_ident(i, "fn") && v.path_ident(i + 1).is_some() {
             if let Some((open, close, body, end)) = find_fn_parts(v, i) {
-                scopes.try_push(scope)?;
+                scopes.try_push(scope, alloc)?;
                 scope = Scope { end, function: i, ..root };
-                bind_parameters(v, open + 1, close, scope, locals, undo)?;
+                bind_parameters(v, open + 1, close, scope, locals, undo, alloc)?;
                 skip = body + 1;
             } else if let Some(end) = item_terminator(v, i + 2, true) {
                 skip = end + 1;
@@ -370,21 +370,21 @@ fn scan<'a>(
             }
             continue;
         }
-        if let Some((body, last)) = closures.at(v, i, scope.end)? {
+        if let Some((body, last)) = closures.at(v, i, scope.end, alloc)? {
             // Preserve the enclosing function's captures and pending initializer.
             let params = Scope { end: last + 1, ..scope };
-            bind_parameters(v, i + 1, body - 1, params, locals, undo)?;
+            bind_parameters(v, i + 1, body - 1, params, locals, undo, alloc)?;
             skip = body;
             continue;
         }
         if v.punct(i, b'{') {
             if let Some(end) = v.closing(i) {
-                scopes.try_push(scope)?;
+                scopes.try_push(scope, alloc)?;
                 scope = Scope { end, function: scope.function, ..root };
             }
         } else if let Some((at, _)) = scope.pending_let.filter(|&(_, semi)| i == semi) {
             scope.pending_let = None;
-            bind(v, at, i, scope, locals, undo)?;
+            bind(v, at, i, scope, locals, undo, alloc)?;
         } else if v.is_ident(i, "let") {
             // A shadowing initializer still reads the previous binding.
             if !conditional_let(v, i) {
@@ -472,7 +472,7 @@ fn scan<'a>(
         }
         let range = v.span(first, last);
         // The caller chooses the overflow policy, even in an Option-returning function.
-        cands.try_push(Cand { template: RULE.template, range, arg: Some(Arg::Int(0)), plan: Plan::None })?;
+        cands.try_push(Cand { template: RULE.template, range, arg: Some(Arg::Int(0)), plan: Plan::None }, alloc)?;
     }
     Ok(())
 }

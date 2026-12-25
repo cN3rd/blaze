@@ -647,86 +647,86 @@ mod neon_core {
 mod neon_core {
     #[repr(C, align(16))]
     #[derive(Clone, Copy)]
-    pub struct RawU8x16([u8; 16]);
+    pub(super) struct RawU8x16([u8; 16]);
 
     #[repr(C, align(16))]
     #[derive(Clone, Copy)]
-    pub struct RawI32x4([i32; 4]);
+    pub(super) struct RawI32x4([i32; 4]);
 
     #[repr(C, align(16))]
     #[derive(Clone, Copy)]
-    pub struct RawU32x4([u32; 4]);
+    pub(super) struct RawU32x4([u32; 4]);
 
     #[repr(C, align(16))]
     #[derive(Clone, Copy)]
-    pub struct RawF32x4([f32; 4]);
+    pub(super) struct RawF32x4([f32; 4]);
 
     const UNREACHABLE_MSG: &str = "bstd::cpu::Neon cannot be constructed on targets without NEON";
 
-    pub fn splat_u8(_: u8) -> RawU8x16 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn load_u8(_: &[u8; 16]) -> RawU8x16 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn store_u8(_: &mut [u8; 16], _: RawU8x16) { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn add_u8(_: RawU8x16, _: RawU8x16) -> RawU8x16 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn sub_u8(_: RawU8x16, _: RawU8x16) -> RawU8x16 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn sat_add_u8(_: RawU8x16, _: RawU8x16) -> RawU8x16 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn sat_sub_u8(_: RawU8x16, _: RawU8x16) -> RawU8x16 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn min_u8(_: RawU8x16, _: RawU8x16) -> RawU8x16 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn max_u8(_: RawU8x16, _: RawU8x16) -> RawU8x16 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn cmpeq_u8(_: RawU8x16, _: RawU8x16) -> RawU8x16 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn and_u8(_: RawU8x16, _: RawU8x16) -> RawU8x16 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn or_u8(_: RawU8x16, _: RawU8x16) -> RawU8x16 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn xor_u8(_: RawU8x16, _: RawU8x16) -> RawU8x16 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn tbl16(_: RawU8x16, _: RawU8x16) -> RawU8x16 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn movemask_u8(_: RawU8x16) -> u16 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn hadd_u8(_: RawU8x16) -> u8 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn hmin_u8(_: RawU8x16) -> u8 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn hmax_u8(_: RawU8x16) -> u8 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn splat_u8(_: u8) -> RawU8x16 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn load_u8(_: &[u8; 16]) -> RawU8x16 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn store_u8(_: &mut [u8; 16], _: RawU8x16) { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn add_u8(_: RawU8x16, _: RawU8x16) -> RawU8x16 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn sub_u8(_: RawU8x16, _: RawU8x16) -> RawU8x16 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn sat_add_u8(_: RawU8x16, _: RawU8x16) -> RawU8x16 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn sat_sub_u8(_: RawU8x16, _: RawU8x16) -> RawU8x16 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn min_u8(_: RawU8x16, _: RawU8x16) -> RawU8x16 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn max_u8(_: RawU8x16, _: RawU8x16) -> RawU8x16 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn cmpeq_u8(_: RawU8x16, _: RawU8x16) -> RawU8x16 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn and_u8(_: RawU8x16, _: RawU8x16) -> RawU8x16 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn or_u8(_: RawU8x16, _: RawU8x16) -> RawU8x16 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn xor_u8(_: RawU8x16, _: RawU8x16) -> RawU8x16 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn tbl16(_: RawU8x16, _: RawU8x16) -> RawU8x16 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn movemask_u8(_: RawU8x16) -> u16 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn hadd_u8(_: RawU8x16) -> u8 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn hmin_u8(_: RawU8x16) -> u8 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn hmax_u8(_: RawU8x16) -> u8 { unreachable!("{UNREACHABLE_MSG}") }
 
-    pub fn splat_i32(_: i32) -> RawI32x4 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn load_i32(_: &[i32; 4]) -> RawI32x4 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn store_i32(_: &mut [i32; 4], _: RawI32x4) { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn add_i32(_: RawI32x4, _: RawI32x4) -> RawI32x4 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn sub_i32(_: RawI32x4, _: RawI32x4) -> RawI32x4 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn sat_add_i32(_: RawI32x4, _: RawI32x4) -> RawI32x4 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn sat_sub_i32(_: RawI32x4, _: RawI32x4) -> RawI32x4 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn mul_i32(_: RawI32x4, _: RawI32x4) -> RawI32x4 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn min_i32(_: RawI32x4, _: RawI32x4) -> RawI32x4 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn max_i32(_: RawI32x4, _: RawI32x4) -> RawI32x4 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn cmpeq_i32(_: RawI32x4, _: RawI32x4) -> RawU32x4 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn movemask_i32(_: RawI32x4) -> u8 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn hadd_i32(_: RawI32x4) -> i32 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn hmin_i32(_: RawI32x4) -> i32 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn hmax_i32(_: RawI32x4) -> i32 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn splat_i32(_: i32) -> RawI32x4 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn load_i32(_: &[i32; 4]) -> RawI32x4 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn store_i32(_: &mut [i32; 4], _: RawI32x4) { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn add_i32(_: RawI32x4, _: RawI32x4) -> RawI32x4 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn sub_i32(_: RawI32x4, _: RawI32x4) -> RawI32x4 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn sat_add_i32(_: RawI32x4, _: RawI32x4) -> RawI32x4 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn sat_sub_i32(_: RawI32x4, _: RawI32x4) -> RawI32x4 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn mul_i32(_: RawI32x4, _: RawI32x4) -> RawI32x4 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn min_i32(_: RawI32x4, _: RawI32x4) -> RawI32x4 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn max_i32(_: RawI32x4, _: RawI32x4) -> RawI32x4 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn cmpeq_i32(_: RawI32x4, _: RawI32x4) -> RawU32x4 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn movemask_i32(_: RawI32x4) -> u8 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn hadd_i32(_: RawI32x4) -> i32 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn hmin_i32(_: RawI32x4) -> i32 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn hmax_i32(_: RawI32x4) -> i32 { unreachable!("{UNREACHABLE_MSG}") }
 
-    pub fn splat_u32(_: u32) -> RawU32x4 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn load_u32(_: &[u32; 4]) -> RawU32x4 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn store_u32(_: &mut [u32; 4], _: RawU32x4) { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn add_u32(_: RawU32x4, _: RawU32x4) -> RawU32x4 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn sub_u32(_: RawU32x4, _: RawU32x4) -> RawU32x4 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn sat_add_u32(_: RawU32x4, _: RawU32x4) -> RawU32x4 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn sat_sub_u32(_: RawU32x4, _: RawU32x4) -> RawU32x4 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn mul_u32(_: RawU32x4, _: RawU32x4) -> RawU32x4 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn min_u32(_: RawU32x4, _: RawU32x4) -> RawU32x4 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn max_u32(_: RawU32x4, _: RawU32x4) -> RawU32x4 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn cmpeq_u32(_: RawU32x4, _: RawU32x4) -> RawU32x4 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn movemask_u32(_: RawU32x4) -> u8 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn hadd_u32(_: RawU32x4) -> u32 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn hmin_u32(_: RawU32x4) -> u32 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn hmax_u32(_: RawU32x4) -> u32 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn splat_u32(_: u32) -> RawU32x4 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn load_u32(_: &[u32; 4]) -> RawU32x4 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn store_u32(_: &mut [u32; 4], _: RawU32x4) { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn add_u32(_: RawU32x4, _: RawU32x4) -> RawU32x4 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn sub_u32(_: RawU32x4, _: RawU32x4) -> RawU32x4 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn sat_add_u32(_: RawU32x4, _: RawU32x4) -> RawU32x4 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn sat_sub_u32(_: RawU32x4, _: RawU32x4) -> RawU32x4 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn mul_u32(_: RawU32x4, _: RawU32x4) -> RawU32x4 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn min_u32(_: RawU32x4, _: RawU32x4) -> RawU32x4 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn max_u32(_: RawU32x4, _: RawU32x4) -> RawU32x4 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn cmpeq_u32(_: RawU32x4, _: RawU32x4) -> RawU32x4 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn movemask_u32(_: RawU32x4) -> u8 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn hadd_u32(_: RawU32x4) -> u32 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn hmin_u32(_: RawU32x4) -> u32 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn hmax_u32(_: RawU32x4) -> u32 { unreachable!("{UNREACHABLE_MSG}") }
 
-    pub fn splat_f32(_: f32) -> RawF32x4 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn load_f32(_: &[f32; 4]) -> RawF32x4 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn store_f32(_: &mut [f32; 4], _: RawF32x4) { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn add_f32(_: RawF32x4, _: RawF32x4) -> RawF32x4 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn sub_f32(_: RawF32x4, _: RawF32x4) -> RawF32x4 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn mul_f32(_: RawF32x4, _: RawF32x4) -> RawF32x4 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn fma_f32(_: RawF32x4, _: RawF32x4, _: RawF32x4) -> RawF32x4 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn min_f32(_: RawF32x4, _: RawF32x4) -> RawF32x4 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn max_f32(_: RawF32x4, _: RawF32x4) -> RawF32x4 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn cmpeq_f32(_: RawF32x4, _: RawF32x4) -> RawU32x4 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn hadd_f32(_: RawF32x4) -> f32 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn hmin_f32(_: RawF32x4) -> f32 { unreachable!("{UNREACHABLE_MSG}") }
-    pub fn hmax_f32(_: RawF32x4) -> f32 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn splat_f32(_: f32) -> RawF32x4 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn load_f32(_: &[f32; 4]) -> RawF32x4 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn store_f32(_: &mut [f32; 4], _: RawF32x4) { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn add_f32(_: RawF32x4, _: RawF32x4) -> RawF32x4 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn sub_f32(_: RawF32x4, _: RawF32x4) -> RawF32x4 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn mul_f32(_: RawF32x4, _: RawF32x4) -> RawF32x4 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn fma_f32(_: RawF32x4, _: RawF32x4, _: RawF32x4) -> RawF32x4 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn min_f32(_: RawF32x4, _: RawF32x4) -> RawF32x4 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn max_f32(_: RawF32x4, _: RawF32x4) -> RawF32x4 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn cmpeq_f32(_: RawF32x4, _: RawF32x4) -> RawU32x4 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn hadd_f32(_: RawF32x4) -> f32 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn hmin_f32(_: RawF32x4) -> f32 { unreachable!("{UNREACHABLE_MSG}") }
+    pub(super) fn hmax_f32(_: RawF32x4) -> f32 { unreachable!("{UNREACHABLE_MSG}") }
 }
 
 // =================================================================================================

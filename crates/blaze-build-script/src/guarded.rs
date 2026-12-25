@@ -76,12 +76,12 @@ pub(crate) struct Scratch<'a, T>(Guarded<'a, Vec<T>>);
 
 #[cfg(feature = "runner")]
 impl<'a, T> Scratch<'a, T> {
-    pub(crate) fn new() -> Self using alloc: Alloc<'a> {
+    pub(crate) fn new(alloc: Alloc<'a>) -> Self {
         Self(guard(Vec::new(), alloc))
     }
 
-    pub(crate) fn with_capacity(capacity: usize) -> Self using alloc: Alloc<'a> {
-        Self(GuardedVec::<T>::with_capacity(capacity).0)
+    pub(crate) fn with_capacity(capacity: usize, alloc: Alloc<'a>) -> Self {
+        Self(GuardedVec::<T>::with_capacity(capacity, alloc).0)
     }
 }
 
@@ -111,27 +111,27 @@ pub(crate) fn dedup_sorted<T: Copy + PartialEq>(values: &mut Vec<T>) {
 pub struct GuardedVec<'a, T>(Guarded<'a, Vec<T>>);
 
 impl<'a, T> GuardedVec<'a, T> {
-    pub(crate) fn from_iter(iter: impl IntoIterator<Item = T>) -> Self using alloc: Alloc<'a> {
-        let mut out = Self::new();
+    pub(crate) fn from_iter(iter: impl IntoIterator<Item = T>, alloc: Alloc<'a>) -> Self {
+        let mut out = Self::new(alloc);
         out.extend_from_iter(iter);
         out
     }
 
-    pub fn new() -> Self using alloc: Alloc<'a> {
+    pub fn new(alloc: Alloc<'a>) -> Self {
         Self(guard(Vec::new(), alloc))
     }
 
     pub fn new_in(alloc: Alloc<'a>) -> Self {
-        with alloc = alloc { Self::new() }
+        Self::new(alloc)
     }
 
-    pub fn with_capacity(capacity: usize) -> Self using alloc: Alloc<'a> {
+    pub fn with_capacity(capacity: usize, alloc: Alloc<'a>) -> Self {
         let limit = INITIAL_BYTES / core::mem::size_of::<T>().max(1);
-        Self(guard(Vec::with_capacity(capacity.min(limit)), alloc))
+        Self(guard(Vec::with_capacity(capacity.min(limit), alloc), alloc))
     }
 
     pub fn with_capacity_in(capacity: usize, alloc: Alloc<'a>) -> Self {
-        with alloc = alloc { Self::with_capacity(capacity) }
+        Self::with_capacity(capacity, alloc)
     }
 
     pub fn as_slice(&self) -> &[T] {
@@ -143,7 +143,7 @@ impl<'a, T> GuardedVec<'a, T> {
     }
 
     pub fn extend_from_iter(&mut self, iter: impl IntoIterator<Item = T>) {
-        with alloc = self.0.1 { self.0.0.extend_from_iter(iter) }
+        { let alloc = self.0.1; self.0.0.extend_from_iter(iter, alloc) }
     }
 
     pub fn truncate(&mut self, len: usize) {
@@ -153,7 +153,7 @@ impl<'a, T> GuardedVec<'a, T> {
     // Leave element parameters unmarked so Blaze rejects raw linear values.
     // Teardown runs ordinary element drops and only frees the outer buffer.
     pub fn push(&mut self, value: T) {
-        with alloc = self.0.1 { self.0.0.push(value) }
+        { let alloc = self.0.1; self.0.0.push(value, alloc) }
     }
 
     pub fn pop(&mut self) -> Option<T> {
@@ -161,7 +161,7 @@ impl<'a, T> GuardedVec<'a, T> {
     }
 
     pub fn insert_shift(&mut self, index: usize, value: T) {
-        with alloc = self.0.1 { self.0.0.insert_shift(index, value) }
+        { let alloc = self.0.1; self.0.0.insert_shift(index, value, alloc) }
     }
 
     pub fn remove_shift(&mut self, index: usize) -> T {
@@ -206,20 +206,20 @@ impl<'a, T> GuardedVec<'a, T> {
 }
 
 impl<'a, T: Clone> GuardedVec<'a, T> {
-    pub fn from_slice(values: &[T]) -> Self using alloc: Alloc<'a> {
-        Self(guard(Vec::from_slice(values), alloc))
+    pub fn from_slice(values: &[T], alloc: Alloc<'a>) -> Self {
+        Self(guard(Vec::from_slice(values, alloc), alloc))
     }
 
     pub fn from_slice_in(values: &[T], alloc: Alloc<'a>) -> Self {
-        with alloc = alloc { Self::from_slice(values) }
+        Self::from_slice(values, alloc)
     }
 
     pub fn extend_from_slice(&mut self, values: &[T]) {
-        with alloc = self.0.1 { self.0.0.extend_from_slice(values) }
+        { let alloc = self.0.1; self.0.0.extend_from_slice(values, alloc) }
     }
 
     pub fn resize(&mut self, len: usize, value: T) {
-        with alloc = self.0.1 { self.0.0.resize(len, value) }
+        { let alloc = self.0.1; self.0.0.resize(len, value, alloc) }
     }
 }
 
@@ -301,12 +301,12 @@ impl<'a> GuardedString<'a> {
         Self(value)
     }
 
-    pub fn with_capacity(capacity: usize) -> Self using alloc: Alloc<'a> {
-        Self(guard(String::with_capacity(capacity.min(INITIAL_BYTES)), alloc))
+    pub fn with_capacity(capacity: usize, alloc: Alloc<'a>) -> Self {
+        Self(guard(String::with_capacity(capacity.min(INITIAL_BYTES), alloc), alloc))
     }
 
     pub fn with_capacity_in(capacity: usize, alloc: Alloc<'a>) -> Self {
-        with alloc = alloc { Self::with_capacity(capacity) }
+        Self::with_capacity(capacity, alloc)
     }
 
     /// Keep at most `len` bytes, ending at the preceding UTF-8 boundary.
@@ -319,20 +319,20 @@ impl<'a> GuardedString<'a> {
         self.0.0.truncate(end);
     }
 
-    pub fn new() -> Self using alloc: Alloc<'a> {
+    pub fn new(alloc: Alloc<'a>) -> Self {
         Self(guard(String::new(), alloc))
     }
 
     pub fn new_in(alloc: Alloc<'a>) -> Self {
-        with alloc = alloc { Self::new() }
+        Self::new(alloc)
     }
 
-    pub fn from_str(text: &str) -> Self using alloc: Alloc<'a> {
-        Self(guard(String::from_str(text), alloc))
+    pub fn from_str(text: &str, alloc: Alloc<'a>) -> Self {
+        Self(guard(String::from_str(text, alloc), alloc))
     }
 
     pub fn from_str_in(text: &str, alloc: Alloc<'a>) -> Self {
-        with alloc = alloc { Self::from_str(text) }
+        Self::from_str(text, alloc)
     }
 
     pub fn as_str(&self) -> &str {
@@ -340,11 +340,11 @@ impl<'a> GuardedString<'a> {
     }
 
     pub fn push_str(&mut self, text: &str) {
-        with alloc = self.0.1 { self.0.0.push_str(text) }
+        { let alloc = self.0.1; self.0.0.push_str(text, alloc) }
     }
 
     pub fn push(&mut self, ch: char) {
-        with alloc = self.0.1 { self.0.0.push(ch) }
+        { let alloc = self.0.1; self.0.0.push(ch, alloc) }
     }
 }
 
@@ -428,19 +428,19 @@ fn filtered_and_unread_owners_are_released_once() {
     }
 
     let dropped = Cell::new(0);
-    fn collect_until_missing(dropped: &Cell<usize>, inputs: &[Option<&str>]) -> Option<()> using alloc: Alloc<'_> {
-        let mut rows = GuardedVec::new();
+    fn collect_until_missing(dropped: &Cell<usize>, inputs: &[Option<&str>], alloc: Alloc<'_>) -> Option<()> {
+        let mut rows = GuardedVec::new(alloc);
         for &input in inputs {
-            rows.push((GuardedString::from_str(input?), Count(dropped)));
+            rows.push((GuardedString::from_str(input?, alloc), Count(dropped)));
         }
         Some(())
     }
-    with alloc = blaze_own::testing::heap().alloc() {
-        assert_eq!(collect_until_missing(&dropped, &[Some("a"), Some("b"), None]), None);
+    { let alloc = blaze_own::testing::heap().alloc();
+        assert_eq!(collect_until_missing(&dropped, &[Some("a"), Some("b"), None], alloc), None);
         assert_eq!(dropped.replace(0), 2);
-        let mut rows = GuardedVec::new();
+        let mut rows = GuardedVec::new(alloc);
         for text in ["skip", "a", "a", "b", "c"] {
-            rows.push((GuardedString::from_str(text), Count(&dropped)));
+            rows.push((GuardedString::from_str(text, alloc), Count(&dropped)));
         }
         rows.retain(|row| row.0.as_str() != "skip");
         rows.dedup_by(|later, first| later.0 == first.0);

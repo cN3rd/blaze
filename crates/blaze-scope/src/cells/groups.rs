@@ -695,7 +695,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             out.dedup();
             edges.push(out);
         }
-        let components = with alloc = alloc { strong_components(&edges) }?;
+        let components = { strong_components(&edges, alloc) }?;
         // Each expansion's fragment by its call's key: what a textual digest names it by.
         let mut expansion_of: HashMap<FragId, ItemKey, Alloc<'a>> = HashMap::new_in(alloc);
         for it in self.items.iter() {
@@ -1010,17 +1010,17 @@ fn record<'a, N: crate::Name>(members: &[ItemKey], own: &[ContentId], rows: &[Gr
 
 /// The strongly connected components of `edges` (node `i` reads each of `edges[i]`), each
 /// sorted, by an iterative Tarjan walk from each node in order: a function of the graph alone.
-fn strong_components<'a>(edges: &[GuardedVec<'a, u32>]) -> Result<GuardedVec<'a, GuardedVec<'a, u32>>, GroupsError> using alloc: Alloc<'a> {
+fn strong_components<'a>(edges: &[GuardedVec<'a, u32>], alloc: Alloc<'a>) -> Result<GuardedVec<'a, GuardedVec<'a, u32>>, GroupsError> {
     const UNSEEN: u32 = u32::MAX;
     let n = edges.len();
     let mut index = guard(Vec::<u32>::new(), alloc);
-    index.0.resize(n, UNSEEN);
+    index.0.resize(n, UNSEEN, alloc);
     let index = index.0.as_mut_slice();
     let mut low = guard(Vec::<u32>::new(), alloc);
-    low.0.resize(n, 0);
+    low.0.resize(n, 0, alloc);
     let low = low.0.as_mut_slice();
     let mut on = guard(Vec::<bool>::new(), alloc);
-    on.0.resize(n, false);
+    on.0.resize(n, false, alloc);
     let on = on.0.as_mut_slice();
     let mut stack = guard(Vec::<u32>::new(), alloc);
     // The walk: (node, next edge to look at).
@@ -1031,11 +1031,11 @@ fn strong_components<'a>(edges: &[GuardedVec<'a, u32>]) -> Result<GuardedVec<'a,
         if index[idx(root)] != UNSEEN {
             continue;
         }
-        walk.0.push((root, 0));
+        walk.0.push((root, 0), alloc);
         index[idx(root)] = next;
         low[idx(root)] = next;
         next += 1;
-        stack.0.push(root);
+        stack.0.push(root, alloc);
         on[idx(root)] = true;
         while let Some(&mut (v, ref mut e)) = walk.0.as_mut_slice().last_mut() {
             if let Some(&w) = edges[idx(v)].get(*e) {
@@ -1044,9 +1044,9 @@ fn strong_components<'a>(edges: &[GuardedVec<'a, u32>]) -> Result<GuardedVec<'a,
                     index[idx(w)] = next;
                     low[idx(w)] = next;
                     next += 1;
-                    stack.0.push(w);
+                    stack.0.push(w, alloc);
                     on[idx(w)] = true;
-                    walk.0.push((w, 0));
+                    walk.0.push((w, 0), alloc);
                 } else if on[idx(w)] {
                     low[idx(v)] = low[idx(v)].min(index[idx(w)]);
                 }
