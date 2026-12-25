@@ -65,8 +65,6 @@ crates/blaze-check/src/explore/search.rs	SCHEDULE_VERSION	none
 crates/blaze-cli-core/src/native_cc_cache.rs	MAGIC	none
 crates/blaze-cli-core/src/seal.rs	SEAL_MAGIC	none
 crates/blaze-cli-core/src/single_flight.rs	HANDOFF_MAGIC	none
-crates/blaze-cli-daemon-wire/src/lib.rs	MAGIC	not persisted: daemon IPC frame header
-crates/blaze-cli-daemon-wire/src/lib.rs	PROTOCOL_VERSION	not persisted: daemon IPC frame header
 crates/blaze-cli-inputs/src/graph_payload.rs	MAGIC	test rejects_previous_magic
 crates/blaze-cli-journal/src/roster/mod.rs	MAGIC	none
 crates/blaze-cli-journal/src/roster/mod.rs	VERSION	none

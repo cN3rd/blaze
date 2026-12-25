@@ -3317,22 +3317,16 @@ fn scoped_check_and_export_reuse_prior_own_scoped_base() {
     );
 }
 
-/// Reopen the shared store through the command edge with different transport
-/// settings. Both successful and failing certificates must survive the switch.
+/// Both successful and failing certificates must survive changes in profile output.
 #[test]
-fn stats_and_daemon_transport_share_the_check_answer() {
+fn stats_toggle_keeps_the_check_answer() {
     let heap = blaze_own::testing::heap();
     let io = Io::simulated(SimWorld::new(918, Limits::USUAL));
     let toolchain = shelf(&io);
     let run = |stats: bool| {
         let cx = io.cx(BUDGET, TASK_FRAME).expect("request");
-        let transport = if stats {
-            ("BLAZE_NO_DAEMON", "1")
-        } else {
-            (bstd::boot::DEFAULT_DAEMONIZED_MARKER_ENV, bstd::boot::DAEMONIZED_MARKER_VALUE)
-        };
         let env = bstd::env::Env::from_vars(bstd::env::Vars::from_pairs_in(
-            &[("HOME", "/h"), transport], heap.shared(),
+            &[("HOME", "/h")], heap.shared(),
         ));
         let mut words = blaze_run::guarded::GuardedVec::new_in(cx.frame().arena().alloc());
         words.extend(["blaze", "check", "ws", "--offline", "--workers", "1"]);

@@ -40,7 +40,6 @@ mod clean;
     target_os = "macos",
     all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64"))
 ))]
-mod daemon;
 pub(crate) use blaze_cli_inputs::data_include;
 mod fast_run;
 mod fetch;
@@ -126,15 +125,6 @@ mod journal_checkpoint;
 mod journal_driver;
 mod journal_ask {
     pub(crate) use crate::journal_driver::{HelperStart, Me, ReadFail, ReplayPolicy, SMALL_CHECKOUT_LEAVES, SocketFits, read_frame};
-    #[cfg(any(
-        target_os = "macos",
-        all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64"))
-    ))]
-    pub(crate) use crate::daemon::Shipped;
-    #[cfg(not(any(
-        target_os = "macos",
-        all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64"))
-    )))]
     pub(crate) use crate::journal_driver::Shipped;
 }
 mod journal_helper;
@@ -218,7 +208,7 @@ use crate::phases::Phases;
 pub(crate) use blaze_cli_ui::util::{adjacent_runs, metric};
 
 use blaze_cli_cmd::json_spec::{JsonSpecError, JsonSpecExpansion, diagnostic_caps, expand_json_spec_args};
-use blaze_cli_cmd::parse_util::{external_candidate, extract_manifest_path, extract_packages, transport_args};
+use blaze_cli_cmd::parse_util::{external_candidate, extract_manifest_path, extract_packages};
 pub(crate) use blaze_cli_core::env::{ManifestRefused, format_usage_text};
 use blaze_cli_core::env::{SwarmWorkerLease, color_choice, push_shell_arg, telemetry_level};
 #[cfg(any(windows, test))]
@@ -1513,21 +1503,11 @@ fn run(_os: &'static bstd::entry::Os, cx: &Cx, io: Io, heap: bstd::mem::Heap) ->
     // ONE unified DRY `CommandInterrupt` installed at command entry across ALL `blaze` commands
     // (Rule 30). Restores all signal dispositions and closes its self-pipe on drop.
     let _command_interrupt = bstd::procs::CommandInterrupt::install().map_err(CliError::Signals)?;
-    let (args, _local) = transport_args(io.need_args()?, heap.shared());
-    // Only the invoking process may replace itself. Never exec from a daemon request.
+    let args = io.need_args()?;
     if !cx.is_simulated() && args.get(1).map_or(false, external_candidate) {
         let env = io.env();
         let err = io.need_err()?;
         if let Some(status) = tool_dispatch::dispatch_external(cx, &args, env.as_ref(), &err, heap.root())? {
-            return Ok(status);
-        }
-    }
-    #[cfg(any(
-        target_os = "macos",
-        all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64"))
-    ))]
-    if !cx.is_simulated() && (!_local || args.get(1) == Some("daemon")) {
-        if let Some(status) = daemon::dispatch(_os, &io, &args, heap, BLAZE_VERSION, run_command)? {
             return Ok(status);
         }
     }

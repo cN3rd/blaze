@@ -73,8 +73,6 @@ Every other `BLAZE_` variable named outside tests in `crates/` belongs in the li
 - `BLAZE_NO_AUTO_TOOLCHAIN_CUT=1` disables automatic toolchain cuts.
 - `BLAZE_OFFLINE=1` disables automatic toolchain downloads and remote shard prefetch.
   Offline sysroot fetch requires `--file`. `blaze query` can still send HTTP requests to Code DB.
-- `BLAZE_DAEMON=0` or `BLAZE_NO_DAEMON=1` bypasses the daemon. `BLAZE_DAEMON_IDLE_SECS`
-  sets its idle timeout (default 600 seconds).
 - `BLAZE_INPROC` selects automatic, in-process or native execution. `BLAZE_LAUNCHER` selects
   an absolute launcher path.
 - `BLAZE_JIT_TRACE=1` enables JIT telemetry, `BLAZE_JIT_PERF_MAP=1` emits a perf map and

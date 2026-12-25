@@ -334,7 +334,6 @@ dependencies = [
  "blaze-cas",
  "blaze-cli-cmd",
  "blaze-cli-core",
- "blaze-cli-daemon-wire",
  "blaze-cli-fault",
  "blaze-cli-inputs",
  "blaze-cli-journal",
@@ -477,10 +476,6 @@ dependencies = [
  "rustix",
  "windows-sys 0.61.2",
 ]
-
-[[package]]
-name = "blaze-cli-daemon-wire"
-version = "0.0.0"
 
 [[package]]
 name = "blaze-cli-fault"

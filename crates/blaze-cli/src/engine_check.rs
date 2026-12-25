@@ -983,11 +983,9 @@ fn serve(
         }
         return Ok(status);
     }
-    // Only a one-shot check can leave its mappings and arenas to process exit.
-    // blazed injects the marker into every request, including the first one.
+    // A one-shot check can leave its mappings and arenas to process exit.
     let teardown = if !cfg!(test) && !cx.is_simulated() && flags.fix.is_none()
         && !crate::doctest::is_staged_manifest(crate::units::active_manifest_path(&request))
-        && crate::env_var(env, bstd::boot::DEFAULT_DAEMONIZED_MARKER_ENV)?.is_none()
     {
         crate::store::StoreTeardown::ForgetForExit
     } else {

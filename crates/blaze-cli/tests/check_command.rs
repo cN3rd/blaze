@@ -208,7 +208,7 @@ exit 37
         .env("BLAZE_HOME", base.join("home"))
         .env("PATH", &base)
         .env("FIXTURE", "inherited")
-        .args(["fixture_2", "--no-daemon", "--help", "a b", "--", ""])
+        .args(["fixture_2", "--opaque-flag", "--help", "a b", "--", ""])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -217,7 +217,7 @@ exit 37
     let output = child.wait_with_output().expect("wait for fixture");
     cleanup(&base);
     assert_eq!(output.status.code(), Some(37), "{output:?}");
-    assert_eq!(output.stdout, b"inherited\ninput\n--no-daemon\n--help\na b\n--\n\n");
+    assert_eq!(output.stdout, b"inherited\ninput\n--opaque-flag\n--help\na b\n--\n\n");
     assert_eq!(output.stderr, b"fixture diagnostic\n");
 }
 

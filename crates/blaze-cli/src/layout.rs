@@ -127,13 +127,12 @@ const BS_COMPILED_PATH: &blaze_paths::ConstPath = &blaze_paths::home::paths::BUI
 const BS_RECORDS_PATH: &blaze_paths::ConstPath = &blaze_paths::home::paths::BUILD_SCRIPT.join("records");
 const BS_FILES_PATH: &blaze_paths::ConstPath = &blaze_paths::home::paths::BUILD_SCRIPT.join("files");
 const ROSTER_PATH: &blaze_paths::ConstPath = &blaze_paths::home::paths::ROOT.join("roster");
-const DAEMON_PATH: &blaze_paths::ConstPath = &blaze_paths::home::paths::ROOT.join("daemon");
 const SHARED_PATH: &blaze_paths::ConstPath = &blaze_paths::home::paths::ROOT.join("shared");
 const OWN_PATH: &blaze_paths::ConstPath = &blaze_paths::home::paths::ROOT.join("own");
 
 /// THE TABLE. A row's path is its writer's constant where the writer names it whole, else the
 /// writer's parts joined (the test below holds each equal to its writer's).
-pub const LAYOUT: [Row; 24] = [
+pub const LAYOUT: [Row; 23] = [
     CHECKOUT,
     STORE,
     home(blaze_paths::home::BINS, "immutable CAS blaze binary snapshots with atomic current/previous symlinks (bin_shelf.rs)", true, Scope::Kept(Why::Bootstrap)),
@@ -159,12 +158,6 @@ pub const LAYOUT: [Row; 24] = [
         "the journal helpers' sockets, `<16 hex>.sock`, in a folder made the user's alone (mode 0700; journal_wire/helper.rs `SOCKET_FOLDER`)",
         true,
         Scope::Kept(Why::LiveHelper),
-    ),
-    home(
-        DAEMON_PATH.as_str(),
-        "an old home's resident daemon sockets (retired; removed by `blaze clean --all`)",
-        true,
-        Scope::All,
     ),
     home(SHARED_PATH.as_str(), "an old home's store (store.rs `OLD_HOME`): reported, never read", true, Scope::All),
     home(OWN_PATH.as_str(), "an old home's store (store.rs `OLD_HOME`): reported, never read", true, Scope::All),
@@ -313,13 +306,9 @@ mod tests {
         Ok(())
     }
 
-    /// A home written by a previous layout (with or without `.blaze/daemon`) still has every
-    /// pre-existing row accounted for, and `.blaze/daemon` is cleaned by `--all`.
+    /// An older home keeps its unrelated legacy paths accounted for.
     #[test]
-    fn previous_layout_without_daemon_folder_is_handled() {
-        let blaze = crate::store::HOME_FOLDER;
-        let daemon = row_of(Place::Home, &std::format!("{blaze}/daemon/0123456789abcdef.sock"));
-        assert_eq!(daemon.map(|row| row.scope), Some(Scope::All));
+    fn previous_layout_paths_are_handled() {
         let journal_sock = std::format!("{}/0123456789abcdef.sock", blaze_paths::home::JOURNAL);
         for prev in [
             journal_sock.as_str(),

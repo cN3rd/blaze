@@ -90,7 +90,6 @@ blaze-lir.workspace = true
 blaze-export.workspace = true
 blaze-cli-cmd.workspace = true
 blaze-cli-core.workspace = true
-blaze-cli-daemon-wire.workspace = true
 blaze-cli-fault.workspace = true
 blaze-cli-inputs.workspace = true
 blaze-cli-journal.workspace = true
